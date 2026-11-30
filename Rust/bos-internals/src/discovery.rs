@@ -727,9 +727,7 @@ mod tests {
                 let filename = path.file_name().unwrap().to_str().unwrap();
                 // OET-LV_HAG.ESFM -> HAG
                 let bos_book_code = filename.split('_').nth(1).unwrap().split('.').next().unwrap();
-                if bos_book_code != "DAG" && bos_book_code != "ES1" && bos_book_code != "ES2" { // Need to sort out these OET-LV filenames
-                    assert!(is_valid_bos_book_code(bos_book_code), "Invalid book code: {}", bos_book_code); // Not really required here, but a good test for bos_books_codes
-                }
+                assert!(is_valid_bos_book_code(bos_book_code), "Invalid book code: {}", bos_book_code); // Not really required here, but a good test for bos_books_codes
                 
                 let content = fs::read_to_string(&path).expect("Could not read file");
                 let mut raw_lines = Vec::new();
@@ -778,9 +776,7 @@ mod tests {
                 let filename = path.file_name().unwrap().to_str().unwrap();
                 // OET-RV_HAG.ESFM -> HAG
                 let bos_book_code = filename.split('_').nth(1).unwrap().split('.').next().unwrap();
-                if bos_book_code != "DAG" && bos_book_code != "ES1" && bos_book_code != "ES2" { // Need to sort out these OET-RV filenames
-                    assert!(is_valid_bos_book_code(bos_book_code), "Invalid book code: {}", bos_book_code); // Not really required here, but a good test for bos_books_codes
-                }
+                assert!(is_valid_bos_book_code(bos_book_code), "Invalid book code: {}", bos_book_code); // Not really required here, but a good test for bos_books_codes
                 
                 let content = fs::read_to_string(&path).expect("Could not read file");
                 let mut raw_lines = Vec::new();

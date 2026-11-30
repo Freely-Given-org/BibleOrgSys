@@ -4,7 +4,7 @@
   "referenceName": "BOSReference",
   "referenceVersion": "1-draft",
   "dataLicense": "CC-BY-SA-4.0",
-  "mappingDataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+  "mappingDataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
   "mappingSupplementVersion": "3",
   "additionalProfiles": {
     "Luther": {
@@ -12,7 +12,7 @@
       "scope": "The 66-book Luther 1545 numbering represented by the LUTH1545STR Zefania edition dated 2009-01-20. This is an explicit edition profile, not an alias for all German Bibles or all Luther revisions. Apocrypha and other edition layouts have not been verified.",
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 31170,
         "unmappedCount": 12887,
@@ -1496,7 +1496,7 @@
       "scope": "Verified KJV conversion for the 66-book canon, including unnumbered Psalm titles. Retains all 80 legacy KJV book counts; Apocrypha conversion remains unsupported. Numbering correspondence does not assert identical wording or textual variants.",
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 31170,
         "unmappedCount": 7344,
@@ -2980,7 +2980,7 @@
       "scope": "VLT v3 New Testament numbering in the 167,161-row OET input word table. Original NT chapter/verse divisions with PHP 1:16-17 in KJV order. This is an explicit source profile, not an alias for every Greek text or for the OET Old Testament.",
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 7957,
         "unmappedCount": 36100,
@@ -5281,7 +5281,7 @@
       "scope": "BibleTags Greek NT numbering in the OET 137,952-row input table: original NT divisions except that ACT 19:40-41 is split. This profile is not a general English or BibleTags Hebrew alias.",
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 7957,
         "unmappedCount": 36100,
@@ -7582,7 +7582,7 @@
       "scope": "Explicit 82-book OET-RV source profile: 66 core books, 15 previously reviewed DC books, and Latin-tradition LAO with reviewed reference boundaries. Earlier reviewed mappings and unresolved intervals are retained. LAO 1:1-20 maps individually to the BOS reference; this does not claim identical textual readings.",
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 37672,
         "unmappedCount": 6385,
@@ -8864,7 +8864,7 @@
       "scope": "Explicit 83-book OET-LV source profile: 66 core books, 14 Brenton DC books, native PSS/ODE Swete addresses, and Latin LAO with reviewed reference boundaries. Earlier reviewed mappings and unresolved intervals are retained. LAO 1:1-20 maps individually to the BOS reference; this does not claim identical textual readings.",
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 36844,
         "unmappedCount": 6645,
@@ -10035,7 +10035,7 @@
       "scope": "The Wycliffe Zefania import used by OpenBibleData. LAO is reviewed against the numbered English rendering of the Latin epistle by Michael D. Marlowe, also printed by Terence P. Noble. Other books preserve OBD's previous Copenhagen vul declaration, including its restrictions and supplement; they have not received a new whole-Bible collation. This is not a profile for every Wycliffe edition or every Latin LAO witness.",
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 35724,
         "unmappedCount": 6304,
@@ -11279,7 +11279,7 @@
       "scope": "Reviewed local Paratext resource, 66-book canon only. Numbering correspondence does not assert identical text. Other books are not mapped.",
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 31154,
         "unmappedCount": 12903,
@@ -12785,7 +12785,7 @@
       "scope": "Reviewed local Paratext resource, 66-book canon only. Numbering correspondence does not assert identical text. Other books are not mapped.",
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 31154,
         "unmappedCount": 12903,
@@ -14291,7 +14291,7 @@
       "scope": "Reviewed local Paratext resource, 66-book canon only. Numbering correspondence does not assert identical text. Other books are not mapped.",
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 31170,
         "unmappedCount": 12887,
@@ -15775,7 +15775,7 @@
       "scope": "Reviewed local Paratext resource, 66-book canon only. Numbering correspondence does not assert identical text. Other books are not mapped.",
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 31170,
         "unmappedCount": 12887,
@@ -17259,7 +17259,7 @@
       "scope": "Reviewed local Paratext resource, 66-book canon only. Numbering correspondence does not assert identical text. Other books are not mapped.",
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 31153,
         "unmappedCount": 12904,
@@ -18766,7 +18766,7 @@
       "scope": "Reviewed local Paratext resource, 66-book canon only. Numbering correspondence does not assert identical text. Other books are not mapped.",
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 31170,
         "unmappedCount": 12887,
@@ -20250,7 +20250,7 @@
       "scope": "Reviewed local Paratext resource, 66-book canon only. Numbering correspondence does not assert identical text. Other books are not mapped.",
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 31170,
         "unmappedCount": 12887,
@@ -21734,7 +21734,7 @@
       "scope": "Reviewed local Paratext resource, 66-book canon only. Numbering correspondence does not assert identical text. Other books are not mapped.",
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 31160,
         "unmappedCount": 12897,
@@ -24255,7 +24255,7 @@
       "documentedRestrictions": [],
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 44037,
         "unmappedCount": 20,
@@ -28067,7 +28067,7 @@
       "documentedRestrictions": [],
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 39640,
         "unmappedCount": 4333,
@@ -31587,7 +31587,7 @@
       "documentedRestrictions": [],
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 39999,
         "unmappedCount": 3930,
@@ -35212,7 +35212,7 @@
       ],
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 35724,
         "unmappedCount": 6304,
@@ -37474,7 +37474,7 @@
       "documentedRestrictions": [],
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 31297,
         "unmappedCount": 12757,
@@ -42740,7 +42740,7 @@
       "documentedRestrictions": [],
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 37127,
         "unmappedCount": 6840,
@@ -45658,7 +45658,7 @@
       "documentedRestrictions": [],
       "compiledReferenceCoverage": {
         "scope": "Whole numbered reference verses and declared verse-zero titles; represented includes atomic groups and ambiguous relationships, not proof of text coverage.",
-        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.da921478117ba2ba8b0b2c47ffeb9c7af768d03518c613419b9fa5ae594ca4fc",
+        "dataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.cc9d5da0c0cc95a17b2b107875dff8826bf63a9165829801f164e5cca4787fc8",
         "referenceCount": 45996,
         "representedCount": 0,
         "unmappedCount": 0,

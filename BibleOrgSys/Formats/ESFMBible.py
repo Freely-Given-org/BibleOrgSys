@@ -63,7 +63,7 @@ from BibleOrgSys.Bible import Bible
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-30' # by RJH
+LAST_MODIFIED_DATE = '2026-11-27' # by RJH
 SHORT_PROGRAM_NAME = "ESFMBible"
 PROGRAM_NAME = "ESFM Bible handler"
 PROGRAM_VERSION = '0.79'
@@ -297,7 +297,6 @@ class ESFMBible( Bible ):
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  Checking for available ESFM files at {self.sourceFolder}…" )
             for BBB in ['FRT','INT'] + BOOKLIST_88 + ['BAK','OTH','XXA','XXB','XXC','XXD','XXE','XXF']:
-                if BBB in ('ES1','ES2','DAG'): continue # TODO: TEMP...... Skip for now until we can fix isSingleChapterBook() function
                 bookFilename = f'{self.abbreviation}_{BBB}.ESFM'
                 bookUrl = f'{self.sourceFolder}{bookFilename}'
                 try:

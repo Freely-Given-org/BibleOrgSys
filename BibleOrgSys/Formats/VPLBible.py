@@ -106,7 +106,7 @@ from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisational
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-11-27' # by RJH
 SHORT_PROGRAM_NAME = "VPLBible"
 PROGRAM_NAME = "VPL Bible format handler"
 PROGRAM_VERSION = '0.46'
@@ -592,7 +592,7 @@ class VPLBible( Bible ):
                     if bookCodeText != lastBookCodeText: # We've started a new book
                         lastBBB = BBB
                         bnDict = { 67:'TOB', 68:'JDT', 69:'ESG', 70:'WIS', 71:'SIR', 72:'BAR', 73:'LJE', 74:'PAZ', 75:'SUS',
-                                76:'BEL', 77:'MA1', 78:'MA2', 79:'MA3', 80:'MA4', 81:'ES1', 82:'ES2', 83:'MAN', 84:'PS2',
+                                76:'BEL', 77:'MA1', 78:'MA2', 79:'MA3', 80:'MA4', 81:'GES', 82:'LES', 83:'MAN', 84:'PS2',
                                 85:'PSS', 86:'ODE', }
                         if 1 <= bookCodeText <= 66: BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( bookCodeText )
                         else: BBB = bnDict[bookCodeText]

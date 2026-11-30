@@ -145,13 +145,14 @@ BOOKLIST_DC15 = ['GES','LES', 'TOB', 'JDT', 'ESA', 'WIS', 'SIR', 'BAR', 'LJE', '
 assert len( BOOKLIST_DC15 ) == 15
 BOOKLIST_81 = BOOKLIST_OT39 + BOOKLIST_DC15 + BOOKLIST_NT27
 assert len( BOOKLIST_81 ) == 81
-BOOKLIST_DC22 = ['GES','LES', 'ES1','ES2','ESG', 'TOB', 'JDT', 'ESA', 'WIS', 'SIR', 'BAR', 'LJE', 'PAZ', 'SUS', 'BEL', 'MAN', 'MA1','MA2','MA3','MA4', 'DAG', 'PS2' ]
+BOOKLIST_DC22 = ['GES','LES', 'ESG', 'TOB', 'JDT', 'ESA', 'WIS', 'SIR', 'BAR', 'LJE', 'PAZ', 'SUS', 'BEL', 'MAN', 'MA1','MA2','MA3','MA4', 'DNG', 'PS2','PSS', 'LAO' ]
+assert len( set( BOOKLIST_DC22 ) ) == len( BOOKLIST_DC22 ) # No duplicates
 assert len( BOOKLIST_DC22 ) == 22
 BOOKLIST_88 = BOOKLIST_OT39 + BOOKLIST_DC22 + BOOKLIST_NT27
 assert len( BOOKLIST_88 ) == 88
 
 
-LAST_MODIFIED_DATE = '2026-11-18' # by RJH
+LAST_MODIFIED_DATE = '2026-11-27' # by RJH
 SHORT_PROGRAM_NAME = "BibleOrgSysGlobals"
 PROGRAM_NAME = "BibleOrgSys (BOS) Globals"
 PROGRAM_VERSION = '0.98'

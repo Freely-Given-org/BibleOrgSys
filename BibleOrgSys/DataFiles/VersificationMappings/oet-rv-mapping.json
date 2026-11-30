@@ -12,23 +12,23 @@
     "boundaryWitnesses": [
       {
         "path": "translatedTexts/ReadersVersion/OET-RV_ACT.ESFM",
-        "sha256": "37e4fa340c84098183106c0d83b6e153aacbc0a92cc2b88ab73dac6127bc8204"
+        "sha256": "a76dc95c9d0efcdabfbeaf8c8a3bad7f6f3b012822160683716fa0ba99ae1430"
       },
       {
         "path": "translatedTexts/ReadersVersion/OET-RV_CO2.ESFM",
-        "sha256": "aee4a71925bdf18faadf1c2995bc7f789371f10763789d5fa36f2ffca89429dc"
+        "sha256": "9cf5a996900f6f8a8e69af20824fd60f6a8cddbeb3b3445f9941683ab28f3493"
       },
       {
         "path": "translatedTexts/ReadersVersion/OET-RV_PHP.ESFM",
-        "sha256": "fdde503a8a462b634592f9a5ef1ebd1844768cb503dfbca12ce8e035b2a1d375"
+        "sha256": "d820583e2412d5fb2164ae7e506dd5e05f115a8b86d5d983a0f10bfcf467d314"
       },
       {
         "path": "translatedTexts/ReadersVersion/OET-RV_JN3.ESFM",
-        "sha256": "f16a459c46776fb21805921bda174e7f3508a4a5061b6abdcaf017959717ec54"
+        "sha256": "d8674872b833c0e4e837a04b4ef0d674c71721804c2a5f19abeafd604faafb6f"
       },
       {
         "path": "translatedTexts/ReadersVersion/OET-RV_REV.ESFM",
-        "sha256": "a97fc285468120179d360ee8da0873de00e625ee6c1a7d3ec16b0c81adf0a588"
+        "sha256": "b4690e0235512a8a431c08a67dbcb738fb89cb6eb22a72f8c88f638fecbbe237"
       }
     ],
     "deuterocanonicalReview": {
@@ -41,31 +41,31 @@
           "bosBook": "BAR",
           "path": "translatedTexts/ReadersVersion/OET-RV_BAR.ESFM",
           "usfmId": "BAR",
-          "sha256": "6ff9076b1188b6f7f979fe7283a365880ce2c2e2b0253be47982ff0ec28cdad5",
+          "sha256": "73b7f8fafae29aa4dcd68a132f3a53c1d133d2fd743d62349fb96bdfcde9589d",
           "storedVerseBridges": [],
           "missingVerseLabels": []
         },
         {
           "bosBook": "DNG",
-          "path": "translatedTexts/ReadersVersion/OET-RV_DAG.ESFM",
+          "path": "translatedTexts/ReadersVersion/OET-RV_DNG.ESFM",
           "usfmId": "DAG",
-          "sha256": "33cdfdbab581178672e66a139c71a58a347dc310acc63e34090240634f570da6",
+          "sha256": "ffeab365b10ad2650bbaffb29e90f8e44aedeefb88dd5aef7405d9ed6da71c81",
           "storedVerseBridges": [],
           "missingVerseLabels": []
         },
         {
           "bosBook": "GES",
-          "path": "translatedTexts/ReadersVersion/OET-RV_ES1.ESFM",
+          "path": "translatedTexts/ReadersVersion/OET-RV_GES.ESFM",
           "usfmId": "1ES",
-          "sha256": "c73e3c82ad3dc71a360ecf953c1c5c44a4b1d17a64f9e4ae45f61cd89614a511",
+          "sha256": "45301e360ca09cd2b545671c52d5b648032cbedaca8a49b41d9d4ca277a8d897",
           "storedVerseBridges": [],
           "missingVerseLabels": []
         },
         {
           "bosBook": "LES",
-          "path": "translatedTexts/ReadersVersion/OET-RV_ES2.ESFM",
+          "path": "translatedTexts/ReadersVersion/OET-RV_LES.ESFM",
           "usfmId": "2ES",
-          "sha256": "98d1467db6912926c87112864e7b8c8f00d78c4a4efe3273f50facfcbb39211f",
+          "sha256": "b159f747eee78938ff8763b13cc7a99a2cb6f1dfbd16be6e0c11f9843668b163",
           "storedVerseBridges": [],
           "missingVerseLabels": []
         },
@@ -73,7 +73,7 @@
           "bosBook": "ESG",
           "path": "translatedTexts/ReadersVersion/OET-RV_ESG.ESFM",
           "usfmId": "ESG",
-          "sha256": "0190bcd6173b7e7eb729589d4423eecc5f0c32839f5c701da319b78e2aa47a64",
+          "sha256": "45cab3c2f462186b3489ebbb60fe9722c29d1e50fc82ef18c7b08f95ddf8e3d2",
           "storedVerseBridges": [],
           "missingVerseLabels": [
             "ESG 4:6",
@@ -85,7 +85,7 @@
           "bosBook": "JDT",
           "path": "translatedTexts/ReadersVersion/OET-RV_JDT.ESFM",
           "usfmId": "JDT",
-          "sha256": "e55bc564d8e7b8233651c3662820f894561fc1fa23f77fbfe841e416e84737dc",
+          "sha256": "42a96422a00896d734343aac4d18832940ef4cbbfadfd5f6ec928b93cee55451",
           "storedVerseBridges": [],
           "missingVerseLabels": []
         },
@@ -93,7 +93,7 @@
           "bosBook": "MA1",
           "path": "translatedTexts/ReadersVersion/OET-RV_MA1.ESFM",
           "usfmId": "1MA",
-          "sha256": "c8cabdcccb9e8da410f558fefafcf76139d21d90ebcffdb1e39b0ebe1edfa39f",
+          "sha256": "6ae16ecf0cb9aba32a01c4db167b41afaa4bc9d0f7551531fced7dc9c1f619ba",
           "storedVerseBridges": [],
           "missingVerseLabels": []
         },
@@ -101,7 +101,7 @@
           "bosBook": "MA2",
           "path": "translatedTexts/ReadersVersion/OET-RV_MA2.ESFM",
           "usfmId": "2MA",
-          "sha256": "2f2b7af1ff8002651b158bd4c378889599f645d4c331fbe64db543969d54acac",
+          "sha256": "4821126617e061f8f98b097a109c213bee125e74ef71ea337a03ed25ddf09e3e",
           "storedVerseBridges": [],
           "missingVerseLabels": []
         },
@@ -109,7 +109,7 @@
           "bosBook": "MA3",
           "path": "translatedTexts/ReadersVersion/OET-RV_MA3.ESFM",
           "usfmId": "3MA",
-          "sha256": "b42ca4e0a995e33c0887eb8ca059e1c1b9200423da3c92b1bf5800f9e4628d36",
+          "sha256": "a2b53113caca5a281c5b61793233e4ec411880b34028b6b1e837deac909ff031",
           "storedVerseBridges": [],
           "missingVerseLabels": []
         },
@@ -117,7 +117,7 @@
           "bosBook": "MA4",
           "path": "translatedTexts/ReadersVersion/OET-RV_MA4.ESFM",
           "usfmId": "4MA",
-          "sha256": "274083b9e88170f1dc332d44587c34fbbbe92c1a2b792a5300d5e8d2f19e225f",
+          "sha256": "d10b783814338471920bc349e406b22e6751a2c7fe206d164df40809f2893c2a",
           "storedVerseBridges": [
             "MA4 8:28-29"
           ],
@@ -127,7 +127,7 @@
           "bosBook": "MAN",
           "path": "translatedTexts/ReadersVersion/OET-RV_MAN.ESFM",
           "usfmId": "MAN",
-          "sha256": "41231000edb5a95fd0dc1ff2cf296ba765fc3fe4e61c7e13cd7471e79eb0f641",
+          "sha256": "94cf2d016cc51edc67dae16da7a6550251406634dcf75dfb14a38b6c8fc08352",
           "storedVerseBridges": [],
           "missingVerseLabels": []
         },
@@ -135,7 +135,7 @@
           "bosBook": "PS2",
           "path": "translatedTexts/ReadersVersion/OET-RV_PS2.ESFM",
           "usfmId": "PS2",
-          "sha256": "bec024d52ab3217d5ca2edf3b0b46b494b43ba7cadaa42086848a8f417739297",
+          "sha256": "172224a78c7b3307fc36bf7d97f745a99d1591cfa8bbc68af7af8d4968c78156",
           "storedVerseBridges": [],
           "missingVerseLabels": []
         },
@@ -143,7 +143,7 @@
           "bosBook": "SIR",
           "path": "translatedTexts/ReadersVersion/OET-RV_SIR.ESFM",
           "usfmId": "SIR",
-          "sha256": "6c3bd63e350af06bea54cbcb73cd95352ad7a0120abd3dfab4822d4c248e3ffb",
+          "sha256": "d739e0e7f9ac1e60eee66eec18a79d8b75d7c45febd310c850c8aea404247957",
           "storedVerseBridges": [
             "SIR 11:15-16",
             "SIR 16:15-16",
@@ -157,7 +157,7 @@
           "bosBook": "TOB",
           "path": "translatedTexts/ReadersVersion/OET-RV_TOB.ESFM",
           "usfmId": "TOB",
-          "sha256": "3d88fd53632655caae38118b8c98bac6aee81ffac14deb01ca5f8e0867918443",
+          "sha256": "f20ea2ae1e9cd8c8a4f152bfa178fb5835478432c764c531f8d0d8215a36eaa1",
           "storedVerseBridges": [],
           "missingVerseLabels": []
         },
@@ -165,7 +165,7 @@
           "bosBook": "WIS",
           "path": "translatedTexts/ReadersVersion/OET-RV_WIS.ESFM",
           "usfmId": "WIS",
-          "sha256": "c5928843179a612f055471d18f6ae577a40608d145d9ba9e7b45e8a7a69db4b3",
+          "sha256": "3d2802b60fd9617409c1ade0bc12f493b32233f3e0c3837c5ae8e379f1a36421",
           "storedVerseBridges": [],
           "missingVerseLabels": []
         }
@@ -992,7 +992,7 @@
         "DNG 1-12": "The provisional reference composite remains unresolved. Mapping these chapters to Hebrew DAN would introduce duplicate candidates within this profile. Chapters 13-14 are explicitly mapped to SUS/BEL instead."
       },
       "notes": [
-        "Canonical BOS codes GES, LES and DNG correspond to source filenames ES1, ES2 and DAG; existing local ESFM book-code normalization handles them.",
+        "OET filenames use the BOS codes GES, LES and DNG; their \\id lines carry the USFM codes 1ES, 2ES and DAG.",
         "Baruch chapter 6 maps to the separate LJE reference book; it is not an additional source book.",
         "Stored verse bridges are recorded as source evidence, not blindly turned into semantic mergedVerses: several Sirach bridges contain only editorial omission notes.",
         "Sirach’s prologue stays outside numbered scripture. The Greek USFM witness stores its wisdom opening at 1:1h; this is not adopted as an RV suffix.",
@@ -1012,7 +1012,7 @@
           "bosBook": "LAO",
           "usfmId": "LAO",
           "path": "translatedTexts/ReadersVersion/OET-RV_LAO.ESFM",
-          "sha256": "9aa447aed45e849a9eaef9586e926afff3bc214d432c5e381878825edf63bc93",
+          "sha256": "8881d0b1daeac2dbc3e512ec434f6b8f6b89aeeba45522c4ff26dd78e21a1dd0",
           "chapterMaxima": [
             20
           ],
@@ -1024,11 +1024,11 @@
       "assemblyWitnesses": [
         {
           "path": "scripts/DC/README.md",
-          "sha256": "a8f9f3ab58deb48c42a11365c892a09fb94868f284f845c4b8230dfd8177191c"
+          "sha256": "e09135ccf7f69aede23d1bf09be27a0c0ad0696899f1b46ab35da5dded5a99f3"
         },
         {
           "path": "scripts/build_OET-LV_DC.py",
-          "sha256": "10d27d9fa856ff3194dc7a4632a3ea7951cfadf656ebcb6e9e7c1923d541942d"
+          "sha256": "1e35688743ae9b0b46df6e8d9424ce80598594853703b8688d363885afc1c454"
         },
         {
           "path": "intermediateTexts/DC_sources/Lightfoot-1875.html",
