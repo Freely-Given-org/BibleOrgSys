@@ -43,12 +43,16 @@ CHANGELOG:
     2026-02-03 Updated for changes in BibleHub TSV spreadsheet format with improved column names
     2026-08-29 Speed up Berean loads when only a few books are specified to be loaded
     2026-11-16 Handle renamed RP-GNT CSV files (MAR, ACT24)
+    2026-11-30 Align each Berean (BSB/MSB) verse with the word table instead of only matching word positions
+                (so added/omitted/reordered words don't stop the following words getting word numbers)
+    2026-11-30 Don't put word numbers on any words inside [square brackets] (added words) or {curly braces}
 """
 from pathlib import Path
 import logging
 import os
 import re
 import multiprocessing
+from difflib import SequenceMatcher
 
 # BibleOrgSys imports
 from BibleOrgSys import BibleOrgSysGlobals
@@ -58,10 +62,10 @@ from BibleOrgSys.OriginalLanguages import Hebrew, Greek
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-11-16' # by RJH
+LAST_MODIFIED_DATE = '2026-11-30' # by RJH
 SHORT_PROGRAM_NAME = "CSVBible"
 PROGRAM_NAME = "CSV Bible format handler"
-PROGRAM_VERSION = '0.61'
+PROGRAM_VERSION = '0.62'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -70,6 +74,116 @@ DEBUGGING_THIS_MODULE = False
 FILENAME_ENDINGS_TO_IGNORE = ('.ZIP.GO', '.ZIP.DATA',) # Must be UPPERCASE
 EXTENSION_TO_IGNORE = ('ZIP', 'BAK', 'BAK2', 'BAK3', 'BAK4', 'LOG', 'HTM','HTML', 'XML', 'OSIS', 'USX',
                       'STY', 'LDS', 'SSF', 'VRS', 'ASC', 'CSS', 'ODT','DOC', 'JAR', 'SAVE', 'SAV' ) # Must be UPPERCASE
+
+
+def alignVerseWordsToWordTable( verseWords:list[tuple[int,str]], tableWords:list[tuple[int,int,str]] ) -> dict[int,int]:
+    """
+    Match the original-language words of one verse from a Berean table
+        to the words of the same verse in our word table.
+
+    verseWords is a list of (wordNumberInVerse, normalisedWord)
+        where the word numbers come from the Berean original-language text (e.g., WLC, Nestle or Majority Text).
+    tableWords is a list of (wordTableIndex, wordNumberInTable, normalisedWord) in word-table order.
+        (The word table can contain extra words from variant readings.)
+
+    Words are matched by:
+        1. the same word at the same word number,
+        2. then aligning the remaining words in sequence (so added, omitted or reordered words don't upset the rest),
+        3. then a word that occurs only once among the remaining table words.
+
+    Returns a dict of {wordNumberInVerse: wordTableIndex} for the words that could be matched.
+    """
+    result:dict[int,int] = {}
+    usedTableIndexes:set[int] = set()
+    def use( wordNumber:int, tableIndex:int ) -> None:
+        result[wordNumber] = tableIndex
+        usedTableIndexes.add( tableIndex )
+
+    # Remove any duplicate word numbers and put them in original-language order
+    verseWordDict:dict[int,str] = {}
+    for wordNumber, word in verseWords:
+        verseWordDict.setdefault( wordNumber, word )
+    orderedVerseWords = sorted( verseWordDict.items() )
+
+    # 1. Same word at the same position
+    tableIndexByWordNumber = {wordNumberInTable:(tableIndex,word) for tableIndex,wordNumberInTable,word in tableWords}
+    for wordNumber, word in orderedVerseWords:
+        tableIndex, tableWord = tableIndexByWordNumber.get( wordNumber, (None,None) )
+        if tableWord == word and tableIndex not in usedTableIndexes:
+            use( wordNumber, tableIndex )
+
+    # 2. Align the word sequences
+    if len(result) < len(orderedVerseWords):
+        matcher = SequenceMatcher( None, [word for _n,word in orderedVerseWords], [word for _ix,_n,word in tableWords], autojunk=False )
+        for block in matcher.get_matching_blocks():
+            for k in range( block.size ):
+                wordNumber = orderedVerseWords[block.a+k][0]
+                tableIndex = tableWords[block.b+k][0]
+                if wordNumber not in result and tableIndex not in usedTableIndexes:
+                    use( wordNumber, tableIndex )
+
+    # 3. A word that only occurs once in the remaining table words
+    for wordNumber, word in orderedVerseWords:
+        if wordNumber not in result:
+            candidateIndexes = [tableIndex for tableIndex,_n,tableWord in tableWords if tableWord==word and tableIndex not in usedTableIndexes]
+            if len(candidateIndexes) == 1:
+                use( wordNumber, candidateIndexes[0] )
+
+    return result
+# end of alignVerseWordsToWordTable
+
+
+SQUARE_BRACKETED_REGEX = re.compile( r'\[[^\]]*(?:\]|$)|^[^\[]*\]' ) # Also matches an unmatched bracket to the end, or from the start
+CURLY_BRACED_REGEX = re.compile( r'{[^}]*(?:}|$)|^[^{]*}' )
+def insertWordNumber( text:str, wordTableIndex:int ) -> str:
+    """
+    Append ¦wordTableIndex to each (non-added) word in the given translation text,
+        e.g., ' Many [ in the crowd ]' becomes ' Many¦123 [ in the crowd ]'
+            and ' spread [them]' becomes ' spread¦123 [them]'
+
+    Words inside [square brackets] or {curly braces} never get a word number.
+
+    Stand-alone punctuation, e.g., ' )', gets no word number.
+    """
+    result = text.rstrip( ' ' ) # Trailing spaces would stop the final-character handling below from progressing
+    trailingSpaces = text[len(result):]
+    insertionIndex = len(result)
+    while insertionIndex > 0:
+        insertionIndex -= 1
+        if insertionIndex < 1: break
+        # print( f"        {insertionIndex=} {result[insertionIndex]=} from ({len(result)}) {result=}")
+        if insertionIndex==len(result)-1: # it's the final character of the string
+            if result[insertionIndex] in ']}': # then it's an added word and we don't want a word number on it
+                continue
+            while insertionIndex > 1 and result[insertionIndex] in ',.?!’)—”…\'': # then it's final punctuation
+                insertionIndex -= 1
+            if result[insertionIndex] in ']}': # then it's an added word and we don't want a word number on it
+                continue
+            if result[insertionIndex] == ' ': # it's stand-alone final punctuation, e.g., ' tetrarch )'
+                insertionIndex += 1 # so the next loop handles the space like any other word boundary
+                continue
+            if not result[insertionIndex].isalpha() and not result[insertionIndex].isdigit():
+                continue # it's only punctuation, e.g., ' )'
+            result = f'{result[:insertionIndex+1]}¦{wordTableIndex}{result[insertionIndex+1:]}'
+        # Else we're not at the final character of the string
+        elif not result[insertionIndex].isalpha() and not result[insertionIndex].isdigit():
+            if result[insertionIndex] in '[{(“‘': # then it's an opening punctuation and we don't want a word number on it
+                continue
+            insertionIndex -= 1
+            if result[insertionIndex] in ']}[{': # then it's an added word or a free-standing opening bracket and we don't want a word number on it
+                continue
+            while result[insertionIndex] in ',.?!’”[(-…': # then it's word-ending punctuation character(s) or stand=alone punctuation
+                insertionIndex -= 1
+            if result[insertionIndex] in ']}) ': # then it's an added word or stand-alone punctuation (with space), and we don't want a word number on it
+                continue
+            assert result[insertionIndex].isalpha() or result[insertionIndex].isdigit()
+            result = f'{result[:insertionIndex+1]}¦{wordTableIndex}{result[insertionIndex+1:]}'
+    # Remove any word numbers that got put on added words, e.g., ' [the¦123 Sea]', ' [ in¦123 the¦123 crowd¦123 ]', or ' {as¦123 well}'
+    # An unmatched bracket means that the text was split, e.g., at a paragraph break in Deu 32:43 ' Rejoice, [O heavens, with Him,' and 'and let all God’s angels worship Him.]'
+    for addedWordsRegex in (SQUARE_BRACKETED_REGEX, CURLY_BRACED_REGEX):
+        result = addedWordsRegex.sub( lambda match: match.group().replace( f'¦{wordTableIndex}', '' ), result )
+    return f'{result}{trailingSpaces}'
+# end of insertWordNumber
 
 
 
@@ -746,10 +860,6 @@ class CSVBible( Bible ):
                 return text
             if not text.strip(): # Nothing to do for an empty field (occurs in MSB NT)
                 return text
-            
-            adjustedOriginalLanguageWord = removeHebrewAccents( originalLanguageWord.removesuffix('־').removesuffix('פ').removesuffix('ס').removesuffix('׀') ) \
-                                            if isOT else \
-                                           removeGreekAccents( originalLanguageWord.replace('’','ʼ') )
 
             text = ( text.replace( ' ”', '”' ).replace( ' ,', ',' ).replace( ' [,', '[,' ).replace( ' — ', '—' ).replace( ' —', '—' ).replace( '‘ ', '‘' ) # Remove extra space
                          .replace( '1 ,700', '1,700' ) # Jdg 8:26 w7
@@ -761,71 +871,107 @@ class CSVBible( Bible ):
             assert text and not text.endswith(' '), f"{fgWRef} {originalLanguageWord=} {text=}"
             
             # if fgWRef.startswith('MRK'): print( f"{fgWRef} {originalLanguageWord=} got {text=}")
-            try: startIndex,count = word_table_indexes[word_table_filename][fgRef]
-            except KeyError:
+            verseAlignment = wordTableAlignments.get( fgRef )
+            if verseAlignment is None:
                 logging.error( f"Why couldn't Berean {self.abbreviation} appendWordNumber( {fgWRef}, {originalLanguageWord=} ) find a table entry ???" )
                 return text
-            # This code was too slow and inefficient
-            # for n,tableRow in enumerate( self.ESFMWordTables[word_table_filename][startIndex:startIndex+count] ):
-            #     print( f"  {n} {tableRow=}" )
-            #     bits = tableRow.split( '\t' )
-            #     print( f"    {bits=}")
-            #     if fgWRef==bits[0] and (originalLanguageWord==bits[6].replace(',','') or originalLanguageWord==bits[7].replace(',','')):
-            #         return f'¦{startIndex+n}'
-            #         break
             fgwRefWordNumber = int( fgWRef.split('w')[1] )
-            # if fgWRef.startswith('MRK'): print( f"{fgWRef=} {fgwRefWordNumber=} {originalLanguageWord=}" )
-            for n,tableRowBits in enumerate( self.abbreviatedWordTables[word_table_filename][startIndex:startIndex+count] ):
-                # if fgWRef.startswith('MRK'): print( f"    {startIndex=} {count=} {n=} {tableRowBits=}")
-                if fgWRef==tableRowBits[0]:
-                    if adjustedOriginalLanguageWord==tableRowBits[1] \
-                    or (isOT and adjustedOriginalLanguageWord==tableRowBits[1].removesuffix('ס')) \
-                    or (isNT and adjustedOriginalLanguageWord.lower() == tableRowBits[1].lower()):
-                        # We have to insert one or more word numbers into the text
-                        result = text
-                        insertionIndex = len(result)
-                        while insertionIndex > 0:
-                            insertionIndex -= 1
-                            if insertionIndex < 1: break
-                            # print( f"        {insertionIndex=} {result[insertionIndex]=} from ({len(result)}) {result=}")
-                            if insertionIndex==len(result)-1: # it's the final character of the string
-                                if result[insertionIndex] in ']}': # then it's an added word and we don't want a word number on it
-                                    continue
-                                if result[insertionIndex] in ',.?!’)—': # then it's a final punctuation
-                                    insertionIndex -= 1
-                                if result[insertionIndex] in ']}': # then it's an added word and we don't want a word number on it
-                                    continue
-                                assert result[insertionIndex].isalpha() or result[insertionIndex].isdigit()
-                                result = f'{result[:insertionIndex+1]}¦{startIndex+n}{result[insertionIndex+1:]}'
-                            # Else we're not at the final character of the string
-                            elif not result[insertionIndex].isalpha() and not result[insertionIndex].isdigit():
-                                if result[insertionIndex] in '[{(“‘': # then it's an opening punctuation and we don't want a word number on it
-                                    continue
-                                insertionIndex -= 1
-                                if result[insertionIndex] in ']}[{': # then it's an added word or a free-standing opening bracket and we don't want a word number on it
-                                    continue
-                                while result[insertionIndex] in ',.?!’”[(-…': # then it's word-ending punctuation character(s) or stand=alone punctuation
-                                    insertionIndex -= 1
-                                if result[insertionIndex] in ']}) ': # then it's an added word or stand-alone punctuation (with space), and we don't want a word number on it
-                                    continue
-                                assert result[insertionIndex].isalpha() or result[insertionIndex].isdigit()
-                                result = f'{result[:insertionIndex+1]}¦{startIndex+n}{result[insertionIndex+1:]}'
-                        # if fgWRef.startswith( 'MRK'):
-                        #     print( f"    Found {startIndex+n} for {text=} so returning {result=}" )
-                        return result
-                    else: # didn't match
-                        logging.error( f"    Failed comparing {self.abbreviation} {fgWRef} {originalLanguageWord=} {adjustedOriginalLanguageWord=} with {tableRowBits[1]=}")
-                if 'w' in tableRowBits[0]:
-                    thisWordNumber = int( tableRowBits[0].split('w')[1] )
-                    # if fgWRef.startswith('MRK'): print( f"    {thisWordNumber}/{fgwRefWordNumber} {tableRowBits=}")
-                    if thisWordNumber >  fgwRefWordNumber:
-                        # print( "  Gone too far" )
-                        break
-            # logger = logging.critical if fgWRef.startswith('MRK') else logging.error
-            logging.error( f"appendWordNumber() {self.abbreviation} failed to match {fgWRef=} {originalLanguageWord=} {text=}" )
-            # if fgWRef.startswith('MRK_1:5'): assert False, "We want to stop here"
-            return text
+            wordTableIndex = verseAlignment.get( fgwRefWordNumber )
+            if wordTableIndex is None: # This word is probably not in the OET-LV (SR/UHB) text
+                wordMatchCounts['unmatched'] += 1
+                logging.info( f"appendWordNumber() {self.abbreviation} couldn't match {fgWRef=} {originalLanguageWord=} {text=} to the word table" )
+                return text
+            # Check that the alignment pre-pass worked with the same word as we have here
+            tableWordKey = getTableWordKey( self.abbreviatedWordTables[word_table_filename][wordTableIndex][1], isOT )
+            if tableWordKey != getVerseWordKey( originalLanguageWord, isOT ):
+                wordMatchCounts['unmatched'] += 1
+                logging.error( f"appendWordNumber() {self.abbreviation} alignment mismatch for {fgWRef=} {originalLanguageWord=} {text=} with {wordTableIndex=} {tableWordKey=}" )
+                return text
+            wordMatchCounts['matched'] += 1
+            return insertWordNumber( text, wordTableIndex )
         # end of appendWordNumber
+
+
+        verseWordKeyCache:dict[tuple[str,bool],str] = {}
+        def getVerseWordKey( originalLanguageWord:str, isOT:bool ) -> str:
+            """
+            Normalise a Hebrew/Greek word from the Berean table so it can be compared with getTableWordKey().
+            """
+            try: return verseWordKeyCache[(originalLanguageWord,isOT)]
+            except KeyError: pass
+            key = removeHebrewAccents( originalLanguageWord.replace('׃','').removesuffix('־').removesuffix('פ').removesuffix('ס').removesuffix('׀') ) \
+                    if isOT else \
+                  removeGreekAccents( originalLanguageWord.replace('’','ʼ') ).lower()
+            verseWordKeyCache[(originalLanguageWord,isOT)] = key
+            return key
+        # end of getVerseWordKey
+
+        def getTableWordKey( abbreviatedTableWord:str, isOT:bool ) -> str:
+            """
+            Normalise a (already accent-stripped) word from our abbreviated word table
+                so it can be compared with getVerseWordKey().
+            """
+            return abbreviatedTableWord.removesuffix('ס') if isOT else abbreviatedTableWord.lower()
+        # end of getTableWordKey
+
+        def buildWordTableAlignments() -> dict[str,dict[int,int]]:
+            """
+            Go through the Berean table and collect the original-language words for each verse,
+                (numbered by their position in the Berean original-language text,
+                    i.e., the WLC/Nestle base for BSB and the Majority Text for MSB NT)
+                then align each verse with the words in our (OET-LV, i.e., UHB/SR) word table.
+
+            The word numbers differ between the two texts wherever a word is added, omitted or reordered,
+                so this finds the word-table row for most words even when the positions don't match.
+
+            Uses the same word numbering (Sort column minus the offset from the blank rows) as the main loop below.
+
+            Returns a dict with verse references as keys and dicts of {wordNumberInVerse: wordTableIndex} as values.
+            """
+            verseWords:dict[str,list[tuple[int,str]]] = {}
+            verseIsOT:dict[str,bool] = {}
+            offset = 0
+            ref = None
+            refIsOT = wanted = False
+            for row in DictReader( tsv_lines, delimiter='\t' ):
+                isBSBTable = ' BSB version ' in row
+                verseId = row['VerseId' if isBSBTable else 'Verse']
+                if verseId: # Occurs on the first word in the verse
+                    bits = verseId.split( ' ' )
+                    refBBB = bos_books_codes_py.english_name_to_bos_book_code( ' '.join(bits[:-1]) )
+                    refC, refV = bits[-1].split( ':', 1 )
+                    ref = f'{refBBB}_{refC}:{refV}'
+                    refIsOT = bos_books_codes_py.is_old_testament_nr( refBBB )
+                    if ref == 'MAT_1:1': offset = 0 # Special case for start of NT (as in the main loop)
+                    wanted = not self.specifiedBooks or refBBB in self.specifiedBooks
+                sortColumnName = 'Heb Sort' if isBSBTable and refIsOT else 'Greek Sort'
+                originalLanguageWord = row['WLC / Nestle Base TR RP WH NE NA SBL' if isBSBTable else 'MT']
+                if not originalLanguageWord: # it's one of those blank rows between each verse
+                    offset = int( float( row[sortColumnName] ) )
+                    continue
+                if not wanted or ref is None: continue
+                wordNumberInVerse = int( float( row[sortColumnName] ) ) - offset
+                verseWords.setdefault( ref, [] ).append( (wordNumberInVerse, getVerseWordKey( originalLanguageWord, refIsOT )) )
+                verseIsOT[ref] = refIsOT
+
+            alignments:dict[str,dict[int,int]] = {}
+            for ref, words in verseWords.items():
+                refIsOT = verseIsOT[ref]
+                tableFilename = WORD_TABLE_FILENAMES[0 if refIsOT else 1]
+                try: startIx, endIx = word_table_indexes[tableFilename][ref]
+                except KeyError: continue # appendWordNumber() will log an error if it's needed
+                tableWords:list[tuple[int,int,str]] = []
+                for tableIx in range( startIx, endIx+1 ):
+                    tableRef, tableWord = self.abbreviatedWordTables[tableFilename][tableIx]
+                    tableBCVRef, _w, tableWordNumberString = tableRef.partition( 'w' )
+                    if tableBCVRef != ref or not tableWordNumberString.isdigit(): continue
+                    tableWords.append( (tableIx, int(tableWordNumberString), getTableWordKey( tableWord, refIsOT )) )
+                alignments[ref] = alignVerseWordsToWordTable( words, tableWords )
+            return alignments
+        # end of buildWordTableAlignments
+
+        wordTableAlignments = buildWordTableAlignments() if self.ESFMWordTables else {}
+        wordMatchCounts = {'matched':0, 'unmatched':0}
 
 
         # Read each row and convert groups of rows into our pseudo-USFM internal format
@@ -1305,6 +1451,12 @@ class CSVBible( Bible ):
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 3:
                 dPrint( 'Info', DEBUGGING_THIS_MODULE, f"Stashing final {self.abbreviation} book: {thisBook.BBB=}…" )
             self.stashBook( thisBook )
+
+        totalWordCount = wordMatchCounts['matched'] + wordMatchCounts['unmatched']
+        if wordMatchCounts['unmatched']:
+            logging.warning( f"CSVBible {self.abbreviation} {filepath.name}: {wordMatchCounts['unmatched']:,} of {totalWordCount:,} translated words couldn't be matched to the word table (use logging level INFO to list them)" )
+        elif totalWordCount:
+            vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"CSVBible {self.abbreviation} {filepath.name}: All {totalWordCount:,} translated words matched to the word table" )
     # end of CSVBible._loadBereanWoordTable
 
     def load( self ) -> None:
