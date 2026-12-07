@@ -1,6 +1,6 @@
 {
   "formatVersion": 1,
-  "version": "4",
+  "version": "5",
   "referenceVersion": "1-draft",
   "dataLicense": "CC-BY-SA-4.0",
   "name": "OET-RV",
@@ -2933,6 +2933,7 @@
       "WIS": "WIS"
     },
     "verseZeroReferences": [
+      "PS2 1:0",
       "PSA 102:0",
       "PSA 108:0",
       "PSA 12:0",
