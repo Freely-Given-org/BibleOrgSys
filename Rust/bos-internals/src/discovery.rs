@@ -268,7 +268,8 @@ pub fn discover_book(entries: &InternalBibleEntryList, _bbb: &str) -> BookDiscov
         } else if matches!(marker, "mt" | "mt1" | "mt2" | "mt3" | "mt4") {
             results.have_main_headings = true;
             results.main_headings_count += 1;
-        } else if matches!(marker, "s" | "s1" | "s2" | "s3" | "s4" | "qa") {
+        } else if matches!(marker, "s" | "s1" | "s2" | "s3" | "s4") {
+            // Not \qa: acrostic letter headings (e.g., Psalm 119, Lamentations) don't make sections
             results.have_section_headings = true;
             results.section_headings_count += 1;
         } else if marker == "r" && !clean_text.is_empty() {
@@ -714,6 +715,32 @@ mod tests {
     use std::fs;
     use crate::processing::{process_lines, ProcessLinesOptions};
     use bos_books_codes::is_valid_bos_book_code;
+
+    /// Process simple (marker, text) lines for one book
+    fn make_book(bos_book_code: &str, lines: &[(&str, &str)]) -> InternalBibleEntryList {
+        let raw_lines = lines.iter().map(|(m, t)| (m.to_string(), t.to_string())).collect();
+        process_lines(raw_lines, bos_book_code, "TEST", &ProcessLinesOptions::default())
+    }
+
+    #[test]
+    fn test_acrostic_headings_are_not_section_headings() {
+        let mut books = IndexMap::new();
+        books.insert("LAM".to_string(), make_book("LAM", &[
+            ("id", "LAM Test"), ("c", "1"), ("qa", "ALEPH"), ("q1", ""), ("v", "1 How lonely sits the city."),
+            ("qa", "BETH"), ("q1", ""), ("v", "2 She weeps bitterly in the night."),
+        ]));
+        let results = discover_bible(&books);
+        assert!(!results.books["LAM"].have_section_headings);
+        assert_eq!(results.books["LAM"].section_headings_count, 0);
+        assert_eq!(results.all.have_section_headings, 0);
+
+        books.insert("RUT".to_string(), make_book("RUT", &[
+            ("id", "RUT Test"), ("c", "1"), ("s1", "Naomi loses her family"), ("p", ""), ("v", "1 In the days when the judges ruled."),
+        ]));
+        let results = discover_bible(&books);
+        assert!(results.books["RUT"].have_section_headings);
+        assert_eq!(results.all.have_section_headings, 1);
+    }
 
     #[test]
     fn test_oet_lv_discovery() {
