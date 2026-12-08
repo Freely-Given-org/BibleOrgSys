@@ -1054,7 +1054,7 @@ class CSVBible( Bible ):
                     addLine( 'usfm', '3.0', fgRef, thisBook )
                     addLine( 'ide', 'UTF-8', fgRef, thisBook )
                     if self.ESFMWordTables:
-                        addLine( 'rem', f'ESFM v0.6 {BBB}', fgRef, thisBook )
+                        addLine( 'rem', f'ESFM v0.7 {BBB}', fgRef, thisBook )
                         wordTableFilename = f"OET-LV_{'OT' if isOT else 'NT'}_word_table.tsv"
                         addLine( 'rem', f'WORDTABLE {wordTableFilename}', fgRef, thisBook )
                         thisBook.ESFMWordTableFilename = wordTableFilename

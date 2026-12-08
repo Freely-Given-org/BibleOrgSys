@@ -19,7 +19,7 @@ See https://GitHub.com/Freely-Given-org/ESFM for more info on ESFM.
         \\id 1JN - Matigsalug Translation v1.0.17
         \\usfm 3.0
         \\ide UTF-8
-        \\rem ESFM v0.6 JN1
+        \\rem ESFM v0.7 JN1
         \\rem WORKDATA Matigsalug.txt
         \\rem FILEDATA Matigsalug.JN1.txt
         \\rem WORDTABLE Matigsalug.words.tsv
@@ -555,7 +555,7 @@ class ESFMBibleBook( BibleBook ):
             \\id 1JN - Matigsalug Translation v1.0.17
             \\usfm 3.0
             \\ide UTF-8
-            \\rem ESFM v0.6 JN1
+            \\rem ESFM v0.7 JN1
             \\rem WORKDATA Matigsalug.txt
             \\rem FILEDATA Matigsalug.JN1.txt
             \\rem WORDTABLE Matigsalug.words.tsv

@@ -19,7 +19,7 @@ See https://GitHub.com/Freely-Given-org/ESFM for more info on ESFM.
         \\id 1JN - Matigsalug Translation v1.0.17
         \\usfm 3.0
         \\ide UTF-8
-        \\rem ESFM v0.6 JN1
+        \\rem ESFM v0.7 JN1
         \\rem WORKDATA Matigsalug.txt
         \\rem FILEDATA Matigsalug.JN1.txt
         \\rem WORDTABLE Matigsalug.words.tsv
@@ -73,7 +73,7 @@ DEBUGGING_THIS_MODULE = False
 
 
 FILENAME_ENDINGS_TO_ACCEPT = ('.ESFM',) # Must be UPPERCASE here
-ESFM_WORD_NUMBER_REGEX = re.compile( '¦[1-9][0-9]{0,5}' ) # 1..6 digits (not actually used in this module)
+ESFM_WORD_NUMBER_REGEX = re.compile( '¦[1-9][0-9]{0,5}(?:\\+[1-9][0-9]{0,5})*' ) # 1..6 digits, optionally '+'-joined (e.g., 'Israelis¦25551+25552' where one word translates several source words) (not actually used in this module)
 
 
 
@@ -237,7 +237,8 @@ def ESFMBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=Fa
 
 
 # Note that single words might include a \\sup \\sup* span as in 'Aʸsaias/(Yəshaˊə\sup yāh\sup*)¦21767' (but we handle that below by substitutions)
-linkedWordRegex = re.compile( "([-¬A-za-z0-9,'’ḨŌⱤḩⱪşţʦⱱĀĒāēéīōūəʸʼˊ/()]+)¦([1-9][0-9]{0,5})" )
+# Any further '+'-joined numbers (e.g., 'Israelis¦25551+25552' where one word translates several source words) are in group 3
+linkedWordRegex = re.compile( "([-¬A-za-z0-9,'’ḨŌⱤḩⱪşţʦⱱĀĒāēéīōūəʸʼˊ/()]+)¦([1-9][0-9]{0,5})((?:\\+[1-9][0-9]{0,5})*)" )
 
 class ESFMBible( Bible ):
     """
@@ -636,7 +637,7 @@ class ESFMBible( Bible ):
             \\id 1JN - Matigsalug Translation v1.0.17
             \\usfm 3.0
             \\ide UTF-8
-            \\rem ESFM v0.6 JN1
+            \\rem ESFM v0.7 JN1
             \\rem WORKDATA Matigsalug.txt
             \\rem FILEDATA Matigsalug.JN1.txt
             \\rem WORDTABLE Matigsalug.words.tsv
