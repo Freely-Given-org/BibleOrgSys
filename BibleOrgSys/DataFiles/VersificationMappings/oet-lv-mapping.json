@@ -12,23 +12,23 @@
     "boundaryWitnesses": [
       {
         "path": "derivedTexts/auto_edited_VLT_ESFM/OET-LV_ACT.ESFM",
-        "sha256": "aa77ff836b2cdf3cc1e76854be0bcd71b85612b319bf6e5177463a992f5bdc68"
+        "sha256": "c644f9dddb830a0b3cecd54ffd83496e28266229982b3a9fdbb49d71011f51f8"
       },
       {
         "path": "derivedTexts/auto_edited_VLT_ESFM/OET-LV_CO2.ESFM",
-        "sha256": "ebd5ef5ba4f919513bd5f042a3a664538a46fb2b436a20b3d3a7c7322953d236"
+        "sha256": "620b1149d136d112e5e934e4044903c386fa7f30c94d33d91e36ead261dabc68"
       },
       {
         "path": "derivedTexts/auto_edited_VLT_ESFM/OET-LV_PHP.ESFM",
-        "sha256": "793e2490ff1b500e7ff0e0c5e9bb8b9152e7e7d33547309a5905a1cae59e155f"
+        "sha256": "eb00128ebb4d3d3038e964c0ecc3ff539f268d053d8a73e887e082033b5a7798"
       },
       {
         "path": "derivedTexts/auto_edited_VLT_ESFM/OET-LV_JN3.ESFM",
-        "sha256": "ad6f0a82bb7ced9861459c76800c373543a3d84bc9965fa158469fc823d869a0"
+        "sha256": "4d776b4e1e1c5142e9dba681f082ea0e2d8dbff389aef568fb4a70ab37ca709f"
       },
       {
         "path": "derivedTexts/auto_edited_VLT_ESFM/OET-LV_REV.ESFM",
-        "sha256": "d20016da8ccd5e5e260d7794ef87cece683a953c4994e05945b7821b6aaffd6b"
+        "sha256": "133705586a82b450558b1220ef8ac919e72a0977a4b4ae066146d495799188b3"
       }
     ],
     "additionalBooksReview": {
@@ -41,7 +41,7 @@
           "bosBook": "PSS",
           "usfmId": "PSS",
           "path": "derivedTexts/auto_edited_DC_ESFM/OET-LV_PSS.ESFM",
-          "sha256": "744851b3ba469fa6d6f723d4e4053240fce88a20ba963e9ec5cfd2c0c9a2132a",
+          "sha256": "1ffcf741a0e8bd82b9e80b3c8f2771811a3279415238122db7e3a28fb34fc30c",
           "storedLabelCount": 332,
           "missingLabels": [],
           "chapterMaxima": [
@@ -70,7 +70,7 @@
           "bosBook": "ODE",
           "usfmId": "ODA",
           "path": "derivedTexts/auto_edited_DC_ESFM/OET-LV_ODE.ESFM",
-          "sha256": "14be6f33312400a9c0c3a748b0d39a6a4f4ee943d8ff89d718f86cb7e926a13d",
+          "sha256": "015da7f4539d10be0d883d3c3c8d9ca86914ad2c124abd943b0d355bc785e46a",
           "storedLabelCount": 275,
           "missingLabels": [
             "ODE 5:1-2",
@@ -187,15 +187,15 @@
       "assemblyWitnesses": [
         {
           "path": "scripts/DC/README.md",
-          "sha256": "21a0e33dd7bec30b6320666de5ad5e181e67d453590ee82bdf0a9b69b65c0fce"
+          "sha256": "e09135ccf7f69aede23d1bf09be27a0c0ad0696899f1b46ab35da5dded5a99f3"
         },
         {
           "path": "scripts/DC/source_manifest.json",
-          "sha256": "351607c0d21d9949828611629c2ff97136749b0a0ef43f9773aa476560d7fe72"
+          "sha256": "3f1fb7507b3304b471f7bab0a360b8382b27bd2d51e65c71e40731aef0b18e2a"
         },
         {
           "path": "scripts/build_OET-LV_DC.py",
-          "sha256": "1601bdc22911d92d9e808e9e7c2f49c033451b32373032016a0bc1336d118680"
+          "sha256": "1e35688743ae9b0b46df6e8d9424ce80598594853703b8688d363885afc1c454"
         }
       ],
       "attribution": "Native labels derive from Open Greek and Latin / First1KGreek; Harvard College Library; Digital Divide Data transcription of Swete, CC BY-SA 4.0. OET assembly changes are documented in scripts/DC/README.md. Copenhagen reference counts are attributed in the BOS source-manifest.json. No Bible text or lexical data is copied here.",
@@ -217,7 +217,7 @@
         {
           "bosBook": "BAR",
           "path": "derivedTexts/auto_edited_DC_ESFM/OET-LV_BAR.ESFM",
-          "sha256": "1d47b257e1d6cb03e1d58600629a83c0497b10b433db318c35ec05a6830ed420",
+          "sha256": "5a19f246766453d0e2676c88f8c695621b537d659a4e16c8afc25553ad10b3e2",
           "chapterMaxima": [
             22,
             35,
@@ -232,8 +232,8 @@
         },
         {
           "bosBook": "DNG",
-          "path": "derivedTexts/auto_edited_DC_ESFM/OET-LV_DAG.ESFM",
-          "sha256": "0f2e64d1f70e25c1ff4385ffbe04dc8c1ed76a4a1eaa4eb68d086ee3f97655ba",
+          "path": "derivedTexts/auto_edited_DC_ESFM/OET-LV_DNG.ESFM",
+          "sha256": "e852f82f393c4c39032a4e8323a30d67d6b7fc9e46c21b520705b5395d6142a3",
           "chapterMaxima": [
             21,
             49,
@@ -263,8 +263,8 @@
         },
         {
           "bosBook": "GES",
-          "path": "derivedTexts/auto_edited_DC_ESFM/OET-LV_ES1.ESFM",
-          "sha256": "0c912f7fda53ac14aa42457256b6aa09b1c57a4de3278c4572986b996b84a51f",
+          "path": "derivedTexts/auto_edited_DC_ESFM/OET-LV_GES.ESFM",
+          "sha256": "48bcc53dd3d9a1bba782b4ca1914e5765468ec86f0bd9858a02dbf8027159ba9",
           "chapterMaxima": [
             58,
             30,
@@ -283,7 +283,7 @@
         {
           "bosBook": "ESG",
           "path": "derivedTexts/auto_edited_DC_ESFM/OET-LV_ESG.ESFM",
-          "sha256": "5c5d767089bab48f2e02af15d81f06355f3aa98fcdb1555d9260c5c53d6a43c7",
+          "sha256": "ad81d60e8b9314b1e17d7e94b000d7eb42c17840341b8aa3bcdc33e4b09a0b65",
           "chapterMaxima": [
             22,
             23,
@@ -410,7 +410,7 @@
         {
           "bosBook": "JDT",
           "path": "derivedTexts/auto_edited_DC_ESFM/OET-LV_JDT.ESFM",
-          "sha256": "ff8bd8ca1c851edac6b7e13236cb5ce901f22f61c8a747821dc3cdac0ccda058",
+          "sha256": "82322ada77017f8216081720ec9af3cac2b21077d5fda28ea8672e33c92ffe7a",
           "chapterMaxima": [
             16,
             28,
@@ -436,7 +436,7 @@
         {
           "bosBook": "MA1",
           "path": "derivedTexts/auto_edited_DC_ESFM/OET-LV_MA1.ESFM",
-          "sha256": "c0dddb80052b6e3dd8395701fc23def278ffcd40c3e69124d716deb2a2c3ee62",
+          "sha256": "542e033323d58deca669719a4c6c23c696e0742ed702fe2b47eb82f9de7cb667",
           "chapterMaxima": [
             64,
             70,
@@ -462,7 +462,7 @@
         {
           "bosBook": "MA2",
           "path": "derivedTexts/auto_edited_DC_ESFM/OET-LV_MA2.ESFM",
-          "sha256": "96c9b2eec9d795f0533a6b61417663ffecfc8cb3f4f66a8538825088c4a9ac53",
+          "sha256": "7a8be7cb12d440ba51c7dce1893cdd628d979fd0c43d3464878a96958badc5e7",
           "chapterMaxima": [
             36,
             32,
@@ -487,7 +487,7 @@
         {
           "bosBook": "MA3",
           "path": "derivedTexts/auto_edited_DC_ESFM/OET-LV_MA3.ESFM",
-          "sha256": "1fccfeddacfc57a9731e6a93806609d22f65e2b8c5d21a30b1b9bb71b21ca415",
+          "sha256": "70473616cfbb60887b07cb847a8090b97f1c7d44fad3499db2b58401b1aec281",
           "chapterMaxima": [
             29,
             33,
@@ -504,7 +504,7 @@
         {
           "bosBook": "MA4",
           "path": "derivedTexts/auto_edited_DC_ESFM/OET-LV_MA4.ESFM",
-          "sha256": "9b3aa1501dd0e35fba37bdaed40427fbc49cc506fe3586beb82db735b7a64a80",
+          "sha256": "91cbc8987b7a6e90b5f4b93e576694194c98b7238a242337666bfa17ece9d5a6",
           "chapterMaxima": [
             35,
             24,
@@ -543,7 +543,7 @@
         {
           "bosBook": "MAN",
           "path": "derivedTexts/auto_edited_DC_ESFM/OET-LV_MAN.ESFM",
-          "sha256": "ec4b7b5365e40c9bddb36556798e5fb325e184a48a67782fbe28b589286f35a5",
+          "sha256": "50effa080254fb9cc76992dbc187ce4362c3b5c92677865837b33f44bc09cdf1",
           "chapterMaxima": [
             15
           ],
@@ -554,7 +554,7 @@
         {
           "bosBook": "PS2",
           "path": "derivedTexts/auto_edited_DC_ESFM/OET-LV_PS2.ESFM",
-          "sha256": "29c136581c7b472b486ccb68d6a4c214a5f0f6524f61d1c88466bf87f5fea56c",
+          "sha256": "add39a80dc37d49e415742dab2fdf90b7e00047f41ec90c5a03834598de27b18",
           "chapterMaxima": [
             7
           ],
@@ -565,7 +565,7 @@
         {
           "bosBook": "SIR",
           "path": "derivedTexts/auto_edited_DC_ESFM/OET-LV_SIR.ESFM",
-          "sha256": "4523fe45970ad853cd82459953d4663368da7bad62f791a3e19d7ac942d6db0a",
+          "sha256": "7d045a1d60bb5abc91293d77db1a416f9d2fd94f8345b54f7a992fa23425633e",
           "chapterMaxima": [
             30,
             18,
@@ -663,7 +663,7 @@
         {
           "bosBook": "TOB",
           "path": "derivedTexts/auto_edited_DC_ESFM/OET-LV_TOB.ESFM",
-          "sha256": "6775385eaa9442b4339633e0070661eef08d6ad2c5c2f50972ca286372f439ce",
+          "sha256": "695946d6f440539d13437a57f135511b94871a8fec117032c909373c407427e5",
           "chapterMaxima": [
             22,
             14,
@@ -709,7 +709,7 @@
         {
           "bosBook": "WIS",
           "path": "derivedTexts/auto_edited_DC_ESFM/OET-LV_WIS.ESFM",
-          "sha256": "6c809b453602103c30fbcef55c7da84769d9dcbb9944f4c64bb7e998d6812503",
+          "sha256": "25741413414640075e38f4e668868fa124ce6b096f644506168722c3549d244c",
           "chapterMaxima": [
             16,
             24,
@@ -746,19 +746,19 @@
       "assemblyWitnesses": [
         {
           "path": "scripts/build_OET-LV_DC.py",
-          "sha256": "f9b34de3d277721de36536bec05ffd0d123f47fab79f5bd4fd0bc531cd0fb805"
+          "sha256": "1e35688743ae9b0b46df6e8d9424ce80598594853703b8688d363885afc1c454"
         },
         {
           "path": "scripts/DC/README.md",
-          "sha256": "ad10c0560878d2e62b8828e7cdab7631e141dcb6c7cfa1ae0a1d212ec835e3bf"
+          "sha256": "e09135ccf7f69aede23d1bf09be27a0c0ad0696899f1b46ab35da5dded5a99f3"
         },
         {
           "path": "scripts/DC/source_manifest.json",
-          "sha256": "351607c0d21d9949828611629c2ff97136749b0a0ef43f9773aa476560d7fe72"
+          "sha256": "3f1fb7507b3304b471f7bab0a360b8382b27bd2d51e65c71e40731aef0b18e2a"
         },
         {
           "path": "derivedTexts/auto_edited_DC_ESFM/OET-LV_DC_word_table.tsv",
-          "sha256": "e5f40fce26d22cb1240ac5cbae9dd50359147e11cffb47d7535c4348f0b257dd"
+          "sha256": "15be38cf1200dd8a0bd2e74b891fbbec45a4bb64c0004c3940dc2bfe4f266b6c"
         }
       ],
       "referenceWitnesses": [
@@ -1782,9 +1782,9 @@
       "rvBoundaryWitnesses": [
         {
           "bosBook": "DNG",
-          "path": "translatedTexts/ReadersVersion/OET-RV_DAG.ESFM",
+          "path": "translatedTexts/ReadersVersion/OET-RV_DNG.ESFM",
           "usfmId": "DAG",
-          "sha256": "33cdfdbab581178672e66a139c71a58a347dc310acc63e34090240634f570da6",
+          "sha256": "ffeab365b10ad2650bbaffb29e90f8e44aedeefb88dd5aef7405d9ed6da71c81",
           "storedVerseBridges": [],
           "missingVerseLabels": []
         },
@@ -1792,7 +1792,7 @@
           "bosBook": "ESG",
           "path": "translatedTexts/ReadersVersion/OET-RV_ESG.ESFM",
           "usfmId": "ESG",
-          "sha256": "0190bcd6173b7e7eb729589d4423eecc5f0c32839f5c701da319b78e2aa47a64",
+          "sha256": "45cab3c2f462186b3489ebbb60fe9722c29d1e50fc82ef18c7b08f95ddf8e3d2",
           "storedVerseBridges": [],
           "missingVerseLabels": [
             "ESG 4:6",
@@ -1804,7 +1804,7 @@
           "bosBook": "MAN",
           "path": "translatedTexts/ReadersVersion/OET-RV_MAN.ESFM",
           "usfmId": "MAN",
-          "sha256": "41231000edb5a95fd0dc1ff2cf296ba765fc3fe4e61c7e13cd7471e79eb0f641",
+          "sha256": "94cf2d016cc51edc67dae16da7a6550251406634dcf75dfb14a38b6c8fc08352",
           "storedVerseBridges": [],
           "missingVerseLabels": []
         },
@@ -1812,7 +1812,7 @@
           "bosBook": "PS2",
           "path": "translatedTexts/ReadersVersion/OET-RV_PS2.ESFM",
           "usfmId": "PS2",
-          "sha256": "bec024d52ab3217d5ca2edf3b0b46b494b43ba7cadaa42086848a8f417739297",
+          "sha256": "172224a78c7b3307fc36bf7d97f745a99d1591cfa8bbc68af7af8d4968c78156",
           "storedVerseBridges": [],
           "missingVerseLabels": []
         },
@@ -1820,7 +1820,7 @@
           "bosBook": "SIR",
           "path": "translatedTexts/ReadersVersion/OET-RV_SIR.ESFM",
           "usfmId": "SIR",
-          "sha256": "6c3bd63e350af06bea54cbcb73cd95352ad7a0120abd3dfab4822d4c248e3ffb",
+          "sha256": "d739e0e7f9ac1e60eee66eec18a79d8b75d7c45febd310c850c8aea404247957",
           "storedVerseBridges": [
             "SIR 11:15-16",
             "SIR 16:15-16",
@@ -1834,7 +1834,7 @@
           "bosBook": "TOB",
           "path": "translatedTexts/ReadersVersion/OET-RV_TOB.ESFM",
           "usfmId": "TOB",
-          "sha256": "3d88fd53632655caae38118b8c98bac6aee81ffac14deb01ca5f8e0867918443",
+          "sha256": "f20ea2ae1e9cd8c8a4f152bfa178fb5835478432c764c531f8d0d8215a36eaa1",
           "storedVerseBridges": [],
           "missingVerseLabels": []
         }
@@ -1848,7 +1848,7 @@
           "bosBook": "LAO",
           "usfmId": "LAO",
           "path": "derivedTexts/auto_edited_DC_ESFM/OET-LV_LAO.ESFM",
-          "sha256": "c7ae55f6c01523bdde6e5d05de592c48d48f9bb0ab142457ba7fe7c203fdd564",
+          "sha256": "492d0d39d8fca17edecc82458e45e9142e5d07418a84397b787b4af6633fc086",
           "chapterMaxima": [
             20
           ],
@@ -1860,11 +1860,11 @@
       "assemblyWitnesses": [
         {
           "path": "scripts/DC/README.md",
-          "sha256": "a8f9f3ab58deb48c42a11365c892a09fb94868f284f845c4b8230dfd8177191c"
+          "sha256": "e09135ccf7f69aede23d1bf09be27a0c0ad0696899f1b46ab35da5dded5a99f3"
         },
         {
           "path": "scripts/build_OET-LV_DC.py",
-          "sha256": "10d27d9fa856ff3194dc7a4632a3ea7951cfadf656ebcb6e9e7c1923d541942d"
+          "sha256": "1e35688743ae9b0b46df6e8d9424ce80598594853703b8688d363885afc1c454"
         },
         {
           "path": "intermediateTexts/DC_sources/Lightfoot-1875.html",

@@ -19,7 +19,7 @@ See https://GitHub.com/Freely-Given-org/ESFM for more info on ESFM.
         \\id 1JN - Matigsalug Translation v1.0.17
         \\usfm 3.0
         \\ide UTF-8
-        \\rem ESFM v0.6 JN1
+        \\rem ESFM v0.7 JN1
         \\rem WORKDATA Matigsalug.txt
         \\rem FILEDATA Matigsalug.JN1.txt
         \\rem WORDTABLE Matigsalug.words.tsv
@@ -63,7 +63,7 @@ from BibleOrgSys.Bible import Bible
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-30' # by RJH
+LAST_MODIFIED_DATE = '2026-11-27' # by RJH
 SHORT_PROGRAM_NAME = "ESFMBible"
 PROGRAM_NAME = "ESFM Bible handler"
 PROGRAM_VERSION = '0.79'
@@ -73,7 +73,7 @@ DEBUGGING_THIS_MODULE = False
 
 
 FILENAME_ENDINGS_TO_ACCEPT = ('.ESFM',) # Must be UPPERCASE here
-ESFM_WORD_NUMBER_REGEX = re.compile( '¦[1-9][0-9]{0,5}' ) # 1..6 digits (not actually used in this module)
+ESFM_WORD_NUMBER_REGEX = re.compile( '¦[1-9][0-9]{0,5}(?:\\+[1-9][0-9]{0,5})*' ) # 1..6 digits, optionally '+'-joined (e.g., 'Israelis¦25551+25552' where one word translates several source words) (not actually used in this module)
 
 
 
@@ -237,7 +237,8 @@ def ESFMBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=Fa
 
 
 # Note that single words might include a \\sup \\sup* span as in 'Aʸsaias/(Yəshaˊə\sup yāh\sup*)¦21767' (but we handle that below by substitutions)
-linkedWordRegex = re.compile( "([-¬A-za-z0-9,'’ḨŌⱤḩⱪşţʦⱱĀĒāēéīōūəʸʼˊ/()]+)¦([1-9][0-9]{0,5})" )
+# Any further '+'-joined numbers (e.g., 'Israelis¦25551+25552' where one word translates several source words) are in group 3
+linkedWordRegex = re.compile( "([-¬A-za-z0-9,'’ḨŌⱤḩⱪşţʦⱱĀĒāēéīōūəʸʼˊ/()]+)¦([1-9][0-9]{0,5})((?:\\+[1-9][0-9]{0,5})*)" )
 
 class ESFMBible( Bible ):
     """
@@ -297,7 +298,6 @@ class ESFMBible( Bible ):
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  Checking for available ESFM files at {self.sourceFolder}…" )
             for BBB in ['FRT','INT'] + BOOKLIST_88 + ['BAK','OTH','XXA','XXB','XXC','XXD','XXE','XXF']:
-                if BBB in ('ES1','ES2','DAG'): continue # TODO: TEMP...... Skip for now until we can fix isSingleChapterBook() function
                 bookFilename = f'{self.abbreviation}_{BBB}.ESFM'
                 bookUrl = f'{self.sourceFolder}{bookFilename}'
                 try:
@@ -637,7 +637,7 @@ class ESFMBible( Bible ):
             \\id 1JN - Matigsalug Translation v1.0.17
             \\usfm 3.0
             \\ide UTF-8
-            \\rem ESFM v0.6 JN1
+            \\rem ESFM v0.7 JN1
             \\rem WORKDATA Matigsalug.txt
             \\rem FILEDATA Matigsalug.JN1.txt
             \\rem WORDTABLE Matigsalug.words.tsv

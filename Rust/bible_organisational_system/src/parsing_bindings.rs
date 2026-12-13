@@ -24,7 +24,7 @@ use crate::section_index_bindings::{
 use crate::checking_bindings::{
     py_validate_processed_markers, py_validate_bible_markers, py_get_versification,
     py_get_bible_versification, py_get_added_units, py_get_bible_added_units,
-    py_check_book, py_check_bible,
+    py_check_book, py_check_bible, py_check_note_origins,
     PyDiscoveryFlags, PyCheckOptions,
 };
 use crate::io_bindings::{
@@ -64,6 +64,7 @@ fn bible_organisational_system(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(py_detect_bibles, m)?)?;
     m.add_function(wrap_pyfunction!(py_parse_word_attributes, m)?)?;
     m.add_function(wrap_pyfunction!(py_validate_processed_markers, m)?)?;
+    m.add_function(wrap_pyfunction!(py_check_note_origins, m)?)?;
     m.add_function(wrap_pyfunction!(py_validate_bible_markers, m)?)?;
     m.add_function(wrap_pyfunction!(py_get_versification, m)?)?;
     m.add_function(wrap_pyfunction!(py_get_bible_versification, m)?)?;

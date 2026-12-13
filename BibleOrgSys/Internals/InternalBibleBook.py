@@ -68,7 +68,7 @@ from BibleOrgSys.Reference.VerseReferences import SimpleVerseKey
 
 # Rust imports
 import bos_books_codes_py
-from bible_organisational_system import processLines, ProcessLinesOptions, ObjectType
+from bible_organisational_system import processLines, ProcessLinesOptions, ObjectType, checkNoteOrigins
 from usfm_markers_py import to_standard_marker, get_newline_markers_list, is_newline_marker, \
                             USFM_ALL_TITLE_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, \
                             USFM_ALL_SECTION_HEADING_MARKERS, \
@@ -76,13 +76,16 @@ from usfm_markers_py import to_standard_marker, get_newline_markers_list, is_new
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-30' # by RJH
+LAST_MODIFIED_DATE = '2026-12-12' # by RJH
 SHORT_PROGRAM_NAME = "InternalBibleBook"
 PROGRAM_NAME = "Internal Bible book handler"
 PROGRAM_VERSION = '1.0.5'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
+
+# Formats where the \fr and \xo fields of notes are expected to give the chapter:verse of the note
+USFM_FAMILY_OBJECT_TYPES = ('USFM','USFM2','USFM3','ESFM','USX','USFX')
 
 
 BCV_VERSION = '1.0'
@@ -961,6 +964,9 @@ class InternalBibleBook:
         # Call Rust implementation
         self._processedLines = processLines(self._rawLines, self.BBB, self.workName, options)
 
+        if self.objectTypeString in USFM_FAMILY_OBJECT_TYPES:
+            self.checkNoteOrigins()
+
         # # Create files for tests for new Rust implementation
         # if 'OET' in self.workName:
         #     with open( f'{self.workName}_summary.text', 'at', encoding='utf-8') as debugOutputFile:
@@ -982,6 +988,42 @@ class InternalBibleBook:
         self._processedFlag = True
         self.makeBookCVIndex()
     # end of InternalBibleBook.processLines
+
+
+    def checkNoteOrigins( self ) -> None:
+        """
+        Check that the manually-entered origin references in footnotes (\\fr) and cross-references (\\xo)
+            agree with the chapter:verse where the note actually occurs.
+
+        Verse ranges are handled in either direction, i.e., a bridged verse (\\v 4-5) can contain \\fr 1:5,
+            and verse 5 can contain \\fr 1:4-6.
+
+        A note placed at the end of a passage is also accepted (with a warning)
+            if its text starts with a range beginning at the origin and covering the note's location,
+            e.g., \\fr 10.6 \\ft 10:6-8 Deut 30:12,14 at the end of verse 8 (but it should really be \\fr 10.6-8).
+
+        Logs a critical error for each mismatch, then stops if we're in strict checking mode.
+        """
+        issues = checkNoteOrigins( self._processedLines )
+        if not issues: return
+
+        mismatchCount = 0
+        for kind, originMarker, C, V, lineMarker, origin, noteText in issues:
+            noteType = 'cross-reference' if originMarker=='xo' else 'footnote'
+            if kind == 'Mismatch':
+                mismatchCount += 1
+                logging.critical( f"{self.workName} {self.BBB} {C}:{V} {noteType} origin \\{originMarker} {origin!r} doesn't match its location (in {lineMarker!r} line): {noteText!r}" )
+                self.addPriorityError( 92, C, V, f"Mismatched {noteType} origin \\{originMarker} {origin!r}" )
+            elif kind == 'RangeInNoteText':
+                logging.warning( f"{self.workName} {self.BBB} {C}:{V} {noteType} origin \\{originMarker} {origin!r} doesn't match its location, but the note text gives a range that covers it (so the origin should probably be that range): {noteText!r}" )
+                self.addPriorityError( 32, C, V, f"Incomplete {noteType} origin range \\{originMarker} {origin!r}" )
+            else: # Unparseable
+                logging.error( f"{self.workName} {self.BBB} {C}:{V} unable to parse {noteType} origin \\{originMarker} {origin!r} (in {lineMarker!r} line): {noteText!r}" )
+                self.addPriorityError( 62, C, V, f"Unparseable {noteType} origin \\{originMarker} {origin!r}" )
+
+        if mismatchCount and BibleOrgSysGlobals.strictCheckingFlag:
+            raise AssertionError( f"{self.workName} {self.BBB} has {mismatchCount:,} footnote/cross-reference origin reference(s) that don't match their location -- see critical errors above" )
+    # end of InternalBibleBook.checkNoteOrigins
 
     def makeBookCVIndex( self ) -> None:
         """

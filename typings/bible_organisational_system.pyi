@@ -20,6 +20,7 @@ __all__ = [
     "detectBibles",
     "parseWordAttributes",
     "validateMarkers",
+    "checkNoteOrigins",
     "validateBibleMarkers",
     "getVersification",
     "getBibleVersification",
@@ -70,19 +71,7 @@ __all__ = [
 def exportToText(books_dict: dict, output_path_str: str, column_width: int) -> set:
     """Python-accessible wrapper for `export_to_text`."""
 
-def exportToHtml5(
-    books_dict: dict,
-    output_path_str: str,
-    bible_name: str,
-    book_order: list[str],
-    book_names_dict: dict,
-    filename_dict_py: dict,
-    control_dict_py: dict,
-    program_name: str,
-    program_version: str,
-    today_str: str,
-    xref_callback: t.Any | None,
-) -> tuple[set, set]:
+def exportToHtml5(books_dict: dict, output_path_str: str, bible_name: str, book_order: list[str], book_names_dict: dict, filename_dict_py: dict, control_dict_py: dict, program_name: str, program_version: str, today_str: str, xref_callback: t.Any | None) -> tuple[set, set]:
     """Python-accessible wrapper for `export_to_html5`."""
 
 def getSmallLeadingInt(s: str) -> int:
@@ -91,68 +80,82 @@ def getSmallLeadingInt(s: str) -> int:
 def getPositiveLeadingInt(s: str) -> int:
     """Extract leading integer from a string (e.g., "17a" -> 17)."""
 
-def set_rust_verbosity(level: int) -> None: ...
-def set_rust_debug(value: bool) -> None: ...
-def set_rust_strict_checking(value: bool) -> None: ...
-def processLines(
-    raw_lines: list[tuple[str, str]],
-    bos_book_code: str,
-    work_name: str,
-    options: ProcessLinesOptions,
-) -> InternalBibleEntryList: ...
-def processBible(
-    books_dict: dict, work_name: str, options: ProcessLinesOptions
-) -> dict: ...
-def parseOsis(path: str) -> dict: ...
-def saveBookFast(
-    path: str,
-    work_name: str,
-    bos_book_code: str,
-    entries: InternalBibleEntryList,
-    cv_index: InternalBibleBookCVIndex | None,
-    section_index: InternalBibleBookSectionIndex | None,
-) -> None: ...
-def loadBookFast(path: str) -> dict: ...
-def discoverBible(books_dict: dict) -> BibleDiscoveryResults: ...
-def discoverBible(books_dict: dict) -> BibleDiscoveryResults: ...
-def discoverFilenames(
-    folder: str, is_usx: bool, options: DiscoveryOptions | None
-) -> DiscoveryResults: ...
-def detectBibles(root: str, strict: bool) -> list[DetectedBible]: ...
+def set_rust_verbosity(level: int) -> None:
+    ...
+
+def set_rust_debug(value: bool) -> None:
+    ...
+
+def set_rust_strict_checking(value: bool) -> None:
+    ...
+
+def processLines(raw_lines: list[tuple[str, str]], bos_book_code: str, work_name: str, options: ProcessLinesOptions) -> InternalBibleEntryList:
+    ...
+
+def processBible(books_dict: dict, work_name: str, options: ProcessLinesOptions) -> dict:
+    ...
+
+def parseOsis(path: str) -> dict:
+    ...
+
+def saveBookFast(path: str, work_name: str, bos_book_code: str, entries: InternalBibleEntryList, cv_index: InternalBibleBookCVIndex | None, section_index: InternalBibleBookSectionIndex | None) -> None:
+    ...
+
+def loadBookFast(path: str) -> dict:
+    ...
+
+def discoverBible(books_dict: dict) -> BibleDiscoveryResults:
+    ...
+
+def discoverBible(books_dict: dict) -> BibleDiscoveryResults:
+    ...
+
+def discoverFilenames(folder: str, is_usx: bool, options: DiscoveryOptions | None) -> DiscoveryResults:
+    ...
+
+def detectBibles(root: str, strict: bool) -> list[DetectedBible]:
+    ...
+
 def parseWordAttributes(*args, **_kwargs) -> dict:
     """
     Parse word attributes from a USFM3 `\w` field.
     Returns a dict for backward compatibility with the old Python implementation.
     """
 
-def validateMarkers(
-    entries: InternalBibleEntryList,
-    bos_book_code: str,
-    work_name: str,
-    strict_checking: bool,
-) -> dict: ...
-def validateBibleMarkers(
-    books_dict: dict, work_name: str, strict_checking: bool
-) -> dict: ...
-def getVersification(
-    entries: InternalBibleEntryList, bos_book_code: str, work_name: str
-) -> dict: ...
-def getBibleVersification(books_dict: dict, work_name: str) -> dict: ...
-def getAddedUnits(entries: InternalBibleEntryList, bos_book_code: str) -> dict: ...
-def getBibleAddedUnits(books_dict: dict) -> dict: ...
-def checkBook(
-    entries: InternalBibleEntryList,
-    bos_book_code: str,
-    work_name: str,
-    options: CheckOptions,
-    discovery: DiscoveryFlags,
-) -> dict: ...
-def checkBible(
-    books_dict: dict,
-    work_name: str,
-    options: CheckOptions,
-    discovery_results: BibleDiscoveryResults,
-) -> dict: ...
+def validateMarkers(entries: InternalBibleEntryList, bos_book_code: str, work_name: str, strict_checking: bool) -> dict:
+    ...
+
+def checkNoteOrigins(entries: InternalBibleEntryList) -> list[tuple[str, str, str, str, str, str, str]]:
+    """
+    Check footnote `\fr` and cross-reference `\xo` origin fields against the
+    actual chapter:verse location of each note.
+    
+    Returns a list of tuples:
+    (kind, origin_marker, C, V, line_marker, origin, note_text)
+    where kind is 'Mismatch', 'Unparseable' or 'RangeInNoteText'.
+    """
+
+def validateBibleMarkers(books_dict: dict, work_name: str, strict_checking: bool) -> dict:
+    ...
+
+def getVersification(entries: InternalBibleEntryList, bos_book_code: str, work_name: str) -> dict:
+    ...
+
+def getBibleVersification(books_dict: dict, work_name: str) -> dict:
+    ...
+
+def getAddedUnits(entries: InternalBibleEntryList, bos_book_code: str) -> dict:
+    ...
+
+def getBibleAddedUnits(books_dict: dict) -> dict:
+    ...
+
+def checkBook(entries: InternalBibleEntryList, bos_book_code: str, work_name: str, options: CheckOptions, discovery: DiscoveryFlags) -> dict:
+    ...
+
+def checkBible(books_dict: dict, work_name: str, options: CheckOptions, discovery_results: BibleDiscoveryResults) -> dict:
+    ...
+
 def buildBibleCVIndexes(books_dict: dict, work_name: str) -> dict:
     """Build CV indexes for all books in parallel."""
 
@@ -171,16 +174,12 @@ def readESFMFile(path: str, ignore_sfms: list[str]) -> t.Any:
 def readSFMLines(path: str, ignore_sfms: list[str]) -> t.Any:
     """Python binding for SFMLines.read"""
 
-def readSFMRecords(
-    path: str,
-    key: str | None,
-    ignore_sfms: list[str],
-    ignore_entries: list[str],
-    change_pairs: list[tuple[str, str]],
-) -> t.Any:
+def readSFMRecords(path: str, key: str | None, ignore_sfms: list[str], ignore_entries: list[str], change_pairs: list[tuple[str, str]]) -> t.Any:
     """Python binding for SFMRecords.read"""
 
-def escapeCharacters(s: str) -> str: ...
+def escapeCharacters(s: str) -> str:
+    ...
+
 def validateWellFormedness(path: str) -> bool:
     """Check if XML is well-formed."""
 
@@ -189,169 +188,287 @@ def validateWithLint(xml_path: str, schema_path: str | None) -> tuple:
 
 @t.final
 class DiscoveryFlags:
-    def __init__(
-        self,
-        partly_done: bool = False,
-        percentage_progress: float = 0.0,
-        seems_finished: bool = False,
-        have_main_headings: bool = False,
-        have_introductory_text: bool = False,
-    ) -> None: ...
+    def __init__(self, partly_done: bool = False, percentage_progress: float = 0.0, seems_finished: bool = False, have_main_headings: bool = False, have_introductory_text: bool = False) -> None:
+        ...
+
     @property
-    def partly_done(self) -> bool: ...
+    def partly_done(self) -> bool:
+        ...
+
     @partly_done.setter
-    def partly_done(self, value: bool) -> None: ...
+    def partly_done(self, value: bool) -> None:
+        ...
+
     @property
-    def partlyDone(self) -> bool: ...
+    def partlyDone(self) -> bool:
+        ...
+
     @partlyDone.setter
-    def partlyDone(self, value: bool) -> None: ...
+    def partlyDone(self, value: bool) -> None:
+        ...
+
     @property
-    def percentage_progress(self) -> float: ...
+    def percentage_progress(self) -> float:
+        ...
+
     @percentage_progress.setter
-    def percentage_progress(self, value: float) -> None: ...
+    def percentage_progress(self, value: float) -> None:
+        ...
+
     @property
-    def percentageProgress(self) -> float: ...
+    def percentageProgress(self) -> float:
+        ...
+
     @percentageProgress.setter
-    def percentageProgress(self, value: float) -> None: ...
+    def percentageProgress(self, value: float) -> None:
+        ...
+
     @property
-    def seems_finished(self) -> bool: ...
+    def seems_finished(self) -> bool:
+        ...
+
     @seems_finished.setter
-    def seems_finished(self, value: bool) -> None: ...
+    def seems_finished(self, value: bool) -> None:
+        ...
+
     @property
-    def seemsFinished(self) -> bool: ...
+    def seemsFinished(self) -> bool:
+        ...
+
     @seemsFinished.setter
-    def seemsFinished(self, value: bool) -> None: ...
+    def seemsFinished(self, value: bool) -> None:
+        ...
+
     @property
-    def have_main_headings(self) -> bool: ...
+    def have_main_headings(self) -> bool:
+        ...
+
     @have_main_headings.setter
-    def have_main_headings(self, value: bool) -> None: ...
+    def have_main_headings(self, value: bool) -> None:
+        ...
+
     @property
-    def haveMainHeadings(self) -> bool: ...
+    def haveMainHeadings(self) -> bool:
+        ...
+
     @haveMainHeadings.setter
-    def haveMainHeadings(self, value: bool) -> None: ...
+    def haveMainHeadings(self, value: bool) -> None:
+        ...
+
     @property
-    def have_introductory_text(self) -> bool: ...
+    def have_introductory_text(self) -> bool:
+        ...
+
     @have_introductory_text.setter
-    def have_introductory_text(self, value: bool) -> None: ...
+    def have_introductory_text(self, value: bool) -> None:
+        ...
+
     @property
-    def haveIntroductoryText(self) -> bool: ...
+    def haveIntroductoryText(self) -> bool:
+        ...
+
     @haveIntroductoryText.setter
-    def haveIntroductoryText(self, value: bool) -> None: ...
+    def haveIntroductoryText(self, value: bool) -> None:
+        ...
+
 
 @t.final
 class CheckOptions:
-    def __init__(self) -> None: ...
+    def __init__(self) -> None:
+        ...
+
     @property
-    def check_sfms(self) -> bool: ...
+    def check_sfms(self) -> bool:
+        ...
+
     @check_sfms.setter
-    def check_sfms(self, value: bool) -> None: ...
+    def check_sfms(self, value: bool) -> None:
+        ...
+
     @property
-    def checkSFMs(self) -> bool: ...
+    def checkSFMs(self) -> bool:
+        ...
+
     @checkSFMs.setter
-    def checkSFMs(self, value: bool) -> None: ...
+    def checkSFMs(self, value: bool) -> None:
+        ...
+
     @property
-    def check_words(self) -> bool: ...
+    def check_words(self) -> bool:
+        ...
+
     @check_words.setter
-    def check_words(self, value: bool) -> None: ...
+    def check_words(self, value: bool) -> None:
+        ...
+
     @property
-    def checkWords(self) -> bool: ...
+    def checkWords(self) -> bool:
+        ...
+
     @checkWords.setter
-    def checkWords(self, value: bool) -> None: ...
+    def checkWords(self, value: bool) -> None:
+        ...
+
     @property
-    def check_headings(self) -> bool: ...
+    def check_headings(self) -> bool:
+        ...
+
     @check_headings.setter
-    def check_headings(self, value: bool) -> None: ...
+    def check_headings(self, value: bool) -> None:
+        ...
+
     @property
-    def checkHeadings(self) -> bool: ...
+    def checkHeadings(self) -> bool:
+        ...
+
     @checkHeadings.setter
-    def checkHeadings(self, value: bool) -> None: ...
+    def checkHeadings(self, value: bool) -> None:
+        ...
+
     @property
-    def check_introduction(self) -> bool: ...
+    def check_introduction(self) -> bool:
+        ...
+
     @check_introduction.setter
-    def check_introduction(self, value: bool) -> None: ...
+    def check_introduction(self, value: bool) -> None:
+        ...
+
     @property
-    def checkIntroduction(self) -> bool: ...
+    def checkIntroduction(self) -> bool:
+        ...
+
     @checkIntroduction.setter
-    def checkIntroduction(self, value: bool) -> None: ...
+    def checkIntroduction(self, value: bool) -> None:
+        ...
+
     @property
-    def check_notes(self) -> bool: ...
+    def check_notes(self) -> bool:
+        ...
+
     @check_notes.setter
-    def check_notes(self, value: bool) -> None: ...
+    def check_notes(self, value: bool) -> None:
+        ...
+
     @property
-    def checkNotes(self) -> bool: ...
+    def checkNotes(self) -> bool:
+        ...
+
     @checkNotes.setter
-    def checkNotes(self, value: bool) -> None: ...
+    def checkNotes(self, value: bool) -> None:
+        ...
+
     @property
-    def check_speech_marks(self) -> bool: ...
+    def check_speech_marks(self) -> bool:
+        ...
+
     @check_speech_marks.setter
-    def check_speech_marks(self, value: bool) -> None: ...
+    def check_speech_marks(self, value: bool) -> None:
+        ...
+
     @property
-    def checkSpeechMarks(self) -> bool: ...
+    def checkSpeechMarks(self) -> bool:
+        ...
+
     @checkSpeechMarks.setter
-    def checkSpeechMarks(self, value: bool) -> None: ...
+    def checkSpeechMarks(self, value: bool) -> None:
+        ...
+
     @property
-    def check_added_units(self) -> bool: ...
+    def check_added_units(self) -> bool:
+        ...
+
     @check_added_units.setter
-    def check_added_units(self, value: bool) -> None: ...
+    def check_added_units(self, value: bool) -> None:
+        ...
+
     @property
-    def checkAddedUnits(self) -> bool: ...
+    def checkAddedUnits(self) -> bool:
+        ...
+
     @checkAddedUnits.setter
-    def checkAddedUnits(self, value: bool) -> None: ...
+    def checkAddedUnits(self, value: bool) -> None:
+        ...
+
     @property
-    def opening_chars(self) -> str: ...
+    def opening_chars(self) -> str:
+        ...
+
     @opening_chars.setter
-    def opening_chars(self, value: str) -> None: ...
+    def opening_chars(self, value: str) -> None:
+        ...
+
     @property
-    def openingChars(self) -> str: ...
+    def openingChars(self) -> str:
+        ...
+
     @openingChars.setter
-    def openingChars(self, value: str) -> None: ...
+    def openingChars(self, value: str) -> None:
+        ...
+
     @property
-    def closing_chars(self) -> str: ...
+    def closing_chars(self) -> str:
+        ...
+
     @closing_chars.setter
-    def closing_chars(self, value: str) -> None: ...
+    def closing_chars(self, value: str) -> None:
+        ...
+
     @property
-    def closingChars(self) -> str: ...
+    def closingChars(self) -> str:
+        ...
+
     @closingChars.setter
-    def closingChars(self, value: str) -> None: ...
+    def closingChars(self, value: str) -> None:
+        ...
+
     @property
-    def leading_punct(self) -> str: ...
+    def leading_punct(self) -> str:
+        ...
+
     @leading_punct.setter
-    def leading_punct(self, value: str) -> None: ...
+    def leading_punct(self, value: str) -> None:
+        ...
+
     @property
-    def leadingPunct(self) -> str: ...
+    def leadingPunct(self) -> str:
+        ...
+
     @leadingPunct.setter
-    def leadingPunct(self, value: str) -> None: ...
+    def leadingPunct(self, value: str) -> None:
+        ...
+
     @property
-    def trailing_punct(self) -> str: ...
+    def trailing_punct(self) -> str:
+        ...
+
     @trailing_punct.setter
-    def trailing_punct(self, value: str) -> None: ...
+    def trailing_punct(self, value: str) -> None:
+        ...
+
     @property
-    def trailingPunct(self) -> str: ...
+    def trailingPunct(self) -> str:
+        ...
+
     @trailingPunct.setter
-    def trailingPunct(self, value: str) -> None: ...
+    def trailingPunct(self, value: str) -> None:
+        ...
+
 
 @t.final
 class InternalBibleExtra:
     """
     An "extra" element extracted from Bible text (footnote, cross-ref, etc.).
-
+    
     Each extra contains:
     - myType: The type string ('fn', 'en', 'xr', 'fig', 'str', 'sem', 'ww', 'vp')
     - index: Position in the adjusted text where this was extracted
     - noteText: Full text with USFM markers
     - cleanNoteText: Plain text without markers
     """
-    def __init__(
-        self,
-        my_type: str,
-        index_to_adj_text: int,
-        note_text: str,
-        clean_note_text: str,
-        location: str | None = None,
-    ) -> None:
+    def __init__(self, my_type: str, index_to_adj_text: int, note_text: str, clean_note_text: str, location: str | None = None) -> None:
         """
         Create a new InternalBibleExtra.
-
+        
         Args:
         myType: Type string ('fn', 'en', 'xr', 'fig', 'str', 'sem', 'ww', 'vp')
         indexToAdjText: Position in adjusted text
@@ -360,7 +477,9 @@ class InternalBibleExtra:
         location: Location string for error messages (not stored)
         """
 
-    def __getnewargs__(self) -> tuple[str, int, str, str]: ...
+    def __getnewargs__(self) -> tuple[str, int, str, str]:
+        ...
+
     @property
     def myType(self) -> str:
         """Get the type string."""
@@ -389,12 +508,24 @@ class InternalBibleExtra:
     def getCleanText(self) -> str:
         """Get the clean note text (Python compat)."""
 
-    def __len__(self) -> int: ...
-    def __getitem__(self, key_index: int) -> t.Any: ...
-    def __repr__(self) -> str: ...
-    def __str__(self) -> str: ...
-    def __eq__(self, other: InternalBibleExtra) -> bool: ...
-    def __ne__(self, other: InternalBibleExtra) -> bool: ...
+    def __len__(self) -> int:
+        ...
+
+    def __getitem__(self, key_index: int) -> t.Any:
+        ...
+
+    def __repr__(self) -> str:
+        ...
+
+    def __str__(self) -> str:
+        ...
+
+    def __eq__(self, other: InternalBibleExtra) -> bool:
+        ...
+
+    def __ne__(self, other: InternalBibleExtra) -> bool:
+        ...
+
 
 @t.final
 class InternalBibleExtraList:
@@ -402,10 +533,18 @@ class InternalBibleExtraList:
     def __init__(self, initial_data: t.Any | None = None) -> None:
         """Create a new InternalBibleExtraList, optionally from existing data."""
 
-    def __len__(self) -> int: ...
-    def __getitem__(self, key_index: int) -> InternalBibleExtra: ...
-    def __iter__(self) -> PyInternalBibleExtraListIter: ...
-    def __bool__(self) -> bool: ...
+    def __len__(self) -> int:
+        ...
+
+    def __getitem__(self, key_index: int) -> InternalBibleExtra:
+        ...
+
+    def __iter__(self) -> PyInternalBibleExtraListIter:
+        ...
+
+    def __bool__(self) -> bool:
+        ...
+
     def append(self, new_extra: InternalBibleExtra) -> None:
         """Add an extra to the list."""
 
@@ -418,7 +557,7 @@ class InternalBibleExtraList:
     def checkForIndex(self, string_index: int) -> t.Any:
         """
         Check for extras at a specific string index.
-
+        
         Returns None if no extras found, a single extra if one found,
         or a list if multiple found.
         """
@@ -429,84 +568,146 @@ class InternalBibleExtraList:
     def fullSummary(self) -> str:
         """Get a full summary string with note text."""
 
-    def __repr__(self) -> str: ...
-    def __str__(self) -> str: ...
-    def __eq__(self, other: InternalBibleExtraList) -> bool: ...
+    def __repr__(self) -> str:
+        ...
+
+    def __str__(self) -> str:
+        ...
+
+    def __eq__(self, other: InternalBibleExtraList) -> bool:
+        ...
+
 
 @t.final
 class PyInternalBibleExtraListIter:
     """Iterator for PyInternalBibleExtraList."""
-    def __iter__(self) -> t.Self: ...
-    def __next__(self) -> InternalBibleExtra | None: ...
+    def __iter__(self) -> t.Self:
+        ...
+
+    def __next__(self) -> InternalBibleExtra | None:
+        ...
+
 
 @t.final
 class BookDiscoveryResults:
     @property
-    def chapter_count(self) -> int | None: ...
+    def chapter_count(self) -> int | None:
+        ...
+
     @property
-    def verse_count(self) -> int | None: ...
+    def verse_count(self) -> int | None:
+        ...
+
     @property
-    def completed_verse_count(self) -> int: ...
+    def completed_verse_count(self) -> int:
+        ...
+
     @property
-    def percentage_progress(self) -> int | None: ...
+    def percentage_progress(self) -> int | None:
+        ...
+
     @property
-    def word_count(self) -> int: ...
-    def __getitem__(self, key: str) -> t.Any: ...
-    def to_dict(self) -> dict: ...
+    def word_count(self) -> int:
+        ...
+
+    def __getitem__(self, key: str) -> t.Any:
+        ...
+
+    def to_dict(self) -> dict:
+        ...
+
 
 @t.final
 class AggregateDiscoveryResults:
-    def to_dict(self) -> dict: ...
+    def to_dict(self) -> dict:
+        ...
+
 
 @t.final
 class BibleDiscoveryResults:
     @property
-    def all(self) -> AggregateDiscoveryResults: ...
+    def all(self) -> AggregateDiscoveryResults:
+        ...
+
     @property
-    def books(self) -> dict: ...
+    def books(self) -> dict:
+        ...
+
     @property
-    def books_as_objects(self) -> dict: ...
-    def get_book_results(self, bbb: str) -> BookDiscoveryResults | None: ...
+    def books_as_objects(self) -> dict:
+        ...
+
+    def get_book_results(self, bbb: str) -> BookDiscoveryResults | None:
+        ...
+
 
 @t.final
 class DiscoveryOptions:
     @property
-    def strict_check(self) -> bool: ...
+    def strict_check(self) -> bool:
+        ...
+
     @strict_check.setter
-    def strict_check(self, value: bool) -> None: ...
-    def __init__(self, strict_check: bool | None) -> None: ...
+    def strict_check(self, value: bool) -> None:
+        ...
+
+    def __init__(self, strict_check: bool | None) -> None:
+        ...
+
 
 @t.final
 class DiscoveryResults:
     @property
-    def folder(self) -> str: ...
+    def folder(self) -> str:
+        ...
+
     @property
-    def pattern(self) -> str: ...
+    def pattern(self) -> str:
+        ...
+
     @property
-    def fileExtension(self) -> str: ...
+    def fileExtension(self) -> str:
+        ...
+
     @property
-    def matchedFiles(self) -> list[tuple[str, str]]: ...
+    def matchedFiles(self) -> list[tuple[str, str]]:
+        ...
+
     @property
-    def unusedFilenames(self) -> list[str]: ...
-    def to_dict(self) -> dict: ...
+    def unusedFilenames(self) -> list[str]:
+        ...
+
+    def to_dict(self) -> dict:
+        ...
+
 
 @t.final
 class DetectedBible:
     @property
-    def format(self) -> str: ...
+    def format(self) -> str:
+        ...
+
     @property
-    def path(self) -> str: ...
+    def path(self) -> str:
+        ...
+
     @property
-    def name(self) -> str: ...
+    def name(self) -> str:
+        ...
+
     @property
-    def confidence(self) -> int: ...
-    def __repr__(self) -> str: ...
+    def confidence(self) -> int:
+        ...
+
+    def __repr__(self) -> str:
+        ...
+
 
 @t.final
 class ChapterVerse:
     """
     A chapter:verse reference in a Bible book.
-
+    
     Both chapter and verse are stored as strings to handle special cases:
     - Chapter `-1` for introductions
     - Verse suffixes like `17a`
@@ -516,13 +717,15 @@ class ChapterVerse:
     def __init__(self, chapter: str, verse: str) -> None:
         """
         Create a new ChapterVerse reference.
-
+        
         Args:
         chapter: The chapter string (e.g., "3", "-1" for intro)
         verse: The verse string (e.g., "16", "17a", "17-25")
         """
 
-    def __getnewargs__(self) -> tuple[str, str]: ...
+    def __getnewargs__(self) -> tuple[str, str]:
+        ...
+
     @staticmethod
     def intro(verse_line: int) -> ChapterVerse:
         """Create an introduction reference (chapter -1)."""
@@ -566,45 +769,45 @@ class ChapterVerse:
     def contains_verse(self, verse_num: int) -> bool:
         """Check if this reference contains the given verse number."""
 
-    def __repr__(self) -> str: ...
-    def __str__(self) -> str: ...
-    def __eq__(self, other: ChapterVerse) -> bool: ...
-    def __hash__(self) -> int: ...
+    def __repr__(self) -> str:
+        ...
+
+    def __str__(self) -> str:
+        ...
+
+    def __eq__(self, other: ChapterVerse) -> bool:
+        ...
+
+    def __hash__(self) -> int:
+        ...
+
 
 @t.final
 class InternalBibleEntry:
     """
     A single line/entry in the internal Bible format.
-
+    
     Backward-compatible with the Python InternalBibleEntry class.
-
+    
     Constructor accepts either:
     - Full 6-arg form: (marker, originalMarker, adjustedText, cleanText, extras, original_text)
     - Simple 2-arg form: (marker, cleanText) — creates entry with all text fields set to cleanText
-
+    
     Supports both snake_case properties and camelCase getter methods.
     """
-    def __init__(
-        self,
-        marker: str,
-        original_marker: str,
-        original_text: str = "",
-        adjusted_text: str = "",
-        extras: InternalBibleExtraList | None = None,
-        clean_text: str = "",
-    ) -> None:
+    def __init__(self, marker: str, original_marker: str, original_text: str = "", adjusted_text: str = "", extras: InternalBibleExtraList | None = None, clean_text: str = "") -> None:
         """
         Create a new InternalBibleEntry.
-
+        
         Matches the Python constructor signature:
         InternalBibleEntry(marker, originalMarker, original_text, adjusted_text, extras, clean_text)
-
+        
         For end markers / added nesting markers, originalMarker through original_text should be None.
         """
 
-    def __getnewargs__(
-        self,
-    ) -> tuple[str, str, str, str, InternalBibleExtraList | None, str]: ...
+    def __getnewargs__(self) -> tuple[str, str, str, str, InternalBibleExtraList | None, str]:
+        ...
+
     @property
     def marker(self) -> str:
         """Get the (adjusted) marker."""
@@ -656,18 +859,30 @@ class InternalBibleEntry:
     def has_extras(self) -> bool:
         """Check if this entry has extras (footnotes, cross-refs)."""
 
-    def __len__(self) -> int: ...
-    def __getitem__(self, key_index: int) -> t.Any: ...
-    def __eq__(self, other: InternalBibleEntry) -> bool: ...
-    def __ne__(self, other: InternalBibleEntry) -> bool: ...
-    def __repr__(self) -> str: ...
-    def __str__(self) -> str: ...
+    def __len__(self) -> int:
+        ...
+
+    def __getitem__(self, key_index: int) -> t.Any:
+        ...
+
+    def __eq__(self, other: InternalBibleEntry) -> bool:
+        ...
+
+    def __ne__(self, other: InternalBibleEntry) -> bool:
+        ...
+
+    def __repr__(self) -> str:
+        ...
+
+    def __str__(self) -> str:
+        ...
+
 
 @t.final
 class InternalBibleEntryList:
     """
     A list of Bible entries.
-
+    
     This represents the processed lines of a Bible book or a slice of entries.
     Backward-compatible with the Python InternalBibleEntryList class.
     """
@@ -686,7 +901,9 @@ class InternalBibleEntryList:
     def __iter__(self) -> PyInternalBibleEntryListIter:
         """Iterate over entries."""
 
-    def __bool__(self) -> bool: ...
+    def __bool__(self) -> bool:
+        ...
+
     def append(self, entry: InternalBibleEntry) -> None:
         """Add an entry to the list."""
 
@@ -717,42 +934,54 @@ class InternalBibleEntryList:
         joined with single spaces (mirrors the old OBD `getPlainText`).
         """
 
-    def __repr__(self) -> str: ...
-    def __str__(self) -> str: ...
-    def __getstate__(self) -> t.Any: ...
-    def __setstate__(self, state: t.Any) -> None: ...
+    def __repr__(self) -> str:
+        ...
+
+    def __str__(self) -> str:
+        ...
+
+    def __getstate__(self) -> t.Any:
+        ...
+
+    def __setstate__(self, state: t.Any) -> None:
+        ...
+
 
 @t.final
 class PyInternalBibleEntryListIter:
     """Iterator for PyInternalBibleEntryList."""
-    def __iter__(self) -> t.Self: ...
-    def __next__(self) -> InternalBibleEntry | None: ...
+    def __iter__(self) -> t.Self:
+        ...
+
+    def __next__(self) -> InternalBibleEntry | None:
+        ...
+
 
 @t.final
 class CVIndexEntry:
     """
     An entry in the CV index, representing a single Chapter:Verse reference.
-
+    
     Each entry stores:
     - entryIndex: The index into the entry list where this CV starts
     - entryCount: The count of entries for this CV
     - context: The context markers that were open at this point
-
+    
     Supports both snake_case properties and camelCase getter methods.
     """
-    def __init__(
-        self, start_index: int, entry_count: int, context: list[str] | None = None
-    ) -> None:
+    def __init__(self, start_index: int, entry_count: int, context: list[str] | None = None) -> None:
         """
         Create a new CV index entry.
-
+        
         Args:
         start_index: The starting index into the entry list
         entry_count: Number of entries for this C:V
         context: Optional list of context markers
         """
 
-    def __getnewargs__(self) -> tuple[int, int, list[str] | None]: ...
+    def __getnewargs__(self) -> tuple[int, int, list[str] | None]:
+        ...
+
     @property
     def entryIndex(self) -> int:
         """Get the starting entry index."""
@@ -780,19 +1009,27 @@ class CVIndexEntry:
     def getContextList(self) -> list[str]:
         """Get the context list"""
 
-    def __len__(self) -> int: ...
-    def __getitem__(self, key_index: int) -> t.Any: ...
-    def __repr__(self) -> str: ...
-    def __str__(self) -> str: ...
+    def __len__(self) -> int:
+        ...
+
+    def __getitem__(self, key_index: int) -> t.Any:
+        ...
+
+    def __repr__(self) -> str:
+        ...
+
+    def __str__(self) -> str:
+        ...
+
 
 @t.final
 class InternalBibleBookCVIndex:
     """
     Index for fast Chapter:Verse lookup in a Bible book.
-
+    
     The index maps (Chapter, Verse) references to entry ranges.
     Accepts both (str, str) tuples and ChapterVerse objects for keys.
-
+    
     Special cases:
     - Chapter `-1`: Book introduction
     - Verse `0`: Chapter introduction / section headings before first verse
@@ -803,13 +1040,15 @@ class InternalBibleBookCVIndex:
     def __init__(self, work_name: str, bos_book_code: str) -> None:
         """
         Create a new empty CV index.
-
+        
         Args:
         work_name: Name of the work/Bible (e.g., "ESV", "KJV")
         bos_book_code: Three-letter book code (e.g., "GEN", "MAT")
         """
 
-    def __getnewargs__(self) -> tuple[str, str]: ...
+    def __getnewargs__(self) -> tuple[str, str]:
+        ...
+
     @property
     def work_name(self) -> str:
         """Get the work name."""
@@ -866,14 +1105,10 @@ class InternalBibleBookCVIndex:
     def contains(self, key: t.Any) -> bool:
         """Check if a CV exists in the index (accepts tuple or ChapterVerse)."""
 
-    def get_verse_entries(
-        self, cv: ChapterVerse, strict: bool = True
-    ) -> InternalBibleEntryList:
+    def get_verse_entries(self, cv: ChapterVerse, strict: bool = True) -> InternalBibleEntryList:
         """Get verse entries using a ChapterVerse object."""
 
-    def get_verse_entries_with_context(
-        self, cv: ChapterVerse, strict: bool = True, complete: bool = False
-    ) -> tuple[InternalBibleEntryList, list[str]]:
+    def get_verse_entries_with_context(self, cv: ChapterVerse, strict: bool = True, complete: bool = False) -> tuple[InternalBibleEntryList, list[str]]:
         """Get verse entries with context using a ChapterVerse object."""
 
     def get_chapter_entries(self, chapter: str) -> InternalBibleEntryList:
@@ -888,27 +1123,21 @@ class InternalBibleBookCVIndex:
     def discover(self) -> BookDiscoveryResults:
         """Perform discovery on this book"""
 
-    def getVerseEntries(
-        self, cv_key: tuple[str, str], strict: bool = True
-    ) -> InternalBibleEntryList:
+    def getVerseEntries(self, cv_key: tuple[str, str], strict: bool = True) -> InternalBibleEntryList:
         """Get verse entries for a (C,V) tuple key."""
 
-    def getVerseEntriesWithContext(
-        self, cv_key: tuple[str, str], strict: bool = False, complete: bool = False
-    ) -> tuple[InternalBibleEntryList, list[str]]:
+    def getVerseEntriesWithContext(self, cv_key: tuple[str, str], strict: bool = False, complete: bool = False) -> tuple[InternalBibleEntryList, list[str]]:
         """Get verse entries with context for a (C,V) tuple key."""
 
     def getChapterVerseLabels(self, chapter: str) -> list:
         """
         Get the stored verse labels (e.g., '0', '1', '2-3', '4a') for the given chapter, in book order.
-
+        
         This is much cheaper than fetching all the entries for the chapter
         when the caller only needs to know which verses (and verse bridges) exist.
         """
 
-    def getChapterVerseEntriesWithContext(
-        self, chapter: str, strict: bool = False, complete: bool = False
-    ) -> dict[str, tuple[InternalBibleEntryList, list[str]]]:
+    def getChapterVerseEntriesWithContext(self, chapter: str, strict: bool = False, complete: bool = False) -> dict[str, tuple[InternalBibleEntryList, list[str]]]:
         """
         Get verse entries with context for every verse in the given chapter,
         in one call — equivalent to looping over V and calling
@@ -919,30 +1148,40 @@ class InternalBibleBookCVIndex:
     def getChapterEntries(self, chapter: str) -> InternalBibleEntryList:
         """Get all entries for a chapter"""
 
-    def getChapterEntriesWithContext(
-        self, chapter: str
-    ) -> tuple[InternalBibleEntryList, list[str]]:
+    def getChapterEntriesWithContext(self, chapter: str) -> tuple[InternalBibleEntryList, list[str]]:
         """Get chapter entries with context markers"""
 
     def getEntries(self) -> InternalBibleEntryList:
         """Get all entries (Python compat alias for entries property)."""
 
-    def __repr__(self) -> str: ...
-    def __str__(self) -> str: ...
-    def __getstate__(self) -> t.Any: ...
-    def __setstate__(self, state: t.Any) -> None: ...
+    def __repr__(self) -> str:
+        ...
+
+    def __str__(self) -> str:
+        ...
+
+    def __getstate__(self) -> t.Any:
+        ...
+
+    def __setstate__(self, state: t.Any) -> None:
+        ...
+
 
 @t.final
 class PyCVIndexIter:
     """Iterator for PyInternalBibleBookCVIndex, yields (C, V) string tuples."""
-    def __iter__(self) -> t.Self: ...
-    def __next__(self) -> tuple[str, str] | None: ...
+    def __iter__(self) -> t.Self:
+        ...
+
+    def __next__(self) -> tuple[str, str] | None:
+        ...
+
 
 @t.final
 class InternalBibleBookSectionIndexEntry:
     """
     A section index entry for a Bible book.
-
+    
     Each entry represents a section boundary and contains:
     - endC, endV: End chapter and verse (inclusive)
     - startIx, endIx: Start and end entry indices
@@ -950,19 +1189,10 @@ class InternalBibleBookSectionIndexEntry:
     - sectionName: The section heading text
     - contextList: Context markers active at this point
     """
-    def __init__(
-        self,
-        end_c: str,
-        end_v: str,
-        start_ix: int,
-        entry_count: int,
-        reason_marker: str,
-        section_name: str,
-        context_list: list[str] | None = None,
-    ) -> None:
+    def __init__(self, end_c: str, end_v: str, start_ix: int, entry_count: int, reason_marker: str, section_name: str, context_list: list[str] | None = None) -> None:
         """
         Create a new section index entry.
-
+        
         Args:
         endC: End chapter number string
         endV: End verse number string
@@ -973,23 +1203,37 @@ class InternalBibleBookSectionIndexEntry:
         contextList: Optional list of context markers
         """
 
-    def __getnewargs__(
-        self,
-    ) -> tuple[str, str, int, int, str, str, list[str] | None]: ...
+    def __getnewargs__(self) -> tuple[str, str, int, int, str, str, list[str] | None]:
+        ...
+
     @property
-    def endC(self) -> str: ...
+    def endC(self) -> str:
+        ...
+
     @property
-    def endV(self) -> str: ...
+    def endV(self) -> str:
+        ...
+
     @property
-    def startIx(self) -> int: ...
+    def startIx(self) -> int:
+        ...
+
     @property
-    def endIx(self) -> int: ...
+    def endIx(self) -> int:
+        ...
+
     @property
-    def reasonMarker(self) -> str: ...
+    def reasonMarker(self) -> str:
+        ...
+
     @property
-    def sectionName(self) -> str: ...
+    def sectionName(self) -> str:
+        ...
+
     @property
-    def contextList(self) -> list[str]: ...
+    def contextList(self) -> list[str]:
+        ...
+
     def getEndCV(self) -> tuple[str, str]:
         """Get end chapter and verse as (str, str) tuple."""
 
@@ -1008,122 +1252,195 @@ class InternalBibleBookSectionIndexEntry:
     def getSectionNameReason(self) -> tuple[str, str]:
         """Get section name and reason marker as (str, str) tuple."""
 
-    def __len__(self) -> int: ...
-    def __getitem__(self, key_index: int) -> t.Any: ...
-    def __repr__(self) -> str: ...
-    def __str__(self) -> str: ...
+    def __len__(self) -> int:
+        ...
+
+    def __getitem__(self, key_index: int) -> t.Any:
+        ...
+
+    def __repr__(self) -> str:
+        ...
+
+    def __str__(self) -> str:
+        ...
+
 
 @t.final
 class InternalBibleBookSectionIndex:
     """
     Section index for a Bible book.
-
+    
     Maps section starting points (C:V) to section entries.
     Accepts (str, str) tuples for keys.
     """
     def __init__(self, work_name: str, bos_book_code: str) -> None:
         """Create a new empty section index."""
 
-    def __getnewargs__(self) -> tuple[str, str]: ...
+    def __getnewargs__(self) -> tuple[str, str]:
+        ...
+
     @property
-    def workName(self) -> str: ...
+    def workName(self) -> str:
+        ...
+
     @property
-    def BBB(self) -> str: ...
+    def BBB(self) -> str:
+        ...
+
     @property
-    def _indexedFlag(self) -> bool: ...
+    def _indexedFlag(self) -> bool:
+        ...
+
     @property
-    def givenBibleEntries(self) -> InternalBibleEntryList: ...
-    def __len__(self) -> int: ...
-    def __contains__(self, key: tuple[str, str]) -> bool: ...
-    def __getitem__(
-        self, key: tuple[str, str]
-    ) -> InternalBibleBookSectionIndexEntry: ...
-    def __iter__(self) -> PySectionIndexIter: ...
-    def items(
-        self,
-    ) -> list[tuple[tuple[str, str], InternalBibleBookSectionIndexEntry]]: ...
+    def givenBibleEntries(self) -> InternalBibleEntryList:
+        ...
+
+    def __len__(self) -> int:
+        ...
+
+    def __contains__(self, key: tuple[str, str]) -> bool:
+        ...
+
+    def __getitem__(self, key: tuple[str, str]) -> InternalBibleBookSectionIndexEntry:
+        ...
+
+    def __iter__(self) -> PySectionIndexIter:
+        ...
+
+    def items(self) -> list[tuple[tuple[str, str], InternalBibleBookSectionIndexEntry]]:
+        ...
+
     def makeBookSectionIndex(self, entries: InternalBibleEntryList) -> None:
         """Build the section index from processed entries."""
 
     def getSectionEntries(self, key: tuple[str, str]) -> InternalBibleEntryList:
         """Get entries for a section by (C,V) key."""
 
-    def getSectionEntriesWithContext(
-        self, key: tuple[str, str]
-    ) -> tuple[InternalBibleEntryList, list[str]]:
+    def getSectionEntriesWithContext(self, key: tuple[str, str]) -> tuple[InternalBibleEntryList, list[str]]:
         """Get section entries with context markers."""
 
-    def __repr__(self) -> str: ...
-    def __str__(self) -> str: ...
-    def __getstate__(self) -> t.Any: ...
-    def __setstate__(self, state: t.Any) -> None: ...
+    def __repr__(self) -> str:
+        ...
+
+    def __str__(self) -> str:
+        ...
+
+    def __getstate__(self) -> t.Any:
+        ...
+
+    def __setstate__(self, state: t.Any) -> None:
+        ...
+
 
 @t.final
 class PySectionIndexIter:
     """Iterator for PyInternalBibleBookSectionIndex, yields (C, V) string tuples."""
-    def __iter__(self) -> t.Self: ...
-    def __next__(self) -> tuple[str, str] | None: ...
+    def __iter__(self) -> t.Self:
+        ...
+
+    def __next__(self) -> tuple[str, str] | None:
+        ...
+
 
 @t.final
-class ObjectType: ...
+class ObjectType:
+    ...
 
 @t.final
 class ProcessLinesOptions:
     @property
-    def replace_angle_brackets(self) -> bool: ...
+    def replace_angle_brackets(self) -> bool:
+        ...
+
     @replace_angle_brackets.setter
-    def replace_angle_brackets(self, value: bool) -> None: ...
+    def replace_angle_brackets(self, value: bool) -> None:
+        ...
+
     @property
-    def replace_straight_double_quotes(self) -> bool: ...
+    def replace_straight_double_quotes(self) -> bool:
+        ...
+
     @replace_straight_double_quotes.setter
-    def replace_straight_double_quotes(self, value: bool) -> None: ...
+    def replace_straight_double_quotes(self, value: bool) -> None:
+        ...
+
     @property
-    def strict_checking(self) -> bool: ...
+    def strict_checking(self) -> bool:
+        ...
+
     @strict_checking.setter
-    def strict_checking(self, value: bool) -> None: ...
+    def strict_checking(self, value: bool) -> None:
+        ...
+
     @property
-    def object_type(self) -> ObjectType: ...
+    def object_type(self) -> ObjectType:
+        ...
+
     @object_type.setter
-    def object_type(self, value: ObjectType) -> None: ...
-    def __init__(
-        self,
-        replace_angle_brackets: bool = True,
-        replace_straight_double_quotes: bool = False,
-        strict_checking: bool = False,
-        object_type: ObjectType | None = None,
-    ) -> None: ...
+    def object_type(self, value: ObjectType) -> None:
+        ...
+
+    def __init__(self, replace_angle_brackets: bool = True, replace_straight_double_quotes: bool = False, strict_checking: bool = False, object_type: ObjectType | None = None) -> None:
+        ...
+
 
 @t.final
 class MlWriter:
-    def __init__(self, path: str, output_type: MlOutputType) -> None: ...
+    def __init__(self, path: str, output_type: MlOutputType) -> None:
+        ...
+
     @space_before_selfclose_tag.setter
-    def space_before_selfclose_tag(self, value: bool) -> None: ...
+    def space_before_selfclose_tag(self, value: bool) -> None:
+        ...
+
     @halt_on_errors.setter
-    def halt_on_errors(self, value: bool) -> None: ...
+    def halt_on_errors(self, value: bool) -> None:
+        ...
+
     @property
-    def lines_written(self) -> int: ...
-    def set_human_readable(self, value: HumanReadable, indent_size: int) -> None: ...
-    def set_section_name(self, name: SectionName) -> None: ...
-    def start(self, line_endings: str, no_auto_xml: bool, write_bom: bool) -> None: ...
-    def write_line_text(self, text: str, no_nl: bool | None) -> int: ...
-    def write_line_open(
-        self, tag: str, attrib_info: list[tuple[str, str]] | None, no_nl: bool | None
-    ) -> None: ...
-    def write_line_close(self, tag: str) -> None: ...
-    def write_line_open_close(
-        self, tag: str, text: str, attrib_info: list[tuple[str, str]] | None
-    ) -> int: ...
-    def write_line_open_selfclose(
-        self, tag: str, attrib_info: list[tuple[str, str]] | None
-    ) -> int: ...
-    def close(self, write_final_nl: bool) -> None: ...
-    def get_file_position(self) -> int: ...
+    def lines_written(self) -> int:
+        ...
+
+    def set_human_readable(self, value: HumanReadable, indent_size: int) -> None:
+        ...
+
+    def set_section_name(self, name: SectionName) -> None:
+        ...
+
+    def start(self, line_endings: str, no_auto_xml: bool, write_bom: bool) -> None:
+        ...
+
+    def write_line_text(self, text: str, no_nl: bool | None) -> int:
+        ...
+
+    def write_line_open(self, tag: str, attrib_info: list[tuple[str, str]] | None, no_nl: bool | None) -> None:
+        ...
+
+    def write_line_close(self, tag: str) -> None:
+        ...
+
+    def write_line_open_close(self, tag: str, text: str, attrib_info: list[tuple[str, str]] | None) -> int:
+        ...
+
+    def write_line_open_selfclose(self, tag: str, attrib_info: list[tuple[str, str]] | None) -> int:
+        ...
+
+    def close(self, write_final_nl: bool) -> None:
+        ...
+
+    def get_file_position(self) -> int:
+        ...
+
 
 @t.final
-class MlOutputType: ...
+class MlOutputType:
+    ...
 
 @t.final
-class HumanReadable: ...
+class HumanReadable:
+    ...
 
 @t.final
-class SectionName: ...
+class SectionName:
+    ...
+
