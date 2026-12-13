@@ -10072,12 +10072,14 @@ class BibleWriter( InternalBible ):
     # end of BibleWriter.doExportHelper
 
 
-    def doAllExports( self, givenOutputFolderName=None, wantPhotoBible=None, wantODFs=None, wantPDFs=None ) -> dict[str,bool]:
+    def doAllExports( self, givenOutputFolderName=None, wantPhotoBible=None, wantODFs=None, wantPDFs=None,
+                            wantUSFM2:bool=False, wantUSX2:bool=False ) -> dict[str,bool]:
         """
         If the output folder is specified, it is expected that it's already created.
         Otherwise a new subfolder is created in the current folder.
 
         The three very processor intensive exports require explicit inclusion.
+        The legacy USFM2 and USX2 exports also require explicit inclusion.
 
         Returns a dictionary of result flags.
         """
@@ -10145,6 +10147,14 @@ class BibleWriter( InternalBible ):
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
                 vPrint( 'Info', DEBUGGING_THIS_MODULE, "BibleWriter.doAllExports: " + "Skipping TeX/PDF export" )
             TeXExportResult = None
+        if not wantUSFM2:
+            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+                vPrint( 'Info', DEBUGGING_THIS_MODULE, "BibleWriter.doAllExports: " + "Skipping USFM2 export" )
+            USFM2ExportResult = None
+        if not wantUSX2:
+            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+                vPrint( 'Info', DEBUGGING_THIS_MODULE, "BibleWriter.doAllExports: " + "Skipping USX2 export" )
+            USX2ExportResult = None
 
         # Pickle this Bible object
         # NOTE: This must be done before self.__setupWriter is called
@@ -10164,7 +10174,7 @@ class BibleWriter( InternalBible ):
             listOutputResult = self.makeLists( listOutputFolder )
             BCVExportResult = self.toBOSBCV( BCVOutputFolder )
             pseudoUSFMExportResult = self.toPseudoUSFM( pseudoUSFMOutputFolder )
-            USFM2ExportResult = self.toUSFM2( USFM2OutputFolder )
+            if wantUSFM2: USFM2ExportResult = self.toUSFM2( USFM2OutputFolder )
             USFM3ExportResult = self.toUSFM3( USFM3OutputFolder )
             ESFMExportResult = self.toESFM( ESFMOutputFolder )
             textExportResult = self.toText( textOutputFolder )
@@ -10174,7 +10184,7 @@ class BibleWriter( InternalBible ):
             htmlExportResult = self.toHTML5( htmlOutputFolder )
             BDExportResult = self.toBibleDoor( BDOutputFolder )
             EWBExportResult = self.toEasyWorshipBible( EWBOutputFolder )
-            USX2ExportResult = self.toUSX2XML( USX2OutputFolder )
+            if wantUSX2: USX2ExportResult = self.toUSX2XML( USX2OutputFolder )
             USX3ExportResult = self.toUSXXML( USX3OutputFolder )
             USFXExportResult = self.toUSFXXML( USFXOutputFolder )
             OSISExportResult = self.toOSISXML( OSISOutputFolder )
@@ -10203,11 +10213,11 @@ class BibleWriter( InternalBible ):
                                     self.toTeX if wantPDFs else None,
                                     self.toPickledBible, self.makeLists,
                                     self.toBOSBCV, self.toPseudoUSFM,
-                                    self.toUSFM2, self.toUSFM3, self.toESFM, self.toText, self.toVPL,
+                                    self.toUSFM2 if wantUSFM2 else None, self.toUSFM3, self.toESFM, self.toText, self.toVPL,
                                     self.toMarkdown, #self.toDoor43,
                                     self.toHTML5,
                                     self.toBibleDoor, self.toEasyWorshipBible,
-                                    self.toUSX2XML, self.toUSXXML, self.toUSFXXML, self.toOSISXML,
+                                    self.toUSX2XML if wantUSX2 else None, self.toUSXXML, self.toUSFXXML, self.toOSISXML,
                                     self.toZefaniaXML, self.toHaggaiXML, self.toOpenSongXML,
                                     self.toSwordModule, self.totheWord, self.toMySword, self.toESword, self.toMyBible,
                                     self.toSwordSearcher, self.toDrupalBible, ]
@@ -10261,12 +10271,8 @@ class BibleWriter( InternalBible ):
                 pool.terminate() # No results available now
                 #pool.join()
                 #results = asyncResultObject.get() # Should work now
-                result = timeoutSeconds # Will count as True yet be different
-                results = [result if wantPhotoBible else None, # Just have to assume everything worked
-                                    #result if wantODFs else None,
-                                    result if wantPDFs else None,
-                                    result, result, result, result, result, result, result, result, result, result, result, result,
-                                    result, result, result, result, result, result, result, result, result, result, result, ]
+                # Just have to assume everything requested worked (timeoutSeconds will count as True yet be different)
+                results = [None if process is None else timeoutSeconds for process in self.__outputProcesses]
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "async results2 are", results )
             BibleOrgSysGlobals.alreadyMultiprocessing = False
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f"BibleWriter.doAllExports: Multiprocessing got {len(results)} results" )
@@ -10326,11 +10332,12 @@ class BibleWriter( InternalBible ):
                 pseudoUSFMExportResult = False
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toPseudoUSFM: Unexpected {err}: {traceback.format_exc()})' )
                 logger.error( f"BibleWriter.doAllExports.toPseudoUSFM: Oops, failed with {err}!" )
-            try: USFM2ExportResult = self.toUSFM2( USFM2OutputFolder )
-            except Exception as err:
-                USFM2ExportResult = False
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toUSFM2: Unexpected {err}: {traceback.format_exc()})' )
-                logger.error( f"BibleWriter.doAllExports.toUSFM2: Oops, failed with {err}!" )
+            if wantUSFM2:
+                try: USFM2ExportResult = self.toUSFM2( USFM2OutputFolder )
+                except Exception as err:
+                    USFM2ExportResult = False
+                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toUSFM2: Unexpected {err}: {traceback.format_exc()})' )
+                    logger.error( f"BibleWriter.doAllExports.toUSFM2: Oops, failed with {err}!" )
             try: USFM3ExportResult = self.toUSFM3( USFM3OutputFolder )
             except Exception as err:
                 USFM3ExportResult = False
@@ -10376,11 +10383,12 @@ class BibleWriter( InternalBible ):
                 EWBExportResult = False
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toEasyWorshipBible: Unexpected {err}: {traceback.format_exc()})' )
                 logger.error( f"BibleWriter.doAllExports.toEasyWorshipBible: Oops, failed with {err}!" )
-            try: USX2ExportResult = self.toUSX2XML( USX2OutputFolder )
-            except Exception as err:
-                USX2ExportResult = False
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toUSX2XML: Unexpected {err}: {traceback.format_exc()})' )
-                logger.error( f"BibleWriter.doAllExports.toUSX2XML: Oops, failed with {err}!" )
+            if wantUSX2:
+                try: USX2ExportResult = self.toUSX2XML( USX2OutputFolder )
+                except Exception as err:
+                    USX2ExportResult = False
+                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toUSX2XML: Unexpected {err}: {traceback.format_exc()})' )
+                    logger.error( f"BibleWriter.doAllExports.toUSX2XML: Oops, failed with {err}!" )
             try: USX3ExportResult = self.toUSXXML( USX3OutputFolder )
             except Exception as err:
                 USX3ExportResult = False
