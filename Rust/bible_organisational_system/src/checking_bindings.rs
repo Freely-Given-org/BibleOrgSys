@@ -441,3 +441,27 @@ pub fn py_get_bible_added_units<'py>(
     }
     Ok(dict)
 }
+
+/// Check footnote `\fr` and cross-reference `\xo` origin fields against the
+/// actual chapter:verse location of each note.
+///
+/// Returns a list of tuples:
+///     (kind, origin_marker, C, V, line_marker, origin, note_text)
+/// where kind is 'Mismatch', 'Unparseable' or 'RangeInNoteText'.
+#[pyfunction]
+#[pyo3(name = "checkNoteOrigins")]
+pub fn py_check_note_origins(
+    entries: &PyInternalBibleEntryList,
+) -> Vec<(&'static str, &'static str, String, String, String, String, String)> {
+    bos_internals::note_origins::check_note_origins(&entries.inner)
+        .into_iter()
+        .map(|issue| {
+            let kind = match issue.kind {
+                bos_internals::note_origins::NoteOriginIssueKind::Mismatch => "Mismatch",
+                bos_internals::note_origins::NoteOriginIssueKind::Unparseable => "Unparseable",
+                bos_internals::note_origins::NoteOriginIssueKind::RangeInNoteText => "RangeInNoteText",
+            };
+            (kind, issue.origin_marker, issue.chapter, issue.verse, issue.line_marker, issue.origin, issue.note_text)
+        })
+        .collect()
+}
