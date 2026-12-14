@@ -48,6 +48,8 @@ pub struct MlWriter {
     open_stack: Vec<CompactString>,
     current_column: usize,
     nl: CompactString,
+    /// The end-of-line output by the last write, held back so remove_final_newline() can still drop it.
+    pending_nl: CompactString,
     pub lines_written: usize,
     pub halt_on_errors: bool,
 }
@@ -68,6 +70,7 @@ impl MlWriter {
             open_stack: Vec::new(),
             current_column: 0,
             nl: CompactString::from("\n"),
+            pending_nl: CompactString::default(),
             lines_written: 0,
             halt_on_errors: false,
         }
@@ -146,7 +149,7 @@ impl MlWriter {
     fn auto_write(&mut self, s: &str, no_nl: bool) -> Result<usize, Box<dyn std::error::Error>> {
         let mut chars = self.sp();
         chars.push_str(s);
-        
+
         if !chars.is_empty() && self.suppress_following_indent {
             self.suppress_following_indent = false;
         }
@@ -154,12 +157,12 @@ impl MlWriter {
         let mut length = chars.len();
         self.current_column += length;
 
+        let mut final_s = String::new();
         if no_nl {
             self.suppress_following_indent = true;
         } else {
-            let final_nl = self.nl_char();
-            let mut final_s = final_nl.to_string();
-            
+            final_s = self.nl_char().to_string();
+
             // Override if past max columns
             if self.limit_columns && self.current_column >= self.max_columns {
                 final_s = self.nl.to_string();
@@ -169,14 +172,42 @@ impl MlWriter {
                 self.current_column = 0;
                 self.lines_written += 1;
             }
-            chars.push_str(&final_s);
             length += final_s.len();
         }
 
-        if let Some(ref mut writer) = self.output_file {
-            writer.write_all(chars.as_bytes())?;
-        }
+        self.write_out(&chars)?;
+        self.pending_nl = CompactString::from(final_s); // Written later (unless removed)
         Ok(length)
+    }
+
+    /// Writes any held-back end-of-line, then the given string.
+    fn write_out(&mut self, s: &str) -> Result<(), Box<dyn std::error::Error>> {
+        if let Some(ref mut writer) = self.output_file {
+            if !self.pending_nl.is_empty() {
+                writer.write_all(self.pending_nl.as_bytes())?;
+            }
+            writer.write_all(s.as_bytes())?;
+        }
+        self.pending_nl.clear();
+        Ok(())
+    }
+
+    /// Writes a string exactly as given (no indent or newline, and the column count isn't updated).
+    pub fn write_raw(&mut self, s: &str) -> Result<(), Box<dyn std::error::Error>> {
+        self.write_out(s)
+    }
+
+    /// Removes the final newline sequence written by the last write (if there was one).
+    ///
+    /// Returns true if a newline was removed.
+    pub fn remove_final_newline(&mut self, suppress_following_indent: bool) -> bool {
+        let removed = !self.pending_nl.is_empty() && self.pending_nl == self.nl;
+        if removed {
+            self.pending_nl.clear();
+            self.lines_written = self.lines_written.saturating_sub(1);
+        }
+        self.suppress_following_indent = suppress_following_indent;
+        removed
     }
 
     pub fn write_line_text(&mut self, text: &str, no_nl: Option<bool>) -> Result<usize, Box<dyn std::error::Error>> {
@@ -257,16 +288,21 @@ impl MlWriter {
             if !self.open_stack.is_empty() && self.halt_on_errors {
                 return Err(format!("Have unclosed tags: {:?}", self.open_stack).into());
             }
+            if !self.pending_nl.is_empty() {
+                writer.write_all(self.pending_nl.as_bytes())?;
+            }
             if write_final_nl {
                 writer.write_all(self.nl.as_bytes())?;
             }
             writer.flush()?;
         }
         self.output_file = None;
+        self.pending_nl.clear();
         Ok(())
     }
 
     pub fn get_file_position(&mut self) -> Result<u64, Box<dyn std::error::Error>> {
+        self.write_out("")?; // Output any held-back newline first
         if let Some(ref mut writer) = self.output_file {
             writer.flush()?;
             Ok(writer.get_mut().seek(SeekFrom::Current(0))?)
@@ -293,4 +329,65 @@ pub fn escape_characters(s: &str) -> String {
      .replace('"', "&quot;")
      .replace('<', "&lt;")
      .replace('>', "&gt;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_with<F: FnOnce(&mut MlWriter)>(name: &str, f: F) -> String {
+        let path = std::env::temp_dir().join(format!("bos_ml_writer_{}_{}.xml", name, std::process::id()));
+        let mut w = MlWriter::new(&path, MlOutputType::Xml);
+        w.start('l', true, false).unwrap();
+        f(&mut w);
+        w.close(false).unwrap();
+        let result = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        result
+    }
+
+    #[test]
+    fn newlines_are_written() {
+        let out = write_with("plain", |w| {
+            w.write_line_open("p", None, None).unwrap();
+            w.write_line_close("p").unwrap();
+        });
+        assert_eq!(out, "<p>\n</p>\n");
+    }
+
+    #[test]
+    fn remove_final_newline_joins_lines() {
+        let out = write_with("remove", |w| {
+            w.write_line_open("p", None, None).unwrap();
+            assert!(w.remove_final_newline(true));
+            w.write_line_open_selfclose("verse", Some(&[("number", "1")])).unwrap();
+            assert!(w.remove_final_newline(true));
+            w.write_raw(" ").unwrap();
+            w.write_line_text("Text", Some(true)).unwrap();
+            w.write_line_close("p").unwrap();
+        });
+        assert_eq!(out, "<p><verse number=\"1\"/> Text</p>\n");
+    }
+
+    #[test]
+    fn remove_final_newline_only_once() {
+        let out = write_with("once", |w| {
+            w.write_line_text("A", None).unwrap();
+            assert!(w.remove_final_newline(false));
+            assert!(!w.remove_final_newline(false)); // Nothing left to remove
+            w.write_line_text("B", None).unwrap();
+        });
+        assert_eq!(out, "AB\n");
+    }
+
+    #[test]
+    fn file_position_includes_pending_newline() {
+        let path = std::env::temp_dir().join(format!("bos_ml_writer_pos_{}.xml", std::process::id()));
+        let mut w = MlWriter::new(&path, MlOutputType::Xml);
+        w.start('l', true, false).unwrap();
+        w.write_line_text("ABC", None).unwrap();
+        assert_eq!(w.get_file_position().unwrap(), 4); // "ABC\n"
+        w.close(false).unwrap();
+        let _ = std::fs::remove_file(&path);
+    }
 }

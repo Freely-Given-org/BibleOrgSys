@@ -80,6 +80,7 @@ from random import randrange
 from pathlib import Path
 
 # BibleOrgSys imports
+import bos_books_codes_py
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook

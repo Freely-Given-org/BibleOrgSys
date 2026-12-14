@@ -447,7 +447,7 @@ pub fn py_get_bible_added_units<'py>(
 ///
 /// Returns a list of tuples:
 ///     (kind, origin_marker, C, V, line_marker, origin, note_text)
-/// where kind is 'Mismatch', 'Unparseable' or 'RangeInNoteText'.
+/// where kind is 'Mismatch', 'Unparseable', 'RangeInNoteText' or 'UnusualRangeSeparator'.
 #[pyfunction]
 #[pyo3(name = "checkNoteOrigins")]
 pub fn py_check_note_origins(
@@ -460,6 +460,7 @@ pub fn py_check_note_origins(
                 bos_internals::note_origins::NoteOriginIssueKind::Mismatch => "Mismatch",
                 bos_internals::note_origins::NoteOriginIssueKind::Unparseable => "Unparseable",
                 bos_internals::note_origins::NoteOriginIssueKind::RangeInNoteText => "RangeInNoteText",
+                bos_internals::note_origins::NoteOriginIssueKind::UnusualRangeSeparator => "UnusualRangeSeparator",
             };
             (kind, issue.origin_marker, issue.chapter, issue.verse, issue.line_marker, issue.origin, issue.note_text)
         })

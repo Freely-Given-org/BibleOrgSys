@@ -50,6 +50,9 @@ PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 DEBUGGING_THIS_MODULE = False
 
 
+TABLE_CELL_MARKER_RE = re.compile( r't[hc][rc]?\d*(-\d+)?$' ) # th, th1, thr2, tc1, tcr3, tcc1, tc1-2, etc.
+
+
 sortedNLMarkers = None
 
 
@@ -630,7 +633,8 @@ class USFMBibleBook( BibleBook ):
             elif usfm_markers_py.is_internal_marker( marker ) \
             or (marker and marker.endswith('*') and usfm_markers_py.is_internal_marker(marker[:-1]) ): # the line begins with an internal marker -- append it to the previous line
                 if issueLinePositioningErrors \
-                and (not gotUWEncoding or marker!='w'):
+                and (not gotUWEncoding or marker!='w') \
+                and not (lastMarker=='tr' and TABLE_CELL_MARKER_RE.match( marker )): # Table cells on separate lines after \tr are fine
                     if text:
                         loadErrors.append( f"{self.BBB} {C}:{V} Found '\\{marker}' internal marker at beginning of line with text: {text!r}" )
                         logging.warning( f"Found '\\{marker}' internal marker after {self.BBB} {C}:{V} at beginning of line with text: {text!r}" )

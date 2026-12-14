@@ -30,6 +30,7 @@ import logging
 import multiprocessing
 from pathlib import Path
 from xml.etree.ElementTree import ElementTree
+import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint

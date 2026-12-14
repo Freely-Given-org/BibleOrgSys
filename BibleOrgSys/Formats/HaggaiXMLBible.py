@@ -50,6 +50,7 @@ from pathlib import Path
 import logging
 import os, sys
 from xml.etree.ElementTree import ElementTree, ParseError
+import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint

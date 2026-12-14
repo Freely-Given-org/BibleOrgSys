@@ -41,6 +41,7 @@ import os
 import re
 import sqlite3
 import multiprocessing
+import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
@@ -1041,12 +1042,12 @@ def createESwordCommentaryModule( self, outputFolder, controlDict ) -> bool:
 
     description = self.getSetting( 'Description' )
     if not description: description = self.getSetting( 'description' )
-    if not description: description = self.name
+    if not description: description = self.getAName()
     values.append( description )
 
     if self.abbreviation: abbreviation = self.abbreviation
     else: abbreviation = self.getSetting( 'WorkAbbreviation' )
-    if not abbreviation: abbreviation = self.name[:3].upper()
+    if not abbreviation: abbreviation = self.getAName()[:3].upper()
     values.append( abbreviation )
 
     comments = self.getSetting( 'Comments' )

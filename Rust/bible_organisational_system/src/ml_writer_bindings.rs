@@ -123,6 +123,15 @@ impl PyMlWriter {
             .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))
     }
 
+    fn write_raw(&mut self, text: String) -> PyResult<()> {
+        self.inner.write_raw(&text)
+            .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))
+    }
+
+    fn remove_final_newline(&mut self, suppress_following_indent: bool) -> bool {
+        self.inner.remove_final_newline(suppress_following_indent)
+    }
+
     fn get_file_position(&mut self) -> PyResult<u64> {
         self.inner.get_file_position()
             .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))

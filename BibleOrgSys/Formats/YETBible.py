@@ -63,6 +63,7 @@ import os
 from pathlib import Path
 import re
 import multiprocessing
+import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint

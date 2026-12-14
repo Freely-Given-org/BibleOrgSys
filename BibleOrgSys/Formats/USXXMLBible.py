@@ -24,6 +24,7 @@ from pathlib import Path
 import logging
 import multiprocessing
 import re
+import usfm_markers_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, USFMAllExpandedCharacterMarkers
@@ -384,6 +385,17 @@ CorV_RE = '[1-9][0-9]{0,2}'
 CV_RE = f'{CorV_RE}:{CorV_RE}'
 IOR_RE = re.compile( r'<char style="ior">(.+?)</char>' )
 
+def getUSFMBookCode( BBB:BookCode|None ) -> str:
+    """
+    Returns the uppercase USFM book code, e.g., 2CO for CO2,
+        or an empty string if it can't be found.
+    """
+    if not BBB: return ''
+    try: return bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB ).upper()
+    except KeyError: return ''
+# end of getUSFMBookCode
+
+
 def makeRefs( BBB:BookCode, C:str, V:str, BRL, text:str ) -> str:
     """
     Used for ior and xt fields to make computer-readable ref fields
@@ -403,7 +415,7 @@ def makeRefs( BBB:BookCode, C:str, V:str, BRL, text:str ) -> str:
         if match:  # e.g., Jos 3:4-4:5
             #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"MatchA '{match.group(1)}' '{match.group(2)}' '{match.group(3)}' '{match.group(4)}'")
             currentBBB = BRL.getBBBFromText( match.group(2) )
-            USFMBookCode = bos_books_codes_py.usfm_abbrev_to_bos_book_code( currentBBB ).upper()
+            USFMBookCode = getUSFMBookCode( currentBBB )
             if USFMBookCode:
                 bitResult = f'{match.group(1)}<ref loc="{USFMBookCode} {match.group(3).replace("–","-")}">{match.group(2)} {match.group(3)}</ref>{match.group(4)}'
         else:
@@ -411,7 +423,7 @@ def makeRefs( BBB:BookCode, C:str, V:str, BRL, text:str ) -> str:
             if match: # e.g., Jos 3:4-7,12
                 #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"MatchB '{match.group(1)}' '{match.group(2)}' '{match.group(3)}' '{match.group(4)}' '{match.group(5)}' '{match.group(6)}' '{match.group(7)}' '{match.group(8)}' '{match.group(9)}'")
                 currentBBB = BRL.getBBBFromText( match.group(2) )
-                USFMBookCode = bos_books_codes_py.usfm_abbrev_to_bos_book_code( currentBBB ).upper()
+                USFMBookCode = getUSFMBookCode( currentBBB )
                 if USFMBookCode:
                     bitResult = f'{match.group(1)}<ref loc="{USFMBookCode} {match.group(3)}:{match.group(4)}{match.group(5).replace("–","-")}{match.group(6)}">{match.group(2)} {match.group(3)}:{match.group(4)}{match.group(5)}{match.group(6)}</ref>{match.group(7)}<ref loc="{USFMBookCode} {match.group(3)}:{match.group(8)}">{match.group(8)}</ref>{match.group(9)}'
             else:
@@ -419,7 +431,7 @@ def makeRefs( BBB:BookCode, C:str, V:str, BRL, text:str ) -> str:
                 if match: # e.g., Jos 3:4-7
                     #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"MatchC '{match.group(1)}' '{match.group(2)}' '{match.group(3)}' '{match.group(4)}'")
                     currentBBB = BRL.getBBBFromText( match.group(2) )
-                    USFMBookCode = bos_books_codes_py.usfm_abbrev_to_bos_book_code( currentBBB ).upper()
+                    USFMBookCode = getUSFMBookCode( currentBBB )
                     if USFMBookCode:
                         bitResult = f'{match.group(1)}<ref loc="{USFMBookCode} {match.group(3).replace("–","-")}">{match.group(2)} {match.group(3)}</ref>{match.group(4)}'
                 else:
@@ -427,7 +439,7 @@ def makeRefs( BBB:BookCode, C:str, V:str, BRL, text:str ) -> str:
                     if match: # e.g., Jos 3:4,9
                         #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"MatchD '{match.group(1)}' '{match.group(2)}' '{match.group(3)}':'{match.group(4)}' '{match.group(5)}' '{match.group(6)}' '{match.group(7)}'")
                         currentBBB = BRL.getBBBFromText( match.group(2) )
-                        USFMBookCode = bos_books_codes_py.usfm_abbrev_to_bos_book_code( currentBBB ).upper()
+                        USFMBookCode = getUSFMBookCode( currentBBB )
                         if USFMBookCode:
                             bitResult = f'{match.group(1)}<ref loc="{USFMBookCode} {match.group(3)}:{match.group(4)}">{match.group(2)} {match.group(3)}:{match.group(4)}</ref>{match.group(5)}<ref loc="{USFMBookCode} {match.group(3)}:{match.group(6)}">{match.group(6)}</ref>{match.group(7)}'
                     else:
@@ -435,7 +447,7 @@ def makeRefs( BBB:BookCode, C:str, V:str, BRL, text:str ) -> str:
                         if match: # e.g., Jos 3:4
                             #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"MatchE '{match.group(1)}' '{match.group(2)}' '{match.group(3)}' '{match.group(4)}'")
                             currentBBB = BRL.getBBBFromText( match.group(2) )
-                            USFMBookCode = bos_books_codes_py.usfm_abbrev_to_bos_book_code( currentBBB ).upper()
+                            USFMBookCode = getUSFMBookCode( currentBBB )
                             if USFMBookCode:
                                 bitResult = f'{match.group(1)}<ref loc="{USFMBookCode} {match.group(3)}">{match.group(2)} {match.group(3)}</ref>{match.group(4)}'
                         else:
@@ -444,36 +456,37 @@ def makeRefs( BBB:BookCode, C:str, V:str, BRL, text:str ) -> str:
                                 #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"MatchF '{match.group(1)}' '{match.group(2)}' '{match.group(3)}' '{match.group(4)}'")
                                 currentBBB = BRL.getBBBFromText( match.group(2) )
                                 #dPrint( 'Info', DEBUGGING_THIS_MODULE, currentBBB )
-                                assert bos_books_codes_py.is_single_chapter_book( currentBBB )
-                                USFMBookCode = bos_books_codes_py.usfm_abbrev_to_bos_book_code( currentBBB ).upper()
+                                USFMBookCode = getUSFMBookCode( currentBBB ) \
+                                    if currentBBB and bos_books_codes_py.is_single_chapter_book( currentBBB ) else ''
+
                                 if USFMBookCode:
                                     bitResult = f'{match.group(1)}<ref loc="{USFMBookCode} {match.group(3)}">{match.group(2)} {match.group(3)}</ref>{match.group(4)}'
                             else:
                                 match = re.match( rf'(\s*)({CV_RE}[-–]{CV_RE})(\s*\.?)$', bit )
                                 if match: # e.g., 1:2-3:4
                                     #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"MatchAA '{match.group(1)}' '{match.group(2)}' '{match.group(3)}'")
-                                    USFMBookCode = bos_books_codes_py.usfm_abbrev_to_bos_book_code( currentBBB ).upper()
+                                    USFMBookCode = getUSFMBookCode( currentBBB )
                                     if USFMBookCode:
                                         bitResult = f'{match.group(1)}<ref loc="{USFMBookCode} {match.group(2).replace("–","-")}">{match.group(2)}</ref>{match.group(3)}'
                                 else:
                                     match = re.match( rf'(\s*)({CV_RE}[-–]{CorV_RE})(\s*\.?)$', bit )
                                     if match: # e.g., 1:2-6
                                         #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"MatchBB '{match.group(1)}' '{match.group(2)}' '{match.group(3)}'")
-                                        USFMBookCode = bos_books_codes_py.usfm_abbrev_to_bos_book_code( currentBBB ).upper()
+                                        USFMBookCode = getUSFMBookCode( currentBBB )
                                         if USFMBookCode:
                                             bitResult = f'{match.group(1)}<ref loc="{USFMBookCode} {match.group(2).replace("–","-")}">{match.group(2)}</ref>{match.group(3)}'
                                     else:
                                         match = re.match( rf'(\s*)({CorV_RE}):({CorV_RE})(, ?)({CorV_RE})(\s*\.?)$', bit )
                                         if match: # e.g., 3:5,9
                                             #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"MatchCC '{match.group(1)}' '{match.group(2)}' '{match.group(3)}' '{match.group(4)}' '{match.group(5)}' '{match.group(6)}'")
-                                            USFMBookCode = bos_books_codes_py.usfm_abbrev_to_bos_book_code( currentBBB ).upper()
+                                            USFMBookCode = getUSFMBookCode( currentBBB )
                                             if USFMBookCode:
                                                 bitResult = f'{match.group(1)}<ref loc="{USFMBookCode} {match.group(2)}:{match.group(3)}">{match.group(2)}:{match.group(3)}</ref>{match.group(4)}<ref loc="{USFMBookCode} {match.group(2)}:{match.group(5)}">{match.group(5)}</ref>{match.group(6)}'
                                         else:
                                             match = re.match( rf'(\s*)({CV_RE})(\s*\.?)$', bit )
                                             if match: # e.g., 3:5
                                                 #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"MatchDD '{match.group(1)}' '{match.group(2)}' '{match.group(3)}'")
-                                                USFMBookCode = bos_books_codes_py.usfm_abbrev_to_bos_book_code( currentBBB ).upper()
+                                                USFMBookCode = getUSFMBookCode( currentBBB )
                                                 if USFMBookCode:
                                                     bitResult = f'{match.group(1)}<ref loc="{USFMBookCode} {match.group(2)}">{match.group(2)}</ref>{match.group(3)}'
                                             else: logging.critical( f"toUSX makeRefs unable to parse {BBB} {C}:{V} '{bit}'")
@@ -961,7 +974,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 if self.doExtraChecking:
                     assert C=='-1' or marker=='rem' or marker.startswith('mte')
                 V = str( int(V) + 1 )
-            markerContentType = usfm_markers_py.getMarkerContentType( marker )
+            markerContentType = usfm_markers_py.get_marker_content_type( marker )
             # if BBB=='RUT': vPrint( 'Quiet', DEBUGGING_THIS_MODULE,
             #     f"{BBB} {C}:{V} {marker}({originalMarker})='{text}'{'+extras' if extras else ''} mCT={getMarkerContentType} hOP={haveOpenPara} pJO={paraJustOpened} hOV={haveOpenVerse} nCV={needToCloseVerse}" )
 
@@ -1071,7 +1084,10 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                     haveOpenPara = False
                 xw.writeLineOpenClose( 'para', _handleInternalTextMarkersForUSX(adjText), ('style',originalMarker if originalMarker else marker), noTextCheck=True ) # no checks coz might already have embedded XML
         # assert not haveOpenPara, f"toUSXXML.writeUSXBook ended with haveOpenPara at end of {BBB}"
-        if haveOpenPara: logging.critical( f"toUSXXML.writeUSXBook ended with haveOpenPara at end of {BBB} -- output file may not be valid XML!" )
+        if haveOpenPara: # e.g., a glossary book with no chapters ends with an open paragraph
+            xw.removeFinalNewline( suppressFollowingIndent=True )
+            xw.writeLineClose( 'para' )
+            haveOpenPara = False
         xw.writeLineClose( 'usx' )
         xw.removeFinalNewline()
         xw.close( writeFinalNL=False ) # Try to imitate Paratext output as closely as possible

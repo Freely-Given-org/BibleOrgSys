@@ -20,6 +20,7 @@ import logging
 import os.path
 from datetime import datetime
 from xml.etree.ElementTree import ElementTree
+import bos_books_codes_py
 
 from BibleOrgSys.Misc.singleton import singleton
 from BibleOrgSys import BibleOrgSysGlobals
@@ -450,15 +451,15 @@ class BibleOrganisationalSystemsConverter:
                     else: logging.error( f"Cannot convert unknown field type {field!r} in entry {entry!r}" )
                 return result
 
-            theFile.write( f"static struct {structName} {dictName}[] = {\n  // Fields are {fieldsComment}\n" )
+            theFile.write( f"static struct {structName} {dictName}[] = {{\n  // Fields are {fieldsComment}\n" )
             for entry in sorted(theDict.keys()):
                 if isinstance( entry, str ):
-                    theFile.write( f"  {\"{entry}\", {convertEntry(theDict[entry])}},\n" )
+                    theFile.write( f"  {{\"{entry}\", {convertEntry(theDict[entry])}}},\n" )
                 elif isinstance( entry, int ):
-                    theFile.write( f"  {{entry}, {convertEntry(theDict[entry])}},\n" )
+                    theFile.write( f"  {{{entry}, {convertEntry(theDict[entry])}}},\n" )
                 else:
                     logging.error( f"Can't handle this type of data yet: {entry}" )
-            theFile.write( f"}; // {dictName}\n\n" )
+            theFile.write( f"}}; // {dictName}\n\n" )
         # end of exportPythonDict
 
 
