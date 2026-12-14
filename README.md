@@ -59,6 +59,25 @@ uv run ty
 
 The project includes a Rust extension (`bibleorgsys-rust`) built with [maturin](https://www.maturin.rs/) and [PyO3](https://pyo3.rs/) for performance-critical internals. `uv sync` handles building and linking it automatically via the workspace configuration.
 
+### Using BibleOrgSys from another project
+
+BibleOrgSys won't import without its three Rust extension packages: `bibleorgsys-rust` (`Rust/bible_organisational_system`), `bos_books_codes_py` (`Rust/bos_books_codes_py`) and `usfm_markers_py` (`Rust/usfm_markers_py`). They aren't on PyPI, so a program that uses a frozen copy of BibleOrgSys (for example, a `git archive` export added to `sys.path`) needs wheels built from that same commit:
+
+```bash
+for p in bos_books_codes_py usfm_markers_py bible_organisational_system; do
+    (cd Rust/$p && maturin build --release -i python3.14 --out /path/to/wheels)
+done
+```
+
+The wheels use the stable ABI (`abi3`), so one build works for Python 3.12 and later. Set `CARGO_TARGET_DIR` to keep the build files out of the source tree. Install the wheels into the other project's environment, e.g. with uv:
+
+```toml
+[tool.uv.sources]
+bibleorgsys-rust = { path = "wheels/bibleorgsys_rust-0.5.0-cp312-abi3-manylinux_2_39_x86_64.whl" }
+```
+
+Rebuild and reinstall the wheels whenever that copy of BibleOrgSys is updated, as the Python code and Rust extensions must match. Also see [Multiprocessing modes](#multiprocessing-modes) about the `fork` start method.
+
 ### Generating Python type stubs
 
 The `.pyi` stub file for the Rust extension is generated with [Rylai](https://github.com/monchin/Rylai), which statically analyses the PyO3 source code:
@@ -161,6 +180,7 @@ Eventually the BibleOrgSys became the basis for the Freely-Given.org [Bible Drop
 1. The BibleOrgSys is designed to make good use multicore CPUs using the Python multiprocessing library. If, for example, a certain Bible format has each Bible ‘book’ in a separate file, it will try to use all the cores to load them simultaneously. (This can cause any warning messages from processing various ‘books’ to be interspersed.)
 2. The --single (-1) flag is given, then only a single CPU core will be used. This is commonly used for debugging (and is also forced on by the --debug flag) so that progress and warning & error messages are output to the console in a sensible order in order to track down where a fault is occurring.
 3. The `-2` through `-9` flags cap the number of processes at the smaller of the given number and the normal calculated `maxProcesses`. For example, `-4` allows up to four processes, or fewer if the normal limit is lower. Choose only one of `-1` through `-9`; `--debug` still forces a single process.
+4. Don't select the `fork` start method (`multiprocessing.set_start_method('fork')`) in programs that use BibleOrgSys, and use an `if __name__ == '__main__':` guard so that `forkserver` and `spawn` work. Since the Rust extension was added, `fork` can deadlock a worker: it was observed in December 2026 with Python 3.14 on Linux, probably because the Rust code's threads or locks don't survive being forked. For example, `BibleWriter.doAllExports()` then waits until its timeout (at least 60 seconds) and, instead of `True`, records the timeout in seconds as the result of every export. Python 3.14's default (`forkserver`) and `spawn` both work. (Older BibleOrgSys versions, up to late 2023, needed `fork` because their workers relied on inherited module state.)
 
 ## To Do
 
