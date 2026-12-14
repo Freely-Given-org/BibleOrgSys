@@ -8,12 +8,15 @@
 #
 # Written: February 2018 by R.J. Hunt
 #
-# Last modified: 2018-02-28 by RJH
+# Last modified: 2026-12-14 by RJH
+#
+# Usage: BOS_LOSM_Timeout.sh [seconds]   (default 200)
 # Public domain
 #
 
 # Timeout should be the maximum it takes to process one long book
-/bin/sleep 200s
+#   (BibleWriter.toODF passes a timeout based on the length of the book)
+/bin/sleep "${1:-200}s"
 
 # Hopefully this script will be killed before it gets this far
 /usr/bin/pkill -kill -f "ServiceManager"

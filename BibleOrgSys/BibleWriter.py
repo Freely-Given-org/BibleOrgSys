@@ -114,6 +114,11 @@ PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
 
+# toODF timeouts (Linux) for each book, in case LibreOffice locks up:
+#   at least the minimum, but longer for longer books
+ODF_TIMEOUT_MINIMUM_SECONDS = 200
+ODF_TIMEOUT_LINES_PER_SECOND = 50 # BSB PSA ran at ~270 lines/s (LibreOffice 26.2, Dec 2026)
+
 
 OSISNameSpace = 'http://www.bibletechnologies.net/2003/OSIS/namespace' # NOTE: not a working URL but doesn't matter
 OSISSchemaLocation = 'http://www.bibletechnologies.net/osisCore.2.1.1.xsd' # NOTE: not a working URL but doesn't matter
@@ -9680,7 +9685,8 @@ class BibleWriter( InternalBible ):
                     else:
                         logger.warning( "toODF: Can't find BOS_LOSM_Timeout.sh so there's no timeout if LibreOffice locks up" )
                     if timeoutFilepath:
-                        proc = subprocess.Popen( [str(timeoutFilepath)] ) # Does a 200s timeout then kills
+                        timeoutSeconds = max( ODF_TIMEOUT_MINIMUM_SECONDS, len(bookObject._processedLines) // ODF_TIMEOUT_LINES_PER_SECOND )
+                        proc = subprocess.Popen( [str(timeoutFilepath), str(timeoutSeconds)] ) # Waits for the timeout then kills
                         try:
                             if createODFBook( j, BBB, bookObject ):
                                 createCount += 1
