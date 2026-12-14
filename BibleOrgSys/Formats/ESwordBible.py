@@ -1180,6 +1180,9 @@ def createESwordBibleModule( self, outputFolder, controlDict ) -> bool:
     from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS, remove_usfm_character_field, replace_usfm_character_fields
     from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, BOS_NESTING_MARKERS
     from BibleOrgSys.Formats.theWordBible import theWordOTBookLines, theWordNTBookLines, theWordBookLines, theWordIgnoredIntroMarkers
+    from BibleOrgSys.Formats.theWordBible import convertUSFMWordFields
+    strongsNumbersFound = [False] # Set by adjustLine (if there are USFM 3 \\w fields with Strong's numbers)
+
     def adjustLine( BBB:BookCode, C:str, V:str, originalLine ):
         """
         Handle pseudo-USFM markers within the line (cross-references, footnotes, and character formatting).
@@ -1190,6 +1193,8 @@ def createESwordBibleModule( self, outputFolder, controlDict ) -> bool:
         Returns a string with the backslash codes replaced by e-Sword RTF formatting codes.
         """
         line = originalLine # Keep a copy of the original line for error messages
+        line, foundStrongs = convertUSFMWordFields( line, 'e-Sword' ) # USFM 3 \\w fields, e.g., with Strong's numbers
+        if foundStrongs: strongsNumbersFound[0] = True
 
         if '\\x' in line: # Remove cross-references completely (why???)
             #line = line.replace('\\x ','<RX>').replace('\\x*','<Rx>')
@@ -1624,7 +1629,7 @@ def createESwordBibleModule( self, outputFolder, controlDict ) -> bool:
     values.append( True if testament=='NT' or testament=='BOTH' else False )
 
     Strong = self.getSetting( 'Strong' )
-    values.append( Strong if Strong else False )
+    values.append( Strong if Strong else False ) # Updated below if we find USFM 3 Strong's numbers
 
     if customCSS: values.append( customCSS )
 
@@ -1642,6 +1647,9 @@ def createESwordBibleModule( self, outputFolder, controlDict ) -> bool:
         handledBooks.append( BBB )
         if BBB == endBBB: break
         BBB = BOS.getNextBookCode( BBB )
+
+    if strongsNumbersFound[0] and not self.getSetting( 'Strong' ): # adjustLine converted some USFM 3 Strong's numbers
+        cursor.execute( 'UPDATE Details SET Strong=?', (True,) )
 
     # Now create the index
     cursor.execute( 'CREATE INDEX BookChapterVerseIndex ON Bible (Book, Chapter, Verse)' )

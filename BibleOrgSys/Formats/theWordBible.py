@@ -379,6 +379,45 @@ def theWordHandleIntroduction( BBB:BookCode, bookData, ourGlobals ):
 # end of theWordHandleIntroduction
 
 
+USFM_WORD_FIELD_RE = re.compile( r'\\(\+?)w (.*?)\\\1w\*', re.DOTALL )
+STRONGS_NUMBER_RE = re.compile( r'([HG]?)0*(\d+)[a-z]?', re.IGNORECASE )
+
+def convertUSFMWordFields( line:str, outputFormat:str ) -> tuple[str,bool]:
+    """
+    Convert USFM 3 word-level fields like \\w Paul|strong="G3972"\\w* (or \\+w … \\+w*)
+        into the given module format, keeping the word and any Strong's numbers:
+            'theWord' and 'e-Sword': Paul<WG3972>
+            'MyBible': Paul<S>3972</S> (MyBible works out Hebrew/Greek from the book)
+    For theWord, \\w fields without Strong's numbers are kept (without attributes) and later shown in bold.
+    Other attributes (lemma, morphology, etc.) are dropped,
+        as are Strong's numbers without an H or G prefix, and any letter suffixes (e.g., H1254a → H1254).
+
+    Returns the converted line and whether any Strong's numbers were included.
+    """
+    assert outputFormat in ('theWord','e-Sword','MyBible')
+    foundStrongs = False
+    def convertField( match ) -> str:
+        nonlocal foundStrongs
+        word, _, attributes = match.group(2).partition( '|' )
+        strongsMatch = re.search( r'\bstrong="([^"]*)"', attributes )
+        numbers = []
+        if strongsMatch:
+            for value in strongsMatch.group(1).split( ',' ):
+                numberMatch = STRONGS_NUMBER_RE.fullmatch( value.strip() )
+                if numberMatch and numberMatch.group(1):
+                    numbers.append( (numberMatch.group(1).upper(), numberMatch.group(2)) )
+        if numbers: foundStrongs = True
+        elif outputFormat == 'theWord': # Keep plain (e.g., glossary) \\w fields, which theWord shows in bold
+            return f'\\{match.group(1)}w {word}\\{match.group(1)}w*'
+        if outputFormat == 'MyBible':
+            return word + ''.join( f'<S>{number}</S>' for _prefix,number in numbers )
+        return word + ''.join( f'<W{prefix}{number}>' for prefix,number in numbers )
+    if '\\w ' in line or '\\+w ' in line:
+        line = USFM_WORD_FIELD_RE.sub( convertField, line )
+    return line, foundStrongs
+# end of convertUSFMWordFields
+
+
 def theWordAdjustLine( BBB:BookCode, C:str, V:str, originalLine:str ):
     """
     Handle pseudo-USFM markers within the line (cross-references, footnotes, and character formatting).
@@ -389,6 +428,7 @@ def theWordAdjustLine( BBB:BookCode, C:str, V:str, originalLine:str ):
     Returns a string with the backslash codes replaced by theWord formatting codes.
     """
     line = originalLine # Keep a copy of the original line for error messages
+    line, _foundStrongs = convertUSFMWordFields( line, 'theWord' ) # USFM 3 \\w fields, e.g., with Strong's numbers
 
     """Here is a sample of a verse including cross-references:
         \\v 1 \\x - \\xo 1:1 \\xt Ps 90:2; Jes 40:21-22; Joh 1:1-3; Hand 17:24; Kol 1:16-17; Heb 1:10; 11:3\\x*In die begin het God die hemel en die aarde\\f + \\fr 1:1 \\fk hemel ... aarde: \\ft Sien kaart nr. 13.\\f* geskep.

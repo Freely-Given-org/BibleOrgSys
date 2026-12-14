@@ -783,6 +783,9 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
     from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, BOS_NESTING_MARKERS
     from BibleOrgSys.Formats.theWordBible import theWordOTBookLines, theWordNTBookLines, theWordBookLines, theWordIgnoredIntroMarkers
 
+    from BibleOrgSys.Formats.theWordBible import convertUSFMWordFields
+    strongsNumbersFound = [False] # Set by adjustLine (if there are USFM 3 \\w fields with Strong's numbers)
+
     def adjustLine( BBB:BookCode, C:str, V:str, originalLine ):
         """
         Handle pseudo-USFM markers within the line (cross-references, footnotes, and character formatting).
@@ -793,6 +796,8 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
         Returns a string with the backslash codes replaced by MyBible RTF formatting codes.
         """
         line = originalLine # Keep a copy of the original line for error messages
+        line, foundStrongs = convertUSFMWordFields( line, 'MyBible' ) # USFM 3 \\w fields, e.g., with Strong's numbers
+        if foundStrongs: strongsNumbersFound[0] = True
 
         if '\\x' in line: # Remove cross-references completely (why???)
             #line = line.replace('\\x ','<RX>').replace('\\x*','<Rx>')
@@ -1254,7 +1259,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
     cursor.execute( exeStr, ('russian_numbering', 'false') )
 
     Strong = self.getSetting( 'Strong' )
-    if not Strong: Strong = 'false'
+    if not Strong: Strong = 'false' # Updated below if we find USFM 3 Strong's numbers
     cursor.execute( exeStr, ('strong_numbers', Strong) )
 
     rightToLeft = self.getSetting( 'RightToLeft' )
@@ -1305,6 +1310,9 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                 logging.critical( f"MyBible: error writing {filepath}: {e}" )
                 raise e # again
             handledBooks.append( BBB )
+
+    if strongsNumbersFound[0] and not self.getSetting( 'Strong' ): # adjustLine converted some USFM 3 Strong's numbers
+        cursor.execute( "UPDATE info SET value='true' WHERE name='strong_numbers'" )
 
     # Now create the index to the verses
     cursor.execute( 'CREATE UNIQUE INDEX verses_index on "verses" (book_number, chapter, verse)' )
