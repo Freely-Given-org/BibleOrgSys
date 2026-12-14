@@ -140,7 +140,7 @@ BOS_ALL_CUSTOM_NESTING_MARKERS = BOS_CUSTOM_NESTING_MARKERS + ['iot']
 """
 
 # The markers that get '¬' end markers when the Bible is loaded (as determined by the Rust nesting code),
-#   i.e., c, v, the custom nesting markers, the paragraph and list item markers (including nb), and is1, ms1, and s1.
+#   i.e., c, v, the custom nesting markers, the paragraph and list item markers (including nb), and the ranked section headings (is1-2, ms1-3, s1-4).
 BOS_NESTING_MARKERS = getBOSNestingMarkers()
 assert set(BOS_REGULAR_NESTING_MARKERS + BOS_ALL_CUSTOM_NESTING_MARKERS).issubset( BOS_NESTING_MARKERS )
 BOS_END_MARKERS = [ f'¬{marker}' for marker in BOS_NESTING_MARKERS]

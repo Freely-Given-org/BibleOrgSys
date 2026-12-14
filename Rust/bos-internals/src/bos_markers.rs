@@ -338,9 +338,10 @@ pub fn base_of_end_marker(end_marker: &str) -> Option<&str> {
 /// Section heading markers that open a section which is closed with an end marker
 ///     (by the nesting code at load time).
 ///
-/// Lower-level headings (e.g., s2, ms2, is2) are not (yet) nested, so they're not included here.
+/// They're ranked, i.e., a heading closes any open sections with the same or a lower level
+///     (see crate::nesting::section_rank), so, e.g., an s1 section can contain s2 sections.
 pub mod nested_section_markers {
-    pub const ALL: &[&str] = &["is1", "ms1", "s1"];
+    pub const ALL: &[&str] = &["is1", "is2", "ms1", "ms2", "ms3", "s1", "s2", "s3", "s4"];
 
     #[inline]
     pub fn is_nested_section(marker: &str) -> bool {

@@ -16,9 +16,10 @@
 //   2026-12-15 Don't let a stale 'is1' (closed by 'ie') close the chapter instead,
 //                close a list that ends at a chapter boundary before its paragraph or section,
 //                and count all the v= section markers (including ms3) in the sanity check
+//   2026-12-15 Rank-based section nesting: is1-2, ms1-3 and s1-4 all get end markers,
+//                and a section heading closes any open sections of the same or a lower level
 //
 use compact_str::CompactString;
-use std::collections::HashMap;
 use indexmap::IndexMap;
 use usfm_markers::normalize_marker;
 
@@ -91,17 +92,49 @@ fn close_lists_down_to(
     }
 }
 
-/// Markers that can define section boundaries.
+/// The rank of a section heading that opens a nested section (which is later closed with an end marker),
+///     where a lower number is a higher level, i.e., ms1 > ms2 > ms3 > s1 > s2 > s3 > s4
+///     (and similarly is1 > is2 in introductions).
 ///
-/// The section heading markers here (is1, ms1, s1) are the ones that get end markers,
-///     and they must match crate::bos_markers::nested_section_markers.
-const NESTABLE_SECTION_MARKERS: &[&str] = &[
-    "is1", // Introductory sections
-    "ms1", //"ms2", "ms3", // Major sections
-    "s1",  // Section headings
-    "iex", // Chapter introductions, e.g., in KJB-1611
-    "c",   // Chapters can also define section boundaries, especially for intro-to-content transitions
-];
+/// A section heading closes any open sections with the same or a lower level (i.e., the same or a higher rank number),
+///     so, e.g., an s2 can be used without an s1, and an s1 closes any open s2.
+///
+/// These must match crate::bos_markers::nested_section_markers.
+pub(crate) fn section_rank(marker: &str) -> Option<u8> {
+    match marker {
+        "ms1" | "is1" => Some(1),
+        "ms2" | "is2" => Some(2),
+        "ms3" => Some(3),
+        "s1" => Some(4),
+        "s2" => Some(5),
+        "s3" => Some(6),
+        "s4" => Some(7),
+        _ => None,
+    }
+}
+
+/// Which open sections to close (relative to the open chapter)
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SectionsToClose {
+    /// Only those opened inside the currently open chapter
+    InsideChapter,
+    All,
+}
+
+/// Close the open sections with the given rank or lower levels (i.e., with a rank number >= min_rank), innermost first.
+///
+/// Note: Sections can cross chapter boundaries, so they're not necessarily on the top of open_markers.
+fn close_sections_from_rank(min_rank: u8, which: SectionsToClose,
+        open_markers: &mut Vec<CompactString>, new_lines: &mut InternalBibleEntryList) {
+    let chapter_pos = open_markers.iter().rposition(|m| m == "c");
+    for ix in (0..open_markers.len()).rev() {
+        if which == SectionsToClose::InsideChapter && chapter_pos.is_none_or(|c_pos| ix < c_pos) { break; }
+        if section_rank(&open_markers[ix]).is_some_and(|rank| rank >= min_rank) {
+            let m = open_markers.remove(ix);
+            new_lines.push(InternalBibleEntry::end_marker(format!("¬{}", m), "").unwrap());
+        }
+    }
+}
 const SECTION_HEADER_FIELDS_PRECEDED_BY_PREVERSE_NUMBER: [&str; 8] = ["s1", "s2", "s3", "s4", "ms1", "ms2", "ms3", "sp"];
 
 /// Add logical verse start markers (`v=`) before section headings
@@ -328,11 +361,7 @@ pub fn add_nesting_markers(
     let mut current_verse = CompactString::from("-1");
     let mut last_marker: Option<CompactString> = None;
     let mut last_p_marker: Option<CompactString> = None;
-    // TODO: Remove last_s_marker because we can see if 's1' is in open_markers instead
-    let mut last_s_marker: Option<CompactString> = None;
     let mut last_l_marker: Option<CompactString> = None;
-    let mut section_crosses_chapters = HashMap::new();
-    for section_marker in NESTABLE_SECTION_MARKERS { section_crosses_chapters.insert(CompactString::from(*section_marker), false); }
 
     // Helper functions for look-ahead
     let _chapter_has_ended = |start_idx: usize, entries: &[InternalBibleEntry]| {
@@ -376,47 +405,25 @@ pub fn add_nesting_markers(
         true
     };
 
-    let section_has_ended = |current_marker: &str, start_idx: usize, entries: &[InternalBibleEntry]| {
-        // let mut other_possibilities = Vec::new();
-        // if let Some(level_char) = current_marker.chars().last()
-        //     && level_char.is_ascii_digit()
-        //     && level_char > '1'
-        // {
-        //     let level = level_char.to_digit(10).unwrap();
-        //     let base = &current_marker[..current_marker.len() - 1];
-        //     for z in 1..level {
-        //         other_possibilities.push(format!("{}{}", base, z));
-        //     }
-        // }
-        // if matches!(current_marker, "s1" | "s2" | "s3" | "s4") {
-        //     other_possibilities.push("ms1".to_string());
-        //     other_possibilities.push("ms2".to_string());
-        // }
-
+    // Look ahead to the section headings before the next verse text (e.g., after a 'v=' or 'c'),
+    //  and return the rank of the highest level one (i.e., the lowest rank number),
+    //  because any open sections with that rank or a lower level end here.
+    // Returns None if there are no such section headings, i.e., no sections end here.
+    let ending_section_rank = |start_idx: usize, entries: &[InternalBibleEntry]| -> Option<u8> {
+        let mut min_rank: Option<u8> = None;
         for entry in entries.iter().skip(start_idx + 1) {
             let m = entry.marker();
-            if m == current_marker || m == "v=" || NESTABLE_SECTION_MARKERS.iter().any(|p| *p == m) {
-                return true;
-            }
             if matches!(m, "v" | "v~") {
-                return false;
+                return min_rank;
+            }
+            if m == "iex" { // Chapter introductions (e.g., in KJB-1611) end all sections
+                return Some(0);
+            }
+            if let Some(rank) = section_rank(m) {
+                min_rank = Some(min_rank.map_or(rank, |r| r.min(rank)));
             }
         }
-        true
-    };
-
-    let ms1_has_ended = |start_idx: usize, entries: &[InternalBibleEntry]| {
-        for entry in entries.iter().skip(start_idx + 1) {
-            let m = entry.marker();
-            // "v=" comes before section headings and some other list markers
-            if m == "ms1" {
-                return true;
-            }
-            if matches!(m, "v" | "v~") {
-                return false;
-            }
-        }
-        true
+        Some(0) // All sections end at the end of the book
     };
 
     let paragraph_has_ended = |start_idx: usize, entries: &[InternalBibleEntry]| {
@@ -521,13 +528,6 @@ pub fn add_nesting_markers(
             current_verse = CompactString::from(new_lines.len().to_string());
         }
 
-        // Forget the last section marker if it's already been closed (e.g., an 'is1' closed by 'ie' or by the start of the chapters)
-        if let Some(last_s) = &last_s_marker
-            && !open_markers.iter().any(|m| m == last_s)
-        {
-            last_s_marker = None;
-        }
-
         // Header and Intro logic
         if ["h", "mt1", "mt2", "mt3"].contains(&marker) && !open_markers.iter().any(|m| m == "headers") {
             new_lines.push(InternalBibleEntry::nesting_marker("headers"));
@@ -593,9 +593,9 @@ pub fn add_nesting_markers(
             // println!("At c with open_markers=[{}]", open_markers.join(", "));
             (c, v) = (text, "0");
 
-            for _ in 0..3 {
+            for _ in 0..4 {
                 if let Some(last_open) = open_markers.last().map(|s| s.to_string())
-                    && (last_open == "headers" || last_open == "intro"  || last_open == "is1")
+                    && (last_open == "headers" || last_open == "intro"  || last_open == "is1" || last_open == "is2")
                 {
                     open_markers.pop();
                     new_lines.push(InternalBibleEntry::end_marker(format!("¬{}", last_open), "").unwrap());
@@ -639,31 +639,13 @@ pub fn add_nesting_markers(
                 }
             }
 
-            // Close a section BEFORE closing the chapter if it hasn't crossed chapter boundaries
-            if let Some(last_s) = &last_s_marker
-            && let Some(s_pos) = open_markers.iter().rposition(|m| m == last_s) {
-                if section_has_ended(last_s, j, &entries_vec)
-                && !section_crosses_chapters[last_s] {
-                    // println!(
-                    //     "  At {} {}:{} processing chapter marker and closing section that hasn't crossed chapter boundaries: last_s='{}' Current open markers: {}",
-                    //     j, c, v, last_s, open_markers.join(", "));
-                    if have_strict_checking_flag() || cfg!(debug_assertions) {
-                        assert!(s_pos == open_markers.len()-1 || open_markers.contains(&CompactString::new("list")),
-                            "Expected {} {} {}:{} '{}' to be last marker (not {}) in [{}] with last_s_marker='{:?}'",
-                            work_name, bos_book_code, c, v,
-                            last_s, s_pos, open_markers.join(", "), last_s_marker); // Must be the last marker then
-                    }
-                    new_lines.push(InternalBibleEntry::end_marker(format!("¬{}", last_s), "").unwrap());
-                    open_markers.remove(s_pos); // Could do pop here
-                    last_s_marker = None;
-                }
-                else {
-                    // println!(
-                    //     "At {} {}:{} processing chapter marker and seems like section has crossed chapter boundaries: last_s='{}' Current open markers: {}",
-                    //     j, c, v, last_s, open_markers.join(", "));
-                    section_crosses_chapters.insert(last_s.clone(), true);
-                }
+            // Close any sections that end here (because of the following section headings) and that were opened in this chapter,
+            //  BEFORE closing the chapter
+            let ending_rank = ending_section_rank(j, &entries_vec);
+            if let Some(rank) = ending_rank {
+                close_sections_from_rank(rank, SectionsToClose::InsideChapter, &mut open_markers, &mut new_lines);
             }
+            // Any other open sections continue into the next chapter, i.e., they cross the chapter boundary
 
             // Close the previous chapter
             // Close any open list-item markers (li1, li2, ...) before closing the previous chapter
@@ -682,20 +664,10 @@ pub fn add_nesting_markers(
                     new_lines.push(InternalBibleEntry::end_marker("¬c", current_chapter.as_str()).unwrap());
                 }
 
-            // Close a section AFTER closing the chapter if it has crossed chapter boundaries
-            if let Some(last_s) = &last_s_marker
-            && let Some(s_pos) = open_markers.iter().rposition(|m| m == last_s) {
-                if section_has_ended(last_s, j, &entries_vec)
-                && section_crosses_chapters[last_s] {
-                    // println!(
-                    //     "At {} {}:{} processing chapter marker and closing section that has crossed chapter boundaries: last_s='{}' Current open markers: {}",
-                    //     j, c, v, last_s, open_markers.join(", "));
-                    // The next line isn't always true because there may be a list open after the section marker, so we can't assert that the section marker is the last one in open_markers.
-                    // assert_eq!(s_pos, open_markers.len()-1, "Expected {} to be last marker (not {}) in [{}] with last_s_marker='{:?}'", last_s, s_pos, open_markers.join(", "), last_s_marker); // Must be the last marker then
-                    new_lines.push(InternalBibleEntry::end_marker(format!("¬{}", last_s), "").unwrap());
-                    open_markers.remove(s_pos); // Could do pop here
-                    last_s_marker = None;
-                }
+            // Close any sections that end here but that were opened in an earlier chapter (i.e., crossed chapter boundaries)
+            //  AFTER closing the chapter
+            if let Some(rank) = ending_rank {
+                close_sections_from_rank(rank, SectionsToClose::All, &mut open_markers, &mut new_lines);
             }
 
             if !open_markers.iter().any(|m| m == "chapters") {
@@ -703,7 +675,7 @@ pub fn add_nesting_markers(
                 //  but they're not at the top of the stack if something else was opened inside them,
                 //  e.g., a (usually empty) paragraph or a section heading before the first chapter marker,
                 //  so make sure that they're closed (along with any introduction outline or list) before we start the chapters.
-                while let Some(pos) = open_markers.iter().rposition(|m| ["headers", "intro", "is1", "iot", "ilist"].contains(&m.as_str())) {
+                while let Some(pos) = open_markers.iter().rposition(|m| ["headers", "intro", "is1", "is2", "iot", "ilist"].contains(&m.as_str())) {
                     let m = open_markers.remove(pos);
                     new_lines.push(InternalBibleEntry::end_marker(format!("¬{}", m), "").unwrap());
                 }
@@ -724,7 +696,7 @@ pub fn add_nesting_markers(
             if j > 0 && entries_vec[j - 1].marker() == "v~" && !open_markers.iter().any(|m| m == "v") {
                 let prev_start_marker = previous_verse_start_marker(j - 1, &entries_vec);
                 if prev_start_marker.as_deref() == Some("v") {
-                    println!("[debug] Inserting missing ¬v at index {} after {}:{} open_markers=[{}] last_p_marker={:?} last_s_marker={:?} prev_start_marker={:?}", j, c, v, open_markers.join(", "), last_p_marker, last_s_marker, prev_start_marker);
+                    println!("[debug] Inserting missing ¬v at index {} after {}:{} open_markers=[{}] last_p_marker={:?} prev_start_marker={:?}", j, c, v, open_markers.join(", "), last_p_marker, prev_start_marker);
                     let start_ctx = if j >= 5 { j-5 } else { 0 };
                     let end_ctx = std::cmp::min(num_entries, j + 5);
                     for k in start_ctx..end_ctx {
@@ -774,8 +746,8 @@ pub fn add_nesting_markers(
             // For verse markers, we want to close any open verse if the verse is ending
             //  and close any open paragraph if the verse is ending and the next marker is not a continuation of the verse.
             if cfg!(debug_assertions) {
-                println!("  At {} {}:{} processing preverse marker {} = '{}': last_p_marker='{}' last_s_marker='{}' Current open markers: {}",
-                            j, c, v, marker, text, last_p_marker.clone().unwrap_or_default(), last_s_marker.clone().unwrap_or_default(), open_markers.join(", "));
+                println!("  At {} {}:{} processing preverse marker {} = '{}': last_p_marker='{}' Current open markers: {}",
+                            j, c, v, marker, text, last_p_marker.clone().unwrap_or_default(), open_markers.join(", "));
             }
             for _ in 0..9 {
                 // println!("    At {} {}:{} processing preverse marker {} = '{}': last_p_marker='{}' last_s_marker='{}' Current open markers: {}",
@@ -812,37 +784,16 @@ pub fn add_nesting_markers(
                         last_l_marker = None;
                         made_change = true;
                     }
-                    // If the last open marker was a section, and the section has ended, then close it
-                    // Note that sections can cross chapter boundaries,
-                    //  so open_markers may have a chapter marker after the section marker
-                    //  but we still want to close the section if it has ended.
-                    if let Some(last_s) = &last_s_marker
-                    && let Some(pos) = open_markers.iter().rposition(|m| m == last_s)
-                    && section_has_ended(last_s, j, &entries_vec){
-                            open_markers.remove(pos);
-                            new_lines.push(InternalBibleEntry::end_marker(format!("¬{}", last_s), "").unwrap());
-                            made_change = true;
-                        }
-                    // if let Some(last_s) = &last_s_marker
-                    //     && last_open_m == last_s.as_str()
-                    //     && section_has_ended(last_s, j, &entries_vec)
-                    // {
-                    //     println!("    Removing {} from end of {:?}", last_s, open_markers);
-                    //     assert_ne!(new_lines.last().expect("Must be there").marker(), "v=", "Adding ¬{} before v= with open_markers=[{}]", last_open_m, open_markers.join(", "));
-                    //     open_markers.pop();
-                    //     new_lines.push(InternalBibleEntry::end_marker(format!("¬{}", last_open_m), "").unwrap());
-                    //     made_change = true;
-                    // }
                 }
-                    // If there's an open section (followed by an open chapter), then close the open section here
                 if !made_change { break; }
             }
 
-            // Close an open ms1 section if necessary
-            if let Some(pos) = open_markers.iter().rposition(|m| m == "ms1")
-            && ms1_has_ended(j, &entries_vec) {
-                open_markers.remove(pos);
-                new_lines.push(InternalBibleEntry::end_marker("¬ms1", "").unwrap());
+            // If this preverse marker is before section headings, close any open sections that they end
+            //  (i.e., those with the same or a lower level as the highest level following heading) so the end markers precede the v=.
+            // Note that sections can cross chapter boundaries,
+            //  so open_markers may have a chapter marker after the section marker but we still want to close the section.
+            if let Some(rank) = ending_section_rank(j, &entries_vec) {
+                close_sections_from_rank(rank, SectionsToClose::All, &mut open_markers, &mut new_lines);
             }
 
             if (have_strict_checking_flag() || cfg!(debug_assertions))
@@ -850,29 +801,6 @@ pub fn add_nesting_markers(
             && (open_markers.contains(&CompactString::from("s1")) || open_markers.contains(&CompactString::from("p")) || open_markers.contains(&CompactString::from("v"))) {
                 assert!(open_markers.contains(&CompactString::from("c")), "open_markers=[{}]", open_markers.join(", ")); }
 
-            // If this current preverse marker is before a section heading, close any open section now so the end marker precedes the v=.
-            if let Some(last_s) = &last_s_marker
-                && section_has_ended(last_s, j, &entries_vec)
-                && let Some(_s_pos) = open_markers.iter().rposition(|m| m == last_s)
-            {
-                // if current_chapter.as_str() == "50" && text.as_str() == "15" {
-                //     eprintln!("DEBUG v= closing section last_s={} s_pos={} open_markers_before=[{}]", last_s, s_pos, open_markers.join(", "));
-                // }
-                while open_markers.last().map(|m| m.as_str()) == Some(last_s.as_str()) {
-                    let m = open_markers.pop().unwrap();
-                    // if current_chapter.as_str() == "50" && text.as_str() == "15" {
-                    //     eprintln!("DEBUG v= popping before last_s: {}", m);
-                    // }
-                    assert!(!["c","v"].contains(&m.as_str()), "Unexpectedly trying to close {} before v= with open_markers=[{}]", m, open_markers.join(", "));
-                    new_lines.push(InternalBibleEntry::end_marker(format!("¬{}", m), "").unwrap());
-                }
-                // open_markers.pop();
-                // if current_chapter.as_str() == "50" && text.as_str() == "15" {
-                //     eprintln!("DEBUG v= closed last_s {} open_markers_after=[{}]", last_s, open_markers.join(", "));
-                // }
-                new_lines.push(InternalBibleEntry::end_marker(format!("¬{}", last_s), "").unwrap());
-                last_s_marker = None;
-            }
             current_verse = CompactString::from(text);
             if (have_strict_checking_flag() || cfg!(debug_assertions))
             && expect_chapters
@@ -896,10 +824,9 @@ pub fn add_nesting_markers(
                         open_markers.pop();
                         new_lines.push(InternalBibleEntry::end_marker("¬v", current_verse.as_str()).unwrap());
                         made_change = true;
-                    } else if let Some(last_s) = &last_s_marker
-                        && last_open_m == last_s.as_str()
-                        && (marker==last_s || section_has_ended(last_s, j, &entries_vec))
-                    {
+                    } else if let Some(rank) = section_rank(marker)
+                        && section_rank(&last_open_m).is_some_and(|open_rank| open_rank >= rank)
+                    { // This section heading closes an open section with the same or a lower level
                         assert_ne!(new_lines.last().expect("Must be there").marker(), "v=", "HERE Adding ¬{} after v= with open_markers=[{}]", last_open_m, open_markers.join(", "));
                         open_markers.pop();
                         new_lines.push(InternalBibleEntry::end_marker(format!("¬{}", last_open_m), "").unwrap());
@@ -913,14 +840,6 @@ pub fn add_nesting_markers(
                             made_change = true;
                         }
                     }
-                }
-                // See if we already have this current marker in open markers (albeit not at the end)
-                if let Some(pos) = open_markers.iter().rposition(|m| m == marker) {
-                    // println!("             {} Removing {} header marker from open_markers=[{}]", q_q, marker, open_markers.join(", "));
-                    let m = open_markers.remove(pos);
-                    assert_ne!(m.as_str(), "c");
-                    new_lines.push(InternalBibleEntry::end_marker(format!("¬{}", m), "").unwrap());
-                    made_change = true;
                 }
                 if !made_change {
                     break;
@@ -940,21 +859,11 @@ pub fn add_nesting_markers(
                 assert_ne!(new_lines.last().expect("Must be there").marker(), "v=", "Adding ¬{} after v= with open_markers=[{}]", m, open_markers.join(", "));
                 new_lines.push(InternalBibleEntry::end_marker(format!("¬{}", m), "").unwrap());
             }
-            // // This code also closes 's2' markers which aren't open
-            // if let Some(ls) = &last_s_marker
-            //     && let Some(pos) = open_markers.iter().rposition(|m| m == ls)
-            // {
-            //     let m = open_markers.remove(pos);
-            //     new_lines.push(InternalBibleEntry::end_marker(format!("¬{}", m), ""));
-            // }
             last_p_marker = None;
-            if NESTABLE_SECTION_MARKERS.contains(&marker) {
-                assert!(!open_markers.contains(&marker_owned),
-                    "add_nesting_markers for {} {} {} {}:{} about to add another {} to {:?}",
-                    work_name, bos_book_code, j, current_chapter, current_verse, marker, open_markers);
-                section_crosses_chapters.insert(CompactString::from(marker), false);
+            if let Some(rank) = section_rank(marker) {
+                // Close any (remaining) open sections with the same or a lower level (normally already closed before the v=)
+                close_sections_from_rank(rank, SectionsToClose::All, &mut open_markers, &mut new_lines);
                 open_markers.push(marker_owned.clone());
-                last_s_marker = Some(marker_owned.clone());
             }
         }
         
@@ -1041,11 +950,11 @@ pub fn add_nesting_markers(
 
             if have_strict_checking_flag() || cfg!(debug_assertions) {
                 assert!(!open_markers.iter().any(|m| is_list_item_marker(m)),
-                    "At {} {} {} {}:{} handling paragraph marker {} = '{}' open_markers=[{}] last_p_marker={:?} last_l_marker={:?} last_s_marker={:?}",
-                        work_name, bos_book_code, j, c, v, marker, text, open_markers.join(", "), last_p_marker, last_l_marker, last_s_marker);
+                    "At {} {} {} {}:{} handling paragraph marker {} = '{}' open_markers=[{}] last_p_marker={:?} last_l_marker={:?}",
+                        work_name, bos_book_code, j, c, v, marker, text, open_markers.join(", "), last_p_marker, last_l_marker);
                 assert!(!open_markers.iter().any(|m| m == "list"),
-                    "At {} {}{} {}:{} handling paragraph marker {} = '{}' open_markers=[{}] last_p_marker={:?} last_l_marker={:?} last_s_marker={:?}",
-                        work_name, bos_book_code, j, c, v, marker, text, open_markers.join(", "), last_p_marker, last_l_marker, last_s_marker);
+                    "At {} {}{} {}:{} handling paragraph marker {} = '{}' open_markers=[{}] last_p_marker={:?} last_l_marker={:?}",
+                        work_name, bos_book_code, j, c, v, marker, text, open_markers.join(", "), last_p_marker, last_l_marker);
             }
 
             open_markers.push(marker_owned.clone());
@@ -1170,7 +1079,8 @@ pub fn add_nesting_markers(
         }
         
         else if marker == "ie" { // optional so can't rely on this
-            if let Some(pos) = open_markers.iter().rposition(|m| m == "is1") {
+            // Close any open introduction sections
+            while let Some(pos) = open_markers.iter().rposition(|m| m == "is1" || m == "is2") {
                 let m = open_markers.remove(pos);
                 new_lines.push(InternalBibleEntry::end_marker(format!("¬{}", m), current_verse.as_str()).unwrap());
             }
@@ -1528,12 +1438,137 @@ mod tests {
     #[test]
     fn test_nested_section_markers_match_nesting_code() {
         for marker in crate::bos_markers::nested_section_markers::ALL {
-            assert!(super::NESTABLE_SECTION_MARKERS.contains(marker), "{marker} missing from NESTABLE_SECTION_MARKERS");
+            assert!(super::section_rank(marker).is_some(), "{marker} has no section_rank()");
+            assert!(crate::bos_markers::heading_markers::is_heading(marker), "{marker} isn't handled as a heading");
         }
-        for marker in super::NESTABLE_SECTION_MARKERS {
-            assert!(crate::bos_markers::nested_section_markers::is_nested_section(marker) || ["iex","c"].contains(marker),
-                "{marker} missing from nested_section_markers");
+        for marker in usfm_markers::get_newline_markers_list("Numbered") {
+            assert_eq!(super::section_rank(&marker).is_some(), crate::bos_markers::nested_section_markers::is_nested_section(&marker),
+                "{marker} section_rank() doesn't match nested_section_markers");
         }
+    }
+
+    /// Build an entry list from (marker, text) pairs, add the additional markers, and return the resulting markers
+    fn nest_markers(test_name: &str, bos_book_code: &str, lines: &[(&str, &str)]) -> Vec<String> {
+        set_strict_checking_flag(true);
+        let mut list = InternalBibleEntryList::new();
+        for (marker, text) in lines {
+            list.push(InternalBibleEntry::simple(marker, text));
+        }
+        let list = add_additional_markers(list, test_name, bos_book_code);
+        list.iter().map(|e| e.marker().to_string()).collect()
+    }
+
+    #[test]
+    fn test_section_rank() {
+        let ranked = ["ms1", "ms2", "ms3", "s1", "s2", "s3", "s4"];
+        for pair in ranked.windows(2) {
+            assert!(super::section_rank(pair[0]).unwrap() < super::section_rank(pair[1]).unwrap(), "{pair:?}");
+        }
+        assert!(super::section_rank("is1").unwrap() < super::section_rank("is2").unwrap());
+        for marker in ["s", "s5", "ms4", "is3", "sp", "sr", "qa", "c", "p"] {
+            assert!(super::section_rank(marker).is_none(), "{marker}");
+        }
+    }
+
+    #[test]
+    fn test_ranked_section_nesting() {
+        // s2 and s3 nest inside s1, and a heading closes all open sections of the same or a lower level
+        let markers = nest_markers("test_ranked_section_nesting", "MAT", &[
+            ("id", "MAT"), ("c", "1"),
+            ("s1", "A"), ("p", ""), ("v", "1"), ("v~", "One."),
+            ("s2", "A.a"), ("p", ""), ("v", "2"), ("v~", "Two."),
+            ("s3", "A.a.i"), ("p", ""), ("v", "3"), ("v~", "Three."),
+            ("s2", "A.b"), ("p", ""), ("v", "4"), ("v~", "Four."),
+            ("s1", "B"), ("p", ""), ("v", "5"), ("v~", "Five."),
+        ]);
+        assert_eq!(markers, [
+            "id", "chapters", "c",
+            "v=", "s1", "p", "v", "v~", "¬v", "¬p",
+            "v=", "s2", "p", "v", "v~", "¬v", "¬p",
+            "v=", "s3", "p", "v", "v~", "¬v", "¬p",
+            "¬s3", "¬s2", "v=", "s2", "p", "v", "v~", "¬v", "¬p",
+            "¬s2", "¬s1", "v=", "s1", "p", "v", "v~", "¬v", "¬p",
+            "¬s1", "¬c", "¬chapters",
+        ]);
+    }
+
+    #[test]
+    fn test_ranked_section_nesting_without_higher_levels() {
+        // s2 (without any s1) and an s3 directly inside an s1 (without any s2)
+        let markers = nest_markers("test_ranked_section_nesting_without_higher_levels", "MAT", &[
+            ("id", "MAT"), ("c", "1"),
+            ("s2", "A"), ("p", ""), ("v", "1"), ("v~", "One."),
+            ("s2", "B"), ("p", ""), ("v", "2"), ("v~", "Two."),
+            ("s1", "C"), ("p", ""), ("v", "3"), ("v~", "Three."),
+            ("s3", "C.i"), ("p", ""), ("v", "4"), ("v~", "Four."),
+        ]);
+        assert_eq!(markers, [
+            "id", "chapters", "c",
+            "v=", "s2", "p", "v", "v~", "¬v", "¬p",
+            "¬s2", "v=", "s2", "p", "v", "v~", "¬v", "¬p",
+            "¬s2", "v=", "s1", "p", "v", "v~", "¬v", "¬p",
+            "v=", "s3", "p", "v", "v~", "¬v", "¬p",
+            "¬s3", "¬s1", "¬c", "¬chapters",
+        ]);
+    }
+
+    #[test]
+    fn test_ranked_sections_across_chapters() {
+        // A major section crosses chapters (and so is closed AFTER the end of the chapter),
+        //  but the sections inside it don't (so they're closed BEFORE the end of the chapter).
+        // In chapter 2, an s1 section that started in chapter 2 contains an s2 that crosses into chapter 3.
+        let markers = nest_markers("test_ranked_sections_across_chapters", "PSA", &[
+            ("id", "PSA"), ("c", "1"),
+            ("ms1", "Book One"), ("s1", "A"), ("p", ""), ("v", "1"), ("v~", "One."),
+            ("c", "2"),
+            ("s1", "B"), ("p", ""), ("v", "1"), ("v~", "One."),
+            ("s2", "B.a"), ("p", ""), ("v", "2"), ("v~", "Two."),
+            ("c", "3"),
+            ("p", ""), ("v", "1"), ("v~", "One."),
+            ("c", "4"),
+            ("ms1", "Book Two"), ("s1", "C"), ("p", ""), ("v", "1"), ("v~", "One."),
+        ]);
+        assert_eq!(markers, [
+            "id", "chapters", "c",
+            "v=", "ms1", "s1", "p", "v", "v~", "¬v", "¬p",
+            "¬s1", "¬c", "c",
+            "v=", "s1", "p", "v", "v~", "¬v", "¬p",
+            "v=", "s2", "p", "v", "v~", "¬v", "¬p",
+            "¬c", "c", // The s1 and s2 sections both continue into chapter 3
+            "p", "v", "v~", "¬v", "¬p",
+            "¬c", "¬s2", "¬s1", "¬ms1", "c", // The ms1 section ends here, so all the sections inside it end too
+            "v=", "ms1", "s1", "p", "v", "v~", "¬v", "¬p",
+            "¬s1", "¬ms1", "¬c", "¬chapters",
+        ]);
+    }
+
+    #[test]
+    fn test_ranked_intro_sections() {
+        // is2 nests inside is1, and 'ie' closes them both
+        let markers = nest_markers("test_ranked_intro_sections", "MRK", &[
+            ("id", "MRK"), ("mt1", "Mark"),
+            ("is1", "Introduction"), ("is2", "Author"), ("ip", "Para one."),
+            ("is2", "Outline"), ("ip", "Para two."),
+            ("ie", ""),
+            ("c", "1"), ("p", ""), ("v", "1"), ("v~", "One."),
+        ]);
+        assert_eq!(markers, [
+            "id", "headers", "mt1", "¬headers", "intro",
+            "is1", "is2", "ip", "¬is2", "is2", "ip", "¬is2", "¬is1", "ie", "¬intro",
+            "chapters", "c", "p", "v", "v~", "¬v", "¬p", "¬c", "¬chapters",
+        ]);
+
+        // Without the optional 'ie', the start of the chapters closes them both
+        let markers = nest_markers("test_ranked_intro_sections_no_ie", "MRK", &[
+            ("id", "MRK"), ("mt1", "Mark"),
+            ("is1", "Introduction"), ("is2", "Author"), ("ip", "Para one."),
+            ("c", "1"), ("p", ""), ("v", "1"), ("v~", "One."),
+        ]);
+        assert_eq!(markers, [
+            "id", "headers", "mt1", "¬headers", "intro",
+            "is1", "is2", "ip", "¬is2", "¬is1", "¬intro",
+            "chapters", "c", "p", "v", "v~", "¬v", "¬p", "¬c", "¬chapters",
+        ]);
     }
 
     #[test]

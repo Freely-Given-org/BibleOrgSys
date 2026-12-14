@@ -1063,7 +1063,7 @@ mod tests {
         // }
         // println!("GEN markers 50..200: {:?}", (50..200).map(|i| (i, processed[i].marker(), processed[i].clean_text())).collect::<Vec<_>>());
 
-        assert_eq!(processed_lines.len(), 6843, "Expected 6743 entries after nesting and verse start markers");
+        assert_eq!(processed_lines.len(), 6846, "Expected 6846 entries after nesting and verse start markers"); // Including three ¬s2
 
         // Verify some key structural markers from the reference test
         assert_eq!(processed_lines[5].marker(), "headers");
@@ -1446,16 +1446,16 @@ mod tests {
             if bos_book_code == "ACT" {
                 println!("NEED TO CHECK: ACT processed lines count: {}, expected: {}",
                     processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 92, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 94, "Processed lines count mismatch for {}", bos_book_code); // Including two ¬is2
             } else if bos_book_code == "AMO" {
                 println!("NEED TO CHECK: AMO processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 18, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 40, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "CH1" {
                 println!("NEED TO CHECK: CH1 processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 95, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 138, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "CH2" {println!(
                     "NEED TO CHECK: CH2 processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!( processed_lines.len(), expected_proc + 73, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!( processed_lines.len(), expected_proc + 144, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "CO1" {
                 println!("NEED TO CHECK: CO1 processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
                 assert_eq!(processed_lines.len(), expected_proc + 32, "Processed lines count mismatch for {}", bos_book_code);
@@ -1470,19 +1470,19 @@ mod tests {
             //     assert_eq!(processed_lines.len(), expected_proc + 0, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "DEU" {
                 println!("NEED TO CHECK: DEU processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 84, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 89, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "ECC" {
                 println!("NEED TO CHECK: ECC processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
                 assert_eq!(processed_lines.len(), expected_proc + 13, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "EPH" {
                 println!("NEED TO CHECK: EPH processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 17, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 19, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "EST" {
                 println!("NEED TO CHECK: EST processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
                 assert_eq!(processed_lines.len(), expected_proc + 15, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "EXO" {
                 println!("NEED TO CHECK: EXO processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 106, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 110, "Processed lines count mismatch for {}", bos_book_code);
             // } else if bos_book_code == "EZE" {
             //     println!("NEED TO CHECK: EZE processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
             //     assert_eq!(processed_lines.len(), expected_proc + 119, "Processed lines count mismatch for {}", bos_book_code);
@@ -1494,10 +1494,10 @@ mod tests {
                 assert_eq!(processed_lines.len(), expected_proc + 15, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "GEN" {
                 println!("NEED TO CHECK: GEN processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 102, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 105, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "HAB" {
                 println!("NEED TO CHECK: HAB processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 7, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 13, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "HAG" {
                 println!("NEED TO CHECK: HAG processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
                 assert_eq!(processed_lines.len(), expected_proc + 6, "Processed lines count mismatch for {}", bos_book_code);
@@ -1506,25 +1506,25 @@ mod tests {
                 assert_eq!(processed_lines.len(), expected_proc + 23, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "HOS" {
                 println!("NEED TO CHECK: HEB processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 26, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 50, "Processed lines count mismatch for {}", bos_book_code);
             // } else if bos_book_code == "ISA" {
             //     println!("WIP: ISA processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
             //     assert_eq!(processed_lines.len(), 13813, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "JAM" {
                 println!("NEED TO CHECK: JAM processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 16, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 18, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "JDE" {
                 println!("NEED TO CHECK: JDE processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 4, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 6, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "JDG" {
                 println!("NEED TO CHECK: JDG processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
                 assert_eq!(processed_lines.len(), expected_proc + 41, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "JER" {
                 println!("WIP: JER processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), 10108, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), 10122, "Processed lines count mismatch for {}", bos_book_code); // Including 14 more section end markers
             } else if bos_book_code == "JHN" {
                 println!("NEED TO CHECK: JHN processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 85, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 87, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "JN1" {
                 println!("NEED TO CHECK: JN1 processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
                 assert_eq!(processed_lines.len(), expected_proc + 14, "Processed lines count mismatch for {}", bos_book_code);
@@ -1533,46 +1533,46 @@ mod tests {
                 assert_eq!(processed_lines.len(), expected_proc + 3, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "JN3" {
                 println!("NEED TO CHECK: JN3 processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 4, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 6, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "JNA" {
                 println!("NEED TO CHECK: JNA processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 5, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 6, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "JOB" {
                 println!("NEED TO CHECK: JOB processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 41, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 43, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "JOL" {
                 println!("NEED TO CHECK: JOL processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 9, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 14, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "JOS" {
                 println!("NEED TO CHECK: JOS processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 52, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 103, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "KI1" {
                 println!("NEED TO CHECK: KI1 processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 69, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 134, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "KI2" {
                 println!("NEED TO CHECK: KI2 processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 69, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 135, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "LAM" {
                 println!("NEED TO CHECK: LAM processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
                 assert_eq!(processed_lines.len(), expected_proc + 10, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "LEV" {
                 println!("NEED TO CHECK: LEV processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 53, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 55, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "LUK" {
                 println!("NEED TO CHECK: LUK processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 159, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 161, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "MAL" {
                 println!("NEED TO CHECK: MAL processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
                 assert_eq!(processed_lines.len(), expected_proc + 9, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "MAT" {
                 println!("NEED TO CHECK: MAT processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 156, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 158, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "MIC" {
                 println!("NEED TO CHECK: MIC processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 14, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 21, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "MRK" {
                 println!("NEED TO CHECK: MRK processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 93, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 95, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "NAH" {
                 println!("NEED TO CHECK: NAH processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
                 assert_eq!(processed_lines.len(), expected_proc + 3, "Processed lines count mismatch for {}", bos_book_code);
@@ -1581,10 +1581,10 @@ mod tests {
                 assert_eq!(processed_lines.len(), expected_proc + 70, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "NUM" {
                 println!("NEED TO CHECK: NUM processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 105, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 106, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "OBA" {
                 println!("NEED TO CHECK: OBA processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 6, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 7, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "PE1" {
                 println!("NEED TO CHECK: PE1 processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
                 assert_eq!(processed_lines.len(), expected_proc + 12, "Processed lines count mismatch for {}", bos_book_code);
@@ -1599,7 +1599,7 @@ mod tests {
                 assert_eq!(processed_lines.len(), expected_proc + 11, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "PRO" {
                 println!("NEED TO CHECK: PRO processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 29, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 60, "Processed lines count mismatch for {}", bos_book_code);
             // } else if bos_book_code == "PSA" {
             //     println!("NEED TO CHECK: PSA processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
             //     assert_eq!(processed_lines.len(), expected_proc + 310, "Processed lines count mismatch for {}", bos_book_code);
@@ -1614,10 +1614,10 @@ mod tests {
                 assert_eq!(processed_lines.len(), expected_proc + 8, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "SA1" {
                 println!("NEED TO CHECK: SA1 processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 64, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 105, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "SA2" {
                 println!("NEED TO CHECK: SA2 processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 55, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 106, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "SNG" {
                 println!("NEED TO CHECK: SNG processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
                 assert_eq!(processed_lines.len(), expected_proc + 25, "Processed lines count mismatch for {}", bos_book_code);
@@ -1635,12 +1635,18 @@ mod tests {
                 assert_eq!(processed_lines.len(), expected_proc + 8, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "TIT" {
                 println!("NEED TO CHECK: TIT processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
-                assert_eq!(processed_lines.len(), expected_proc + 6, "Processed lines count mismatch for {}", bos_book_code);
+                assert_eq!(processed_lines.len(), expected_proc + 9, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "ZEC" {
                 println!("NEED TO CHECK: ZEC processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
                 assert_eq!(processed_lines.len(), expected_proc + 27, "Processed lines count mismatch for {}", bos_book_code);
             } else if bos_book_code == "ZEP" {
                 println!("NEED TO CHECK: ZEP processed lines count: {}, expected: {}", processed_lines.len(), expected_proc);
+                assert_eq!(processed_lines.len(), expected_proc + 10, "Processed lines count mismatch for {}", bos_book_code);
+            } else if bos_book_code == "DAN" { // Nested section end markers (e.g., ¬s2)
+                assert_eq!(processed_lines.len(), expected_proc + 1, "Processed lines count mismatch for {}", bos_book_code);
+            } else if bos_book_code == "EZE" { // Nested section end markers (e.g., ¬s2)
+                assert_eq!(processed_lines.len(), expected_proc + 8, "Processed lines count mismatch for {}", bos_book_code);
+            } else if bos_book_code == "ISA" { // Nested section end markers (e.g., ¬s2)
                 assert_eq!(processed_lines.len(), expected_proc + 6, "Processed lines count mismatch for {}", bos_book_code);
             } else {
                 assert_eq!(processed_lines.len(), expected_proc, "Processed lines count mismatch for {}", bos_book_code);

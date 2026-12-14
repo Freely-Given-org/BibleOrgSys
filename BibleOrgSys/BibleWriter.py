@@ -5231,6 +5231,7 @@ class BibleWriter( InternalBible ):
         OSIS_INTRO_PARAGRAPH_MARKERS = ('ip','ipi','im','imi','ipq','imq','ipr', 'iq1','iq2','iq3', 'iex',)
         OSIS_TITLE_MARKERS = ('d','r','sr','mr','qa',) # Output as <title>s (but don't open a <div>)
         HEADING_DIV_RANKS = { 'ms1':1,'ms2':2,'ms3':3, 's1':4,'s2':5,'s3':6,'s4':7, } # Headings that open a <div>
+        INTRO_HEADING_DIV_RANKS = { 'is1':1,'is2':2, } # Introduction headings that open a <div>
         OSIS_EXTRAS_HANDLED_MARKERS = ('v~','XXXp~','c~','d', 'li1','li2','li3','li4', 'lim1','lim2','lim3','lim4', 'lf','lh', 'ili1','ili2',) \
                                         + OSIS_PARAGRAPH_MARKERS + OSIS_POETRY_MARKERS + OSIS_INTRO_PARAGRAPH_MARKERS + tuple(HEADING_DIV_RANKS)
 
@@ -5558,10 +5559,15 @@ class BibleWriter( InternalBible ):
                     closeTop()
             # end of toOSISXML.closeImplicit
 
-            def closeImplicitDivs( rank:int ) -> None:
-                """ Close any implicit heading <div>s with the same or a lower (i.e., higher number) rank. """
+            def closeImplicitDivs( rank:int, intro:bool=False ) -> None:
+                """
+                Close any implicit heading <div>s with the same or a lower (i.e., higher number) rank.
+
+                These are only needed if the BOS nesting code didn't give the heading an end marker.
+                """
+                ranks = INTRO_HEADING_DIV_RANKS if intro else HEADING_DIV_RANKS
                 while openStack and not openStack[-1][2] and openStack[-1][1] == 'div' \
-                and HEADING_DIV_RANKS.get( openStack[-1][0], 0 ) >= rank:
+                and ranks.get( openStack[-1][0], 0 ) >= rank:
                     closeTop()
             # end of toOSISXML.closeImplicitDivs
 
@@ -5671,10 +5677,11 @@ class BibleWriter( InternalBible ):
                     if text: writerObject.writeLineOpenClose( 'title', checkOSISText(escapeOSISText(text)), [('type','main'),('level',marker[-1]),('canonical',"false")] )
                 elif marker == 'intro':
                     openElement( marker, 'div', [('type',"introduction"),('canonical',"false")] )
-                elif marker == 'is1':
-                    if canOpenDiv( marker ): openElement( marker, 'div', ('type',"section") )
+                elif marker in ('is1','is2'): # These have BOS end markers
+                    closeImplicitDivs( 1 if marker=='is1' else 2, intro=True )
+                    if canOpenDiv( marker ): openElement( marker, 'div', ('type', "section" if marker=='is1' else "subSection") )
                     if text: writerObject.writeLineOpenClose( 'title', checkOSISText(escapeOSISText(text)) ) # Introduction section heading
-                elif marker in ('is2','is3','is4', 'imt1','imt2','imt3','imt4', 'imte1','imte2','imte3','imte4', ):
+                elif marker in ('imt1','imt2','imt3','imt4', 'imte1','imte2','imte3','imte4', ):
                     if text: writerObject.writeLineOpenClose( 'title', checkOSISText(escapeOSISText(text)), ('level',marker[-1]) ) # Introduction heading
                     else: logger.error( f"toOSIS: {toOSISGlobals['verseRef']} Have a blank {marker} field—ignoring it" )
                 elif marker in OSIS_INTRO_PARAGRAPH_MARKERS: # These don't have BOS end markers
