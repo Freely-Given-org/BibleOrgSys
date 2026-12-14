@@ -1602,12 +1602,15 @@ class InternalBibleBook:
         """
         from bible_organisational_system import checkBook, CheckOptions, DiscoveryFlags
 
+        # NOTE: The aggregated 'ALL' discovery results add up the per-book flags (so they can be ints)
+        #   but the Rust DiscoveryFlags needs strict bools and a float
+        discoveryDict = discoveryDict or {}
         discoveryFlags = DiscoveryFlags(
-            partly_done=discoveryDict.get('partlyDone', False) if discoveryDict else False,
-            percentage_progress=discoveryDict.get('percentageProgress', 0.0) if discoveryDict else 0.0,
-            seems_finished=discoveryDict.get('seemsFinished', False) if discoveryDict else False,
-            have_main_headings=discoveryDict.get('haveMainHeadings', False) if discoveryDict else False,
-            have_introductory_text=discoveryDict.get('haveIntroductoryText', False) if discoveryDict else False
+            partly_done=bool( discoveryDict.get('partlyDone', False) ),
+            percentage_progress=float( discoveryDict.get('percentageProgress', 0.0) or 0.0 ),
+            seems_finished=bool( discoveryDict.get('seemsFinished', False) ),
+            have_main_headings=bool( discoveryDict.get('haveMainHeadings', False) ),
+            have_introductory_text=bool( discoveryDict.get('haveIntroductoryText', False) )
         )
 
         options = CheckOptions()
