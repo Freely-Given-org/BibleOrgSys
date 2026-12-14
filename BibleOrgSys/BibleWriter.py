@@ -9406,6 +9406,35 @@ class BibleWriter( InternalBible ):
         # end of toODF.insertFormattedODFText
 
 
+        # createODFBook saves the document at each chapter mark, so if LibreOffice locks up (or crashes)
+        #   we're left with a partial (but loadable) file -- this records how far it got
+        odfBookProgress = {}
+
+        def keepPartialODFFile( BBB:BookCode ) -> None:
+            """
+            Called after createODFBook failed or timed out.
+
+            If a partial ODF file was saved, rename it to make it clear that it's incomplete,
+                and remove any LibreOffice lock file.
+            """
+            filepath = odfBookProgress.get( 'filepath' )
+            if not filepath or odfBookProgress.get( 'finished' ): return
+            folderpath, filename = os.path.split( filepath )
+            lockFilepath = os.path.join( folderpath, f'.~lock.{filename}#' )
+            if os.path.exists( lockFilepath ):
+                try: os.remove( lockFilepath )
+                except OSError as err: logger.error( f"toODF: Couldn't remove {lockFilepath}: {err}" )
+            savedThroughC = odfBookProgress.get( 'savedThroughC' )
+            if savedThroughC is None or not os.path.exists( filepath ): return # Nothing was saved by this run
+            partialFilepath = f'{filepath[:-4]}.PARTIAL.odt' if filepath.endswith( '.odt' ) else f'{filepath}.PARTIAL'
+            try:
+                os.replace( filepath, partialFilepath )
+                logger.warning( f"toODF: Kept partial {BBB} file (introduction only)" if savedThroughC=='-1' \
+                    else f"toODF: Kept partial {BBB} file (up to the end of chapter {savedThroughC}) as {os.path.basename(partialFilepath)}" )
+            except OSError as err: logger.error( f"toODF: Couldn't rename partial {BBB} file {filepath}: {err}" )
+        # end of toODF.keepPartialODFFile
+
+
         def createODFBook( bookNum, BBB:BookCode, bookObject ) -> bool:
             """
             Returns a True/False result
@@ -9419,6 +9448,7 @@ class BibleWriter( InternalBible ):
             # Create the blank document
             filename = f"{bookNum:02}-{BBB}_BOS-BibleWriter.odt"
             filepath = os.path.join( os.getcwd(), outputFolderpath, BibleOrgSysGlobals.makeSafeFilename( filename ) )
+            odfBookProgress.clear(); odfBookProgress['filepath'] = filepath
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
                 vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"Creating {filename!r}…" )
             document = frameDesktop.loadComponentFromURL( sourceURL, "_blank", 0, () )
@@ -9482,6 +9512,7 @@ class BibleWriter( InternalBible ):
                     ignoredMarkers.add( marker )
                 elif marker == 'c':
                     document.storeAsURL( f'file://{filepath}', () ) # Save a copy of the file at each chapter mark
+                    odfBookProgress['savedThroughC'] = C # The previous chapter ('-1' means only the introduction)
                     if C == '-1' and runningHeaderField:
                         runningHeaderField.setPropertyValue( 'Content', headerField )
                     C, V = adjText, '0'
@@ -9609,6 +9640,7 @@ class BibleWriter( InternalBible ):
 
             # Save the created document
             document.storeAsURL( f'file://{filepath}', () )
+            odfBookProgress['finished'] = True
             document.dispose() # Close the document (even though it might be a headless server anyway)
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
                 vPrint( 'Never', DEBUGGING_THIS_MODULE, f"Finished {BBB}" )
@@ -9651,6 +9683,7 @@ class BibleWriter( InternalBible ):
                             f'BibleWriter.toODF: Unexpected {err} with {BBB}: {traceback.format_exc()})' )
                     logger.error( f"toODF: Oops, creating {BBB} failed with {err}!" )
                     killLibreOfficeServiceManager()
+                    keepPartialODFFile( BBB )
                     break
             else: # *nix system hopefully
                 if 0: # Signal doesn't time out when LOSM locks up :-(
@@ -9673,6 +9706,7 @@ class BibleWriter( InternalBible ):
                             vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.toODF {BBB} Timeout error:", sys.exc_info()[0], err)
                         logger.critical( f"BibleWriter.toODF: Oops, {BBB} timed out. Aborting!" )
                         killLibreOfficeServiceManager() # Shut down the locked-up  process
+                        keepPartialODFFile( BBB )
                         if not restartLOSMForEachBook: break # No real point in continuing with locked-up system
                 else: # try something else # NOTE: Linux-only code!!!
                     # NOTE: This shell script is looked for in the current working directory,
@@ -9699,6 +9733,7 @@ class BibleWriter( InternalBible ):
                                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.toODF {BBB} error: {type(err).__name__} {err}" )
                             logger.critical( f"BibleWriter.toODF: Oops, {BBB} failed (or timed out) with {type(err).__name__} {err}. Aborting!" )
                             killLibreOfficeServiceManager() # Shut down the locked-up  process
+                            keepPartialODFFile( BBB )
                             if not restartLOSMForEachBook: break # No real point in continuing with locked-up system
                     else:
                         if createODFBook( j, BBB, bookObject ):
