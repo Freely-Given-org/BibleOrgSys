@@ -9496,6 +9496,10 @@ class BibleWriter( InternalBible ):
             except AttributeError: # no Text? = no blank/outline ODF text available
                 logger.critical( f"toODF: Cannot access blank ODF document for {BBB}" )
                 return False # can't do anything here
+            # Without these, LibreOffice gets slower and slower as the document grows,
+            #   and locks up on big books, e.g., BSB Psalms (LibreOffice 26.2, Dec 2026)
+            document.lockControllers() # Don't update any views while we insert text
+            document.UndoManager.lock() # Don't keep undo information for every insertion
             initialTextCursor = documentText.createTextCursor()
             textCursor = initialTextCursor
 
@@ -9679,6 +9683,8 @@ class BibleWriter( InternalBible ):
                 lastMarker = marker
 
             # Save the created document
+            document.UndoManager.unlock()
+            document.unlockControllers()
             document.storeAsURL( f'file://{filepath}', () )
             odfBookProgress['finished'] = True
             document.dispose() # Close the document (even though it might be a headless server anyway)
