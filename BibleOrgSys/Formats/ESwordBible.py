@@ -1340,6 +1340,7 @@ def createESwordBibleModule( self, outputFolder, controlDict ) -> bool:
             marker, text = verseDataEntry.getMarker(), verseDataEntry.getFullText()
             if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS: continue # Just ignore added markers -- not needed here
             if marker in ('c','c#','cl','cp','rem',): lastMarker = marker; continue  # ignore all of these for this
+            if marker == 'v=': continue # The (non-printed) verse number that a following section heading belongs to
 
             if marker == 'vp#': # This precedes a v field and has the verse number to be printed
                 gotVP = text # Just remember it for now
