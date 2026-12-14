@@ -18,6 +18,7 @@
 //                and count all the v= section markers (including ms3) in the sanity check
 //   2026-12-15 Rank-based section nesting: is1-2, ms1-3 and s1-4 all get end markers,
 //                and a section heading closes any open sections of the same or a lower level
+//   2026-12-15 po, qc, qd and lit are USFM 3.1 paragraphs (so get end markers), and d is heading-like
 //
 use compact_str::CompactString;
 use indexmap::IndexMap;
@@ -1568,6 +1569,46 @@ mod tests {
             "id", "headers", "mt1", "¬headers", "intro",
             "is1", "is2", "ip", "¬is2", "¬is1", "¬intro",
             "chapters", "c", "p", "v", "v~", "¬v", "¬p", "¬c", "¬chapters",
+        ]);
+    }
+
+    #[test]
+    fn test_usfm31_body_and_poetry_paragraphs() {
+        // po, qc, lit and qd are USFM 3.1 paragraphs (containing verse text), so they get end markers like p and q1
+        let markers = nest_markers("test_usfm31_body_and_poetry_paragraphs", "PSA", &[
+            ("id", "PSA"), ("c", "1"),
+            ("po", ""), ("v", "1"), ("v~", "Opening."),
+            ("qc", ""), ("v", "2"), ("v~", "Amen and amen."),
+            ("lit", ""), ("v~", "Glory."),
+            ("q1", ""), ("v", "3"), ("v~", "Line."),
+            ("qd", ""), ("v~", "For the director of music."),
+        ]);
+        assert_eq!(markers, [
+            "id", "chapters", "c",
+            "po", "v", "v~", "¬v", "¬po",
+            "qc", "v", "v~", "¬qc",
+            "lit", "v~", "¬v", "¬lit",
+            "q1", "v", "v~", "¬q1",
+            "qd", "v~", "¬qd", "¬v", // At the end of the book, the open markers are closed innermost first
+            "¬c", "¬chapters",
+        ]);
+    }
+
+    #[test]
+    fn test_d_closes_open_paragraph() {
+        // d (descriptive title) is heading-like, so it closes the previous poetry line (e.g., the acrostic titles in Psalm 119)
+        let markers = nest_markers("test_d_closes_open_paragraph", "PSA", &[
+            ("id", "PSA"), ("c", "119"),
+            ("q1", ""), ("v", "8"), ("v~", "Line eight."),
+            ("d", "BET"),
+            ("q1", ""), ("v", "9"), ("v~", "Line nine."),
+        ]);
+        assert_eq!(markers, [
+            "id", "chapters", "c",
+            "q1", "v", "v~", "¬v", "¬q1",
+            "d",
+            "q1", "v", "v~", "¬v", "¬q1",
+            "¬c", "¬chapters",
         ]);
     }
 

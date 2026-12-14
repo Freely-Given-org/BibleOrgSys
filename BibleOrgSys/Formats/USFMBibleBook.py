@@ -51,6 +51,7 @@ DEBUGGING_THIS_MODULE = False
 
 
 TABLE_CELL_MARKER_RE = re.compile( r't[hc][rc]?\d*(-\d+)?$' ) # th, th1, thr2, tc1, tcr3, tcc1, tc1-2, etc.
+NEWLINE_CLOSING_MARKER_RE = re.compile( r'\\([a-z][a-z0-9]*)\*' ) # e.g., \\lit* (which isn't valid USFM)
 
 
 sortedNLMarkers = None
@@ -135,6 +136,12 @@ class USFMBibleBook( BibleBook ):
             elif self.workName == 'T4T':
                 text = text.replace( '<', '◄' ).replace( '>', '►' ) # Not sure why these angle brackets occur occasionally
 
+            if '*' in text: # Remove any invalid closing markers for newLine markers, e.g., '\lit*' (they contain no text, and would otherwise start an empty paragraph)
+                for closingMarker in set( NEWLINE_CLOSING_MARKER_RE.findall( text ) ):
+                    if usfm_markers_py.is_newline_marker( closingMarker ):
+                        loadErrors.append( f"{self.BBB} {C}:{V} Removed invalid '\\{closingMarker}*' closing marker for newLine marker within line in \\{marker}: {text!r}" )
+                        logging.warning( f"Removed invalid '\\{closingMarker}*' closing marker for newLine marker after {marker} {self.workName} {self.BBB} {C}:{V}: {text!r}" )
+                        text = text.replace( f'\\{closingMarker}*', '' )
             if '\\' in text: # Check the markers inside the lines (in case they're newLine markers)
                 ix = 0
                 for insideMarker, iMIndex, nextSignificantChar, fullMarker, characterContext, endIndex, markerField in usfm_markers_py.get_marker_list_from_text( text ):

@@ -194,6 +194,7 @@ pub mod regular_nesting {
 /// Bible paragraph markers from USFM.
 pub mod paragraph_markers {
     pub const P: &str = "p";
+    pub const PO: &str = "po";
     pub const PC: &str = "pc";
     pub const PR: &str = "pr";
     pub const M: &str = "m";
@@ -214,6 +215,9 @@ pub mod paragraph_markers {
     pub const Q3: &str = "q3";
     pub const Q4: &str = "q4";
     pub const QR: &str = "qr";
+    pub const QC: &str = "qc";
+    pub const QD: &str = "qd";
+    pub const LIT: &str = "lit";
     pub const QM1: &str = "qm1";
     pub const QM2: &str = "qm2";
     pub const QM3: &str = "qm3";
@@ -224,10 +228,12 @@ pub mod paragraph_markers {
 
     pub const NB: &str = "nb";
 
-    /// All paragraph markers -- ones that should have the text placed into a p~ XXX v~ field when processed
+    /// All paragraph markers -- ones that contain verse text (so their text is placed into a following v~ field when processed),
+    ///     i.e., the USFM 3.1 body paragraph and poetry markers (except b and qa)
+    ///     plus the main text list items.
     pub const ALL: &[&str] = &[
-        P, PC, PR, M, MI, PM, PMO, PMC, PMR, CLS, PI1, PI2, PI3, PH1, PH2, PH3, Q1, Q2, Q3, Q4,
-        QR, QM1, QM2, QM3, LI1, LI2, LI3, LI4, NB,
+        P, PO, PC, PR, M, MI, PM, PMO, PMC, PMR, CLS, PI1, PI2, PI3, PH1, PH2, PH3, LIT,
+        Q1, Q2, Q3, Q4, QR, QC, QD, QM1, QM2, QM3, LI1, LI2, LI3, LI4, NB,
     ];
 
     /// Check if a marker is a paragraph marker.
@@ -252,9 +258,12 @@ pub mod introduction_markers {
 }
 
 /// USFM heading markers.
+///
+/// These close any open paragraph (and verse if it's ended) but don't contain verse text themselves.
+/// (The USFM 3.1 'qa' acrostic heading is in the poetry category, but it's a heading.)
 pub mod heading_markers {
     pub const ALL: &[&str] = &[
-        "s1", "s2", "s3", "s4", "ms1", "ms2", "ms3", "is1", "is2", "qa", "qc",
+        "s1", "s2", "s3", "s4", "ms1", "ms2", "ms3", "is1", "is2", "qa", "d",
     ];
 
     #[inline]

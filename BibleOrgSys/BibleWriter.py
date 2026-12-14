@@ -5226,8 +5226,8 @@ class BibleWriter( InternalBible ):
 
         # Markers that can go inside an open paragraph or poetry line without closing it
         OSIS_INLINE_MARKERS = ('v','v~','XXXp~','v=','vp#','c','c#','c~','rem','nb',)
-        OSIS_PARAGRAPH_MARKERS = ('p','m','mi','pc','pr','pm','pmo','pmc','pmr','cls', 'pi1','pi2','pi3', 'ph1','ph2','ph3',)
-        OSIS_POETRY_MARKERS = ('q1','q2','q3','q4', 'qr','qc', 'qm1','qm2','qm3',) # Lines inside an <lg>
+        OSIS_PARAGRAPH_MARKERS = ('p','m','mi','po','pc','pr','pm','pmo','pmc','pmr','cls', 'pi1','pi2','pi3', 'ph1','ph2','ph3', 'lit',)
+        OSIS_POETRY_MARKERS = ('q1','q2','q3','q4', 'qr','qc','qd', 'qm1','qm2','qm3',) # Lines inside an <lg>
         OSIS_INTRO_PARAGRAPH_MARKERS = ('ip','ipi','im','imi','ipq','imq','ipr', 'iq1','iq2','iq3', 'iex',)
         OSIS_TITLE_MARKERS = ('d','r','sr','mr','qa',) # Output as <title>s (but don't open a <div>)
         HEADING_DIV_RANKS = { 'ms1':1,'ms2':2,'ms3':3, 's1':4,'s2':5,'s3':6,'s4':7, } # Headings that open a <div>
@@ -5784,7 +5784,7 @@ class BibleWriter( InternalBible ):
                         openElement( 'lg', 'lg', explicit=False ) # We close this ourselves
                     attribInfo = []
                     if marker[-1].isdigit(): attribInfo.append( ('level',marker[-1]) )
-                    if marker[:2] in ('qr','qc','qm'): attribInfo.append( ('type',f'x-{marker[:2]}') )
+                    if marker[:2] in ('qr','qc','qd','qm'): attribInfo.append( ('type',f'x-{marker[:2]}') )
                     openElement( marker, 'l', attribInfo or None )
                     if text or extras: writeText( text, extras )
                 elif marker in ('b','ib'): # Blank line (any <lg> has already been closed above, so the next poetry starts a new one)
