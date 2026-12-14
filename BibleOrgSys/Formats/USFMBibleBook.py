@@ -765,10 +765,10 @@ class USFMBibleBook( BibleBook ):
                                 loadErrors.append( f"{self.BBB} {C}:{V} Changed '\\{marker}' unknown marker to {tryMarker!r} at beginning of otherwise empty line" )
                                 logging.warning( f"Changed '\\{marker}' unknown marker to {V!r} after {tryMarker} {self.BBB}:{C} at beginning of otherwise empty line" )
                             break
-                    # Otherwise, don't bother processing this line -- it'll just cause more problems later on
+                    else: # No newline marker matched the start of this unknown marker (so we keep it unchanged)
                         loadErrors.append( f"{self.BBB} {C}:{V} Found Bad USFM line with {marker=} {text=}" )
                         logging.critical( f"Bad '{self.workName}' USFM line at {self.BBB} {C}:{V} with {marker=} {text=}" )
-                    self.addPriorityError( 100, C, V, f"Found bad USFM line in file with {marker=} {text=}" )
+                        self.addPriorityError( 100, C, V, f"Found bad USFM line in file with {marker=} {text=}" )
             if (text and '.Καὶ' in text) or (lastText and '.Καὶ' in lastText): assert False, "We want to stop here"
             if marker and not lastMarker:
                 lastMarker, lastText = marker, text
