@@ -1280,6 +1280,8 @@ class BibleReferenceList( BibleReferenceBase ):
         """ Converts our internal reference list to OSIS format.
                 OSIS defines reference ranges
                     e.g., Gen.1.1-Gen.1.2 or Gen.1.1-Gen.2.3 (inclusive).
+                Multiple references are separated by a space (as required for osisRef attributes),
+                    e.g., Matt.19.4 Mark.10.6
 
             We simply ignore the single lower-case letter verse suffixes. """
         assert self.referenceList
@@ -1287,7 +1289,7 @@ class BibleReferenceList( BibleReferenceBase ):
         result = ''
         lastBk, lastC, lastV = '', '', ''
         for refOrRefRange in self.referenceList:
-            if result: result += self.punctuationDict['bookSeparator'] + ' ' # The separator between multiple references
+            if result: result += ' ' # The separator between multiple references
             if len(refOrRefRange) == 2: # it must be a range (start and end tuples)
                 (BBB1, C1, V1, S1), (BBB2, C2, V2, S2) = refOrRefRange
                 Bk1 = bos_books_codes_py.bos_to_osis_book_code( BBB1 )
@@ -1295,7 +1297,7 @@ class BibleReferenceList( BibleReferenceBase ):
                 if V1 and V2: result += f"{Bk1}.{C1}.{V1}-{Bk2}.{C2}.{V2}"
                 elif not V1 and not V2: result += f"{Bk1}.{C1}-{Bk2}.{C2}"
                 elif V2: result += f"{Bk1}.{C1}.1-{Bk2}.{C2}.{V2}"
-                else: assert False, "We want to stop here"
+                else: result += f"{Bk1}.{C1}.{V1}-{Bk2}.{C2}" # to the end of the chapter
                 lastBk, lastC, lastV = Bk2, C2, V2
             else: # It must be a single reference
                 BBB, C, V, S = refOrRefRange

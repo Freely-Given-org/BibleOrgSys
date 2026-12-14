@@ -125,6 +125,19 @@ except ImportError:
 # Rust implementations for better memory usage and speed (drop-in replacements with camelCase API)
 from bible_organisational_system import set_rust_verbosity, set_rust_debug, set_rust_strict_checking, set_rust_mission_critical
 
+# Other venvs can use this source (as an editable install) but still have older builds of the Rust modules,
+#   so check the versions here rather than failing later with a puzzling AttributeError
+def _checkRustModuleVersions() -> None:
+    from importlib.metadata import version, PackageNotFoundError
+    for packageName, folderName, minimumVersion in ( ('usfm_markers_py','usfm_markers_py',(0,4,0)),
+                                                     ('bibleorgsys_rust','bible_organisational_system',(0,5,0)) ):
+        try: installedVersion = version( packageName )
+        except PackageNotFoundError: continue # Perhaps built in some other way
+        if tuple( int(part) for part in re.findall( r'\d+', installedVersion )[:3] ) < minimumVersion:
+            raise ImportError( f"BibleOrgSys needs {packageName} {'.'.join(str(n) for n in minimumVersion)} or later, but {installedVersion} is installed in {sys.prefix}: "
+                               f"rebuild it with 'maturin develop --release' in BibleOrgSys/Rust/{folderName} (with this venv active)" )
+_checkRustModuleVersions()
+
 # OBD's own Rust extension keeps a separate copy of the strict-checking static,
 # so it needs its own toggle too (only available where openbibledata_rust is installed).
 try:

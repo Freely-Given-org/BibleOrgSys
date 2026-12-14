@@ -178,6 +178,133 @@ pqHTMLClassDict = {'p':'proseParagraph', 'm':'flushLeftParagraph',
                     'qm1':'embeddedPoetryParagraph1','qm2':'embeddedPoetryParagraph2','qm3':'embeddedPoetryParagraph3','qm4':'embeddedPoetryParagraph4', }
 
 
+# USFM character markers to OSIS (opening and closing strings) -- any others become <seg type="x-MARKER">
+OSIS_CHARACTER_MARKERS:dict[str,tuple[str,str]] = {
+    'add':('<transChange type="added">','</transChange>'), 'addpn':('<transChange type="added">','</transChange>'),
+    'bk':('<reference type="x-bookName">','</reference>'), 'ior':('<reference>','</reference>'),
+    'rq':('<reference>','</reference>'), 'ref':('<reference>','</reference>'), 'xt':('<reference>','</reference>'),
+    'nd':('<divineName>','</divineName>'), 'pn':('<name>','</name>'), 'png':('<name type="geographic">','</name>'),
+    'wj':('<q who="Jesus" marker="">','</q>'), 'sig':('<signed>','</signed>'), 'tl':('<foreign>','</foreign>'),
+    'it':('<hi type="italic">','</hi>'), 'bd':('<hi type="bold">','</hi>'), 'bdit':('<hi type="bold"><hi type="italic">','</hi></hi>'),
+    'em':('<hi type="emphasis">','</hi>'), 'sc':('<hi type="small-caps">','</hi>'), 'sup':('<hi type="super">','</hi>'),
+    'ord':('<hi type="super">','</hi>'), 'no':('<hi type="normal">','</hi>'), 'qac':('<hi type="acrostic">','</hi>'),
+    'k':('<seg type="keyword">','</seg>'), 'qt':('<seg type="otPassage">','</seg>'), 'qs':('<seg type="x-selah">','</seg>'),
+    }
+OSIS_WORD_MARKERS = ('w','wg','wh','wa',) # These become <w> elements (keeping lemma/strong/gloss attributes)
+# OSIS elements that the schema doesn't allow inside the given (containing) OSIS element
+OSIS_DISALLOWED_CHILDREN:dict[str,tuple[str,...]] = {
+    'note':('transChange','signed'), 'hi':('transChange','q','signed'), 'reference':('transChange','q','reference','signed'),
+    'l':('signed',), 'title':('signed',), 'item':('signed',), 'seg':('signed',), 'w':('transChange','q','reference','signed','w'),
+    'divineName':('transChange','q','reference','signed'), 'name':('transChange','q','reference','signed'),
+    'foreign':('signed',), 'transChange':('signed',), 'catchWord':('signed',), 'rdg':('signed',),
+    'speaker':('transChange','q','seg','hi','signed'), # So any markup is dropped (but the text is kept)
+    }
+# USFM note content markers to OSIS (following CrossWire's usfm2osis where the schema allows)
+OSIS_NOTE_ELEMENTS:dict[str,tuple[str,str]] = {
+    'ft':('',''), 'xta':('',''), 'fp':('<lb/>',''),
+    'fk':('<catchWord>','</catchWord>'), 'xk':('<catchWord>','</catchWord>'),
+    'fq':('<q marker="">','</q>'), 'xq':('<q marker="">','</q>'),
+    'fqa':('<rdg type="alternative">','</rdg>'),
+    'fv':('<hi type="super">','</hi>'), 'fm':('<hi type="super">','</hi>'),
+    'fl':('<seg type="x-label">','</seg>'), 'fw':('<seg type="x-witness">','</seg>'), 'xop':('<seg type="x-published">','</seg>'),
+    }
+OSIS_NOTE_WRAPPERS:dict[str,str] = { # These can contain other note markers
+    'fdc':'<seg editions="dc">', 'xdc':'<seg editions="dc">', 'xot':'<seg type="x-ot">', 'xnt':'<seg type="x-nt">', }
+OSIS_NOTE_MARKER_RE = re.compile( r'\\(\+?)([a-z][a-z0-9]*)(?:(\*)| ?)' ) # A space after an opening marker isn't part of the text
+USFM_TABLE_CELL_RE = re.compile( r'\\(t[hc])([rc]?)\d+(?:-\d+)? ?' ) # e.g., \th1 \tcr2 \tc3-4 (OSIS has no column spans)
+USFM_CHARACTER_MARKER_RE = re.compile( r'\\(\+?)([a-z][a-z0-9]*)(\*|\s|$)' )
+USFM_MILESTONE_RE = re.compile( r'\\(?:qt[1-5]?|ts|t)-[se]\s*(?:\|[^\\]*)?\\\*|\\ts\\\*' ) # e.g., \qt-s |who="Pilate"\*
+
+
+def convertUSFMCharacterMarkersToOSIS( text:str, context:str='p', location:str='' ) -> str:
+    """
+    Convert the USFM character markers (including nested \\+ markers) in the (already XML-escaped) text
+        into OSIS XML elements.
+
+    context is the OSIS element that the text will go into, e.g., 'p', 'l', 'title', or 'note'.
+        Inside a note, the note markers (e.g., \\fr, \\ft, \\xo, \\xt) are left for the note processing.
+    Markers that OSIS doesn't have an element for (or that aren't allowed where they are)
+        become <seg type="x-MARKER"> elements, so their text isn't lost.
+    A closing marker without an opening one (e.g., \\wj spanning verses) is opened at the start of the text,
+        and any unclosed markers are closed at the end.
+    USFM attributes (after |) are dropped, except for lemma, strong and gloss on word markers.
+    """
+    if '\\' not in text: return text
+    if '\\*' in text: text = USFM_MILESTONE_RE.sub( '', text ) # OSIS milestones don't carry the same information
+    output:list[str] = []
+    openStack:list[tuple[str,str,str,int]] = [] # (USFMMarker, OSISTag, closeString, outputIndexOfOpen)
+
+    def parentTag() -> str:
+        return openStack[-1][1] if openStack else context
+
+    def getOpenClose( marker:str, parent:str ) -> tuple[str,str,str]:
+        """ Returns the OSIS tag, open string, and close string for the marker when inside the parent element. """
+        if marker in OSIS_WORD_MARKERS: openString, closeString = '<w>', '</w>'
+        elif marker in OSIS_CHARACTER_MARKERS: openString, closeString = OSIS_CHARACTER_MARKERS[marker]
+        else: openString, closeString = f'<seg type="x-{marker}">', '</seg>'
+        tag = openString[1:].split( ' ', 1 )[0].split( '>', 1 )[0]
+        if tag in OSIS_DISALLOWED_CHILDREN.get( parent, () ):
+            if 'seg' in OSIS_DISALLOWED_CHILDREN[parent]: tag, openString, closeString = parent, '', '' # Just keep the text
+            else: tag, openString, closeString = 'seg', f'<seg type="x-{marker}">', '</seg>'
+        return tag, openString, closeString
+
+    def closeEntry( entry:tuple[str,str,str,int] ) -> None:
+        """ Append the close string, handling any USFM attributes in the element's content. """
+        marker, _tag, closeString, openIndex = entry
+        content = ''.join( output[openIndex+1:] )
+        if '|' in content: # USFM attributes, e.g., \w gracious|lemma="grace" strong="H1234"\w*
+            content, attributes = content.rsplit( '|', 1 )
+            del output[openIndex+1:]
+            output.append( content )
+            if marker in OSIS_WORD_MARKERS:
+                attribDict = dict( re.findall( r'([a-z-]+)="([^"]*)"', attributes ) )
+                if not attribDict and attributes.strip(): attribDict['lemma'] = attributes.strip() # Default attribute
+                lemmas = [f'strong:{attribDict["strong"]}'] if 'strong' in attribDict else []
+                if 'lemma' in attribDict: lemmas.append( f'lemma:{attribDict["lemma"]}' )
+                OSISAttributes = (f' lemma="{" ".join(lemmas)}"' if lemmas else '') \
+                                + (f' gloss="{attribDict["gloss"]}"' if 'gloss' in attribDict else '')
+                output[openIndex] = f'<w{OSISAttributes}>'
+        output.append( closeString )
+
+    ix = 0
+    for match in USFM_CHARACTER_MARKER_RE.finditer( text ):
+        output.append( text[ix:match.start()] )
+        ix = match.end()
+        _plus, marker, terminator = match.groups()
+        if context == 'note' and (marker in OSIS_NOTE_ELEMENTS or marker in OSIS_NOTE_WRAPPERS or marker in ('fr','xo','xt','f','fe','x','ef','ex')):
+            output.append( match.group() ) # Leave the note markers for the note processing
+            continue
+        if terminator == '*': # A closing marker
+            for stackIndex in range( len(openStack)-1, -1, -1 ):
+                if openStack[stackIndex][0] == marker: break
+            else: # No matching opening marker so open it at the start of the text
+                _tag, openString, closeString = getOpenClose( marker, context )
+                output.insert( 0, openString )
+                for n,entry in enumerate( openStack ): openStack[n] = entry[:3] + (entry[3]+1,)
+                output.append( closeString )
+                continue
+            while len(openStack) > stackIndex: closeEntry( openStack.pop() ) # Also closes anything still open inside it
+        else: # An opening marker
+            tag, openString, closeString = getOpenClose( marker, parentTag() )
+            openStack.append( (marker, tag, closeString, len(output)) )
+            output.append( openString )
+    output.append( text[ix:] )
+    while openStack: closeEntry( openStack.pop() ) # Close any unclosed markers at the end of the text
+    return ''.join( output )
+# end of convertUSFMCharacterMarkersToOSIS
+
+
+def makeOSISWorkName( name:str ) -> str:
+    """
+    Make a valid OSIS work name (letters, digits, and underscores, optionally in dot-separated parts),
+        e.g., 'eng-web_usfx.xml' becomes 'eng_web_usfx.xml'.
+    """
+    workName = re.sub( r'[^\w.]+', '_', re.sub( r'''[()'"]''', '', name ) ) # Drop brackets and quotes, then replace other invalid characters
+    workName = '.'.join( part.strip('_') or '_' for part in workName.split( '.' ) if part )
+    return workName or 'Bible'
+# end of makeOSISWorkName
+
+
 
 def killLibreOfficeServiceManager() -> None:
     """
@@ -5200,7 +5327,7 @@ class BibleWriter( InternalBible ):
             Writes the OSIS header to the OSIS XML writerObject.
             """
             writerObject.writeLineOpen( 'header' )
-            try: ow = controlDict['osisWork']
+            try: ow = makeOSISWorkName( controlDict['osisWork'] )
             except KeyError: ow = 'Bible'
             writerObject.writeLineOpen( 'work', ('osisWork', ow) )
             try: tit = controlDict['Title']
@@ -5230,10 +5357,12 @@ class BibleWriter( InternalBible ):
         OSIS_PARAGRAPH_MARKERS = ('p','m','mi','mi2','mi3','po','pc','pr','pm','pmo','pmc','pmr','cls', 'pi1','pi2','pi3', 'ph1','ph2','ph3', 'lit',)
         OSIS_POETRY_MARKERS = ('q1','q2','q3','q4', 'qr','qc','qd', 'qm1','qm2','qm3',) # Lines inside an <lg>
         OSIS_INTRO_PARAGRAPH_MARKERS = ('ip','ipi','im','imi','ipq','imq','ipr', 'iq1','iq2','iq3', 'iex',)
-        OSIS_TITLE_MARKERS = ('d','r','sr','mr','qa',) # Output as <title>s (but don't open a <div>)
+        OSIS_TITLE_MARKERS = ('d','r','sr','mr','qa','cl',) # Output as <title>s (but don't open a <div>)
         HEADING_DIV_RANKS = { 'ms1':1,'ms2':2,'ms3':3, 's1':4,'s2':5,'s3':6,'s4':7, } # Headings that open a <div>
         INTRO_HEADING_DIV_RANKS = { 'is1':1,'is2':2, } # Introduction headings that open a <div>
-        OSIS_EXTRAS_HANDLED_MARKERS = ('v~','XXXp~','c~','d', 'li1','li2','li3','li4', 'lim1','lim2','lim3','lim4', 'lf','lh', 'ili1','ili2',) \
+        OSIS_EXTRAS_HANDLED_MARKERS = ('v~','XXXp~','c~','d', 'li1','li2','li3','li4', 'lim1','lim2','lim3','lim4', 'lf','lh', 'ili1','ili2', 'tr','cd',
+                                        'mt1','mt2','mt3','mt4', 'mte1','mte2','mte3','mte4', 'imt1','imt2','imt3','imt4', 'imte1','imte2','imte3','imte4',
+                                        'is1','is2', 'iot', 'io1','io2','io3','io4', 'mr','r','sr','sp','qa','cl',) \
                                         + OSIS_PARAGRAPH_MARKERS + OSIS_POETRY_MARKERS + OSIS_INTRO_PARAGRAPH_MARKERS + tuple(HEADING_DIV_RANKS)
 
 
@@ -5251,51 +5380,29 @@ class BibleWriter( InternalBible ):
                 return rawText.replace('&','&amp;').replace('<','&lt;').replace('>','&gt;')
             # end of toOSISXML.escapeOSISText
 
-            def checkOSISText( textToCheck, checkLeftovers:bool=True ):
+            def checkOSISText( textToCheck:str, context:str='p' ) -> str:
                 """
-                Handle some general backslash codes and warn about any others still unprocessed.
+                Convert the USFM character markers in the (already XML-escaped) text to OSIS
+                    and warn about any backslashes still unprocessed.
+
+                context is the OSIS element that the text goes into (see convertUSFMCharacterMarkersToOSIS).
+                    In a 'note', the note markers are left for processFootnote/processXRef.
                 """
-
-                def checkOSISTextHelper( marker, helpText ):
-                    """ Adjust the text to make the number of start and close markers equal. """
-                    count1, count2 = helpText.count('\\'+marker+' '), helpText.count('\\'+marker+'*') # count open and close markers
-                    while count1 < count2:
-                        helpText = '\\'+marker+' ' + helpText
-                        count1, count2 = helpText.count('\\'+marker+' '), helpText.count('\\'+marker+'*') # count open and close markers again
-                    while count1 > count2:
-                        helpText += '\\'+marker+'*'
-                        count1, count2 = helpText.count('\\'+marker+' '), helpText.count('\\'+marker+'*') # count open and close markers again
-                    if self.doExtraChecking: assert count1 == count2
-                    return helpText
-                # end of checkOSISTextHelper
-
                 adjText = textToCheck
                 if '&lt;&lt;' in adjText or '&gt;&gt;' in adjText: # The text has already been escaped
                     logger.warning( f"toOSIS: Unexpected double angle brackets in {toOSISGlobals['verseRef']}: {marker!r} field is {textToCheck!r}" )
                     adjText = adjText.replace('&lt;&lt;','“' ).replace('&gt;&gt;','”' )
-                if '\\bk ' in adjText: adjText = checkOSISTextHelper('bk',adjText).replace('\\bk ','<reference type="x-bookName">').replace('\\bk*','</reference>')
-                if '\\ior ' in adjText: adjText = checkOSISTextHelper('ior',adjText).replace('\\ior ','<reference>').replace('\\ior*','</reference>')
-                if '\\add ' in adjText: adjText = checkOSISTextHelper('add',adjText).replace('\\add ','<transChange type="added">').replace('\\add*','</transChange>')
-                if '\\nd ' in adjText: adjText = checkOSISTextHelper('nd',adjText).replace('\\nd ','<divineName>').replace('\\nd*','</divineName>')
-                if '\\wj ' in adjText: adjText = checkOSISTextHelper('wj',adjText).replace('\\wj ','<q who="Jesus" marker="">').replace('\\wj*','</q>')
-                if '\\sig ' in adjText: adjText = checkOSISTextHelper('sig',adjText).replace('\\sig ','<signed>').replace('\\sig*','</signed>')
-                if '\\it ' in adjText: adjText = checkOSISTextHelper('it',adjText).replace('\\it ','<hi type="italic">').replace('\\it*','</hi>')
-                if '\\bd ' in adjText: adjText = checkOSISTextHelper('bd',adjText).replace('\\bd ','<hi type="bold">').replace('\\bd*','</hi>')
-                if '\\em ' in adjText: adjText = checkOSISTextHelper('em',adjText).replace('\\em ','<hi type="bold">').replace('\\em*','</hi>')
-                if '\\sc ' in adjText: adjText = checkOSISTextHelper('sc',adjText).replace('\\sc ','<hi type="SMALLCAPS">').replace('\\sc*','</hi>') # XXXXXX temp …
                 if '\\fig ' in adjText: # Figure is not used in Sword modules so we'll remove it from the OSIS (for now at least)
                     ix1 = adjText.find( '\\fig ' )
                     ix2 = adjText.find( '\\fig*' )
                     if ix2 == -1: logger.error( f"toOSIS: Missing fig end marker for OSIS in {toOSISGlobals['verseRef']}: {marker!r} field is {textToCheck!r}" )
                     else:
                         if self.doExtraChecking: assert ix2 > ix1
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"was {adjText!r}" )
                         adjText = adjText[:ix1] + adjText[ix2+5:] # Remove the \\fig..\\fig* field
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"now {adjText!r}" )
                         logger.warning( f"toOSIS: Figure reference removed for OSIS generation in {toOSISGlobals['verseRef']}: {marker!r} field" )
-                if checkLeftovers and '\\' in adjText:
+                adjText = convertUSFMCharacterMarkersToOSIS( adjText, context, toOSISGlobals['verseRef'] )
+                if context != 'note' and '\\' in adjText:
                     logger.error( f"toOSIS: We still have some unprocessed backslashes for OSIS in {toOSISGlobals['verseRef']}: {marker!r} field is {textToCheck!r}" )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toOSIS: We still have some unprocessed backslashes for OSIS in {toOSISGlobals['verseRef']}: {marker!r} field is {textToCheck!r}" )
                     adjText = adjText.replace('\\','ENCODING ERROR HERE ' )
                 return adjText
             # end of toOSISXML.checkOSISText
@@ -5304,116 +5411,107 @@ class BibleWriter( InternalBible ):
                 """
                 Convert cross-references and footnotes and return the adjusted verse text.
                 """
+                selfReference = None # The last xo anchor, used for following xo fields with only a letter (b, c, etc.)
 
-                def processXRef( USFMxref ) -> str:
+                def processNote( USFMnote:str, noteType:str ) -> str:
                     """
-                    Return the OSIS code for the processed cross-reference (xref).
+                    Return the OSIS code for the processed footnote (noteType 'fn') or cross-reference (noteType 'xr').
 
-                    NOTE: The parameter here already has the /x and /x* removed.
-
-                    \\x - \\xo 2:2: \\xt Lib 19:9-10; Diy 24:19.\\xt*\\x* (Backslashes are shown doubled here)
-                        gives
-                    <note type="crossReference" n="1">2:2: <reference>Lib 19:9-10; Diy 24:19.</reference></note> (Crosswire — invalid OSIS — which then needs to be converted)
-                    <note type="crossReference" osisRef="Ruth.2.2" osisID="Ruth.2.2!crossreference.1" n="-"><reference type="source" osisRef="Ruth.2.2">2:2: </reference><reference osisRef="-">Lib 19:9-10</reference>; <reference osisRef="Ruth.Diy.24!:19">Diy 24:19</reference>.</note> (Snowfall)
-                    \\x - \\xo 3:5: a \\xt Rum 11:1; \\xo b \\xt Him 23:6; 26:5.\\xt*\\x* is more complex still.
-                    """
-                    #nonlocal BBB
-                    toOSISGlobals["XRefNum"] += 1
-                    OSISxref = '<note type="crossReference" osisRef="{}" osisID="{}!crossreference.{}">'.format( toOSISGlobals['verseRef'], toOSISGlobals['verseRef'], toOSISGlobals["XRefNum"] )
-                    for j,token in enumerate(USFMxref.split('\\')):
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toOSIS:processXRef", j, "'"+token+"'", "from", '"'+USFMxref+'"' )
-                        lcToken = token.lower()
-                        if j==0: # The first token (but the x has already been removed)
-                            rest = token.strip()
-                            if rest != '+':
-                                logger.warning( f"toOSIS1: We got something else here other than plus (probably need to do something with it): {chapterRef} {token!r} from {text!r}" )
-                        elif lcToken.startswith('xo '): # xref reference follows
-                            adjToken = token[3:].strip()
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toOSIS:processXRef(xo)", j, "'"+token+"'", "'"+adjToken+"'", "from", '"'+USFMxref+'"' )
-                            if j==1:
-                                if len(adjToken)>2 and adjToken[-2]==' ' and adjToken[-1]=='a':
-                                    suffixLetter = adjToken[-1]
-                                    adjToken = adjToken[:-2] # Remove any suffix (occurs when a cross-reference has multiple (a and b) parts
-                                if adjToken.endswith(':'): adjToken = adjToken[:-1] # Remove any final colon (this is a language dependent hack)
-                                adjToken = getBookAbbreviationFunction(BBB) + ' ' + adjToken # Prepend a book abbreviation for the anchor (will be processed to an OSIS reference later)
-                                selfReference = adjToken
-                            else: # j > 1 — this xo field may possibly only contain a letter suffix
-                                if len(adjToken)==1 and adjToken in ('b','c','d','e','f','g','h',):
-                                    adjToken = selfReference
-                                else: # Could be another complete reference
-                                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"<<< Programming error here in toOSIS:processXRef for {verseNumberString!r} at {USFMxref} {BBB}:{currentChapterNumberString}"  )
-                                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  '"+lcToken+"'", len(adjToken), "'"+adjToken+"'" )
-                                    if len(adjToken)>2 and adjToken[-2]==' ' and adjToken[-1]=='a':
-                                        suffixLetter = adjToken[-1]
-                                        adjToken = adjToken[:-2] # Remove any suffix (occurs when a cross-reference has multiple (a and b) parts
-                                    if adjToken.endswith(':'): adjToken = adjToken[:-1] # Remove any final colon (this is a language dependent hack)
-                                    adjToken = getBookAbbreviationFunction(BBB) + ' ' + adjToken # Prepend a book abbreviation for the anchor (will be processed to an OSIS reference later)
-                                    selfReference = adjToken
-                            osisRef = BRL.parseToOSIS( adjToken, toOSISGlobals['verseRef'] )
-                            if osisRef is not None:
-                                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  osisRef = {osisRef}" )
-                                OSISxref += f'<reference type="source" osisRef="{osisRef}">{token[3:]}</reference>'
-                                if not BRL.containsReference( BBB, currentChapterNumberString, verseNumberString ):
-                                    logger.error( f"toOSIS: Cross-reference at {BBB} {currentChapterNumberString}:{verseNumberString} seems to contain the wrong self-reference anchor {token[3:].rstrip()!r}" )
-                        elif lcToken.startswith('xt '): # xref text follows
-                            xrefText = token[3:]
-                            finalPunct = ''
-                            while xrefText[-1] in ' ,;.': finalPunct = xrefText[-1] + finalPunct; xrefText = xrefText[:-1]
-                            #adjString = xrefText[:-6] if xrefText.endswith( ' (LXX)' ) else xrefText # Sorry, this is a crude hack to avoid unnecessary error messages
-                            osisRef = BRL.parseToOSIS( xrefText, toOSISGlobals['verseRef'] )
-                            if osisRef is not None:
-                                OSISxref += f'<reference type="source" osisRef="{osisRef}">{xrefText+finalPunct}</reference>'
-                        elif lcToken.startswith('x '): # another whole xref entry follows
-                            rest = token[2:].strip()
-                            if rest != '+':
-                                logger.warning( f"toOSIS2: We got something else here other than plus (probably need to do something with it): {chapterRef} {token!r} from {text!r}" )
-                        elif lcToken in ('xo*','xt*','x*',):
-                            pass # We're being lazy here and not checking closing markers properly
-                        else:
-                            logger.critical( f"toOSIS: Unprocessed {token!r} token in {toOSISGlobals['verseRef']} xref {USFMxref!r}" )
-                    OSISxref += '</note>'
-                    return OSISxref
-                # end of toOSISXML.processXRef
-
-                def processFootnote( USFMfootnote ):
-                    """
-                    Return the OSIS code for the processed footnote.
-
-                    NOTE: The parameter here already has the /f and /f* removed.
+                    NOTE: The parameter here already has the \\f or \\x and the closing marker removed,
+                        and the character markers (other than \\xt) have already been converted to OSIS.
 
                     \\f + \\fr 1:20 \\ft Su ka kaluwasan te Nawumi ‘keupianan,’ piru ka kaluwasan te Mara ‘masakit se geyinawa.’\\f* (Backslashes are shown doubled here)
                         gives
-                    <note n="1">1:20 Su ka kaluwasan te Nawumi ‘keupianan,’ piru ka kaluwasan te Mara ‘masakit se geyinawa.’</note> (Crosswire)
-                    <note osisRef="Ruth.1.20" osisID="Ruth.1.20!footnote.1" n="+"><reference type="source" osisRef="Ruth.1.20">1:20 </reference>Su ka kaluwasan te Nawumi ‘keupianan,’ piru ka kaluwasan te Mara ‘masakit se geyinawa.’</note> (Snowfall)
+                    <note osisRef="Ruth.1.20" osisID="Ruth.1.20!footnote.1"><reference type="source" osisRef="Ruth.1.20">1:20 </reference>Su ka kaluwasan te Nawumi ‘keupianan,’ piru ka kaluwasan te Mara ‘masakit se geyinawa.’</note>
+                    \\x - \\xo 2:2: \\xt Lib 19:9-10; Diy 24:19.\\xt*\\x*
+                        gives
+                    <note type="crossReference" osisRef="Ruth.2.2" osisID="Ruth.2.2!crossreference.1"><reference type="source" osisRef="Ruth.2.2">2:2: </reference><reference osisRef="Lev.19.9-Lev.19.10 Deut.24.19">Lib 19:9-10; Diy 24:19</reference>.</note>
+                    \\x - \\xo 3:5: a \\xt Rum 11:1; \\xo b \\xt Him 23:6; 26:5.\\xt*\\x* is more complex still.
                     """
-                    toOSISGlobals["FootnoteNum"] += 1
-                    OSISfootnote = '<note osisRef="{}" osisID="{}!footnote.{}">'.format( toOSISGlobals['verseRef'], toOSISGlobals['verseRef'], toOSISGlobals["FootnoteNum"] )
-                    for j,token in enumerate(USFMfootnote.split('\\')):
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "processFootnote", j, token, USFMfootnote )
-                        lcToken = token.lower()
-                        if j==0: continue # ignore the + for now
-                        elif lcToken.startswith('fr '): # footnote reference follows
-                            adjToken = token[3:].strip()
-                            if adjToken.endswith(':'): adjToken = adjToken[:-1] # Remove any final colon (this is a language dependent hack)
-                            adjToken = getBookAbbreviationFunction(BBB) + ' ' + adjToken # Prepend a book abbreviation for the anchor (will be processed to an OSIS reference later)
-                            osisRef = BRL.parseToOSIS( adjToken, toOSISGlobals['verseRef'] ) # Note that this may return None
-                            if osisRef is not None:
-                                OSISfootnote += f'<reference type="source" osisRef="{osisRef}">{token[3:]}</reference>'
-                                if not BRL.containsReference( BBB, currentChapterNumberString, verseNumberString ):
-                                    logger.error( f"toOSIS: Footnote at {BBB} {currentChapterNumberString}:{verseNumberString} seems to contain the wrong self-reference anchor {token[3:].rstrip()!r}" )
-                        elif lcToken.startswith('ft ') or lcToken.startswith('fr* '): # footnote text follows
-                            OSISfootnote += token[3:]
-                        elif lcToken.startswith('fq ') or token.startswith('fqa '): # footnote quote follows — NOTE: We also assume here that the next marker closes the fq field
-                            OSISfootnote += f'<catchWord>{token[3:]}</catchWord>' # Note that the trailing space goes in the catchword here — seems messy
-                        elif lcToken in ('fr*','fr* ','ft*','ft* ','fq*','fq* ','fqa*','fqa* ',):
-                            pass # We're being lazy here and not checking closing markers properly
+                    if noteType == 'xr':
+                        toOSISGlobals["XRefNum"] += 1
+                        OSISnote = [f'<note type="crossReference" osisRef="{toOSISGlobals["verseRef"]}" osisID="{toOSISGlobals["verseRef"]}!crossreference.{toOSISGlobals["XRefNum"]}"']
+                    else:
+                        toOSISGlobals["FootnoteNum"] += 1
+                        OSISnote = [f'<note osisRef="{toOSISGlobals["verseRef"]}" osisID="{toOSISGlobals["verseRef"]}!footnote.{toOSISGlobals["FootnoteNum"]}"']
+                    parts = OSIS_NOTE_MARKER_RE.split( USFMnote ) # [caller, plus, marker, star, text, plus, marker, star, text, …]
+                    caller, _space, leadingText = parts[0].lstrip().partition( ' ' ) # The note text might follow the caller directly (without \\ft)
+                    OSISnote.append( f' n="{caller.replace(chr(34),"&quot;")}">' if caller and caller not in '+-' else '>' )
+                    if leadingText: OSISnote.append( leadingText )
+
+                    def addAnchor( anchorText:str, marker:str ) -> None:
+                        """ Add the \\fr or \\xo reference (to the verse that the note is about) """
+                        nonlocal selfReference
+                        adjToken = anchorText.strip()
+                        if marker=='xo' and selfReference and adjToken in ('b','c','d','e','f','g','h',): # this xo field only contains a letter suffix
+                            adjToken = selfReference
                         else:
-                            logger.critical( f"toOSIS: Unprocessed {token!r} token in {toOSISGlobals['verseRef']} footnote {USFMfootnote!r}" )
-                    OSISfootnote += '</note>'
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, '', OSISfootnote )
-                    #if currentChapterNumberString=='5' and verseNumberString=='29': assert False, "We want to stop here"
-                    return OSISfootnote
-                # end of toOSISXML.processFootnote
+                            if len(adjToken)>2 and adjToken[-2]==' ' and adjToken[-1]=='a':
+                                adjToken = adjToken[:-2] # Remove any suffix (occurs when a cross-reference has multiple (a and b) parts
+                            if adjToken.endswith(':'): adjToken = adjToken[:-1] # Remove any final colon (this is a language dependent hack)
+                            adjToken = getBookAbbreviationFunction(BBB) + ' ' + adjToken # Prepend a book abbreviation for the anchor
+                            if marker == 'xo': selfReference = adjToken
+                        osisRef = BRL.parseToOSIS( adjToken, toOSISGlobals['verseRef'] ) # Note that this may return None
+                        if osisRef is None: OSISnote.append( f'<reference type="source">{anchorText}</reference>' )
+                        else:
+                            OSISnote.append( f'<reference type="source" osisRef="{osisRef}">{anchorText}</reference>' )
+                            if not BRL.containsReference( BBB, currentChapterNumberString, verseNumberString ):
+                                logger.error( f"toOSIS: {'Cross-reference' if noteType=='xr' else 'Footnote'} at {BBB} {currentChapterNumberString}:{verseNumberString} seems to contain the wrong self-reference anchor {anchorText.rstrip()!r}" )
+
+                    def addReferences( refText:str ) -> None:
+                        """ Add the \\xt (target) references, keeping any surrounding spaces and punctuation outside the reference element """
+                        if '|' in refText: refText = refText.split( '|', 1 )[0] # Drop any USFM attributes, e.g., link-href
+                        stripped = refText.rstrip( ' ,;.' )
+                        finalPunct = refText[len(stripped):]
+                        leadingSpace = stripped[:len(stripped)-len(stripped.lstrip())]
+                        stripped = stripped.lstrip()
+                        osisRef = BRL.parseToOSIS( stripped, toOSISGlobals['verseRef'] ) if stripped and '<' not in stripped else None
+                        OSISnote.append( f'{leadingSpace}<reference osisRef="{osisRef}">{stripped}</reference>{finalPunct}' if osisRef else refText )
+
+                    openStack:list[tuple[str,str,bool,bool]] = [] # (USFMMarker, OSISCloseString, textIsReferences, isWrapper)
+                    def closeTo( stackLength:int ) -> None:
+                        while len(openStack) > stackLength: OSISnote.append( openStack.pop()[1] )
+                    def addText( noteText:str ) -> None:
+                        if openStack and openStack[-1][2]: addReferences( noteText )
+                        else: OSISnote.append( noteText )
+
+                    for ix in range( 1, len(parts), 4 ):
+                        plus, marker, star, noteText = parts[ix:ix+4]
+                        if star: # A closing marker -- close it (and anything inside it) if it's open
+                            for stackIndex in range( len(openStack)-1, -1, -1 ):
+                                if openStack[stackIndex][0] == marker: closeTo( stackIndex ); break
+                            if noteText: addText( noteText )
+                            continue
+                        if not plus: # Close the previous note content marker (but not any wrapper marker like \\fdc or \\xot)
+                            for stackIndex in range( len(openStack)-1, -1, -1 ):
+                                if openStack[stackIndex][3]: closeTo( stackIndex+1 ); break
+                            else: closeTo( 0 )
+                        if marker in ('fr','xo'):
+                            openStack.append( (marker, '', False, False) )
+                            if noteText: addAnchor( noteText, marker )
+                        elif marker == 'xt':
+                            openStack.append( (marker, '', True, False) )
+                            if noteText: addReferences( noteText )
+                        elif marker in OSIS_NOTE_ELEMENTS:
+                            openString, closeString = OSIS_NOTE_ELEMENTS[marker]
+                            OSISnote.append( openString )
+                            openStack.append( (marker, closeString, False, False) )
+                            OSISnote.append( noteText )
+                        elif marker in OSIS_NOTE_WRAPPERS: # These can contain other note markers
+                            OSISnote.append( OSIS_NOTE_WRAPPERS[marker] )
+                            openStack.append( (marker, '</seg>', marker[0]=='x', True) )
+                            if noteText: addText( noteText )
+                        else: # Keep the text even though we don't know what to do with the marker
+                            logger.critical( f"toOSIS: Unprocessed {marker!r} marker in {toOSISGlobals['verseRef']} {'xref' if noteType=='xr' else 'footnote'} {USFMnote!r}" )
+                            OSISnote.append( noteText )
+                    closeTo( 0 )
+                    OSISnote.append( '</note>' )
+                    result = ''.join( OSISnote )
+                    if '\\' in result:
+                        logger.error( f"toOSIS: Removed leftover backslashes from {toOSISGlobals['verseRef']} {'xref' if noteType=='xr' else 'footnote'} {USFMnote!r}" )
+                        result = result.replace( '\\', '' )
+                    return result
+                # end of toOSISXML.processNote
 
                 # XML-escape the text before any markup is inserted,
                 #   remembering how far each position moves so that the notes still go in the right places
@@ -5449,14 +5547,10 @@ class BibleWriter( InternalBible ):
                             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
                                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  Extras={extras!r}" )
                         #assert 0 <= adjIndex <= len(verse)
-                        adjText = checkOSISText( escapeOSISText(extraText), checkLeftovers=False ) # do any general character formatting on the notes
+                        adjText = checkOSISText( escapeOSISText(extraText), 'note' ) # do any general character formatting on the notes (but leave the note markers)
                         #if adjText!=extraText: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"processXRefsAndFootnotes: {extraType}@{extraIndex}-{offset}={adjIndex} {extraText!r} now {adjText!r}" )
-                        if extraType == 'fn':
-                            extra = processFootnote( adjText )
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fn got", extra )
-                        elif extraType == 'xr':
-                            extra = processXRef( adjText )
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "xr got", extra )
+                        if extraType in ('fn','xr'):
+                            extra = processNote( adjText, extraType )
                         elif extraType == 'fig':
                             logger.critical( "OSISXML figure not handled yet" )
                             extra = '' # temp
@@ -5622,7 +5716,7 @@ class BibleWriter( InternalBible ):
                     suspendedElements.clear()
                 if openStack and openStack[-1][1] == 'lg': closeTop() # <lg> can't directly contain text
                 adjText = processXRefsAndFootnotes( text, extras ) if offset is None else processXRefsAndFootnotes( text, extras, offset )
-                writerObject.writeLineText( checkOSISText(adjText), noTextCheck=True )
+                writerObject.writeLineText( checkOSISText( adjText, openStack[-1][1] if openStack else 'div' ), noTextCheck=True )
             # end of toOSISXML.writeText
 
 
@@ -5642,6 +5736,7 @@ class BibleWriter( InternalBible ):
             C, V = '-1', '-1' # So first/id line starts at -1:0
             for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
                 marker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
+                if marker != 'tr' and openStack and openStack[-1][1] == 'table': closeTop() # USFM tables don't have end markers
                 if marker in USFM_PRECHAPTER_MARKERS:
                     if self.doExtraChecking:
                         assert C=='-1' or marker=='rem' or marker.startswith('mte')
@@ -5675,15 +5770,15 @@ class BibleWriter( InternalBible ):
                     ignoredMarkers.add( marker )
                 elif marker in ('headers','chapters','v='): pass # BOS nesting and pre-heading markers not needed here
                 elif marker in ('mt1','mt2','mt3','mt4', 'mte1','mte2','mte3','mte4',):
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(escapeOSISText(text)), [('type','main'),('level',marker[-1]),('canonical',"false")] )
+                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText( processXRefsAndFootnotes( text, extras ), 'title' ), [('type','main'),('level',marker[-1]),('canonical',"false")] )
                 elif marker == 'intro':
                     openElement( marker, 'div', [('type',"introduction"),('canonical',"false")] )
                 elif marker in ('is1','is2'): # These have BOS end markers
                     closeImplicitDivs( 1 if marker=='is1' else 2, intro=True )
                     if canOpenDiv( marker ): openElement( marker, 'div', ('type', "section" if marker=='is1' else "subSection") )
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(escapeOSISText(text)) ) # Introduction section heading
+                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText( processXRefsAndFootnotes( text, extras ), 'title' ) ) # Introduction section heading
                 elif marker in ('imt1','imt2','imt3','imt4', 'imte1','imte2','imte3','imte4', ):
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(escapeOSISText(text)), ('level',marker[-1]) ) # Introduction heading
+                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText( processXRefsAndFootnotes( text, extras ), 'title' ), ('level',marker[-1]) ) # Introduction heading
                     else: logger.error( f"toOSIS: {toOSISGlobals['verseRef']} Have a blank {marker} field—ignoring it" )
                 elif marker in OSIS_INTRO_PARAGRAPH_MARKERS: # These don't have BOS end markers
                     attribInfo = [('type',f'x-{marker}'),('canonical',"false")] if marker=='iex' else None if marker=='ip' else ('type',f'x-{marker}')
@@ -5691,17 +5786,17 @@ class BibleWriter( InternalBible ):
                     writerObject.writeLineOpenClose( 'p', checkOSISText(adjustedText), attribInfo, noTextCheck=True )
                 elif marker == 'iot':
                     if canOpenDiv( marker ): openElement( marker, 'div', ('type',"outline") )
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(escapeOSISText(text)) )
+                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText( processXRefsAndFootnotes( text, extras ), 'title' ) )
                     openElement( 'iot-list', 'list', explicit=False ) # Closed by ¬iot
                 elif marker in ('io1','io2','io3','io4',):
-                    if text: writerObject.writeLineOpenClose( 'item', checkOSISText(escapeOSISText(text)), noTextCheck='\\' in text )
+                    if text: writerObject.writeLineOpenClose( 'item', checkOSISText( processXRefsAndFootnotes( text, extras ), 'item' ), noTextCheck='\\' in text )
                 elif marker in ('ilist','list'):
                     openElement( marker, 'list' )
                 elif marker in ('ili1','ili2',): # These don't have BOS end markers
                     if not openStack or openStack[-1][1] != 'list': # The BOS nesting didn't put this one inside an 'ilist'
                         openElement( 'ili-list', 'list', explicit=False )
                     adjustedText = processXRefsAndFootnotes( text, extras, 0 )
-                    writerObject.writeLineOpenClose( 'item', checkOSISText(adjustedText), ('type','x-indent-'+marker[-1]), noTextCheck=True )
+                    writerObject.writeLineOpenClose( 'item', checkOSISText( adjustedText, 'item' ), ('type','x-indent-'+marker[-1]), noTextCheck=True )
                 elif marker in ('li1','li2','li3','li4', 'lim1','lim2','lim3','lim4', 'lf',):
                     openElement( marker, 'item', ('type', 'x-indent-'+marker[-1] if marker.startswith('li') else f'x-lim-indent-{marker[-1]}' if marker.startswith('lim') else f'x-{marker}') )
                     if text or extras: writeText( text, extras, 0 )
@@ -5747,36 +5842,35 @@ class BibleWriter( InternalBible ):
                     flag = '\\' in text or extras # Set this flag if the text already contains XML formatting
                     adjustedText = processXRefsAndFootnotes( text, extras )
                     if adjustedText:
-                        writerObject.writeLineOpenClose( 'title', checkOSISText(adjustedText), noTextCheck=flag ) # Section heading
+                        writerObject.writeLineOpenClose( 'title', checkOSISText( adjustedText, 'title' ), noTextCheck=flag ) # Section heading
                     elif marker[0] == 'm': logger.info( f"toOSIS: {toOSISGlobals['verseRef']} Blank {marker} section heading encountered" )
                 elif marker=='mr':
                     makeRoomForTitle()
                     if openStack and openStack[-1][0] not in ('ms1','ms2','ms3','ms4'): logger.error( f"toOSIS: Didn't expect major reference 'mr' marker after {toOSISGlobals['verseRef']}" )
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(escapeOSISText(text)), ('type',"scope") )
+                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText( processXRefsAndFootnotes( text, extras ), 'title' ), ('type',"scope") )
                 elif marker == 'd':
                     flag = '\\' in text or extras # Set this flag if the text already contains XML formatting
                     makeRoomForTitle()
                     adjustedText = processXRefsAndFootnotes( text, extras )
                     if adjustedText:
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, repr(adjustedText) )
-                        if self.doExtraChecking: assert BBB in ('PSA','PS2',)
-                        writerObject.writeLineOpenClose( 'title', checkOSISText(adjustedText), [('canonical','true'),('type','psalm')], noTextCheck=flag )
+                        writerObject.writeLineOpenClose( 'title', checkOSISText( adjustedText, 'title' ), [('canonical','true'),('type','psalm')], noTextCheck=flag )
                 elif marker=='r':
                     makeRoomForTitle()
                     if openStack and openStack[-1][1] != 'div': logger.error( f"toOSIS: Didn't expect reference 'r' marker after {toOSISGlobals['verseRef']}" )
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(escapeOSISText(text)), ('type',"parallel") ) # Section cross-reference
+                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText( processXRefsAndFootnotes( text, extras ), 'title' ), ('type',"parallel") ) # Section cross-reference
                 elif marker=='sr':
                     makeRoomForTitle()
                     if openStack and openStack[-1][1] != 'div': logger.error( f"toOSIS: Didn't expect reference 'sr' marker after {toOSISGlobals['verseRef']}" )
                     if text:
                         writerObject.writeLineOpen( 'title', ('type','scope') )
-                        writerObject.writeLineOpenClose( 'reference', checkOSISText(escapeOSISText(text)) )
+                        writerObject.writeLineOpenClose( 'reference', checkOSISText( processXRefsAndFootnotes( text, extras ), 'reference' ) )
                         writerObject.writeLineClose( 'title' )
                 elif marker == 'sp':
-                    if text: writerObject.writeLineOpenClose( 'speaker', checkOSISText(escapeOSISText(text)) )
+                    if text: writerObject.writeLineOpenClose( 'speaker', checkOSISText( processXRefsAndFootnotes( text, extras ), 'speaker' ) )
                 elif marker == 'qa': # Acrostic heading
                     makeRoomForTitle()
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(escapeOSISText(text)), ('type',"acrostic") )
+                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText( processXRefsAndFootnotes( text, extras ), 'title' ), ('type',"acrostic") )
                 elif marker in OSIS_PARAGRAPH_MARKERS:
                     openElement( marker, 'p', None if marker=='p' else ('type',f'x-{marker}') )
                     if text or extras: writeText( text, extras )
@@ -5788,6 +5882,24 @@ class BibleWriter( InternalBible ):
                     if marker[:2] in ('qr','qc','qd','qm'): attribInfo.append( ('type',f'x-{marker[:2]}') )
                     openElement( marker, 'l', attribInfo or None )
                     if text or extras: writeText( text, extras )
+                elif marker == 'tr': # Table row, e.g., \\th1 Day \\th2 Tribe \\thr3 Number
+                    if not openStack or openStack[-1][1] != 'table':
+                        openElement( marker, 'table', explicit=False )
+                    writerObject.writeLineOpen( 'row' )
+                    cells = USFM_TABLE_CELL_RE.split( processXRefsAndFootnotes( text, extras ) ) # [before, cellType, align, cellText, …]
+                    if cells[0].strip(): logger.error( f"toOSIS: {toOSISGlobals['verseRef']} has text {cells[0]!r} before the first table cell" )
+                    for ix in range( 1, len(cells), 3 ):
+                        cellType, align, cellText = cells[ix:ix+3]
+                        attribInfo = ([('role','label')] if cellType=='th' else []) + ([('align','right' if align=='r' else 'center')] if align else [])
+                        writerObject.writeLineOpenClose( 'cell', checkOSISText( cellText.strip(), 'cell' ), attribInfo or None, noTextCheck=True )
+                    writerObject.writeLineClose( 'row' )
+                elif marker == 'cl': # Chapter label (a cl before the first chapter is cl¤ which is ignored)
+                    makeRoomForTitle()
+                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText( processXRefsAndFootnotes( text, extras ), 'title' ), ('type','chapter') )
+                elif marker == 'cd': # Chapter description
+                    writerObject.writeLineOpenClose( 'p', checkOSISText( processXRefsAndFootnotes( text, extras ) ), [('type','x-cd'),('canonical','false')], noTextCheck=True )
+                elif marker in ('pb','sd','sd1','sd2','sd3','sd4'): # Page break and semantic divisions (vertical space)
+                    writerObject.writeLineOpenSelfclose( 'milestone', ('type', 'pb' if marker=='pb' else f'x-{marker}') )
                 elif marker in ('b','ib'): # Blank line (any <lg> has already been closed above, so the next poetry starts a new one)
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'b', BBB, C, V )
                     if self.doExtraChecking: assert not text and not extras
@@ -5796,13 +5908,11 @@ class BibleWriter( InternalBible ):
                 elif marker=='nb': # No-break (the BOS nesting keeps the paragraph open across the chapter break)
                     if self.doExtraChecking: assert not text and not extras
                     ignoredMarkers.add( marker )
-                else:
-                    if text:
-                        logger.critical( f"toOSIS: {self.abbreviation} lost text in {marker} field in {BBB} {C}:{V} {text!r}" )
-                        #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                    if extras:
-                        logger.critical( f"toOSIS: {self.abbreviation} lost extras in {marker} field in {BBB} {C}:{V}" )
-                        #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
+                else: # An unknown (or custom) marker -- keep any text as a generic paragraph (or a segment if we're already in one)
+                    if text or extras:
+                        logger.warning( f"toOSIS: {self.abbreviation} wrote unhandled {marker} field in {BBB} {C}:{V} as a generic paragraph: {text!r}" )
+                        OSISTag = 'seg' if openStack and openStack[-1][1] in ('p','l','item','head','q') else 'p'
+                        writerObject.writeLineOpenClose( OSISTag, checkOSISText( processXRefsAndFootnotes( text, extras ), OSISTag ), ('type',f'x-{marker}'), noTextCheck=True )
                     unhandledMarkers.add( marker )
                     continue
                 if extras and marker not in OSIS_EXTRAS_HANDLED_MARKERS:
@@ -5837,7 +5947,7 @@ class BibleWriter( InternalBible ):
                 xw.writeLineOpen( 'osis', [('xmlns',OSISNameSpace), ('xmlns:xsi',"http://www.w3.org/2001/XMLSchema-instance"), ('xsi:schemaLocation',OSISNameSpace+' '+OSISSchemaLocation)] )
                 try: xlg = controlDict['xmlLanguage']
                 except KeyError: xlg = 'eng'
-                try: oIDw = controlDict['osisIDWork'].replace( ' ', '_' ).replace( '(', '' ).replace( ')', '' ).replace( "'", '' )
+                try: oIDw = makeOSISWorkName( controlDict['osisIDWork'] )
                 except KeyError: oIDw = 'Bible'
                 xw.writeLineOpen( 'osisText', [('osisRefWork','Bible' ), ('xml:lang',xlg), ('osisIDWork',oIDw)] )
                 xw.setSectionName( 'Header' )
@@ -5865,7 +5975,7 @@ class BibleWriter( InternalBible ):
             xw.setHumanReadable( 'All' ) # Can be set to 'All', 'Header', or 'None' — one output file went from None/Header=4.7MB to All=5.7MB
             xw.start()
             xw.writeLineOpen( 'osis', [('xmlns',OSISNameSpace), ('xmlns:xsi',"http://www.w3.org/2001/XMLSchema-instance"), ('xsi:schemaLocation',OSISNameSpace+' '+OSISSchemaLocation)] )
-            xw.writeLineOpen( 'osisText', [('osisRefWork',"Bible" ), ('xml:lang',controlDict['xmlLanguage']), ('osisIDWork',controlDict['osisIDWork'])] )
+            xw.writeLineOpen( 'osisText', [('osisRefWork',"Bible" ), ('xml:lang',controlDict['xmlLanguage']), ('osisIDWork',makeOSISWorkName(controlDict['osisIDWork']))] )
             xw.setSectionName( 'Header' )
             writeHeader( xw )
             xw.setSectionName( 'Main' )
@@ -6888,7 +6998,7 @@ class BibleWriter( InternalBible ):
                             #adjString = xrefText[:-6] if xrefText.endswith( ' (LXX)' ) else xrefText # Sorry, this is a crude hack to avoid unnecessary error messages
                             osisRef = BRL.parseToOSIS( xrefText )
                             if osisRef is not None:
-                                OSISxref += f'<reference type="source" osisRef="{osisRef}">{xrefText+finalPunct}</reference>'
+                                OSISxref += f'<reference osisRef="{osisRef}">{xrefText}</reference>{finalPunct}'
                         elif token.startswith('x '): # another whole xref entry follows
                             rest = token[2:].strip()
                             if rest != '+':
