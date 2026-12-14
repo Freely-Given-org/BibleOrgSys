@@ -3045,7 +3045,8 @@ pub fn get_marker_list_from_text(text: &str, include_initial_text: bool, _verify
     }
 
     if include_initial_text && !final_result.is_empty() {
-        let ix1 = final_result[0].index_of_backslash;
+        let ix1 = final_result[0].index_of_backslash; // NOTE: a character (not byte) index
+        let ix1_byte = first_result[0].1; // The byte index (for slicing)
         if ix1 != 0 {
             let initial = MarkerInfo {
                 marker: None,
@@ -3054,7 +3055,7 @@ pub fn get_marker_list_from_text(text: &str, include_initial_text: bool, _verify
                 full_marker_text: None,
                 context: Vec::new(),
                 closing_marker_index: Some(1),
-                text: &text[..ix1],
+                text: &text[..ix1_byte],
             };
             let mut new_result = vec![initial];
             for mut info in final_result {
@@ -3073,6 +3074,18 @@ pub fn get_marker_list_from_text(text: &str, include_initial_text: bool, _verify
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_get_marker_list_initial_text_multibyte() {
+        // Initial text with multi-byte characters before the first marker (character index != byte index)
+        let text = "and÷you(pl)_say ˊĒsāv \\nd YHWH\\nd* he_says";
+        let result = get_marker_list_from_text(text, true, false);
+        assert_eq!(result[0].marker, None);
+        assert_eq!(result[0].text, "and÷you(pl)_say ˊĒsāv ");
+        assert_eq!(result[0].index_of_backslash, 0);
+        assert_eq!(result[1].marker, Some("nd"));
+        assert_eq!(result[1].index_of_backslash, text[..text.find('\\').unwrap()].chars().count());
+    }
 
     #[test]
     fn test_valid_markers() {
