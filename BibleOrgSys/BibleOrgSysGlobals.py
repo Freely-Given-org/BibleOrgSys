@@ -107,6 +107,7 @@ CHANGELOG:
 """
 import sys
 import logging
+import re
 import os.path
 from pathlib import Path
 import pickle
@@ -1268,6 +1269,47 @@ def fixInvalidMarkerLevel( marker:str, location:str, loadErrors:list[str]|None=N
     if loadErrors is not None: loadErrors.append( f"{location} Invalid USFM3 marker level '\\{marker}' (highest valid level is '\\{validMarker}')" )
     return marker
 # end of BibleOrgSysGlobals.fixInvalidMarkerLevel
+
+
+MISSING_CV_SPACE_RE = re.compile( r'([cv])(\d[-\w]*)' )
+def fixMissingChapterVerseSpace( marker:str, text:str, location:str, loadErrors:list[str]|None=None ) -> tuple[str,str]:
+    """
+    Fixes a chapter or verse marker with a missing space before its number, e.g., \\v24 or \\c3
+        (which can't mean anything else, and otherwise the whole chapter or verse would be lost).
+
+    This is done in all modes (unlike the guessing at other unknown markers which is only done if mission critical).
+
+    Returns the (possibly changed) marker and text.
+    """
+    match = MISSING_CV_SPACE_RE.fullmatch( marker )
+    if match is None: return marker, text
+    newMarker, number = match.groups()
+    message = f"{location} Changed '\\{marker}' to '\\{newMarker} {number}' (missing space)"
+    logging.warning( message )
+    if loadErrors is not None: loadErrors.append( message )
+    return newMarker, f"{number} {text}" if text else number
+# end of BibleOrgSysGlobals.fixMissingChapterVerseSpace
+
+
+_sortedNewlineMarkers:list[str]|None = None
+def checkUnknownNewlineMarker( marker:str, location:str ) -> None:
+    """
+    Checks an unknown newline marker (outside mission-critical mode, where it's kept unchanged)
+        and raises a ValueError if it's clearly a genuine error rather than a custom marker,
+        i.e., a valid marker followed by an uppercase letter, e.g., \\q1At (missing the space before 'At').
+
+    (USFM markers are always lowercase, so custom markers like \\mt3n or \\qp in the UBS Translator's Notes are accepted.)
+    """
+    global _sortedNewlineMarkers
+    if _sortedNewlineMarkers is None:
+        import usfm_markers_py
+        _sortedNewlineMarkers = sorted( usfm_markers_py.get_newline_markers_list('Combined'), key=len, reverse=True )
+    for validMarker in _sortedNewlineMarkers: # Longest first
+        if marker.startswith( validMarker ) and len(marker) > len(validMarker):
+            if marker[len(validMarker)].isupper():
+                raise ValueError( f"{location} Invalid USFM marker '\\{marker}' (probably a missing space after '\\{validMarker}')" )
+            break
+# end of BibleOrgSysGlobals.checkUnknownNewlineMarker
 
 
 def getValidNewlineMarkerLevel( marker:str ) -> str|None:

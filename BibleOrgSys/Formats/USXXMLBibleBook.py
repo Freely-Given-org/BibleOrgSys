@@ -450,6 +450,7 @@ class USXXMLBibleBook( BibleBook ):
                     else:
                         assert paragraphVerseId[4:colonIx] == C
                         assert paragraphVerseId[colonIx+1:] == V
+                elif attrib=='status' and value=='unknown': pass # The USX exporter already knew it was an unknown marker
                 else:
                     logging.error( f"CH46 Unprocessed {attrib} attribute ({value}) in {paragraphlocation}" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
@@ -675,9 +676,13 @@ class USXXMLBibleBook( BibleBook ):
                             logging.error( f"Found '\\{USFMMarker}' unknown USFM Marker after {self.BBB} {C}:{V} at beginning of line (with no text)" )
                         self.addPriorityError( 100, C, V, f"Found \\{USFMMarker} unknown USFM Marker on new line in file" )
                         fixed = False
-                        if status == 'unknown': # USX exporter already knew it was a bad marker
-                            pass # Just drop it completely
-                        else:
+                        if not BibleOrgSysGlobals.missionCriticalFlag: # Keep the unknown marker paragraph unchanged (including any verses, etc. inside it) unless it's clearly an error
+                            BibleOrgSysGlobals.checkUnknownNewlineMarker( USFMMarker, f"{self.workName} {self.BBB} {C}:{V}" )
+                            loadParagraph( element, location )
+                            fixed = True
+                        elif status == 'unknown': # USX exporter already knew it was a bad marker
+                            pass # Just drop it completely (in mission-critical mode)
+                        else: # In mission-critical mode, we try to fix it (which changes the data) or else drop it
                             if DEBUGGING_THIS_MODULE:
                                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"USX unknown marker={C!r} text={V!r} status={USFMMarker} @ {text} {status} {self.workName}:{self.BBB}" )
                             for tryMarker in sortedNLMarkers: # Try to do something intelligent here -- it might be just a missing space
