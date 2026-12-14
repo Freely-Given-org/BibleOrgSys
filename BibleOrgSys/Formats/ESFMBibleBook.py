@@ -458,6 +458,7 @@ class ESFMBibleBook( BibleBook ):
                 logging.critical( f"After {self.BBB} {C}:{V} \\{marker} {original_text!r}" )
                 if DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
                 continue
+            marker = BibleOrgSysGlobals.fixInvalidMarkerLevel( marker, f"{self.workName} {self.BBB} {C}:{V}", loadErrors ) # e.g., ili3 -> ili2
 
             # Keep track of where we are for more helpful error messages
             if marker=='c' and original_text: C, V = original_text.split()[0], '0'

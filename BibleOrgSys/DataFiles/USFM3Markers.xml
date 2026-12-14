@@ -288,7 +288,7 @@ See the supplied USFM3Markers.ReadMe.txt for more details.
     <marker>is</marker>
     <compulsory>No</compulsory>
     <level>Newline</level>
-    <highestNumberSuffix>4</highestNumberSuffix>
+    <highestNumberSuffix>2</highestNumberSuffix>
     <nests>No</nests>
     <hasContent>Always</hasContent>
     <printed>Yes</printed>
@@ -401,7 +401,7 @@ See the supplied USFM3Markers.ReadMe.txt for more details.
     <marker>iq</marker>
     <compulsory>No</compulsory>
     <level>Newline</level>
-    <highestNumberSuffix>4</highestNumberSuffix>
+    <highestNumberSuffix>3</highestNumberSuffix>
     <nests>No</nests>
     <hasContent>Always</hasContent>
     <printed>Yes</printed>
@@ -430,7 +430,7 @@ See the supplied USFM3Markers.ReadMe.txt for more details.
     <marker>ili</marker>
     <compulsory>No</compulsory>
     <level>Newline</level>
-    <highestNumberSuffix>4</highestNumberSuffix>
+    <highestNumberSuffix>2</highestNumberSuffix>
     <nests>No</nests>
     <hasContent>Always</hasContent>
     <printed>Yes</printed>
@@ -518,7 +518,7 @@ See the supplied USFM3Markers.ReadMe.txt for more details.
     <marker>imte</marker>
     <compulsory>No</compulsory>
     <level>Newline</level>
-    <highestNumberSuffix>4</highestNumberSuffix>
+    <highestNumberSuffix>2</highestNumberSuffix>
     <nests>No</nests>
     <hasContent>Always</hasContent>
     <printed>Yes</printed>
@@ -565,7 +565,7 @@ See the supplied USFM3Markers.ReadMe.txt for more details.
     <marker>mte</marker>
     <compulsory>No</compulsory>
     <level>Newline</level>
-    <highestNumberSuffix>4</highestNumberSuffix>
+    <highestNumberSuffix>2</highestNumberSuffix>
     <nests>No</nests>
     <hasContent>Always</hasContent>
     <printed>Yes</printed>
@@ -580,7 +580,7 @@ See the supplied USFM3Markers.ReadMe.txt for more details.
     <marker>ms</marker>
     <compulsory>No</compulsory>
     <level>Newline</level>
-    <highestNumberSuffix>4</highestNumberSuffix>
+    <highestNumberSuffix>3</highestNumberSuffix>
     <nests>No</nests>
     <hasContent>Always</hasContent>
     <printed>Yes</printed>
@@ -940,7 +940,7 @@ See the supplied USFM3Markers.ReadMe.txt for more details.
     <marker>pi</marker>
     <compulsory>No</compulsory>
     <level>Newline</level>
-    <highestNumberSuffix>4</highestNumberSuffix>
+    <highestNumberSuffix>3</highestNumberSuffix>
     <nests>No</nests>
     <hasContent>Sometimes</hasContent>
     <printed>Yes</printed>
@@ -1139,7 +1139,7 @@ See the supplied USFM3Markers.ReadMe.txt for more details.
     <marker>ph</marker>
     <compulsory>No</compulsory>
     <level>Newline</level>
-    <highestNumberSuffix>4</highestNumberSuffix>
+    <highestNumberSuffix>3</highestNumberSuffix>
     <nests>No</nests>
     <hasContent>Sometimes</hasContent>
     <printed>Yes</printed>
@@ -1263,7 +1263,7 @@ See the supplied USFM3Markers.ReadMe.txt for more details.
     <marker>qm</marker>
     <compulsory>No</compulsory>
     <level>Newline</level>
-    <highestNumberSuffix>4</highestNumberSuffix>
+    <highestNumberSuffix>3</highestNumberSuffix>
     <nests>No</nests>
     <hasContent>Always</hasContent>
     <printed>Yes</printed>

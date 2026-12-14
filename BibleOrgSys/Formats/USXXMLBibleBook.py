@@ -642,6 +642,9 @@ class USXXMLBibleBook( BibleBook ):
                     if C == '-1': V = str( int(V) + 1 ) # first/id line will be -1:0
                     BibleOrgSysGlobals.checkXMLNoTail( element, location )
                     USFMMarker = element.attrib['style'] # Get the USFM code for the paragraph style
+                    validMarker = BibleOrgSysGlobals.fixInvalidMarkerLevel( USFMMarker, f"{self.workName} {self.BBB} {C}:{V}", loadErrors ) # e.g., ili3 -> ili2
+                    if validMarker != USFMMarker: # Also change it in the XML, because loadParagraph() reads the style again
+                        element.attrib['style'] = USFMMarker = validMarker
                     if usfm_markers_py.is_newline_marker( USFMMarker ):
                         loadParagraph( element, location )
                     elif usfm_markers_py.is_internal_marker( USFMMarker ): # the line begins with an internal USFM Marker -- append it to the previous line

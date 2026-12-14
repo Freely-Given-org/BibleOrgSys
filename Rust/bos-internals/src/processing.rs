@@ -216,6 +216,21 @@ pub fn line_fix_and_move_extras_out(
 //     Move notes out of the text into extras.
 //
 //     Returns the list of processedLines.
+/// Some resources (e.g., the UBS Handbook Series) use numbered levels above what USFM3 allows (e.g., ili3, ms4, pi4).
+/// They're not in the USFM3 marker tables, so they're mapped to the highest valid level (e.g., ili2, ms3, pi3) with a warning,
+///     or cause a panic if strict checking.
+fn map_invalid_marker_level<'a>(marker: &'a str, get_location: impl FnOnce() -> String, strict: bool) -> &'a str {
+    match usfm_markers::get_valid_marker_level(marker) {
+        Some(valid_marker) => {
+            let location = get_location();
+            if strict { panic!("process_lines: {location} Invalid USFM3 marker level '\\{marker}' (highest valid level is '\\{valid_marker}')"); }
+            log::warn!("{location} Invalid USFM3 marker level '\\{marker}' changed to '\\{valid_marker}'");
+            valid_marker
+        }
+        None => marker,
+    }
+}
+
 //
 // NOTE: the Python function calls this and then calls makeBookCVIndex() immediately afterwards
 //
@@ -233,6 +248,7 @@ pub fn process_lines(
 
     for (n,(marker, text)) in raw_lines.iter().enumerate() {
         let marker = crate::bos_markers::normalize_marker(marker.as_str());
+        let marker = map_invalid_marker_level(marker, || format!("{work_name} {bos_book_code} {chapter_num_str}:{verse_num_str}"), have_strict_checking_flag());
         log::info!("process_lines: Processing marker {} '{}' with text '{}'", n, marker, text);
         // println!("process_lines: Processing marker {} with text '{}'", marker, text);
         // if text.contains("O Yahweh, do not rebuke me in your anger,") {
@@ -688,6 +704,24 @@ mod tests {
         // Check if "mt" was normalized to "mt1"
         assert!(markers.contains(&"mt1"));
         assert!(!markers.contains(&"mt"));
+    }
+
+    #[test]
+    fn test_map_invalid_marker_level() {
+        // Some resources (e.g., UBS Handbooks) use ili3/ili4/ms4, which aren't valid USFM3
+        let location = || "JON 0:1".to_string();
+        assert_eq!(map_invalid_marker_level("ili3", location, false), "ili2");
+        assert_eq!(map_invalid_marker_level("ili4", location, false), "ili2");
+        assert_eq!(map_invalid_marker_level("ms4", location, false), "ms3");
+        assert_eq!(map_invalid_marker_level("pi4", location, false), "pi3");
+        assert_eq!(map_invalid_marker_level("ili2", location, true), "ili2"); // valid, so no panic even if strict
+        assert_eq!(map_invalid_marker_level("p", location, true), "p");
+    }
+
+    #[test]
+    #[should_panic(expected = "Invalid USFM3 marker level")]
+    fn test_map_invalid_marker_level_strict() {
+        map_invalid_marker_level("ili3", || "JON 0:1".to_string(), true);
     }
 
     #[test]

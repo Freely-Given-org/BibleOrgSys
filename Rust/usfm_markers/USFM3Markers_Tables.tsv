@@ -13,7 +13,7 @@ Alternative language long table of contents text	toca1	No	Newline	None	No	Always
 Alternative language short table of contents text	toca2	No	Newline	None	No	Always	Yes	No	Header	No	Used to specify an alternate set of table of contents texts (for example, in a language of wider communication).
 Alternative language book abbreviation	toca3	No	Newline	None	No	Always	Yes	No	Header	No	Used to specify an alternate set of table of contents texts (for example, in a language of wider communication).
 Introduction main title	imt	No	Newline	4	No	Always	Yes	No	Introduction	No	May be used for the introduction title or other major introduction division (rather than \is) when the introduction text contains numerous additional sub-divisions.
-Introduction section heading	is	No	Newline	4	No	Always	Yes	No	Introduction	No	
+Introduction section heading	is	No	Newline	2	No	Always	Yes	No	Introduction	No	
 Introduction paragraph	ip	No	Newline	None	No	Always	Yes	No	Introduction	No	
 Indented introduction paragraph	ipi	No	Newline	None	No	Always	Yes	No	Introduction	No	
 Introduction flush left (margin) paragraph	im	No	Newline	None	No	Always	Yes	No	Introduction	No	
@@ -21,19 +21,19 @@ Introduction flush left (margin) indented paragraph	imi	No	Newline	None	No	Alway
 Introduction quote from text paragraph	ipq	No	Newline	None	No	Always	Yes	No	Introduction	No	
 Introduction flush left (margin) quote from text paragraph	imq	No	Newline	None	No	Always	Yes	No	Introduction	No	
 Introduction right-aligned paragraph	ipr	No	Newline	None	No	Always	Yes	No	Introduction	No	Typically used for a quote from text reference.
-Introduction poetic line	iq	No	Newline	4	No	Always	Yes	No	Introduction	No	
+Introduction poetic line	iq	No	Newline	3	No	Always	Yes	No	Introduction	No	
 Introduction blank line	ib	No	Newline	None	No	Never	Yes	No	Introduction	No	May be used to explicitly indicate additional white space between paragraphs.
-Introduction list item	ili	No	Newline	4	No	Always	Yes	No	Introduction	No	
+Introduction list item	ili	No	Newline	2	No	Always	Yes	No	Introduction	No	
 Introduction outline title	iot	No	Newline	None	No	Always	Yes	No	Introduction	No	
 Introduction outline entry	io	No	Newline	4	No	Always	Yes	No	Introduction	No	The outline entry typically ends with a range of references in parentheses.
 Introduction outline reference range	ior	No	Internal	None	No	Always	Yes	Always	Introduction	No	An outline entry typically ends with a range of references in parentheses. This is an optional character style for marking (and potentially formatting) these references separately.
 Introduction explanatory or bridge text	iex	No	Newline	None	No	Always	Yes	No	Introduction	No	e.g. explanation of missing book in a short Old Testament.
 Introduction quoted text	iqt	No	Internal	None	No	Always	Yes	Always	Introduction	No	Scripture quotations, or other quoted text, appearing in the introduction.
-Introduction major title ending	imte	No	Newline	4	No	Always	Yes	No	Introduction	No	Used to mark a major title indicating the end of the introduction.
+Introduction major title ending	imte	No	Newline	2	No	Always	Yes	No	Introduction	No	Used to mark a major title indicating the end of the introduction.
 Introduction end	ie	No	Newline	None	No	Always	Yes	No	Introduction	No	Optionally included to explicitly indicate the end of the introduction material.
 Major title	mt	No	Newline	4	No	Always	Yes	No	Header	No	The key components in the title of a biblical book.
-Major title at ending	mte	No	Newline	4	No	Always	Yes	No	Text	No	May be used in texts which repeat the main title at the end of the introduction, or to mark a major title indicating the end of the introduction. The content is not typically identical to \mt#.
-Major section heading	ms	No	Newline	4	No	Always	Yes	No	Text	No	"These are headings before larger text divisions than what is typically considered a ""section"" division (see \s#)."
+Major title at ending	mte	No	Newline	2	No	Always	Yes	No	Text	No	May be used in texts which repeat the main title at the end of the introduction, or to mark a major title indicating the end of the introduction. The content is not typically identical to \mt#.
+Major section heading	ms	No	Newline	3	No	Always	Yes	No	Text	No	"These are headings before larger text divisions than what is typically considered a ""section"" division (see \s#)."
 Major section reference range	mr	No	Newline	None	No	Always	Yes	No	Text	No	The text reference range listed under a major section heading. Perhaps it could be described as the verse range which the \ms major section heading above it applies to.
 Section heading	s	No	Newline	4	No	Always	Yes	No	Text	No	The typical (common) section division heading.
 Section reference range	sr	No	Newline	None	No	Always	Yes	No	Text	No	The text reference range listed under a section heading. \sr is not equivalent to \r which is used for marking parallel references. Perhaps it could be described as the verse range which the \s section heading above it applies to.
@@ -57,7 +57,7 @@ Embedded text opening	pmo	No	Newline	None	No	Always	Yes	No	Canonical Text	No
 Embedded text paragraph	pm	No	Newline	None	No	Sometimes	Yes	No	Canonical Text	No	
 Embedded text closing	pmc	No	Newline	None	No	Always	Yes	No	Canonical Text	No	
 Embedded text refrain	pmr	No	Newline	None	No	Always	Yes	No	Canonical Text	No	
-Indented paragraph	pi	No	Newline	4	No	Sometimes	Yes	No	Canonical Text	No	"Used in some texts for discourse sections. The variable # represents the level of indent.
+Indented paragraph	pi	No	Newline	3	No	Sometimes	Yes	No	Canonical Text	No	"Used in some texts for discourse sections. The variable # represents the level of indent.
         See also \pm."
 Indented flush left paragraph	mi	No	Newline	None	No	Sometimes	Yes	No	Canonical Text	No	No first line indent.
 No-break paragraph continuation	nb	No	Newline	None	No	Never	Yes	No	Canonical Text	No	"Indicates ""no-break"" with previous paragraph (regardless of previous paragraph type).
@@ -76,7 +76,7 @@ List entry “key” content	lik	No	Internal	None	No	Always	Yes	Always	Canonical
 List entry “value” content	liv	No	Internal	2	No	Always	Yes	Always	Canonical Text	No	
 Centered paragraph	pc	No	Newline	None	No	Sometimes	Yes	No	Canonical Text	No	Recommended for inscriptions.
 Right-aligned paragraph	pr	No	Newline	None	No	Sometimes	Yes	No	Canonical Text	Yes	"""Deprecated"" (i.e. use is strongly discouraged). Recommended alternate: \pmr."
-Indented paragraph with hanging indent	ph	No	Newline	4	No	Sometimes	Yes	No	Canonical Text	Yes	"""Deprecated"" (i.e. use is strongly discouraged).
+Indented paragraph with hanging indent	ph	No	Newline	3	No	Sometimes	Yes	No	Canonical Text	Yes	"""Deprecated"" (i.e. use is strongly discouraged).
         The variable # represents the level of overall paragraph indent."
 Blank line	b	No	Newline	None	No	Never	Yes	No	Text, Poetry	No	"May be used to explicitly indicate additional white space between paragraphs.
         No text should follow this marker, and it should not be used before or after titles to indicate white-space.
@@ -87,7 +87,7 @@ Centered poetic line	qc	No	Newline	None	No	Always	Yes	No	Canonical Text	No
 Selah field	qs	No	Internal	None	No	Always	Yes	Always	Canonical Text	No	"Used for the expression ""Selah"" commonly found in Psalms and Habakkuk. This text is frequently right aligned, and rendered on the same line as the previous poetic text, if space allows."
 Acrostic heading	qa	No	Newline	None	No	Always	Yes	No	Canonical Text	No	For example, the Aleph, Beth, etc. headings in Lamentations or Psalm 119.
 Acrostic letter	qac	No	Internal	None	No	Always	Yes	Always	Acrostic verse	No	Marker to indicate the acrostic letter within a poetic line.
-Embedded text poetic line	qm	No	Newline	4	No	Always	Yes	No	Canonical Text	No	The variable # represents the level of indent (i.e. \qm1, \qm2 etc.).
+Embedded text poetic line	qm	No	Newline	3	No	Always	Yes	No	Canonical Text	No	The variable # represents the level of indent (i.e. \qm1, \qm2 etc.).
 Hebrew note	qd	No	Newline	None	No	Always	Yes	No	Canonical Text	No	A Hebrew musical performance comment similar in content to many of the Hebrew Psalm titles (\d), but placed at the end of the poetic section.
 Table row start	tr	No	Newline	None	No	Always	Yes	No	Text	No	The first \tr initiates a new table. Rows contain column headings or cells.
 Table column heading	th	No	Internal	4	No	Always	Yes	No	Table row	No	The variable # represents the table column number.

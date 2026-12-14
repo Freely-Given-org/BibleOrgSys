@@ -5208,12 +5208,12 @@ class BibleWriter( InternalBible ):
 
         # Markers that can go inside an open paragraph or poetry line without closing it
         OSIS_INLINE_MARKERS = ('v','v~','XXXp~','v=','vp#','c','c#','c~','rem','nb',)
-        OSIS_PARAGRAPH_MARKERS = ('p','m','mi','pc','pr','pm','pmo','pmc','pmr','cls', 'pi1','pi2','pi3','pi4', 'ph1','ph2','ph3','ph4',)
-        OSIS_POETRY_MARKERS = ('q1','q2','q3','q4', 'qr','qc', 'qm1','qm2','qm3','qm4',) # Lines inside an <lg>
-        OSIS_INTRO_PARAGRAPH_MARKERS = ('ip','ipi','im','imi','ipq','imq','ipr', 'iq1','iq2','iq3','iq4', 'iex',)
+        OSIS_PARAGRAPH_MARKERS = ('p','m','mi','pc','pr','pm','pmo','pmc','pmr','cls', 'pi1','pi2','pi3', 'ph1','ph2','ph3',)
+        OSIS_POETRY_MARKERS = ('q1','q2','q3','q4', 'qr','qc', 'qm1','qm2','qm3',) # Lines inside an <lg>
+        OSIS_INTRO_PARAGRAPH_MARKERS = ('ip','ipi','im','imi','ipq','imq','ipr', 'iq1','iq2','iq3', 'iex',)
         OSIS_TITLE_MARKERS = ('d','r','sr','mr','qa',) # Output as <title>s (but don't open a <div>)
-        HEADING_DIV_RANKS = { 'ms1':1,'ms2':2,'ms3':3,'ms4':4, 's1':5,'s2':6,'s3':7,'s4':8, } # Headings that open a <div>
-        OSIS_EXTRAS_HANDLED_MARKERS = ('v~','XXXp~','c~','d', 'li1','li2','li3','li4', 'lim1','lim2','lim3','lim4', 'lf','lh', 'ili1','ili2','ili3','ili4',) \
+        HEADING_DIV_RANKS = { 'ms1':1,'ms2':2,'ms3':3, 's1':4,'s2':5,'s3':6,'s4':7, } # Headings that open a <div>
+        OSIS_EXTRAS_HANDLED_MARKERS = ('v~','XXXp~','c~','d', 'li1','li2','li3','li4', 'lim1','lim2','lim3','lim4', 'lf','lh', 'ili1','ili2',) \
                                         + OSIS_PARAGRAPH_MARKERS + OSIS_POETRY_MARKERS + OSIS_INTRO_PARAGRAPH_MARKERS + tuple(HEADING_DIV_RANKS)
 
 
@@ -5642,7 +5642,7 @@ class BibleWriter( InternalBible ):
                         logger.warning( f"toOSIS: {toOSISGlobals['verseRef']} never got end markers for {[e[0] for e in suspendedElements]} before {marker!r}" )
                         suspendedElements.clear()
                     closeImplicit( ('l','p') ) # Close any paragraphs that don't have BOS end markers
-                    if openStack and openStack[-1][0] == 'ili-list' and marker not in ('ili1','ili2','ili3','ili4',):
+                    if openStack and openStack[-1][0] == 'ili-list' and marker not in ('ili1','ili2',):
                         closeTop()
                     if marker not in OSIS_POETRY_MARKERS: closeImplicit( ('lg',) )
 
@@ -5671,7 +5671,7 @@ class BibleWriter( InternalBible ):
                     if text: writerObject.writeLineOpenClose( 'item', checkOSISText(escapeOSISText(text)), noTextCheck='\\' in text )
                 elif marker in ('ilist','list'):
                     openElement( marker, 'list' )
-                elif marker in ('ili1','ili2','ili3','ili4',): # These don't have BOS end markers
+                elif marker in ('ili1','ili2',): # These don't have BOS end markers
                     if not openStack or openStack[-1][1] != 'list': # The BOS nesting didn't put this one inside an 'ilist'
                         openElement( 'ili-list', 'list', explicit=False )
                     adjustedText = processXRefsAndFootnotes( text, extras, 0 )
@@ -5713,7 +5713,7 @@ class BibleWriter( InternalBible ):
                 elif marker in ('v~','XXXp~',):
                     writeText( text, extras, 0 )
 
-                elif marker in HEADING_DIV_RANKS: # ms1..ms4, s1..s4
+                elif marker in HEADING_DIV_RANKS: # ms1..ms3, s1..s4
                     rank = HEADING_DIV_RANKS[marker]
                     closeImplicitDivs( rank )
                     if canOpenDiv( marker ):

@@ -19,62 +19,62 @@ use std::fmt;
 pub static OFTEN_IGNORED_USFM_HEADER_MARKERS: &[&str] = &[ "id","usfm","ide", "sts","h", "toc1","toc2","toc3", "cl¤", "rem" ];
 
 /// All possible title markers, including numbered variants.
-pub static USFM_ALL_TITLE_MARKERS: &[&str] = &[ "mt","mt1","mt2","mt3","mt4", "mte","mte1","mte2","mte3","mte4",
-                      "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2","imte3","imte4" ];
+pub static USFM_ALL_TITLE_MARKERS: &[&str] = &[ "mt","mt1","mt2","mt3","mt4", "mte","mte1","mte2",
+                      "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2" ];
 
 /// Markers used specifically in introductions.
 pub static USFM_INTRODUCTION_PARAGRAPH_MARKERS: &[&str] = &[ "ip","ipi", "im","imi", "ipq","imq","ipr",
-                            "iq","iq1","iq2","iq3","iq4",
+                            "iq","iq1","iq2","iq3",
                            "iot", "io","io1","io2","io3","io4", "ili","ili1","ili2",
                            "iex","iqt" ]; // Doesn't include ie
 
 /// All introduction markers including titles and headings.
 pub static USFM_ALL_INTRODUCTION_MARKERS: &[&str] = &[
-    "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2","imte3","imte4",
-    "is","is1","is2","is3","is4", "ip","ipi", "im","imi", "ipq","imq","ipr",
-    "iq","iq1","iq2","iq3","iq4",
+    "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2",
+    "is","is1","is2", "ip","ipi", "im","imi", "ipq","imq","ipr",
+    "iq","iq1","iq2","iq3",
     "iot", "io","io1","io2","io3","io4", "ili","ili1","ili2",
     "iex","iqt"
 ];
 
 /// Markers for section headings.
-pub static USFM_ALL_SECTION_HEADING_MARKERS: &[&str] = &[ "s","s1","s2","s3","s4", "is","is1","is2","is3","is4", "qa", "qc" ];
+pub static USFM_ALL_SECTION_HEADING_MARKERS: &[&str] = &[ "s","s1","s2","s3","s4", "is","is1","is2", "qa", "qc" ];
 
 /// Standard Bible paragraph markers.
 pub static USFM_BIBLE_PARAGRAPH_MARKERS: &[&str] = &[ "p","pc","pr", "m","mi", "pm","pmo","pmc","pmr", "cls",
-                            "pi","pi1","pi2","pi3","pi4", "ph","ph1","ph2","ph3","ph4",
-                            "q","q1","q2","q3","q4", "qr", "qm","qm1","qm2","qm3","qm4",
+                            "pi","pi1","pi2","pi3", "ph","ph1","ph2","ph3",
+                            "q","q1","q2","q3","q4", "qr", "qm","qm1","qm2","qm3",
                             "li","li1","li2","li3","li4" ];
 
 /// All paragraph markers, including those for introductions.
 pub static USFM_ALL_BIBLE_PARAGRAPH_MARKERS: &[&str] = &[
     "ip","ipi", "im","imi", "ipq","imq","ipr",
-    "iq","iq1","iq2","iq3","iq4",
+    "iq","iq1","iq2","iq3",
     "iot", "io","io1","io2","io3","io4", "ili","ili1","ili2",
     "iex","iqt",
     "p","pc","pr", "m","mi", "pm","pmo","pmc","pmr", "cls",
-    "pi","pi1","pi2","pi3","pi4", "ph","ph1","ph2","ph3","ph4",
-    "q","q1","q2","q3","q4", "qr", "qm","qm1","qm2","qm3","qm4",
+    "pi","pi1","pi2","pi3", "ph","ph1","ph2","ph3",
+    "q","q1","q2","q3","q4", "qr", "qm","qm1","qm2","qm3",
     "li","li1","li2","li3","li4"
 ];
 
 /// Markers that typically appear before the first chapter.
 pub static USFM_PRECHAPTER_MARKERS: &[&str] = &[
     "id","usfm","ide", "sts","h", "toc1","toc2","toc3", "cl¤", "rem",
-    "mt","mt1","mt2","mt3","mt4", "mte","mte1","mte2","mte3","mte4",
-    "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2","imte3","imte4",
-    "is","is1","is2","is3","is4", "ip","ipi", "im","imi", "ipq","imq","ipr",
-    "iq","iq1","iq2","iq3","iq4",
+    "mt","mt1","mt2","mt3","mt4", "mte","mte1","mte2",
+    "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2",
+    "is","is1","is2", "ip","ipi", "im","imi", "ipq","imq","ipr",
+    "iq","iq1","iq2","iq3",
     "iot", "io","io1","io2","io3","io4", "ili","ili1","ili2",
     "iex","iqt", "ie"
 ];
 
 pub static USFM_ALL_MARKERS: &[&str] = &[
     "id","usfm","ide", "sts","h", "toc1","toc2","toc3", "cl¤", "rem",
-    "mt","mt1","mt2","mt3","mt4", "mte","mte1","mte2","mte3","mte4",
-    "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2","imte3","imte4",
-    "is","is1","is2","is3","is4", "ip","ipi", "im","imi", "ipq","imq","ipr",
-    "iq","iq1","iq2","iq3","iq4",
+    "mt","mt1","mt2","mt3","mt4", "mte","mte1","mte2",
+    "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2",
+    "is","is1","is2", "ip","ipi", "im","imi", "ipq","imq","ipr",
+    "iq","iq1","iq2","iq3",
     "iot", "io","io1","io2","io3","io4", "ili","ili1","ili2",
     "iex","iqt", "ie",
 
@@ -83,8 +83,8 @@ pub static USFM_ALL_MARKERS: &[&str] = &[
     "r","d","sp",
 
     "p","pc","pr", "m","mi", "pm","pmo","pmc","pmr", "cls",
-    "pi","pi1","pi2","pi3","pi4", "ph","ph1","ph2","ph3","ph4",
-    "q","q1","q2","q3","q4", "qr", "qm","qm1","qm2","qm3","qm4",
+    "pi","pi1","pi2","pi3", "ph","ph1","ph2","ph3",
+    "q","q1","q2","q3","q4", "qr", "qm","qm1","qm2","qm3",
     "li","li1","li2","li3","li4",
     "b","nb",
 
@@ -97,16 +97,16 @@ pub static USFM_ALL_MARKERS: &[&str] = &[
 /// Markers that contain printable Scripture text or related content.
 pub static USFM_PRINTABLE_MARKERS: &[&str] = &[
     "v","r","ms1",
-    "mt","mt1","mt2","mt3","mt4", "mte","mte1","mte2","mte3","mte4",
-    "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2","imte3","imte4",
-    "is","is1","is2","is3","is4", "ip","ipi", "im","imi", "ipq","imq","ipr",
-    "iq","iq1","iq2","iq3","iq4",
+    "mt","mt1","mt2","mt3","mt4", "mte","mte1","mte2",
+    "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2",
+    "is","is1","is2", "ip","ipi", "im","imi", "ipq","imq","ipr",
+    "iq","iq1","iq2","iq3",
     "iot", "io","io1","io2","io3","io4", "ili","ili1","ili2",
     "iex","iqt",
     "s","s1","s2","s3","s4", "qa", "qc",
     "p","pc","pr", "m","mi", "pm","pmo","pmc","pmr", "cls",
-    "pi","pi1","pi2","pi3","pi4", "ph","ph1","ph2","ph3","ph4",
-    "q","q1","q2","q3","q4", "qr", "qm","qm1","qm2","qm3","qm4",
+    "pi","pi1","pi2","pi3", "ph","ph1","ph2","ph3",
+    "q","q1","q2","q3","q4", "qr", "qm","qm1","qm2","qm3",
     "li","li1","li2","li3","li4"
 ];
 
@@ -446,7 +446,7 @@ pub static USFM_MARKER_ARRAY: [USFMMarkerArrayEntry; 156] = [
         marker: "is",
         compulsory: false,
         level: USFMMarkerLevel::Newline,
-        highest_number_suffix: Some(4),
+        highest_number_suffix: Some(2),
         nests: false,
         has_content: USFMMarkerContent::Always,
         printed: true,
@@ -558,7 +558,7 @@ pub static USFM_MARKER_ARRAY: [USFMMarkerArrayEntry; 156] = [
         marker: "iq",
         compulsory: false,
         level: USFMMarkerLevel::Newline,
-        highest_number_suffix: Some(4),
+        highest_number_suffix: Some(3),
         nests: false,
         has_content: USFMMarkerContent::Always,
         printed: true,
@@ -586,7 +586,7 @@ pub static USFM_MARKER_ARRAY: [USFMMarkerArrayEntry; 156] = [
         marker: "ili",
         compulsory: false,
         level: USFMMarkerLevel::Newline,
-        highest_number_suffix: Some(4),
+        highest_number_suffix: Some(2),
         nests: false,
         has_content: USFMMarkerContent::Always,
         printed: true,
@@ -670,7 +670,7 @@ pub static USFM_MARKER_ARRAY: [USFMMarkerArrayEntry; 156] = [
         marker: "imte",
         compulsory: false,
         level: USFMMarkerLevel::Newline,
-        highest_number_suffix: Some(4),
+        highest_number_suffix: Some(2),
         nests: false,
         has_content: USFMMarkerContent::Always,
         printed: true,
@@ -712,7 +712,7 @@ pub static USFM_MARKER_ARRAY: [USFMMarkerArrayEntry; 156] = [
         marker: "mte",
         compulsory: false,
         level: USFMMarkerLevel::Newline,
-        highest_number_suffix: Some(4),
+        highest_number_suffix: Some(2),
         nests: false,
         has_content: USFMMarkerContent::Always,
         printed: true,
@@ -726,7 +726,7 @@ pub static USFM_MARKER_ARRAY: [USFMMarkerArrayEntry; 156] = [
         marker: "ms",
         compulsory: false,
         level: USFMMarkerLevel::Newline,
-        highest_number_suffix: Some(4),
+        highest_number_suffix: Some(3),
         nests: false,
         has_content: USFMMarkerContent::Always,
         printed: true,
@@ -1062,7 +1062,7 @@ pub static USFM_MARKER_ARRAY: [USFMMarkerArrayEntry; 156] = [
         marker: "pi",
         compulsory: false,
         level: USFMMarkerLevel::Newline,
-        highest_number_suffix: Some(4),
+        highest_number_suffix: Some(3),
         nests: false,
         has_content: USFMMarkerContent::Sometimes,
         printed: true,
@@ -1244,7 +1244,7 @@ pub static USFM_MARKER_ARRAY: [USFMMarkerArrayEntry; 156] = [
         marker: "ph",
         compulsory: false,
         level: USFMMarkerLevel::Newline,
-        highest_number_suffix: Some(4),
+        highest_number_suffix: Some(3),
         nests: false,
         has_content: USFMMarkerContent::Sometimes,
         printed: true,
@@ -1356,7 +1356,7 @@ pub static USFM_MARKER_ARRAY: [USFMMarkerArrayEntry; 156] = [
         marker: "qm",
         compulsory: false,
         level: USFMMarkerLevel::Newline,
-        highest_number_suffix: Some(4),
+        highest_number_suffix: Some(3),
         nests: false,
         has_content: USFMMarkerContent::Always,
         printed: true,
@@ -2431,7 +2431,7 @@ pub static USFM_MARKER_ARRAY: [USFMMarkerArrayEntry; 156] = [
         },
 ];
 
-static USFM_MARKER_MAP: phf::Map<&'static str, usize> = phf_map! { "id"=>0, "usfm"=>1, "ide"=>2, "sts"=>3, "rem"=>4, "h"=>5, "toc1"=>6, "toc2"=>7, "toc3"=>8, "toc4"=>9, "toca1"=>10, "toca2"=>11, "toca3"=>12, "imt"=>13, "imt1"=>13, "imt2"=>13, "imt3"=>13, "imt4"=>13, "is"=>14, "is1"=>14, "is2"=>14, "is3"=>14, "is4"=>14, "ip"=>15, "ipi"=>16, "im"=>17, "imi"=>18, "ipq"=>19, "imq"=>20, "ipr"=>21, "iq"=>22, "iq1"=>22, "iq2"=>22, "iq3"=>22, "iq4"=>22, "ib"=>23, "ili"=>24, "ili1"=>24, "ili2"=>24, "ili3"=>24, "ili4"=>24, "iot"=>25, "io"=>26, "io1"=>26, "io2"=>26, "io3"=>26, "io4"=>26, "ior"=>27, "iex"=>28, "iqt"=>29, "imte"=>30, "imte1"=>30, "imte2"=>30, "imte3"=>30, "imte4"=>30, "ie"=>31, "mt"=>32, "mt1"=>32, "mt2"=>32, "mt3"=>32, "mt4"=>32, "mte"=>33, "mte1"=>33, "mte2"=>33, "mte3"=>33, "mte4"=>33, "ms"=>34, "ms1"=>34, "ms2"=>34, "ms3"=>34, "ms4"=>34, "mr"=>35, "s"=>36, "s1"=>36, "s2"=>36, "s3"=>36, "s4"=>36, "sr"=>37, "r"=>38, "rq"=>39, "d"=>40, "sp"=>41, "sd"=>42, "sd1"=>42, "sd2"=>42, "sd3"=>42, "sd4"=>42, "c"=>43, "ca"=>44, "cl"=>45, "cp"=>46, "cd"=>47, "v"=>48, "va"=>49, "vp"=>50, "p"=>51, "m"=>52, "po"=>53, "pmo"=>54, "pm"=>55, "pmc"=>56, "pmr"=>57, "pi"=>58, "pi1"=>58, "pi2"=>58, "pi3"=>58, "pi4"=>58, "mi"=>59, "nb"=>60, "cls"=>61, "lh"=>62, "li"=>63, "li1"=>63, "li2"=>63, "li3"=>63, "li4"=>63, "lf"=>64, "lim"=>65, "lim1"=>65, "lim2"=>65, "lim3"=>65, "lim4"=>65, "litl"=>66, "lik"=>67, "liv"=>68, "liv1"=>68, "liv2"=>68, "pc"=>69, "pr"=>70, "ph"=>71, "ph1"=>71, "ph2"=>71, "ph3"=>71, "ph4"=>71, "b"=>72, "q"=>73, "q1"=>73, "q2"=>73, "q3"=>73, "q4"=>73, "qr"=>74, "qc"=>75, "qs"=>76, "qa"=>77, "qac"=>78, "qm"=>79, "qm1"=>79, "qm2"=>79, "qm3"=>79, "qm4"=>79, "qd"=>80, "tr"=>81, "th"=>82, "th1"=>82, "th2"=>82, "th3"=>82, "th4"=>82, "thr"=>83, "thr1"=>83, "thr2"=>83, "thr3"=>83, "thr4"=>83, "tc"=>84, "tc1"=>84, "tc2"=>84, "tc3"=>84, "tc4"=>84, "tcr"=>85, "tcr1"=>85, "tcr2"=>85, "tcr3"=>85, "tcr4"=>85, "f"=>86, "e"=>87, "fr"=>88, "fk"=>89, "fq"=>90, "fqa"=>91, "fl"=>92, "fw"=>93, "fp"=>94, "fv"=>95, "fn"=>96, "ft"=>97, "fdc"=>98, "fm"=>99, "x"=>100, "xo"=>101, "xk"=>102, "xq"=>103, "xt"=>104, "xta"=>105, "xop"=>106, "xot"=>107, "xnt"=>108, "xdc"=>109, "add"=>110, "bk"=>111, "dc"=>112, "k"=>113, "lit"=>114, "nd"=>115, "ord"=>116, "pn"=>117, "png"=>118, "qt"=>119, "sig"=>120, "sls"=>121, "tl"=>122, "wj"=>123, "em"=>124, "bd"=>125, "it"=>126, "bdit"=>127, "no"=>128, "sc"=>129, "sup"=>130, "pb"=>131, "fig"=>132, "ndx"=>133, "rb"=>134, "pro"=>135, "w"=>136, "wg"=>137, "wh"=>138, "wa"=>139, "qt-s"=>140, "qt-s1"=>140, "qt-s2"=>140, "qt-s3"=>140, "qt-s4"=>140, "qt-e"=>141, "qt-e1"=>141, "qt-e2"=>141, "qt-e3"=>141, "qt-e4"=>141, "ts"=>142, "ts-s"=>143, "ts-e"=>144, "ef"=>145, "fs"=>146, "ex"=>147, "esb"=>148, "cat"=>149, "periph"=>150, "pdi"=>151, "pde"=>152, "wr"=>153, "ps"=>154, "jmp"=>155, };
+static USFM_MARKER_MAP: phf::Map<&'static str, usize> = phf_map! { "id"=>0, "usfm"=>1, "ide"=>2, "sts"=>3, "rem"=>4, "h"=>5, "toc1"=>6, "toc2"=>7, "toc3"=>8, "toc4"=>9, "toca1"=>10, "toca2"=>11, "toca3"=>12, "imt"=>13, "imt1"=>13, "imt2"=>13, "imt3"=>13, "imt4"=>13, "is"=>14, "is1"=>14, "is2"=>14, "ip"=>15, "ipi"=>16, "im"=>17, "imi"=>18, "ipq"=>19, "imq"=>20, "ipr"=>21, "iq"=>22, "iq1"=>22, "iq2"=>22, "iq3"=>22, "ib"=>23, "ili"=>24, "ili1"=>24, "ili2"=>24, "iot"=>25, "io"=>26, "io1"=>26, "io2"=>26, "io3"=>26, "io4"=>26, "ior"=>27, "iex"=>28, "iqt"=>29, "imte"=>30, "imte1"=>30, "imte2"=>30, "ie"=>31, "mt"=>32, "mt1"=>32, "mt2"=>32, "mt3"=>32, "mt4"=>32, "mte"=>33, "mte1"=>33, "mte2"=>33, "ms"=>34, "ms1"=>34, "ms2"=>34, "ms3"=>34, "mr"=>35, "s"=>36, "s1"=>36, "s2"=>36, "s3"=>36, "s4"=>36, "sr"=>37, "r"=>38, "rq"=>39, "d"=>40, "sp"=>41, "sd"=>42, "sd1"=>42, "sd2"=>42, "sd3"=>42, "sd4"=>42, "c"=>43, "ca"=>44, "cl"=>45, "cp"=>46, "cd"=>47, "v"=>48, "va"=>49, "vp"=>50, "p"=>51, "m"=>52, "po"=>53, "pmo"=>54, "pm"=>55, "pmc"=>56, "pmr"=>57, "pi"=>58, "pi1"=>58, "pi2"=>58, "pi3"=>58, "mi"=>59, "nb"=>60, "cls"=>61, "lh"=>62, "li"=>63, "li1"=>63, "li2"=>63, "li3"=>63, "li4"=>63, "lf"=>64, "lim"=>65, "lim1"=>65, "lim2"=>65, "lim3"=>65, "lim4"=>65, "litl"=>66, "lik"=>67, "liv"=>68, "liv1"=>68, "liv2"=>68, "pc"=>69, "pr"=>70, "ph"=>71, "ph1"=>71, "ph2"=>71, "ph3"=>71, "b"=>72, "q"=>73, "q1"=>73, "q2"=>73, "q3"=>73, "q4"=>73, "qr"=>74, "qc"=>75, "qs"=>76, "qa"=>77, "qac"=>78, "qm"=>79, "qm1"=>79, "qm2"=>79, "qm3"=>79, "qd"=>80, "tr"=>81, "th"=>82, "th1"=>82, "th2"=>82, "th3"=>82, "th4"=>82, "thr"=>83, "thr1"=>83, "thr2"=>83, "thr3"=>83, "thr4"=>83, "tc"=>84, "tc1"=>84, "tc2"=>84, "tc3"=>84, "tc4"=>84, "tcr"=>85, "tcr1"=>85, "tcr2"=>85, "tcr3"=>85, "tcr4"=>85, "f"=>86, "e"=>87, "fr"=>88, "fk"=>89, "fq"=>90, "fqa"=>91, "fl"=>92, "fw"=>93, "fp"=>94, "fv"=>95, "fn"=>96, "ft"=>97, "fdc"=>98, "fm"=>99, "x"=>100, "xo"=>101, "xk"=>102, "xq"=>103, "xt"=>104, "xta"=>105, "xop"=>106, "xot"=>107, "xnt"=>108, "xdc"=>109, "add"=>110, "bk"=>111, "dc"=>112, "k"=>113, "lit"=>114, "nd"=>115, "ord"=>116, "pn"=>117, "png"=>118, "qt"=>119, "sig"=>120, "sls"=>121, "tl"=>122, "wj"=>123, "em"=>124, "bd"=>125, "it"=>126, "bdit"=>127, "no"=>128, "sc"=>129, "sup"=>130, "pb"=>131, "fig"=>132, "ndx"=>133, "rb"=>134, "pro"=>135, "w"=>136, "wg"=>137, "wh"=>138, "wa"=>139, "qt-s"=>140, "qt-s1"=>140, "qt-s2"=>140, "qt-s3"=>140, "qt-s4"=>140, "qt-e"=>141, "qt-e1"=>141, "qt-e2"=>141, "qt-e3"=>141, "qt-e4"=>141, "ts"=>142, "ts-s"=>143, "ts-e"=>144, "ef"=>145, "fs"=>146, "ex"=>147, "esb"=>148, "cat"=>149, "periph"=>150, "pdi"=>151, "pde"=>152, "wr"=>153, "ps"=>154, "jmp"=>155, };
 
 
 
@@ -2534,6 +2534,29 @@ pub fn normalize_marker(marker: &str) -> &str {
         "qt-e" => "qt1-e",
         _ => marker,
     }
+}
+
+/// If the marker is a numbered form above the highest level that USFM3 allows
+///     (e.g., ili3, ili4, ms4, pi4), returns the highest valid form (e.g., ili2, ms3, pi3).
+///
+/// Returns None if the marker isn't a numbered form of a known marker,
+///     or if its level is already valid.
+///
+/// Some resources (e.g., the UBS Handbook Series) do use these invalid levels,
+///     so loaders can use this to keep the content (with a warning) rather than failing.
+pub fn get_valid_marker_level(marker: &str) -> Option<&'static str> {
+    let base = marker.trim_end_matches(|c: char| c.is_ascii_digit());
+    if base.is_empty() || base.len() == marker.len() {
+        return None; // No numeric suffix
+    }
+    let level: u32 = marker[base.len()..].parse().ok()?;
+    let idx = get_array_index(base).ok()?;
+    let entry = &USFM_MARKER_ARRAY[idx];
+    if entry.marker != base { return None; } // e.g., toc4 isn't a numbered form of toc
+    let highest = entry.highest_number_suffix? as u32;
+    if level <= highest { return None; } // Already valid
+    let valid = format_compact!("{}{}", base, highest);
+    USFM_MARKER_MAP.get_key(valid.as_str()).copied()
 }
 
 /// Return 'N', 'O', 'A', 'S' for marker closure type:
@@ -3074,6 +3097,23 @@ pub fn get_marker_list_from_text(text: &str, include_initial_text: bool, _verify
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_invalid_marker_levels() {
+        for marker in ["ili3", "ili4", "is3", "is4", "iq4", "imte3", "mte3", "ms4", "pi4", "ph4", "qm4"] {
+            assert!(!is_valid_marker(marker), "{marker} shouldn't be a valid USFM3 marker");
+        }
+        assert_eq!(get_valid_marker_level("ili3"), Some("ili2"));
+        assert_eq!(get_valid_marker_level("ili4"), Some("ili2"));
+        assert_eq!(get_valid_marker_level("ms4"), Some("ms3"));
+        assert_eq!(get_valid_marker_level("pi4"), Some("pi3"));
+        assert_eq!(get_valid_marker_level("q5"), Some("q4"));
+        assert_eq!(get_valid_marker_level("ili2"), None); // Already valid
+        assert_eq!(get_valid_marker_level("q4"), None); // Already valid
+        assert_eq!(get_valid_marker_level("p"), None); // Not numbered
+        assert_eq!(get_valid_marker_level("toc4"), None); // toc4 is its own marker (not a level of toc)
+        assert_eq!(get_valid_marker_level("xyz3"), None); // Unknown
+    }
 
     #[test]
     fn test_get_marker_list_initial_text_multibyte() {

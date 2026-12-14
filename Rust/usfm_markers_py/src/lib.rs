@@ -4,7 +4,7 @@ use ::usfm_markers::{
     is_valid_marker, is_newline_marker, is_internal_marker, is_note_marker,
     is_deprecated_marker, is_compulsory_marker, is_numberable_marker,
     is_nesting_marker, is_printed, get_marker_closure_type, get_marker_content_type,
-    to_raw_marker, to_standard_marker, marker_occurs_in, get_marker_english_name, 
+    to_raw_marker, to_standard_marker, get_valid_marker_level, marker_occurs_in, get_marker_english_name, 
     get_marker_description, get_occurs_in_list, get_typical_note_sets,
     remove_usfm_character_field, replace_usfm_character_fields, get_marker_list_from_text,
     get_internal_markers_list, get_character_markers_list, get_note_markers_list,
@@ -147,6 +147,14 @@ fn to_standard_marker_py(marker: &str) -> PyResult<Option<&'static str>> {
     Ok(to_standard_marker(marker))
 }
 
+/// If the marker is a numbered level above what USFM3 allows (e.g., ili3, ms4, pi4),
+///     returns the highest valid level (e.g., ili2, ms3, pi3), otherwise None.
+#[pyfunction]
+#[pyo3(name = "get_valid_marker_level")]
+fn get_valid_marker_level_py(marker: &str) -> PyResult<Option<&'static str>> {
+    Ok(get_valid_marker_level(marker))
+}
+
 /// Return a short string, e.g. "Introduction", "Text".
 #[pyfunction]
 #[pyo3(name = "marker_occurs_in")]
@@ -266,6 +274,7 @@ fn usfm_markers_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(get_marker_content_type_py, m)?)?;
     m.add_function(wrap_pyfunction!(to_raw_marker_py, m)?)?;
     m.add_function(wrap_pyfunction!(to_standard_marker_py, m)?)?;
+    m.add_function(wrap_pyfunction!(get_valid_marker_level_py, m)?)?;
     m.add_function(wrap_pyfunction!(marker_occurs_in_py, m)?)?;
     m.add_function(wrap_pyfunction!(get_marker_english_name_py, m)?)?;
     m.add_function(wrap_pyfunction!(get_marker_description_py, m)?)?;

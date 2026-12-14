@@ -17,62 +17,62 @@ use std::fmt;
 pub static OFTEN_IGNORED_USFM_HEADER_MARKERS: &[&str] = &[ "id","usfm","ide", "sts","h", "toc1","toc2","toc3", "cl¤", "rem" ];
 
 /// All possible title markers, including numbered variants.
-pub static USFM_ALL_TITLE_MARKERS: &[&str] = &[ "mt","mt1","mt2","mt3","mt4", "mte","mte1","mte2","mte3","mte4",
-                      "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2","imte3","imte4" ];
+pub static USFM_ALL_TITLE_MARKERS: &[&str] = &[ "mt","mt1","mt2","mt3","mt4", "mte","mte1","mte2",
+                      "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2" ];
 
 /// Markers used specifically in introductions.
 pub static USFM_INTRODUCTION_PARAGRAPH_MARKERS: &[&str] = &[ "ip","ipi", "im","imi", "ipq","imq","ipr",
-                            "iq","iq1","iq2","iq3","iq4",
+                            "iq","iq1","iq2","iq3",
                            "iot", "io","io1","io2","io3","io4", "ili","ili1","ili2",
                            "iex","iqt" ]; // Doesn't include ie
 
 /// All introduction markers including titles and headings.
 pub static USFM_ALL_INTRODUCTION_MARKERS: &[&str] = &[
-    "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2","imte3","imte4",
-    "is","is1","is2","is3","is4", "ip","ipi", "im","imi", "ipq","imq","ipr",
-    "iq","iq1","iq2","iq3","iq4",
+    "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2",
+    "is","is1","is2", "ip","ipi", "im","imi", "ipq","imq","ipr",
+    "iq","iq1","iq2","iq3",
     "iot", "io","io1","io2","io3","io4", "ili","ili1","ili2",
     "iex","iqt"
 ];
 
 /// Markers for section headings.
-pub static USFM_ALL_SECTION_HEADING_MARKERS: &[&str] = &[ "s","s1","s2","s3","s4", "is","is1","is2","is3","is4", "qa", "qc" ];
+pub static USFM_ALL_SECTION_HEADING_MARKERS: &[&str] = &[ "s","s1","s2","s3","s4", "is","is1","is2", "qa", "qc" ];
 
 /// Standard Bible paragraph markers.
 pub static USFM_BIBLE_PARAGRAPH_MARKERS: &[&str] = &[ "p","pc","pr", "m","mi", "pm","pmo","pmc","pmr", "cls",
-                            "pi","pi1","pi2","pi3","pi4", "ph","ph1","ph2","ph3","ph4",
-                            "q","q1","q2","q3","q4", "qr", "qm","qm1","qm2","qm3","qm4",
+                            "pi","pi1","pi2","pi3", "ph","ph1","ph2","ph3",
+                            "q","q1","q2","q3","q4", "qr", "qm","qm1","qm2","qm3",
                             "li","li1","li2","li3","li4" ];
 
 /// All paragraph markers, including those for introductions.
 pub static USFM_ALL_BIBLE_PARAGRAPH_MARKERS: &[&str] = &[
     "ip","ipi", "im","imi", "ipq","imq","ipr",
-    "iq","iq1","iq2","iq3","iq4",
+    "iq","iq1","iq2","iq3",
     "iot", "io","io1","io2","io3","io4", "ili","ili1","ili2",
     "iex","iqt",
     "p","pc","pr", "m","mi", "pm","pmo","pmc","pmr", "cls",
-    "pi","pi1","pi2","pi3","pi4", "ph","ph1","ph2","ph3","ph4",
-    "q","q1","q2","q3","q4", "qr", "qm","qm1","qm2","qm3","qm4",
+    "pi","pi1","pi2","pi3", "ph","ph1","ph2","ph3",
+    "q","q1","q2","q3","q4", "qr", "qm","qm1","qm2","qm3",
     "li","li1","li2","li3","li4"
 ];
 
 /// Markers that typically appear before the first chapter.
 pub static USFM_PRECHAPTER_MARKERS: &[&str] = &[
     "id","usfm","ide", "sts","h", "toc1","toc2","toc3", "cl¤", "rem",
-    "mt","mt1","mt2","mt3","mt4", "mte","mte1","mte2","mte3","mte4",
-    "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2","imte3","imte4",
-    "is","is1","is2","is3","is4", "ip","ipi", "im","imi", "ipq","imq","ipr",
-    "iq","iq1","iq2","iq3","iq4",
+    "mt","mt1","mt2","mt3","mt4", "mte","mte1","mte2",
+    "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2",
+    "is","is1","is2", "ip","ipi", "im","imi", "ipq","imq","ipr",
+    "iq","iq1","iq2","iq3",
     "iot", "io","io1","io2","io3","io4", "ili","ili1","ili2",
     "iex","iqt", "ie"
 ];
 
 pub static USFM_ALL_MARKERS: &[&str] = &[
     "id","usfm","ide", "sts","h", "toc1","toc2","toc3", "cl¤", "rem",
-    "mt","mt1","mt2","mt3","mt4", "mte","mte1","mte2","mte3","mte4",
-    "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2","imte3","imte4",
-    "is","is1","is2","is3","is4", "ip","ipi", "im","imi", "ipq","imq","ipr",
-    "iq","iq1","iq2","iq3","iq4",
+    "mt","mt1","mt2","mt3","mt4", "mte","mte1","mte2",
+    "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2",
+    "is","is1","is2", "ip","ipi", "im","imi", "ipq","imq","ipr",
+    "iq","iq1","iq2","iq3",
     "iot", "io","io1","io2","io3","io4", "ili","ili1","ili2",
     "iex","iqt", "ie",
 
@@ -81,8 +81,8 @@ pub static USFM_ALL_MARKERS: &[&str] = &[
     "r","d","sp",
 
     "p","pc","pr", "m","mi", "pm","pmo","pmc","pmr", "cls",
-    "pi","pi1","pi2","pi3","pi4", "ph","ph1","ph2","ph3","ph4",
-    "q","q1","q2","q3","q4", "qr", "qm","qm1","qm2","qm3","qm4",
+    "pi","pi1","pi2","pi3", "ph","ph1","ph2","ph3",
+    "q","q1","q2","q3","q4", "qr", "qm","qm1","qm2","qm3",
     "li","li1","li2","li3","li4",
     "b","nb",
 
@@ -95,16 +95,16 @@ pub static USFM_ALL_MARKERS: &[&str] = &[
 /// Markers that contain printable Scripture text or related content.
 pub static USFM_PRINTABLE_MARKERS: &[&str] = &[
     "v","r","ms1",
-    "mt","mt1","mt2","mt3","mt4", "mte","mte1","mte2","mte3","mte4",
-    "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2","imte3","imte4",
-    "is","is1","is2","is3","is4", "ip","ipi", "im","imi", "ipq","imq","ipr",
-    "iq","iq1","iq2","iq3","iq4",
+    "mt","mt1","mt2","mt3","mt4", "mte","mte1","mte2",
+    "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2",
+    "is","is1","is2", "ip","ipi", "im","imi", "ipq","imq","ipr",
+    "iq","iq1","iq2","iq3",
     "iot", "io","io1","io2","io3","io4", "ili","ili1","ili2",
     "iex","iqt",
     "s","s1","s2","s3","s4", "qa", "qc",
     "p","pc","pr", "m","mi", "pm","pmo","pmc","pmr", "cls",
-    "pi","pi1","pi2","pi3","pi4", "ph","ph1","ph2","ph3","ph4",
-    "q","q1","q2","q3","q4", "qr", "qm","qm1","qm2","qm3","qm4",
+    "pi","pi1","pi2","pi3", "ph","ph1","ph2","ph3",
+    "q","q1","q2","q3","q4", "qr", "qm","qm1","qm2","qm3",
     "li","li1","li2","li3","li4"
 ];
 
@@ -303,6 +303,29 @@ pub fn normalize_marker(marker: &str) -> &str {
         "qt-e" => "qt1-e",
         _ => marker,
     }
+}
+
+/// If the marker is a numbered form above the highest level that USFM3 allows
+///     (e.g., ili3, ili4, ms4, pi4), returns the highest valid form (e.g., ili2, ms3, pi3).
+///
+/// Returns None if the marker isn't a numbered form of a known marker,
+///     or if its level is already valid.
+///
+/// Some resources (e.g., the UBS Handbook Series) do use these invalid levels,
+///     so loaders can use this to keep the content (with a warning) rather than failing.
+pub fn get_valid_marker_level(marker: &str) -> Option<&'static str> {
+    let base = marker.trim_end_matches(|c: char| c.is_ascii_digit());
+    if base.is_empty() || base.len() == marker.len() {
+        return None; // No numeric suffix
+    }
+    let level: u32 = marker[base.len()..].parse().ok()?;
+    let idx = get_array_index(base).ok()?;
+    let entry = &USFM_MARKER_ARRAY[idx];
+    if entry.marker != base { return None; } // e.g., toc4 isn't a numbered form of toc
+    let highest = entry.highest_number_suffix? as u32;
+    if level <= highest { return None; } // Already valid
+    let valid = format_compact!("{}{}", base, highest);
+    USFM_MARKER_MAP.get_key(valid.as_str()).copied()
 }
 
 /// Return 'N', 'O', 'A', 'S' for marker closure type:
@@ -843,6 +866,23 @@ pub fn get_marker_list_from_text(text: &str, include_initial_text: bool, _verify
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_invalid_marker_levels() {
+        for marker in ["ili3", "ili4", "is3", "is4", "iq4", "imte3", "mte3", "ms4", "pi4", "ph4", "qm4"] {
+            assert!(!is_valid_marker(marker), "{marker} shouldn't be a valid USFM3 marker");
+        }
+        assert_eq!(get_valid_marker_level("ili3"), Some("ili2"));
+        assert_eq!(get_valid_marker_level("ili4"), Some("ili2"));
+        assert_eq!(get_valid_marker_level("ms4"), Some("ms3"));
+        assert_eq!(get_valid_marker_level("pi4"), Some("pi3"));
+        assert_eq!(get_valid_marker_level("q5"), Some("q4"));
+        assert_eq!(get_valid_marker_level("ili2"), None); // Already valid
+        assert_eq!(get_valid_marker_level("q4"), None); // Already valid
+        assert_eq!(get_valid_marker_level("p"), None); // Not numbered
+        assert_eq!(get_valid_marker_level("toc4"), None); // toc4 is its own marker (not a level of toc)
+        assert_eq!(get_valid_marker_level("xyz3"), None); // Unknown
+    }
 
     #[test]
     fn test_get_marker_list_initial_text_multibyte() {

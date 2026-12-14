@@ -1239,6 +1239,27 @@ def checkXMLNoSubelementsWithText( element, locationString, idString=None, loadE
 # end of BibleOrgSysGlobals.checkXMLNoSubelementsWithText
 
 
+def fixInvalidMarkerLevel( marker:str, location:str, loadErrors:list[str]|None=None ) -> str:
+    """
+    Some resources (e.g., the UBS Handbook Series) use numbered marker levels above what USFM3 allows,
+        e.g., \\ili3, \\ili4, \\ms4, \\pi4.
+    These aren't in the USFM3 marker tables, so return the highest valid level (e.g., ili2, ms3, pi3)
+        with a warning (and a load error if loadErrors is given),
+        or raise a ValueError if strict checking.
+
+    Returns the marker unchanged if its level is already valid (or it's not a numbered marker).
+    """
+    import usfm_markers_py
+    validMarker = usfm_markers_py.get_valid_marker_level( marker )
+    if validMarker is None: return marker
+    if strictCheckingFlag: raise ValueError( f"{location} Invalid USFM3 marker level '\\{marker}' (highest valid level is '\\{validMarker}')" )
+    message = f"{location} Invalid USFM3 marker level '\\{marker}' changed to '\\{validMarker}'"
+    logging.warning( message )
+    if loadErrors is not None: loadErrors.append( message )
+    return validMarker
+# end of BibleOrgSysGlobals.fixInvalidMarkerLevel
+
+
 def getFlattenedXML( element, locationString, idString=None, level=0 ) -> str:
     """
     Return the XML nested inside the element as a text string.
