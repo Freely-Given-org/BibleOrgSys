@@ -9666,10 +9666,17 @@ class BibleWriter( InternalBible ):
                         killLibreOfficeServiceManager() # Shut down the locked-up  process
                         if not restartLOSMForEachBook: break # No real point in continuing with locked-up system
                 else: # try something else # NOTE: Linux-only code!!!
-                    # NOTE: This shell script must be findable in the current working directory
-                    timeoutFilepath = './BOS_LOSM_Timeout.sh'
-                    if os.path.exists( timeoutFilepath ):
-                        proc = subprocess.Popen( [timeoutFilepath] ) # Does a 150s timeout then kills
+                    # NOTE: This shell script is looked for in the current working directory,
+                    #   then in the BibleOrgSys folder (above this module's folder)
+                    timeoutFilepath = None
+                    for possibleTimeoutFilepath in ( Path( 'BOS_LOSM_Timeout.sh' ).resolve(),
+                                                     Path( __file__ ).resolve().parent.parent.joinpath( 'BOS_LOSM_Timeout.sh' ) ):
+                        if possibleTimeoutFilepath.is_file() and os.access( possibleTimeoutFilepath, os.X_OK ):
+                            timeoutFilepath = possibleTimeoutFilepath; break
+                    else:
+                        logger.warning( "toODF: Can't find BOS_LOSM_Timeout.sh so there's no timeout if LibreOffice locks up" )
+                    if timeoutFilepath:
+                        proc = subprocess.Popen( [str(timeoutFilepath)] ) # Does a 200s timeout then kills
                         try:
                             if createODFBook( j, BBB, bookObject ):
                                 createCount += 1
