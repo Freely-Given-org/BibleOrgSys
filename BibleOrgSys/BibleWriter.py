@@ -5206,6 +5206,16 @@ class BibleWriter( InternalBible ):
 
         toOSISGlobals = { "verseRef":'', "XRefNum":0, "FootnoteNum":0, "lastRef":'', "OneChapterOSISBookCodes":bos_books_codes_py.get_osis_single_chapter_books_list() } # These are our global variables
 
+        # Markers that can go inside an open paragraph or poetry line without closing it
+        OSIS_INLINE_MARKERS = ('v','v~','XXXp~','v=','vp#','c','c#','c~','rem','nb',)
+        OSIS_PARAGRAPH_MARKERS = ('p','m','mi','pc','pr','pm','pmo','pmc','pmr','cls', 'pi1','pi2','pi3','pi4', 'ph1','ph2','ph3','ph4',)
+        OSIS_POETRY_MARKERS = ('q1','q2','q3','q4', 'qr','qc', 'qm1','qm2','qm3','qm4',) # Lines inside an <lg>
+        OSIS_INTRO_PARAGRAPH_MARKERS = ('ip','ipi','im','imi','ipq','imq','ipr', 'iq1','iq2','iq3','iq4', 'iex',)
+        OSIS_TITLE_MARKERS = ('d','r','sr','mr','qa',) # Output as <title>s (but don't open a <div>)
+        HEADING_DIV_RANKS = { 'ms1':1,'ms2':2,'ms3':3,'ms4':4, 's1':5,'s2':6,'s3':7,'s4':8, } # Headings that open a <div>
+        OSIS_EXTRAS_HANDLED_MARKERS = ('v~','XXXp~','c~','d', 'li1','li2','li3','li4', 'lim1','lim2','lim3','lim4', 'lf','lh', 'ili1','ili2','ili3','ili4',) \
+                                        + OSIS_PARAGRAPH_MARKERS + OSIS_POETRY_MARKERS + OSIS_INTRO_PARAGRAPH_MARKERS + tuple(HEADING_DIV_RANKS)
+
 
         def writeOSISBook( writerObject, BBB:BookCode, bkData ) -> None:
             """
@@ -5438,7 +5448,8 @@ class BibleWriter( InternalBible ):
                     <verse sID="Esth.9.16-Esth.9.17" osisID="Esth.9.16 Esth.9.17" n="16-17"/>text<verse eID="Esth.9.16-Esth.9.17"/> (Snowfall)
                 """
                 nonlocal haveOpenVsID
-                if haveOpenVsID != False: # Close the previous verse
+                if haveOpenVsID != False: # Should have been closed by a ¬v end marker
+                    logger.warning( f"toOSIS: {toOSISGlobals['verseRef']} had no ¬v end marker before verse {verseNumberString}" )
                     writerObject.writeLineOpenSelfclose( 'verse', ('eID',haveOpenVsID) )
                 #verseNumberString = text.split()[0] # Get the first token which is the first number
                 #offset = len(verseNumberString) + 1 # Add one for the following space
@@ -5475,71 +5486,94 @@ class BibleWriter( InternalBible ):
                 ##writerObject.writeLineOpenSelfclose( 'verse', ('eID',sID) )
             # end of toOSISXML.writeVerseStart
 
-            def closeAnyOpenMajorSection() -> None:
-                """ Close a <div> if it's open. """
-                nonlocal haveOpenMajorSection
-                if haveOpenMajorSection:
-                    writerObject.writeLineClose( 'div' )
-                    haveOpenMajorSection = False
-            # end of toOSISXML.closeAnyOpenMajorSection
+            # The OSIS elements that we currently have open (inside the book <div>), as a stack of
+            #   (BOSMarker, OSISTag, explicit, attribInfo) entries, where explicit means that the BOS internal lines
+            #   will give us a matching ¬BOSMarker end marker to close it.
+            # Implicit elements (e.g., <lg>, subsection <div>s, and paragraphs that BOS doesn't nest)
+            #   have to be closed by us when we see something that can't go inside them.
+            openStack:list[tuple[str,str,bool,tuple|list|None]] = []
+            # Explicit elements that we had to close early (to make room for a <title>) before their ¬BOSMarker came,
+            #   as (BOSMarker, OSISTag, attribInfo) entries, outermost first, so we can reopen them if more text comes
+            suspendedElements:list[tuple[str,str,tuple|list|None]] = []
 
-            def closeAnyOpenSection() -> None:
-                """ Close a <div> if it's open. """
-                nonlocal haveOpenL, haveOpenLG, haveOpenParagraph, haveOpenSubsection
-                nonlocal haveOpenSection
-                if haveOpenL:
-                    logger.error( f"toOSIS: closeAnyOpenSection: Why was L open at {toOSISGlobals['verseRef']}?" )
-                    writerObject.writeLineClose( 'l' )
-                    haveOpenL = False
-                if haveOpenLG:
-                    logger.error( f"toOSIS: closeAnyOpenSection: Why was LG open at {toOSISGlobals['verseRef']}?" )
-                    writerObject.writeLineClose( 'lg' )
-                    haveOpenLG = False
-                if haveOpenParagraph:
-                    logger.error( f"toOSIS: closeAnyOpenSection: Why was paragraph open at {toOSISGlobals['verseRef']}?" )
-                    writerObject.writeLineClose( 'p' )
-                    haveOpenParagraph = False
-                if haveOpenSubsection:
-                    logger.error( f"toOSIS: closeAnyOpenSection: Why was subsection open at {toOSISGlobals['verseRef']}?" )
-                    writerObject.writeLineClose( 'div' )
-                    haveOpenSubsection = False
-                if haveOpenSection:
-                    writerObject.writeLineClose( 'div' )
-                    haveOpenSection = False
-            # end of toOSISXML.closeAnyOpenSection
+            def openElement( BOSMarker:str, OSISTag:str, attribInfo=None, explicit:bool|None=None ) -> None:
+                """ Open an OSIS element and remember it on our stack. """
+                if explicit is None: explicit = BOSMarker in closedMarkers
+                writerObject.writeLineOpen( OSISTag, attribInfo )
+                openStack.append( (BOSMarker, OSISTag, explicit, attribInfo) )
+            # end of toOSISXML.openElement
 
-            def closeAnyOpenSubsection() -> None:
-                """ Close a <div> if it's open. """
-                nonlocal haveOpenSubsection
-                if haveOpenSubsection:
-                    writerObject.writeLineClose( 'div' )
-                    haveOpenSubsection = False
-            # end of toOSISXML.closeAnyOpenSubsection
+            def closeTop() -> None:
+                """ Close the most recently opened OSIS element. """
+                _BOSMarker, OSISTag, _explicit, _attribInfo = openStack.pop()
+                writerObject.writeLineClose( OSISTag )
+            # end of toOSISXML.closeTop
 
-            def closeAnyOpenParagraph() -> None:
-                """ Close a <p> if it's open. """
-                nonlocal haveOpenParagraph
-                if haveOpenParagraph:
-                    writerObject.writeLineClose( 'p' )
-                    haveOpenParagraph = False
-            # end of toOSISXML.closeAnyOpenParagraph
+            def closeImplicit( OSISTags:tuple[str,...] ) -> None:
+                """ Close any implicit elements with the given OSIS tags from the top of our stack. """
+                while openStack and not openStack[-1][2] and openStack[-1][1] in OSISTags:
+                    closeTop()
+            # end of toOSISXML.closeImplicit
 
-            def closeAnyOpenLG() -> None:
-                """ Close a <lg> if it's open. """
-                nonlocal haveOpenLG
-                if haveOpenLG:
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "closeAnyOpenLG", toOSISGlobals['verseRef'] )
-                    writerObject.writeLineClose( 'lg' )
-                    haveOpenLG = False
-            # end of toOSISXML.closeAnyOpenLG
+            def closeImplicitDivs( rank:int ) -> None:
+                """ Close any implicit heading <div>s with the same or a lower (i.e., higher number) rank. """
+                while openStack and not openStack[-1][2] and openStack[-1][1] == 'div' \
+                and HEADING_DIV_RANKS.get( openStack[-1][0], 0 ) >= rank:
+                    closeTop()
+            # end of toOSISXML.closeImplicitDivs
 
-            def closeAnyOpenL() -> None:
-                """ Close a <l> if it's open. """
-                nonlocal haveOpenL
-                if haveOpenL:
-                    writerObject.writeLineClose( 'l' )
-                    haveOpenL = False
-            # end of toOSISXML.closeAnyOpenL
+            def closeUpTo( BOSMarker:str ) -> None:
+                """
+                Handle a ¬BOSMarker end marker by closing the most recent element opened by BOSMarker,
+                    plus any (implicit) elements still open inside it.
+                """
+                for ix,(suspendedMarker,_tag,_attribInfo) in enumerate( suspendedElements ):
+                    if suspendedMarker == BOSMarker: # Already closed (for a <title>) so just forget it (and anything inside it)
+                        del suspendedElements[ix:]
+                        return
+                for ix in range( len(openStack)-1, -1, -1 ):
+                    if openStack[ix][0] == BOSMarker: break
+                else:
+                    logger.warning( f"toOSIS: {toOSISGlobals['verseRef']} ignored unmatched ¬{BOSMarker} end marker" )
+                    return
+                while len(openStack) > ix + 1:
+                    if openStack[-1][2]:
+                        logger.error( f"toOSIS: {toOSISGlobals['verseRef']} had to close unfinished {openStack[-1][0]!r} before ¬{BOSMarker}" )
+                    closeTop()
+                closeTop()
+            # end of toOSISXML.closeUpTo
+
+            def canOpenDiv( marker:str ) -> bool:
+                """ OSIS <div>s can only go inside other <div>s (including the book <div>). """
+                if not openStack or openStack[-1][1] == 'div': return True
+                logger.error( f"toOSIS: {toOSISGlobals['verseRef']} can't open a <div> for {marker!r} inside <{openStack[-1][1]}> (from {openStack[-1][0]!r})" )
+                return False
+            # end of toOSISXML.canOpenDiv
+
+            def makeRoomForTitle() -> None:
+                """
+                OSIS doesn't allow a <title> inside <l>, <lg>, or <list>
+                    (e.g., the BOS nesting leaves a poetry line open around the acrostic \\d headings in Psalm 119),
+                    so close those now, but remember them so they can be reopened if more text follows.
+                """
+                while openStack and openStack[-1][1] in ('l','lg','list'):
+                    BOSMarker, OSISTag, explicit, attribInfo = openStack[-1]
+                    if explicit: suspendedElements.insert( 0, (BOSMarker, OSISTag, attribInfo) )
+                    closeTop()
+            # end of toOSISXML.makeRoomForTitle
+
+            def writeText( text:str, extras:InternalBibleExtraList, offset:int|None=None ) -> None:
+                """ Write (possibly formatted) text with any footnotes and cross-references. """
+                if suspendedElements: # Reopen anything that we had to close for a <title>
+                    for BOSMarker, OSISTag, attribInfo in suspendedElements:
+                        if OSISTag == 'l' and (not openStack or openStack[-1][1] != 'lg'):
+                            openElement( 'lg', 'lg', explicit=False )
+                        openElement( BOSMarker, OSISTag, attribInfo, explicit=True )
+                    suspendedElements.clear()
+                if openStack and openStack[-1][1] == 'lg': closeTop() # <lg> can't directly contain text
+                adjText = processXRefsAndFootnotes( text, extras ) if offset is None else processXRefsAndFootnotes( text, extras, offset )
+                writerObject.writeLineText( checkOSISText(adjText), noTextCheck=True )
+            # end of toOSISXML.writeText
 
 
             # Main code for toOSISXML.writeOSISBook
@@ -5551,85 +5585,86 @@ class BibleWriter( InternalBible ):
             chapterRef = bookRef + '.0' # Not used by OSIS
             toOSISGlobals['verseRef'] = chapterRef + '.0' # Not used by OSIS
             writerObject.writeLineOpen( 'div', [('type',"book"), ('osisID',bookRef)] )
-            haveOpenIntro = haveOpenOutline = haveOpenMajorSection = haveOpenSection = haveOpenSubsection = False
-            needChapterEID = haveOpenParagraph = haveOpenVsID = haveOpenLG = haveOpenL = haveOpenList = False
-            lastMarker = unprocessedMarker = ''
+            # The BOS markers that get explicit ¬ end markers (as determined by the nesting code at load time)
+            closedMarkers = { m[1:] for m in (entry.getMarker() for entry in bkData._processedLines) if m[0]=='¬' }
+            needChapterEID = haveOpenVsID = False
             gotVP = None
             C, V = '-1', '-1' # So first/id line starts at -1:0
             for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
                 marker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
-                if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=':
-                    continue # Just ignore added markers — not needed here
                 if marker in USFM_PRECHAPTER_MARKERS:
                     if self.doExtraChecking:
                         assert C=='-1' or marker=='rem' or marker.startswith('mte')
                     V = str( int(V) + 1 )
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.toOSIS: {BBB} {C}:{V} {marker}={repr(text)}{" + extras" if extras else ""}' )
 
-                if haveOpenList and marker not in ('li1','li2','li3','li4', 'ili1','ili2'):
-                    writerObject.writeLineClose( 'list' )
-                    haveOpenList = False
+                if marker[0] == '¬': # A BOS end marker
+                    baseMarker = marker[1:]
+                    if baseMarker == 'v':
+                        if haveOpenVsID != False:
+                            writerObject.writeLineOpenSelfclose( 'verse', ('eID',haveOpenVsID) )
+                            haveOpenVsID = False
+                    elif baseMarker == 'c':
+                        if needChapterEID:
+                            writerObject.writeLineOpenSelfclose( 'chapter', ('eID',chapterRef) ) # This is an end milestone marker
+                            needChapterEID = False
+                    elif baseMarker not in ('headers','chapters','nb'): # We don't output anything for those ones
+                        closeUpTo( baseMarker )
+                    continue
+
+                if marker not in OSIS_INLINE_MARKERS:
+                    if suspendedElements and marker not in OSIS_TITLE_MARKERS:
+                        logger.warning( f"toOSIS: {toOSISGlobals['verseRef']} never got end markers for {[e[0] for e in suspendedElements]} before {marker!r}" )
+                        suspendedElements.clear()
+                    closeImplicit( ('l','p') ) # Close any paragraphs that don't have BOS end markers
+                    if openStack and openStack[-1][0] == 'ili-list' and marker not in ('ili1','ili2','ili3','ili4',):
+                        closeTop()
+                    if marker not in OSIS_POETRY_MARKERS: closeImplicit( ('lg',) )
 
                 if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie',):
                     ignoredMarkers.add( marker )
-                    continue # Just ignore these lines
+                elif marker in ('headers','chapters','v='): pass # BOS nesting and pre-heading markers not needed here
                 elif marker in ('mt1','mt2','mt3','mt4', 'mte1','mte2','mte3','mte4',):
                     if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text), [('type','main'),('level',marker[-1]),('canonical',"false")] )
-                elif marker in ('is1','is2','is3','is4', 'imt1','imt2','imt3','imt4', 'imte1','imte2','imte3','imte4', ):
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, marker, "'"+text+"'" )
-                    if not haveOpenIntro:
-                        writerObject.writeLineOpen( 'div', [('type',"introduction"),('canonical',"false")] )
-                        haveOpenIntro = True
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text),('level',marker[-1]) ) # Introduction heading
-                    logger.error( f"toOSIS: {toOSISGlobals['verseRef']} Have a blank {marker} field—ignoring it" )
-                elif marker=='ip':
-                    if not haveOpenIntro: # Shouldn't happen but we'll try our best
-                        logger.error( f"toOSIS: {toOSISGlobals['verseRef']} Have an ip not in an introduction section—ignoring it" )
-                        writerObject.writeLineOpen( 'div', [('type',"introduction"),('canonical',"false")] )
-                        haveOpenIntro = True
-                    closeAnyOpenParagraph()
-                    writerObject.writeLineOpenText( 'p', checkOSISText(text), noTextCheck=True ) # Sometimes there's text
-                    haveOpenParagraph = True
-                elif marker=='iot':
-                    if not haveOpenIntro: # Shouldn't happen but we'll try our best
-                        logger.error( f"toOSIS: {toOSISGlobals['verseRef']} Have an iot not in an introduction section" )
-                        writerObject.writeLineOpen( 'div', [('type',"introduction"),('canonical',"false")] )
-                        haveOpenIntro = True
-                    if haveOpenSection or haveOpenOutline: logger.error( f"toOSIS: Not handled yet iot in {BBB} hOS={haveOpenSection} hOO={haveOpenOutline}" )
-                    closeAnyOpenParagraph()
-                    writerObject.writeLineOpen( 'div', ('type',"outline") )
+                elif marker == 'intro':
+                    openElement( marker, 'div', [('type',"introduction"),('canonical',"false")] )
+                elif marker == 'is1':
+                    if canOpenDiv( marker ): openElement( marker, 'div', ('type',"section") )
+                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text) ) # Introduction section heading
+                elif marker in ('is2','is3','is4', 'imt1','imt2','imt3','imt4', 'imte1','imte2','imte3','imte4', ):
+                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text), ('level',marker[-1]) ) # Introduction heading
+                    else: logger.error( f"toOSIS: {toOSISGlobals['verseRef']} Have a blank {marker} field—ignoring it" )
+                elif marker in OSIS_INTRO_PARAGRAPH_MARKERS: # These don't have BOS end markers
+                    attribInfo = [('type',f'x-{marker}'),('canonical',"false")] if marker=='iex' else None if marker=='ip' else ('type',f'x-{marker}')
+                    adjustedText = processXRefsAndFootnotes( text, extras )
+                    writerObject.writeLineOpenClose( 'p', checkOSISText(adjustedText), attribInfo, noTextCheck=True )
+                elif marker == 'iot':
+                    if canOpenDiv( marker ): openElement( marker, 'div', ('type',"outline") )
                     if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text) )
-                    writerObject.writeLineOpen( 'list' )
-                    haveOpenOutline = True
+                    openElement( 'iot-list', 'list', explicit=False ) # Closed by ¬iot
                 elif marker in ('io1','io2','io3','io4',):
-                    if not haveOpenIntro: # Shouldn't happen but we'll try our best
-                        logger.error( f"toOSIS: {toOSISGlobals['verseRef']} Have an {marker} not in an introduction section" )
-                        writerObject.writeLineOpen( 'div', [('type',"introduction"),('canonical',"false")] )
-                        haveOpenIntro = True
-                    if not haveOpenOutline: # Shouldn't happen but we'll try our best
-                        logger.warning( f"toOSIS: {toOSISGlobals['verseRef']} Have an {marker} not in an outline section" )
-                        closeAnyOpenParagraph()
-                        writerObject.writeLineOpen( 'div', ('type',"outline") )
-                        writerObject.writeLineOpen( 'list' )
-                        haveOpenOutline = True
                     if text: writerObject.writeLineOpenClose( 'item', checkOSISText(text), noTextCheck='\\' in text )
+                elif marker in ('ilist','list'):
+                    openElement( marker, 'list' )
+                elif marker in ('ili1','ili2','ili3','ili4',): # These don't have BOS end markers
+                    if not openStack or openStack[-1][1] != 'list': # The BOS nesting didn't put this one inside an 'ilist'
+                        openElement( 'ili-list', 'list', explicit=False )
+                    adjustedText = processXRefsAndFootnotes( text, extras, 0 )
+                    writerObject.writeLineOpenClose( 'item', checkOSISText(adjustedText), ('type','x-indent-'+marker[-1]), noTextCheck=True )
+                elif marker in ('li1','li2','li3','li4', 'lim1','lim2','lim3','lim4', 'lf',):
+                    openElement( marker, 'item', ('type', 'x-indent-'+marker[-1] if marker.startswith('li') else f'x-lim-indent-{marker[-1]}' if marker.startswith('lim') else f'x-{marker}') )
+                    if text or extras: writeText( text, extras, 0 )
+                elif marker == 'lh': # List header
+                    openElement( marker, 'head' )
+                    if text or extras: writeText( text, extras, 0 )
 
                 elif marker=='c':
-                    if haveOpenVsID != False: # Close the previous verse
+                    if haveOpenVsID != False: # Should have had a ¬v end marker
+                        logger.warning( f"toOSIS: {toOSISGlobals['verseRef']} had no ¬v end marker before chapter {text}" )
                         writerObject.writeLineOpenSelfclose( 'verse', ('eID',haveOpenVsID) )
                         haveOpenVsID = False
-                    if haveOpenOutline:
-                        if text!='1' and not text.startswith('1 '): logger.error( f"toOSIS: {toOSISGlobals['verseRef']} This should normally be chapter 1 to close the introduction (got {text!r})" )
-                        writerObject.writeLineClose( 'list' )
-                        writerObject.writeLineClose( 'div' )
-                        haveOpenOutline = False
-                    if haveOpenIntro:
-                        if text!='1' and not text.startswith('1 '): logger.error( f"toOSIS: {toOSISGlobals['verseRef']} This should normally be chapter 1 to close the introduction (got {text!r})" )
-                        closeAnyOpenParagraph()
-                        writerObject.writeLineClose( 'div' )
-                        haveOpenIntro = False
-                    closeAnyOpenLG()
-                    if needChapterEID:
+                    if needChapterEID: # Should have had a ¬c end marker
+                        logger.warning( f"toOSIS: {chapterRef} had no ¬c end marker before chapter {text}" )
                         writerObject.writeLineOpenSelfclose( 'chapter', ('eID',chapterRef) ) # This is an end milestone marker
                     C, V = text, '0'
                     currentChapterNumberString, verseNumberString = text, '0'
@@ -5638,8 +5673,7 @@ class BibleWriter( InternalBible ):
                     writerObject.writeLineOpenSelfclose( 'chapter', [('sID',chapterRef), ('osisID',chapterRef)] ) # This is a milestone marker
                     needChapterEID = True
                 elif marker=='c~':
-                    adjText = processXRefsAndFootnotes( text, extras, 0 )
-                    writerObject.writeLineText( checkOSISText(adjText), noTextCheck=True )
+                    writeText( text, extras, 0 )
                 elif marker == 'c#': # Chapter number added for printing
                     ignoredMarkers.add( marker ) # Just ignore it completely
                 elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
@@ -5649,104 +5683,66 @@ class BibleWriter( InternalBible ):
                         text = gotVP
                         gotVP = None
                     verseNumberString = text
-                    if not haveOpenL: closeAnyOpenLG()
                     V = text
                     writeVerseStart( writerObject, BBB, chapterRef, verseNumberString )
-                    closeAnyOpenL()
+                elif marker in ('v~','XXXp~',):
+                    writeText( text, extras, 0 )
 
-                elif marker in ('ms1','ms2','ms3','ms4',):
-                    if haveOpenParagraph:
-                        closeAnyOpenLG()
-                        closeAnyOpenParagraph()
-                    closeAnyOpenSubsection()
-                    closeAnyOpenSection()
-                    closeAnyOpenMajorSection()
-                    writerObject.writeLineOpen( 'div', ('type',"majorSection") )
-                    haveOpenMajorSection = True
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text) ) # Section heading
-                    else:
-                        logger.info( f"toOSIS: {toOSISGlobals['verseRef']} Blank ms1 section heading encountered" )
+                elif marker in HEADING_DIV_RANKS: # ms1..ms4, s1..s4
+                    rank = HEADING_DIV_RANKS[marker]
+                    closeImplicitDivs( rank )
+                    if canOpenDiv( marker ):
+                        openElement( marker, 'div', ('type', "majorSection" if marker[0]=='m' else "section" if marker=='s1' else "subSection") )
+                    flag = '\\' in text or extras # Set this flag if the text already contains XML formatting
+                    adjustedText = processXRefsAndFootnotes( text, extras )
+                    if adjustedText:
+                        writerObject.writeLineOpenClose( 'title', checkOSISText(adjustedText), noTextCheck=flag ) # Section heading
+                    elif marker[0] == 'm': logger.info( f"toOSIS: {toOSISGlobals['verseRef']} Blank {marker} section heading encountered" )
                 elif marker=='mr':
-                    # Should only follow a ms1 I think
-                    if haveOpenParagraph or haveOpenSection or not haveOpenMajorSection: logger.error( f"toOSIS: Didn't expect major reference 'mr' marker after {toOSISGlobals['verseRef']}" )
+                    makeRoomForTitle()
+                    if openStack and openStack[-1][0] not in ('ms1','ms2','ms3','ms4'): logger.error( f"toOSIS: Didn't expect major reference 'mr' marker after {toOSISGlobals['verseRef']}" )
                     if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text), ('type',"scope") )
                 elif marker == 'd':
-                    #if BibleOrgSysGlobals.debugFlag:
-                        #pass
                     flag = '\\' in text or extras # Set this flag if the text already contains XML formatting
+                    makeRoomForTitle()
                     adjustedText = processXRefsAndFootnotes( text, extras )
                     if adjustedText:
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, repr(adjustedText) )
                         if self.doExtraChecking: assert BBB in ('PSA','PS2',)
                         writerObject.writeLineOpenClose( 'title', checkOSISText(adjustedText), [('canonical','true'),('type','psalm')], noTextCheck=flag )
-                elif marker in ('s1','s2','s3','s4',):
-                    if haveOpenParagraph:
-                        closeAnyOpenLG()
-                        closeAnyOpenParagraph()
-                    closeAnyOpenSubsection()
-                    closeAnyOpenSection()
-                    writerObject.writeLineOpen( 'div', ('type', "section") )
-                    haveOpenSection = True
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{BBB} {currentChapterNumberString}:{verseNumberString}" )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{marker} = {text!r}" )
-                    flag = '\\' in text or extras # Set this flag if the text already contains XML formatting
-                    adjustedText = processXRefsAndFootnotes( text, extras )
-                    if adjustedText:
-                        writerObject.writeLineOpenClose( 'title', checkOSISText(adjustedText), noTextCheck=flag ) # Section heading
                 elif marker=='r':
-                    # Should only follow a s1 I think
-                    if haveOpenParagraph or not haveOpenSection: logger.error( f"toOSIS: Didn't expect reference 'r' marker after {toOSISGlobals['verseRef']}" )
+                    makeRoomForTitle()
+                    if openStack and openStack[-1][1] != 'div': logger.error( f"toOSIS: Didn't expect reference 'r' marker after {toOSISGlobals['verseRef']}" )
                     if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text), ('type',"parallel") ) # Section cross-reference
                 elif marker=='sr':
-                    # Should only follow a s1 I think
-                    if haveOpenParagraph or not haveOpenSection: logger.error( f"toOSIS: Didn't expect reference 'sr' marker after {toOSISGlobals['verseRef']}" )
+                    makeRoomForTitle()
+                    if openStack and openStack[-1][1] != 'div': logger.error( f"toOSIS: Didn't expect reference 'sr' marker after {toOSISGlobals['verseRef']}" )
                     if text:
                         writerObject.writeLineOpen( 'title', ('type','scope') )
                         writerObject.writeLineOpenClose( 'reference', checkOSISText(text) )
                         writerObject.writeLineClose( 'title' )
                 elif marker == 'sp':
                     if text: writerObject.writeLineOpenClose( 'speaker', checkOSISText(text) )
-                elif marker == 'p':
-                    closeAnyOpenLG()
-                    closeAnyOpenParagraph()
-                    if not haveOpenSection:
-                        writerObject.writeLineOpen( 'div', ('type', "section") )
-                        haveOpenSection = True
-                    adjustedText = processXRefsAndFootnotes( text, extras )
-                    writerObject.writeLineOpenText( 'p', checkOSISText(adjustedText), noTextCheck=True ) # Sometimes there's text
-                    haveOpenParagraph = True
-                elif marker in ('li1','li2','li3','li4', 'ili1','ili2'):
-                    if not haveOpenList:
-                        writerObject.writeLineOpen( 'list' )
-                        haveOpenList = True
-                    adjustedText = processXRefsAndFootnotes( text, extras, 0 )
-                    writerObject.writeLineOpenClose( 'item', checkOSISText(adjustedText), ('type','x-indent-'+marker[-1]), noTextCheck=True )
-                elif marker in ('v~','XXXp~',):
-                    adjText = processXRefsAndFootnotes( text, extras, 0 )
-                    writerObject.writeLineText( checkOSISText(adjText), noTextCheck=True )
-                elif marker in ('q1','q2','q3','q4',):
-                    qLevel = marker[1] # The digit
-                    closeAnyOpenL()
-                    if not haveOpenLG:
-                        writerObject.writeLineOpen( 'lg' )
-                        haveOpenLG = True
-                    if text:
-                        adjustedText = processXRefsAndFootnotes( text, extras )
-                        writerObject.writeLineOpenClose( 'l', checkOSISText(adjustedText), ('level',qLevel), noTextCheck=True )
-                    else: # No text — this q1 applies to the next marker
-                        writerObject.writeLineOpen( 'l', ('level',qLevel) )
-                        haveOpenL = True
-                elif marker=='m': # Margin/Flush-left paragraph
-                    closeAnyOpenL()
-                    closeAnyOpenLG()
-                    if text: writerObject.writeLineText( checkOSISText(text), noTextCheck=True )
-                elif marker in ('b','ib'): # Blank line
+                elif marker == 'qa': # Acrostic heading
+                    makeRoomForTitle()
+                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text), ('type',"acrostic") )
+                elif marker in OSIS_PARAGRAPH_MARKERS:
+                    openElement( marker, 'p', None if marker=='p' else ('type',f'x-{marker}') )
+                    if text or extras: writeText( text, extras )
+                elif marker in OSIS_POETRY_MARKERS:
+                    if not openStack or openStack[-1][1] != 'lg':
+                        openElement( 'lg', 'lg', explicit=False ) # We close this ourselves
+                    attribInfo = []
+                    if marker[-1].isdigit(): attribInfo.append( ('level',marker[-1]) )
+                    if marker[:2] in ('qr','qc','qm'): attribInfo.append( ('type',f'x-{marker[:2]}') )
+                    openElement( marker, 'l', attribInfo or None )
+                    if text or extras: writeText( text, extras )
+                elif marker in ('b','ib'): # Blank line (any <lg> has already been closed above, so the next poetry starts a new one)
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'b', BBB, C, V )
                     if self.doExtraChecking: assert not text and not extras
                     # Doesn't seem that OSIS has a way to encode this presentation element
                     writerObject.writeNewLine() # We'll do this for now
-                elif marker=='nb': # No-break
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'nb', BBB, C, V ); assert False, "We want to stop here"
+                elif marker=='nb': # No-break (the BOS nesting keeps the paragraph open across the chapter break)
                     if self.doExtraChecking: assert not text and not extras
                     ignoredMarkers.add( marker )
                 else:
@@ -5757,27 +5753,20 @@ class BibleWriter( InternalBible ):
                         logger.critical( f"toOSIS: {self.abbreviation} lost extras in {marker} field in {BBB} {C}:{V}" )
                         #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
                     unhandledMarkers.add( marker )
-                if marker not in ('v','v~','p','XXXp~','q1','q2','q3','q4','s1','s2','s3','s4','d',) and extras:
+                    continue
+                if extras and marker not in OSIS_EXTRAS_HANDLED_MARKERS:
                     logger.critical( f"toOSIS: Programming note: Didn't handle {extras!r} extras: {marker}" )
-                lastMarker = marker
 
-            # At the end of everything
-            if haveOpenVsID != False: # Close the last verse
+            # At the end of everything (the BOS end markers should normally have closed everything already)
+            if haveOpenVsID != False:
+                logger.warning( f"toOSIS: {toOSISGlobals['verseRef']} had no ¬v end marker at end of {BBB}" )
                 writerObject.writeLineOpenSelfclose( 'verse', ('eID',haveOpenVsID) )
-                haveOpenVsID = False
-            closeAnyOpenLG() # A file can easily end with a q1 field
-            if haveOpenIntro or haveOpenOutline or haveOpenLG or haveOpenL or unprocessedMarker:
-                logger.error( f"toOSIS: a {haveOpenIntro} {haveOpenOutline} {haveOpenLG} {haveOpenL} {unprocessedMarker}" )
-                logger.error( f"toOSIS: b {BBB} {currentChapterNumberString}:{verseNumberString}" )
-                logger.error( f"toOSIS: c {marker} = {text!r}" )
-                logger.error( "toOSIS: d These shouldn't be open here" )
             if needChapterEID:
+                logger.warning( f"toOSIS: {chapterRef} had no ¬c end marker at end of {BBB}" )
                 writerObject.writeLineOpenSelfclose( 'chapter', ('eID',chapterRef) ) # This is an end milestone marker
-            if haveOpenParagraph:
-                closeAnyOpenLG()
-                closeAnyOpenParagraph()
-            closeAnyOpenSection()
-            closeAnyOpenMajorSection()
+            while openStack:
+                if openStack[-1][2]: logger.error( f"toOSIS: {openStack[-1][0]!r} was still open at end of {BBB}" )
+                closeTop()
             writerObject.writeLineClose( 'div' ) # Close book division
             writerObject.writeNewLine()
         # end of toOSISXML.writeOSISBook
