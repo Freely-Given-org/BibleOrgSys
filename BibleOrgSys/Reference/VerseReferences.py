@@ -186,7 +186,7 @@ class SimpleVerseKey():
     A BCVS string to be parsed can also be passed as the first (and only) parameter.
         e.g. 'SA2_12:9b'
     """
-    def __init__( self, BBB:BookCode, C:str=None, V:str=None, SI=None, OSIS:bool=False, ignoreParseErrors:bool=False ) -> None:
+    def __init__( self, BBB:BookCode, C:str|None=None, V:str|None=None, SI=None, OSIS:bool=False, ignoreParseErrors:bool=False ) -> None:
         """
         """
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
@@ -272,7 +272,7 @@ class SimpleVerseKey():
     def getCVS( self ): return self.C, self.V, self.S
     def getCVI( self ): return self.C, self.V, self.I
 
-    def getChapterNumberInt( self ) -> int | None:
+    def getChapterNumberInt( self ) -> int|None:
         try: return int( self.C )
         except ValueError:
             logging.warning( "getChapterNumberInt: " + f"Unusual C value: {repr(self.C)}" )
@@ -284,7 +284,7 @@ class SimpleVerseKey():
             return None
     # end of SimpleVerseKey.getChapterNumberInt
 
-    def getVerseNumberInt( self ) -> int | None:
+    def getVerseNumberInt( self ) -> int|None:
         try: return int( self.V )
         except ValueError:
             logging.warning( "getVerseNumberInt: " + f"Unusual V value: {repr(self.V)}" )

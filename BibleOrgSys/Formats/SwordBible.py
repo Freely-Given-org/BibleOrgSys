@@ -89,7 +89,7 @@ def SwordBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=F
         logging.critical( f"SwordBibleFileCheck: Given {givenFolderName!r} path is not a folder" )
         return False
 
-    def confirmThisFolder( checkFolderpath ) -> int | list | None:
+    def confirmThisFolder( checkFolderpath ) -> int|list|None:
         """
         We are given the path to a folder that contains the two main top level folders.
 

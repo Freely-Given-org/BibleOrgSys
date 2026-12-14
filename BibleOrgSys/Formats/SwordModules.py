@@ -504,7 +504,7 @@ class SwordModule():
                         blankCount += 1
                         chunk = ''
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                vPrint( 'Info', DEBUGGING_THIS_MODULE, "    {:,} {} index entries read{}".format( len(LDIndex), self.SwordModuleConfiguration.modCategory, f" ({blankCount} were blank)" if blankCount else '' ) )
+                vPrint( 'Info', DEBUGGING_THIS_MODULE, f"    {len(LDIndex):,} {self.SwordModuleConfiguration.modCategory} index entries read{f' ({blankCount} were blank)' if blankCount else ''}" )
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "    ", min1, max1, min2, max2 )
             assert blankCount == 0
             #for test in ("A","ABRAHAM","DAVID",):
@@ -555,7 +555,7 @@ class SwordModule():
                             blankCount += 1
                         LDStuffList.append( strings )
                 if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-                    vPrint( 'Normal', DEBUGGING_THIS_MODULE, "    {} compressed {} blocks read{}".format( len(LDStuffList), self.SwordModuleConfiguration.modCategory, f" ({blankCount} were blank)" if blankCount else '' ) )
+                    vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"    {len(LDStuffList)} compressed {self.SwordModuleConfiguration.modCategory} blocks read{f' ({blankCount} were blank)' if blankCount else ''}" )
                 assert blankCount == 0
                 # Now save the lexicon/dictionary data in an easily accessible format
                 for key, value in LDIndex.items():
@@ -1099,7 +1099,7 @@ class SwordModule():
                                     blockStuff.append( chunk )
                             assert blankCount == 0
                             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                                vPrint( 'Info', DEBUGGING_THIS_MODULE, "    {} {} {} book entries read{}".format( len(blockStuff), Testament, self.SwordModuleConfiguration.modCategory, f" ({blankCount} were blank)" if blankCount else '' ) )
+                                vPrint( 'Info', DEBUGGING_THIS_MODULE, f"    {len(blockStuff)} {Testament} {self.SwordModuleConfiguration.modCategory} book entries read{f' ({blankCount} were blank)' if blankCount else ''}" )
                             blankCount = 0
                             for k, (blockNumber,verseOffset,verseLength,) in enumerate(vssData):
                                 ref = self.convertOTIndexToReference( k ) if testament=='ot' else self.convertNTIndexToReference( k )
@@ -1125,7 +1125,7 @@ class SwordModule():
                                 thisBookCVData[(C,V,)] = chunk.strip()
                             if thisBookCVData: self.swordData[BBB] = thisBookCVData # Save final entry
                             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                                vPrint( 'Info', DEBUGGING_THIS_MODULE, "    {} {} {} entries loaded{}".format( len(vssData), Testament, self.SwordModuleConfiguration.modCategory, f" ({blankCount} were blank)" if blankCount else '' ) )
+                                vPrint( 'Info', DEBUGGING_THIS_MODULE, f"    {len(vssData)} {Testament} {self.SwordModuleConfiguration.modCategory} entries loaded{f' ({blankCount} were blank)' if blankCount else ''}" )
                         else: # we're just making an index
                             for k, (blockNumber,verseOffset,verseLength,) in enumerate(vssData):
                                 ref = self.convertOTIndexToReference( k ) if testament=='ot' else self.convertNTIndexToReference( k )
@@ -1199,7 +1199,7 @@ class SwordModule():
                                     thisBookCVData[(C,V,)] = chunk.strip()
                             if thisBookCVData: self.swordData[lastBBB] = thisBookCVData
                         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                            vPrint( 'Info', DEBUGGING_THIS_MODULE, "    {} {} {} entries loaded{}".format( j+1-blankCount, Testament, self.SwordModuleConfiguration.modCategory, f" ({blankCount} were blank)" if blankCount else '' ) )
+                            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"    {j+1-blankCount} {Testament} {self.SwordModuleConfiguration.modCategory} entries loaded{f' ({blankCount} were blank)' if blankCount else ''}" )
                     else: # we're just making an index
                         for j, (verseOffset, verseLength,) in enumerate(vssData):
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, j, verseOffset, verseLength )
@@ -1226,7 +1226,7 @@ class SwordModule():
     # end of SwordModule.loadVersifiedBibleData
 
 
-    def loadBooks( self, inMemoryFlag:bool=False ) -> bool | None:
+    def loadBooks( self, inMemoryFlag:bool=False ) -> bool|None:
         """
         Load the Sword module index into memory (and possibly also the data)
         """
@@ -1321,7 +1321,7 @@ class SwordModule():
     # end of SwordModule.loadBooks
 
 
-    def loadBook( self, BBB:BookCode, inMemoryFlag:bool=False ) -> bool | None:
+    def loadBook( self, BBB:BookCode, inMemoryFlag:bool=False ) -> bool|None:
         """
         Load the Sword module index into memory (and possibly also the data)
         """
@@ -1677,7 +1677,7 @@ class SwordModule():
     ## end of SwordModule.preprocessRawGenBookEntry
 
 
-    def filterToHTML( self, rawData, BBB:BookCode=None, C:str=None, V:str=None ):
+    def filterToHTML( self, rawData, BBB:BookCode|None=None, C:str|None=None, V:str|None=None ):
         """
         Does preprocessing on the raw data from the module.
 
@@ -1777,7 +1777,7 @@ class SwordModule():
 
 
 
-    def test( self, testArray=None ) -> dict | None:
+    def test( self, testArray=None ) -> dict|None:
         """
         Temporary code (should be in test suite).
 
@@ -1945,7 +1945,7 @@ class SwordBibleModule( SwordModule, Bible ):
     # end of SwordBibleModule.__init__
 
 
-    def loadBooks( self, inMemoryFlag:bool=False ) -> bool | None:
+    def loadBooks( self, inMemoryFlag:bool=False ) -> bool|None:
         """
         Loads a versified Sword module indexes into memory
             and then reads the data and saves it all in our internal format.
@@ -2090,7 +2090,7 @@ class SwordBibleModule( SwordModule, Bible ):
     # end of SwordBibleModule.__str__
 
 
-    def test( self, testArray=None ):
+    def test( self, testArray=None ) -> None:
         """
         Temporary code (should be in test suite).
 
@@ -2322,7 +2322,7 @@ class SwordModules:
     # end of __str__
 
 
-    def getModules( self ) -> list[str] | None:
+    def getModules( self ) -> list[str]|None:
         """
         For Sword compatibility
         """
@@ -2341,7 +2341,7 @@ class SwordModules:
     # end of SwordModules.getModules
 
 
-    def getAvailableModuleCodes( self, onlyModuleTypes=None ) -> list | None:
+    def getAvailableModuleCodes( self, onlyModuleTypes=None ) -> list|None:
         """
         Module type is a list of strings for the type(s) of modules to include.
 

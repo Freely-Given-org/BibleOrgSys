@@ -1214,7 +1214,7 @@ class BibleReferenceList( BibleReferenceBase ):
     # end of BibleReferenceList.parseReferenceString
 
 
-    def getFirstReference( self, referenceString:str, location:str|None=None ) -> tuple[str, str, str, str] | None:
+    def getFirstReference( self, referenceString:str, location:str|None=None ) -> tuple[str,str,str,str]|None:
         """
         Just return the first reference, even if given a range.
 

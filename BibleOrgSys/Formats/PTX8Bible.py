@@ -312,7 +312,7 @@ def loadPTX8ProjectData( BibleObject, sourceFolder, encoding:str='utf-8' ) -> di
 
 
 
-def loadPTX8Languages( BibleObject ) -> dict | None:
+def loadPTX8Languages( BibleObject ) -> dict|None:
     """
     Load the something.ldml files (which are LDML XML files) and parse them into the dictionary PTXLanguages.
 
@@ -366,7 +366,7 @@ def loadPTX8Languages( BibleObject ) -> dict | None:
 
 
 
-def loadPTX8Versifications( BibleObject ) -> dict | None:
+def loadPTX8Versifications( BibleObject ) -> dict|None:
     """
     Load the versification files (which is a text file)
         and parse it into the dictionary PTXVersifications.
@@ -2905,7 +2905,7 @@ class PTX8Bible( Bible ):
     # end of PTX8Bible.loadBook
 
 
-    def _loadBookMP( self, BBB_Filename_Tuple ) -> USXXMLBibleBook | USFMBibleBook | None:
+    def _loadBookMP( self, BBB_Filename_Tuple ) -> USXXMLBibleBook|USFMBibleBook|None:
         """
         Multiprocessing version!
         Load the requested book if it's not already loaded (but doesn't save it as that is not safe for multiprocessing)

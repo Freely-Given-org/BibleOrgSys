@@ -124,7 +124,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "bible_organisational_system"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bos-internals",
  "indexmap",
@@ -139,7 +139,7 @@ dependencies = [
 
 [[package]]
 name = "bos-internals"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "bos_books_codes",
  "compact_str",

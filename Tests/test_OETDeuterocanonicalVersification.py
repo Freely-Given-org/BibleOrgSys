@@ -42,7 +42,7 @@ DC_COUNTS = {
 }
 
 
-def refs(book, chapter, first, last=None) -> tuple[tuple, ...]:
+def refs(book, chapter, first, last=None) -> tuple[tuple,...]:
     return tuple((book,str(chapter),str(v),None) for v in range(first,(last or first)+1))
 
 

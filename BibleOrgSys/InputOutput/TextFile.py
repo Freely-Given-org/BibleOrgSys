@@ -22,7 +22,6 @@ import logging
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from types import TracebackType
-from typing import Optional, Type
 
 
 LAST_MODIFIED_DATE = '2026-10-06' # by RJH
@@ -111,7 +110,7 @@ class TextFile:
     # end of TextFile.saveAs
 
 
-    def __exit__( self, exc_type: Optional[Type[BaseException]], exc_value: Optional[BaseException], traceback: Optional[TracebackType] ) -> None:
+    def __exit__( self, exc_type:type[BaseException]|None, exc_value:BaseException|None, traceback:TracebackType|None ) -> None:
         if self.changed: self.save()
     # end of TextFile.__exit__
 

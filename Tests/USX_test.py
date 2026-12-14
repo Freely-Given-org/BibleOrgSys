@@ -57,7 +57,7 @@ SCHEMA_FILEPATH = os.path.abspath( os.path.join( os.path.dirname(__file__), '../
 BOS_USX3_EXPORT_FOLDERPATH = Path( '/home/robert/BibleOrgSysData/BOSOutputFiles/BOS_USX3_Export/USX3Files/' )
 
 
-def validateXML( usx_filepath: Path | str ) -> tuple:
+def validateXML( usx_filepath:Path|str ) -> tuple:
     """
     Validate the USX file against the schema.
 

@@ -251,7 +251,7 @@ def theWordGetBBBCV( lineNumber, volumeType:str='BOTH' ):
 
 
 
-def theWordFileCompare( filename1, filename2, folder1=None, folder2=None, printFlag:bool=True, exitCount=10 ) -> bool | None:
+def theWordFileCompare( filename1, filename2, folder1=None, folder2=None, printFlag:bool=True, exitCount=10 ) -> bool|None:
     """
     Compare the two files.
     """

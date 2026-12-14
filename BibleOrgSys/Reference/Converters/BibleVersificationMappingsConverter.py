@@ -120,7 +120,7 @@ def load_bundle(root=None) -> dict:
     }
 
 
-def bos_book_code(usfm_book: str, system: str, book_codes: dict) -> str:
+def bos_book_code(usfm_book:str, system:str, book_codes:dict) -> str:
     """Resolve catalogue identity, including LXX's combined Ezra-Nehemiah.
 
     This crosswalk does not establish passage equivalence or merge witnesses.
@@ -149,7 +149,7 @@ def _verse_counts(values) -> list[int]:
     return result
 
 
-def build_reference(bundle: dict) -> dict:
+def build_reference(bundle:dict) -> dict:
     """Build the versioned counts catalogue without copying mapping assumptions.
 
     All org book counts are preserved numerically, including the 66-book core.
@@ -212,15 +212,15 @@ def build_reference(bundle: dict) -> dict:
 class ReferenceSpan:
     """A source address range, retaining suffixes and verse-zero titles."""
 
-    book: str
-    chapter: int
-    first: int
-    last: int
-    first_suffix: str = ''
-    last_suffix: str = ''
-    is_range: bool = False
+    book:str
+    chapter:int
+    first:int
+    last:int
+    first_suffix:str = ''
+    last_suffix:str = ''
+    is_range:bool = False
 
-    def points(self) -> tuple[str, ...] | None:
+    def points(self) -> tuple[str,...]|None:
         """Expand numeric spans only; a suffix range needs a segment inventory."""
         if self.is_range and (self.first_suffix or self.last_suffix):
             return None
@@ -231,7 +231,7 @@ class ReferenceSpan:
                      for verse in range(self.first, self.last + 1))
 
 
-def parse_reference_span(text: str) -> ReferenceSpan:
+def parse_reference_span(text:str) -> ReferenceSpan:
     """Parse the observed Copenhagen grammar, which exceeds its JSON schema.
 
     Only intra-chapter ranges are supplied by this snapshot. Unsupported grammar
@@ -252,7 +252,7 @@ def parse_reference_span(text: str) -> ReferenceSpan:
     return ReferenceSpan(sys.intern(book), int(chapter), first, last, first_suffix, last_suffix, is_range)
 
 
-def audit_system(name: str, definition: dict, base: dict, *, incomplete_counts:bool=False) -> dict:
+def audit_system(name:str, definition:dict, base:dict, *, incomplete_counts:bool=False) -> dict:
     """Inspect one definition without correcting or resolving its mapping rules.
 
     ``base`` describes mapping destinations (org for the standard files). Bound
@@ -296,7 +296,7 @@ def audit_system(name: str, definition: dict, base: dict, *, incomplete_counts:b
     zero_refs = set()
     suffix_refs = set()
 
-    def inspect_reference(text, role, location) -> ReferenceSpan | None:
+    def inspect_reference(text, role, location) -> ReferenceSpan|None:
         try:
             span = parse_reference_span(text)
         except VersificationDataError as error:
@@ -393,7 +393,7 @@ def audit_system(name: str, definition: dict, base: dict, *, incomplete_counts:b
     }
 
 
-def audit_inheritance(definitions: dict) -> list[dict]:
+def audit_inheritance(definitions:dict) -> list[dict]:
     """Find unknown bases and cycles without inventing inheritance semantics."""
     issues = []
     cycles = set()
@@ -415,7 +415,7 @@ def audit_inheritance(definitions: dict) -> list[dict]:
     return issues
 
 
-def build_coverage_report(bundle: dict, reference: dict | None = None) -> dict:
+def build_coverage_report(bundle:dict, reference:dict|None=None) -> dict:
     """Produce deterministic findings and inventory gaps from bundled inputs only."""
     # Local import avoids a module-initialisation cycle: the runtime adapter
     # also uses the pure resource loader and catalogue builder above.
@@ -482,7 +482,7 @@ def build_coverage_report(bundle: dict, reference: dict | None = None) -> dict:
     }
 
 
-def generated_documents(bundle: dict) -> dict[str, str]:
+def generated_documents(bundle:dict) -> dict[str,str]:
     """Return reproducible UTF-8 JSON text; no clocks or absolute paths included."""
     from BibleOrgSys.Reference.BibleVersificationMappings import VersificationMappingEngine
     from BibleOrgSys.Reference.Converters.BibleVersificationSniffingAudit import build_sniffing_report

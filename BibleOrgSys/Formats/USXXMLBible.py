@@ -248,7 +248,7 @@ class USXXMLBible( Bible ):
     # end of USXXMLBible.loadBook
 
 
-    def _loadBookMP( self, BBB:BookCode, filename=None ) -> USXXMLBibleBook | None:
+    def _loadBookMP( self, BBB:BookCode, filename=None ) -> USXXMLBibleBook|None:
         """
         Used for multiprocessing.
 
@@ -530,7 +530,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
     ignoredMarkers, unhandledMarkers, unhandledBooks = set(), set(), []
 
 
-    def writeUSXBook( BBB:BookCode, bkData ) -> tuple | None:
+    def writeUSXBook( BBB:BookCode, bkData ) -> tuple|None:
         """
         Writes a book to the filesFolder.
         """

@@ -832,7 +832,7 @@ class PierceOnlineBible( Bible ):
         # end of load.loadXrefIndex
 
 
-        def loadStrongsIndex() -> bool | None:
+        def loadStrongsIndex() -> bool|None:
             """
             Seems to have a header and then 277 entry lines.
                 Each line has a 3-byte pointer to Xref.Dat

@@ -217,7 +217,7 @@ def OpenSongXMLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:
 
 
 
-def createOpenSongXML( BibleObject, outputFolder=None, controlDict=None, validationSchema=None ) -> tuple | bool:
+def createOpenSongXML( BibleObject, outputFolder=None, controlDict=None, validationSchema=None ) -> tuple|bool:
     """
     Using settings from the given control file,
         converts the USFM information to a UTF-8 OpenSong XML file.

@@ -124,7 +124,7 @@ class BibleOrganisationalSystemsConverter:
     # end of BibleOrganisationalSystemsConverter.loadAndValidate
 
 
-    def _load( self, XMLFileOrFilepath ):
+    def _load( self, XMLFileOrFilepath ) -> None:
         """
         Load the source XML file and remove the header from the tree.
         Also, extracts some useful elements from the header element.
@@ -161,7 +161,7 @@ class BibleOrganisationalSystemsConverter:
     # end of BibleOrganisationalSystemsConverter._load
 
 
-    def _validate( self ):
+    def _validate( self ) -> None:
         """
         Check/validate the loaded data.
         """
@@ -352,7 +352,7 @@ class BibleOrganisationalSystemsConverter:
     # end of importDataToPython
 
 
-    def pickle( self, filepath=None ):
+    def pickle( self, filepath=None ) -> None:
         """
         Writes the information tables to a .pickle file that can be easily loaded into a Python3 program.
         """
@@ -372,11 +372,11 @@ class BibleOrganisationalSystemsConverter:
     # end of pickle
 
 
-    def exportDataToPython( self, filepath=None ):
+    def exportDataToPython( self, filepath=None ) -> None:
         """
         Writes the information tables to a .py file that can be cut and pasted into a Python program.
         """
-        def exportPythonDict( theFile, theDict, dictName, keyComment, fieldsComment ):
+        def exportPythonDict( theFile, theDict, dictName, keyComment, fieldsComment ) -> None:
             """Exports theDict to theFile."""
             theFile.write( f"{dictName} = {{\n  # Key is {keyComment}\n  # Fields are: {fieldsComment}\n" )
             for dictKey in sorted(theDict.keys()):
@@ -407,7 +407,7 @@ class BibleOrganisationalSystemsConverter:
     # end of exportDataToPython
 
 
-    def exportDataToJSON( self, filepath=None ):
+    def exportDataToJSON( self, filepath=None ) -> None:
         """
         Writes the information tables to a .json file that can be easily loaded into a Java program.
 
@@ -433,12 +433,12 @@ class BibleOrganisationalSystemsConverter:
     # end of exportDataToJSON
 
 
-    def exportDataToC( self, filepath=None ):
+    def exportDataToC( self, filepath=None ) -> None:
         """
         Writes the information tables to a .h file that can be included in c and c++ programs.
         """
         raise Exception( "C export not written yet" )
-        def exportPythonDict( theFile, theDict, dictName, structName, fieldsComment ):
+        def exportPythonDict( theFile, theDict, dictName, structName, fieldsComment ) -> None:
             """Exports theDict to theFile."""
             def convertEntry( entry ):
                 """Convert special characters in an entry…"""

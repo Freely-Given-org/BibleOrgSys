@@ -769,7 +769,7 @@ def backupAnyExistingFile( filenameOrFilepath:Path|str, numBackups:int=1, extens
 # If one line is requested, returns the line (string)
 # Otherwise, returns a list of lines
 
-def peekIntoFile( filenameOrFilepath, folderName=None, numLines:int=1, encoding:str=None ) -> str|list[str]|None:
+def peekIntoFile( filenameOrFilepath, folderName=None, numLines:int=1, encoding:str|None=None ) -> str|list[str]|None:
     """
     Reads and returns the first line of a text file as a string
         unless more than one line is requested
@@ -850,7 +850,7 @@ def totalSize( obj, handlers={} ):
 # File comparisons
 #
 
-def fileCompare( filename1, filename2, folder1=None, folder2=None, printFlag:bool=True, exitCount:int=10 ) -> bool | None:
+def fileCompare( filename1, filename2, folder1=None, folder2=None, printFlag:bool=True, exitCount:int=10 ) -> bool|None:
     """
     Compare the two utf-8 files.
     """
@@ -918,7 +918,7 @@ def fileCompare( filename1, filename2, folder1=None, folder2=None, printFlag:boo
 # end of BibleOrgSysGlobals.fileCompare
 
 
-def fileCompareUSFM( filename1, filename2, folder1=None, folder2=None, printFlag:bool=True, exitCount:int=10 ) -> bool | None:
+def fileCompareUSFM( filename1, filename2, folder1=None, folder2=None, printFlag:bool=True, exitCount:int=10 ) -> bool|None:
     """
     Compare the two utf-8 USFM files,
         ignoring little things like \\s vs \\s1.
@@ -1000,7 +1000,7 @@ def fileCompareUSFM( filename1, filename2, folder1=None, folder2=None, printFlag
 # end of BibleOrgSysGlobals.fileCompareUSFM
 
 
-def fileCompareXML( filename1:str, filename2:str, folder1:str=None, folder2:str=None, printFlag:bool=True, exitCount:int=10, ignoreWhitespace:bool=True ) -> bool:
+def fileCompareXML( filename1:str, filename2:str, folder1:str|None=None, folder2:str|None=None, printFlag:bool=True, exitCount:int=10, ignoreWhitespace:bool=True ) -> bool:
     """
     Compare the two files.
     """
@@ -1535,7 +1535,7 @@ def setBOMFlag( prependBOMs:bool=True ) -> None:
 # Verbosity and debug settings
 #
 
-def setVerbosity( verbosityLevelParameter: str | int ) -> None:
+def setVerbosity( verbosityLevelParameter:str|int ) -> None:
     """
     Sets the VerbosityLevel global variable to an integer value depending on the Verbosity control.
     """

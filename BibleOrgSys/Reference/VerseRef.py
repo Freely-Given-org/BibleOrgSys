@@ -32,10 +32,10 @@ class VerseRef(NamedTuple):
     (see BibleVersificationMappings.normalize_reference). This type itself does
     no validation, so it can also carry unnormalised values in transit.
     """
-    BBB: BookCode         # BOS book code, e.g. 'GEN'
-    C: str                # Chapter number, e.g. '1'
-    V: str                # Verse number, e.g. '1' ('0' for a declared title)
-    S: str | None = None  # Optional lowercase segment suffix, e.g. 'a'
+    BBB:BookCode         # BOS book code, e.g. 'GEN'
+    C:str                # Chapter number, e.g. '1'
+    V:str                # Verse number, e.g. '1' ('0' for a declared title)
+    S:str|None = None  # Optional lowercase segment suffix, e.g. 'a'
 
     def whole_verse(self) -> VerseRef:
         """Return the same address without any segment suffix."""

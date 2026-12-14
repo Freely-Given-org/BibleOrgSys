@@ -130,7 +130,7 @@ class BibleReferencesLinks:
         return self.__getEntry( verseKey )
     # end of BibleReferencesLinks.getFullRelatedPassagesList
 
-    def getRelatedPassagesList( self, verseKey ) -> list[tuple] | None:
+    def getRelatedPassagesList( self, verseKey ) -> list[tuple]|None:
         """
         Given a verse key, return a list containing 2-tuples:
             0: Link type ('QuotedOTReference','AlludedOTReference','PossibleOTReference')

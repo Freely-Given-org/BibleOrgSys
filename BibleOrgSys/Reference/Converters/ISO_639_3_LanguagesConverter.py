@@ -171,7 +171,7 @@ class ISO_639_3_LanguagesConverter:
         return len( self._XMLTree )
     # end of __len__
 
-    def importDataToPython( self ) -> dict | tuple[dict, dict]:
+    def importDataToPython( self ) -> dict|tuple[dict,dict]:
         """
         Loads (and pivots) the data into suitable Python containers to use in a Python program.
         (Of course, you can just use the elementTree in self._XMLTree if you prefer.)

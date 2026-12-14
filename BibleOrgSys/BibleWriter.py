@@ -2137,7 +2137,7 @@ class BibleWriter( InternalBible ):
     # end of __formatHTMLVerseText
 
 
-    def toHTML5( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None, humanReadable:bool=True ) -> tuple | bool:
+    def toHTML5( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None, humanReadable:bool=True ) -> tuple|bool:
         """
         Using settings from the given control file,
             converts the USFM information to UTF-8 HTML files.
@@ -2288,7 +2288,7 @@ class BibleWriter( InternalBible ):
         # end of toHTML5.writeFooter
 
 
-        def convertToPageReference( refTuple ) -> str | None:
+        def convertToPageReference( refTuple ) -> str|None:
             """
             Given a reference 4-tuple like ('LUK','15','18','')
                 convert it to an HTML link.
@@ -3962,7 +3962,7 @@ class BibleWriter( InternalBible ):
 
 
 
-    def toUSX2XML( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None ) -> tuple | bool:
+    def toUSX2XML( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None ) -> tuple|bool:
         """
         DEPRECATED
 
@@ -3993,7 +3993,7 @@ class BibleWriter( InternalBible ):
 
         ignoredMarkers, unhandledMarkers, unhandledBooks = set(), set(), []
 
-        def writeUSXBook( BBB:BookCode, bkData ) -> tuple | None:
+        def writeUSXBook( BBB:BookCode, bkData ) -> tuple|None:
             """ Writes a book to the filesFolder. """
 
             def handleInternalTextMarkersForUSX2( original_text ):
@@ -4556,7 +4556,7 @@ class BibleWriter( InternalBible ):
 
 
 
-    def toUSFXXML( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None ) -> tuple | bool:
+    def toUSFXXML( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None ) -> tuple|bool:
         """
         Using settings from the given control file,
             converts the USFM information to UTF-8 USFX XML files.
@@ -5107,7 +5107,7 @@ class BibleWriter( InternalBible ):
 
 
 
-    def toOSISXML( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None ) -> tuple | bool:
+    def toOSISXML( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None ) -> tuple|bool:
         """
         Using settings from the given control file,
             converts the USFM information to one or more UTF-8 OSIS XML files.
@@ -5863,7 +5863,7 @@ class BibleWriter( InternalBible ):
 
 
 
-    def toZefaniaXML( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None ) -> tuple | bool:
+    def toZefaniaXML( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None ) -> tuple|bool:
         """
         Using settings from the given control file,
             converts the USFM information to a UTF-8 Zefania XML file.
@@ -6375,7 +6375,7 @@ class BibleWriter( InternalBible ):
 
 
 
-    def toHaggaiXML( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None ) -> tuple | bool:
+    def toHaggaiXML( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None ) -> tuple|bool:
         """
         Using settings from the given control file,
             converts the USFM information to a UTF-8 Haggai XML file.
@@ -6603,7 +6603,7 @@ class BibleWriter( InternalBible ):
 
 
 
-    def toSwordModule( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None ) -> tuple | bool:
+    def toSwordModule( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None ) -> tuple|bool:
         """
         Using settings from the given control file,
             converts the USFM information to a UTF-8 OSIS-XML-based Sword module.
@@ -7024,7 +7024,7 @@ class BibleWriter( InternalBible ):
                 return f"gen{toSwordGlobals['currentID']}"
             # end of toSwordModule.getNextID
 
-            def getSID() -> tuple[str, str]:
+            def getSID() -> tuple[str,str]:
                 """ Returns a tuple containing ('sID', getNextID() ). """
                 ID = getNextID()
                 toSwordGlobals['idStack'].append( ID )
