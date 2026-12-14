@@ -5186,12 +5186,12 @@ class BibleWriter( InternalBible ):
             writerObject.writeLineOpen( 'work', ('osisWork', ow) )
             try: tit = controlDict['Title']
             except KeyError: tit = 'Bible'
-            writerObject.writeLineOpenClose( 'title', tit )
+            writerObject.writeLineOpenClose( 'title', MLWriter.escape_characters(tit) )
             writerObject.writeLineOpenClose( 'creator', "BibleWriter.py", ('role',"encoder") )
             writerObject.writeLineOpenClose( 'type',  "Bible", ('type',"OSIS") )
             try: idr = controlDict['Identifier']
             except KeyError: idr = 'XXX'
-            writerObject.writeLineOpenClose( 'identifier', idr, ('type',"OSIS") )
+            writerObject.writeLineOpenClose( 'identifier', MLWriter.escape_characters(idr), ('type',"OSIS") )
             writerObject.writeLineOpenClose( 'scope', "dunno" )
             writerObject.writeLineOpenClose( 'refSystem', "Bible" )
             writerObject.writeLineClose( 'work' )
@@ -5222,6 +5222,15 @@ class BibleWriter( InternalBible ):
             Writes a book to the OSIS XML writerObject.
             """
 
+            def escapeOSISText( rawText:str ) -> str:
+                """
+                XML-escape the raw BOS text (before any OSIS markup is added to it).
+
+                Quotes don't need escaping in element content, so we leave them alone.
+                """
+                return rawText.replace('&','&amp;').replace('<','&lt;').replace('>','&gt;')
+            # end of toOSISXML.escapeOSISText
+
             def checkOSISText( textToCheck, checkLeftovers:bool=True ):
                 """
                 Handle some general backslash codes and warn about any others still unprocessed.
@@ -5241,9 +5250,9 @@ class BibleWriter( InternalBible ):
                 # end of checkOSISTextHelper
 
                 adjText = textToCheck
-                if '<<' in adjText or '>>' in adjText:
+                if '&lt;&lt;' in adjText or '&gt;&gt;' in adjText: # The text has already been escaped
                     logger.warning( f"toOSIS: Unexpected double angle brackets in {toOSISGlobals['verseRef']}: {marker!r} field is {textToCheck!r}" )
-                    adjText = adjText.replace('<<','“' ).replace('>>','”' )
+                    adjText = adjText.replace('&lt;&lt;','“' ).replace('&gt;&gt;','”' )
                 if '\\bk ' in adjText: adjText = checkOSISTextHelper('bk',adjText).replace('\\bk ','<reference type="x-bookName">').replace('\\bk*','</reference>')
                 if '\\ior ' in adjText: adjText = checkOSISTextHelper('ior',adjText).replace('\\ior ','<reference>').replace('\\ior*','</reference>')
                 if '\\add ' in adjText: adjText = checkOSISTextHelper('add',adjText).replace('\\add ','<transChange type="added">').replace('\\add*','</transChange>')
@@ -5386,12 +5395,28 @@ class BibleWriter( InternalBible ):
                     return OSISfootnote
                 # end of toOSISXML.processFootnote
 
+                # XML-escape the text before any markup is inserted,
+                #   remembering how far each position moves so that the notes still go in the right places
+                shiftAt = None
+                if '&' in verse or '<' in verse or '>' in verse:
+                    if extras:
+                        shiftAt, shift = [], 0 # shiftAt[ix] is the total expansion before original position ix
+                        for char in verse:
+                            shiftAt.append( shift )
+                            if char == '&': shift += 4 # &amp;
+                            elif char in '<>': shift += 3 # &lt; &gt;
+                        shiftAt.append( shift ) # For a note right at the end of the text
+                    verse = escapeOSISText( verse )
+
                 if extras:
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, '\n', chapterRef )
                     if self.doExtraChecking: assert offset >= 0
+                    originalOffset = offset
                     for extra in extras: # do any footnotes and cross-references
                         extraType, extraIndex, extraText, cleanExtraText = extra
                         adjIndex = extraIndex - offset
+                        if shiftAt is not None:
+                            adjIndex += shiftAt[min( max(extraIndex-originalOffset, 0), len(shiftAt)-1 )]
                         lenV = len( verse )
                         if adjIndex > lenV: # This can happen if we have verse/space/notes at end (and the space was deleted after the note was separated off)
                             logger.warning( f"toOSIS: Space before note at end of verse in {toOSISGlobals['verseRef']} has been lost" )
@@ -5404,7 +5429,7 @@ class BibleWriter( InternalBible ):
                             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
                                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  Extras={extras!r}" )
                         #assert 0 <= adjIndex <= len(verse)
-                        adjText = checkOSISText( extraText, checkLeftovers=False ) # do any general character formatting on the notes
+                        adjText = checkOSISText( escapeOSISText(extraText), checkLeftovers=False ) # do any general character formatting on the notes
                         #if adjText!=extraText: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"processXRefsAndFootnotes: {extraType}@{extraIndex}-{offset}={adjIndex} {extraText!r} now {adjText!r}" )
                         if extraType == 'fn':
                             extra = processFootnote( adjText )
@@ -5625,14 +5650,14 @@ class BibleWriter( InternalBible ):
                     ignoredMarkers.add( marker )
                 elif marker in ('headers','chapters','v='): pass # BOS nesting and pre-heading markers not needed here
                 elif marker in ('mt1','mt2','mt3','mt4', 'mte1','mte2','mte3','mte4',):
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text), [('type','main'),('level',marker[-1]),('canonical',"false")] )
+                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(escapeOSISText(text)), [('type','main'),('level',marker[-1]),('canonical',"false")] )
                 elif marker == 'intro':
                     openElement( marker, 'div', [('type',"introduction"),('canonical',"false")] )
                 elif marker == 'is1':
                     if canOpenDiv( marker ): openElement( marker, 'div', ('type',"section") )
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text) ) # Introduction section heading
+                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(escapeOSISText(text)) ) # Introduction section heading
                 elif marker in ('is2','is3','is4', 'imt1','imt2','imt3','imt4', 'imte1','imte2','imte3','imte4', ):
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text), ('level',marker[-1]) ) # Introduction heading
+                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(escapeOSISText(text)), ('level',marker[-1]) ) # Introduction heading
                     else: logger.error( f"toOSIS: {toOSISGlobals['verseRef']} Have a blank {marker} field—ignoring it" )
                 elif marker in OSIS_INTRO_PARAGRAPH_MARKERS: # These don't have BOS end markers
                     attribInfo = [('type',f'x-{marker}'),('canonical',"false")] if marker=='iex' else None if marker=='ip' else ('type',f'x-{marker}')
@@ -5640,10 +5665,10 @@ class BibleWriter( InternalBible ):
                     writerObject.writeLineOpenClose( 'p', checkOSISText(adjustedText), attribInfo, noTextCheck=True )
                 elif marker == 'iot':
                     if canOpenDiv( marker ): openElement( marker, 'div', ('type',"outline") )
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text) )
+                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(escapeOSISText(text)) )
                     openElement( 'iot-list', 'list', explicit=False ) # Closed by ¬iot
                 elif marker in ('io1','io2','io3','io4',):
-                    if text: writerObject.writeLineOpenClose( 'item', checkOSISText(text), noTextCheck='\\' in text )
+                    if text: writerObject.writeLineOpenClose( 'item', checkOSISText(escapeOSISText(text)), noTextCheck='\\' in text )
                 elif marker in ('ilist','list'):
                     openElement( marker, 'list' )
                 elif marker in ('ili1','ili2','ili3','ili4',): # These don't have BOS end markers
@@ -5701,7 +5726,7 @@ class BibleWriter( InternalBible ):
                 elif marker=='mr':
                     makeRoomForTitle()
                     if openStack and openStack[-1][0] not in ('ms1','ms2','ms3','ms4'): logger.error( f"toOSIS: Didn't expect major reference 'mr' marker after {toOSISGlobals['verseRef']}" )
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text), ('type',"scope") )
+                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(escapeOSISText(text)), ('type',"scope") )
                 elif marker == 'd':
                     flag = '\\' in text or extras # Set this flag if the text already contains XML formatting
                     makeRoomForTitle()
@@ -5713,19 +5738,19 @@ class BibleWriter( InternalBible ):
                 elif marker=='r':
                     makeRoomForTitle()
                     if openStack and openStack[-1][1] != 'div': logger.error( f"toOSIS: Didn't expect reference 'r' marker after {toOSISGlobals['verseRef']}" )
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text), ('type',"parallel") ) # Section cross-reference
+                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(escapeOSISText(text)), ('type',"parallel") ) # Section cross-reference
                 elif marker=='sr':
                     makeRoomForTitle()
                     if openStack and openStack[-1][1] != 'div': logger.error( f"toOSIS: Didn't expect reference 'sr' marker after {toOSISGlobals['verseRef']}" )
                     if text:
                         writerObject.writeLineOpen( 'title', ('type','scope') )
-                        writerObject.writeLineOpenClose( 'reference', checkOSISText(text) )
+                        writerObject.writeLineOpenClose( 'reference', checkOSISText(escapeOSISText(text)) )
                         writerObject.writeLineClose( 'title' )
                 elif marker == 'sp':
-                    if text: writerObject.writeLineOpenClose( 'speaker', checkOSISText(text) )
+                    if text: writerObject.writeLineOpenClose( 'speaker', checkOSISText(escapeOSISText(text)) )
                 elif marker == 'qa': # Acrostic heading
                     makeRoomForTitle()
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text), ('type',"acrostic") )
+                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(escapeOSISText(text)), ('type',"acrostic") )
                 elif marker in OSIS_PARAGRAPH_MARKERS:
                     openElement( marker, 'p', None if marker=='p' else ('type',f'x-{marker}') )
                     if text or extras: writeText( text, extras )
