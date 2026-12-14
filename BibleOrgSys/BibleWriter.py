@@ -8439,6 +8439,10 @@ class BibleWriter( InternalBible ):
             sleep( 1 ) # Wait a second to get sure that LibreOffice has time to start up
         # end of startLibreOfficeServiceManager
 
+        # NOTE: 'Standard' is the programmatic (API) name of the default character style
+        #   (the UI name 'Default Style' was rejected with IllegalArgumentException by LibreOffice 26.2)
+        DEFAULT_ODF_CHARACTER_STYLE_NAME = 'Standard'
+
         restartLOSMForEachBook = True # Restart LibreOffice ServiceManager for each book
         #   We restart for each book coz sometimes it seems to lock-up and then lots of books don't get created
         if not restartLOSMForEachBook:
@@ -9539,14 +9543,14 @@ class BibleWriter( InternalBible ):
 
                 elif marker in titleODFStyleDict:
                     styleName = titleODFStyleDict[marker]
-                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, 'Default Style' )
+                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
                 elif marker in ('ms1','ms2','ms3','ms4',):
                     styleName = f'Major Section Heading {marker[-1]}'
                     insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, 'Major Section Heading' )
                     inTextParagraph = False
                 elif marker in ipODFStyleDict:
                     styleName = ipODFStyleDict[marker]
-                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, 'Default Style' )
+                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
                 elif marker in ('s1','s2','s3','s4', 'is1','is2','is3','is4', 'qa'):
                     if adjText or extras: #OEB has blank s fields
                         if marker=='qa': styleName == 'Acrostic Heading'
@@ -9559,25 +9563,25 @@ class BibleWriter( InternalBible ):
                     if marker == 'r': styleName = 'Section CrossReference'
                     elif marker == 'sr': styleName = 'Section Reference Range'
                     elif marker == 'mr': styleName = 'Major Section Reference Range'
-                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, 'Default Style' )
+                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
                     inTextParagraph = False
                 elif marker in miscODFStyleDict: # things like d, sp, cl that have text
                     styleName = miscODFStyleDict[marker]
-                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, 'Default Style' )
+                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
                     inTextParagraph = False
                 elif marker in pqODFStyleDict: # things like p, q1 that don't have text
                     startingNewParagraphFlag = True
                     styleName = pqODFStyleDict[marker]
-                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, 'Default Style' )
+                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
                     inTextParagraph = True
                 elif marker in ('li1','li2','li3','li4', 'ili1','ili2'):
                     styleName = "Introduction " if marker[0]=='i' else ""
                     styleName += f"List Item {marker[-1]}"
-                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, 'Default Style' )
+                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
                 elif marker in ('v~','XXXp~',):
                     if self.doExtraChecking: assert inTextParagraph
                     if adjText or extras:
-                        insertFormattedODFText( BBB, C, V, adjText, extras, document, textCursor, 'Default Style' )
+                        insertFormattedODFText( BBB, C, V, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
                     startingNewParagraphFlag = False
                 elif marker in ( 'b', 'ib', ):
                     if self.doExtraChecking: assert not adjText and not extras
@@ -9686,8 +9690,8 @@ class BibleWriter( InternalBible ):
                             raise KeyboardInterrupt
                         except Exception as err: # BibleWriter.DisposedException (where does BibleWriter.com.sun.star.lang.DisposedException come from???)
                             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.toODF {BBB} Timeout error:", sys.exc_info()[0], err)
-                            logger.critical( f"BibleWriter.toODF: Oops, {BBB} timed out. Aborting!" )
+                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.toODF {BBB} error: {type(err).__name__} {err}" )
+                            logger.critical( f"BibleWriter.toODF: Oops, {BBB} failed (or timed out) with {type(err).__name__} {err}. Aborting!" )
                             killLibreOfficeServiceManager() # Shut down the locked-up  process
                             if not restartLOSMForEachBook: break # No real point in continuing with locked-up system
                     else:
