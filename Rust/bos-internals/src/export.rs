@@ -495,6 +495,7 @@ fn get_ip_html_class(marker: &str) -> &'static str {
         "ipi" => "introductionParagraphIndented",
         "ipq" => "introductionQuoteParagraph",
         "ipr" => "introductionRightAlignedParagraph",
+        "ipc" => "introductionCenteredParagraph",
         "im" => "introductionFlushLeftParagraph",
         "imi" => "introductionIndentedFlushLeftParagraph",
         "imq" => "introductionFlushLeftQuoteParagraph",
@@ -518,6 +519,10 @@ fn get_pq_html_class(marker: &str) -> &'static str {
         "pi2" => "indentedProseParagraph2",
         "pi3" => "indentedProseParagraph3",
         "mi" => "indentedFlushLeftParagraph",
+        "mi2" => "indentedFlushLeftParagraph2",
+        "mi3" => "indentedFlushLeftParagraph3",
+        "po" => "openingParagraph",
+        "lit" => "liturgicalParagraph",
         "cls" => "closureParagraph",
         "pc" => "centeredProseParagraph",
         "pr" => "rightAlignedProseParagraph",
@@ -530,6 +535,7 @@ fn get_pq_html_class(marker: &str) -> &'static str {
         "q4" => "poetryParagraph4",
         "qr" => "rightAlignedPoetryParagraph",
         "qc" => "centeredPoetryParagraph",
+        "qd" => "poetryNoteParagraph",
         "qm1" => "embeddedPoetryParagraph1",
         "qm2" => "embeddedPoetryParagraph2",
         "qm3" => "embeddedPoetryParagraph3",
@@ -927,8 +933,8 @@ pub fn export_to_html5(
                     }
                 } else if matches!(
                     marker,
-                    "p" | "m" | "pmo" | "pm" | "pmc" | "pmr" | "pi1" | "pi2" | "pi3" | "mi" | "cls" | "pc" | "pr" | "ph1" | "ph2" | "ph3" |
-                    "q1" | "q2" | "q3" | "q4" | "qr" | "qc" | "qm1" | "qm2" | "qm3"
+                    "p" | "po" | "m" | "pmo" | "pm" | "pmc" | "pmr" | "pi1" | "pi2" | "pi3" | "mi" | "mi2" | "mi3" | "cls" | "pc" | "pr" | "ph1" | "ph2" | "ph3" | "lit" |
+                    "q1" | "q2" | "q3" | "q4" | "qr" | "qc" | "qd" | "qm1" | "qm2" | "qm3"
                 ) {
                     if have_open_list_item {
                         let _ = writer.write_line_close("span");

@@ -21,7 +21,7 @@ pub static USFM_ALL_TITLE_MARKERS: &[&str] = &[ "mt","mt1","mt2","mt3","mt4", "m
                       "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2" ];
 
 /// Markers used specifically in introductions.
-pub static USFM_INTRODUCTION_PARAGRAPH_MARKERS: &[&str] = &[ "ip","ipi", "im","imi", "ipq","imq","ipr",
+pub static USFM_INTRODUCTION_PARAGRAPH_MARKERS: &[&str] = &[ "ip","ipi", "im","imi", "ipq","imq","ipr","ipc",
                             "iq","iq1","iq2","iq3",
                            "iot", "io","io1","io2","io3","io4", "ili","ili1","ili2",
                            "iex","iqt" ]; // Doesn't include ie
@@ -29,30 +29,31 @@ pub static USFM_INTRODUCTION_PARAGRAPH_MARKERS: &[&str] = &[ "ip","ipi", "im","i
 /// All introduction markers including titles and headings.
 pub static USFM_ALL_INTRODUCTION_MARKERS: &[&str] = &[
     "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2",
-    "is","is1","is2", "ip","ipi", "im","imi", "ipq","imq","ipr",
+    "is","is1","is2", "ip","ipi", "im","imi", "ipq","imq","ipr","ipc",
     "iq","iq1","iq2","iq3",
     "iot", "io","io1","io2","io3","io4", "ili","ili1","ili2",
     "iex","iqt"
 ];
 
 /// Markers for section headings.
-pub static USFM_ALL_SECTION_HEADING_MARKERS: &[&str] = &[ "s","s1","s2","s3","s4", "is","is1","is2", "qa", "qc" ];
+///     Note: qa is in the USFM poetry category but is used as a heading (and qc is a poetry paragraph).
+pub static USFM_ALL_SECTION_HEADING_MARKERS: &[&str] = &[ "s","s1","s2","s3","s4", "is","is1","is2", "qa" ];
 
 /// Standard Bible paragraph markers.
-pub static USFM_BIBLE_PARAGRAPH_MARKERS: &[&str] = &[ "p","pc","pr", "m","mi", "pm","pmo","pmc","pmr", "cls",
+pub static USFM_BIBLE_PARAGRAPH_MARKERS: &[&str] = &[ "p","po","pc","pr", "m","mi","mi1","mi2","mi3", "pm","pmo","pmc","pmr", "cls", "lit",
                             "pi","pi1","pi2","pi3", "ph","ph1","ph2","ph3",
-                            "q","q1","q2","q3","q4", "qr", "qm","qm1","qm2","qm3",
+                            "q","q1","q2","q3","q4", "qr","qc","qd", "qm","qm1","qm2","qm3",
                             "li","li1","li2","li3","li4" ];
 
 /// All paragraph markers, including those for introductions.
 pub static USFM_ALL_BIBLE_PARAGRAPH_MARKERS: &[&str] = &[
-    "ip","ipi", "im","imi", "ipq","imq","ipr",
+    "ip","ipi", "im","imi", "ipq","imq","ipr","ipc",
     "iq","iq1","iq2","iq3",
     "iot", "io","io1","io2","io3","io4", "ili","ili1","ili2",
     "iex","iqt",
-    "p","pc","pr", "m","mi", "pm","pmo","pmc","pmr", "cls",
+    "p","po","pc","pr", "m","mi","mi1","mi2","mi3", "pm","pmo","pmc","pmr", "cls", "lit",
     "pi","pi1","pi2","pi3", "ph","ph1","ph2","ph3",
-    "q","q1","q2","q3","q4", "qr", "qm","qm1","qm2","qm3",
+    "q","q1","q2","q3","q4", "qr","qc","qd", "qm","qm1","qm2","qm3",
     "li","li1","li2","li3","li4"
 ];
 
@@ -61,7 +62,7 @@ pub static USFM_PRECHAPTER_MARKERS: &[&str] = &[
     "id","usfm","ide", "sts","h", "toc1","toc2","toc3", "cl¤", "rem",
     "mt","mt1","mt2","mt3","mt4", "mte","mte1","mte2",
     "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2",
-    "is","is1","is2", "ip","ipi", "im","imi", "ipq","imq","ipr",
+    "is","is1","is2", "ip","ipi", "im","imi", "ipq","imq","ipr","ipc",
     "iq","iq1","iq2","iq3",
     "iot", "io","io1","io2","io3","io4", "ili","ili1","ili2",
     "iex","iqt", "ie"
@@ -71,18 +72,18 @@ pub static USFM_ALL_MARKERS: &[&str] = &[
     "id","usfm","ide", "sts","h", "toc1","toc2","toc3", "cl¤", "rem",
     "mt","mt1","mt2","mt3","mt4", "mte","mte1","mte2",
     "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2",
-    "is","is1","is2", "ip","ipi", "im","imi", "ipq","imq","ipr",
+    "is","is1","is2", "ip","ipi", "im","imi", "ipq","imq","ipr","ipc",
     "iq","iq1","iq2","iq3",
     "iot", "io","io1","io2","io3","io4", "ili","ili1","ili2",
     "iex","iqt", "ie",
 
     "ms","ms1","ms2","ms3", "mr","sr",
-    "s","s1","s2","s3","s4","qa", "qc",
+    "s","s1","s2","s3","s4","qa",
     "r","d","sp",
 
-    "p","pc","pr", "m","mi", "pm","pmo","pmc","pmr", "cls",
+    "p","po","pc","pr", "m","mi","mi1","mi2","mi3", "pm","pmo","pmc","pmr", "cls", "lit",
     "pi","pi1","pi2","pi3", "ph","ph1","ph2","ph3",
-    "q","q1","q2","q3","q4", "qr", "qm","qm1","qm2","qm3",
+    "q","q1","q2","q3","q4", "qr","qc","qd", "qm","qm1","qm2","qm3",
     "li","li1","li2","li3","li4",
     "b","nb",
 
@@ -97,14 +98,14 @@ pub static USFM_PRINTABLE_MARKERS: &[&str] = &[
     "v","r","ms1",
     "mt","mt1","mt2","mt3","mt4", "mte","mte1","mte2",
     "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2",
-    "is","is1","is2", "ip","ipi", "im","imi", "ipq","imq","ipr",
+    "is","is1","is2", "ip","ipi", "im","imi", "ipq","imq","ipr","ipc",
     "iq","iq1","iq2","iq3",
     "iot", "io","io1","io2","io3","io4", "ili","ili1","ili2",
     "iex","iqt",
-    "s","s1","s2","s3","s4", "qa", "qc",
-    "p","pc","pr", "m","mi", "pm","pmo","pmc","pmr", "cls",
+    "s","s1","s2","s3","s4", "qa",
+    "p","po","pc","pr", "m","mi","mi1","mi2","mi3", "pm","pmo","pmc","pmr", "cls", "lit",
     "pi","pi1","pi2","pi3", "ph","ph1","ph2","ph3",
-    "q","q1","q2","q3","q4", "qr", "qm","qm1","qm2","qm3",
+    "q","q1","q2","q3","q4", "qr","qc","qd", "qm","qm1","qm2","qm3",
     "li","li1","li2","li3","li4"
 ];
 
@@ -229,6 +230,14 @@ fn get_array_index(marker: &str) -> Result<usize, LookupError<'_>> {
 
 /// Returns True if the given marker is valid.
 #[inline]
+/// Returns the numbered form of a numberable marker,
+///     e.g., q + 2 gives q2, but milestones put the number before the -s/-e, e.g., qt-s + 1 gives qt1-s.
+pub fn numbered_form(marker: &str, number: impl std::fmt::Display) -> CompactString {
+    if let Some(base) = marker.strip_suffix("-s") { format_compact!("{base}{number}-s") }
+    else if let Some(base) = marker.strip_suffix("-e") { format_compact!("{base}{number}-e") }
+    else { format_compact!("{marker}{number}") }
+}
+
 pub fn is_valid_marker(marker: &str) -> bool {
     USFM_MARKER_MAP.contains_key(marker)
 }
@@ -299,6 +308,9 @@ pub fn normalize_marker(marker: &str) -> &str {
         "thr" => "thr1",
         "tc" => "tc1",
         "tcr" => "tcr1",
+        "thc" => "thc1",
+        "tcc" => "tcc1",
+        "liv" => "liv1",
         "qt-s" => "qt1-s",
         "qt-e" => "qt1-e",
         _ => marker,
@@ -359,15 +371,18 @@ pub fn to_raw_marker(marker: &str) -> Option<&'static str> {
     get_array_index(marker).ok().map(|idx| USFM_MARKER_ARRAY[idx].marker)
 }
 
-/// Returns a standard marker, i.e., s -> s1, q -> q1, etc.
+/// Returns a standard marker, i.e., s -> s1, q -> q1, etc. (but mi1 -> mi).
 /// This ensures the marker has the standard '1' suffix if it is a numberable marker
 /// and no suffix was provided.
 pub fn to_standard_marker(marker: &str) -> Option<&'static str> {
+    // mi only became numberable in USFM 3.1, so we keep the unnumbered form as standard
+    //  (so that our USFM exports don't contain \mi1 which older USFM software rejects)
+    if marker == "mi" || marker == "mi1" { return Some("mi"); }
     let idx = get_array_index(marker).ok()?;
     let entry = &USFM_MARKER_ARRAY[idx];
     if marker == entry.marker && entry.highest_number_suffix.is_some() {
         // It's a base marker that needs '1', e.g., "q" -> "q1"
-        let standard = format_compact!("{}1", marker);
+        let standard = numbered_form(marker, 1);
         USFM_MARKER_MAP.get_key(standard.as_str()).copied()
     } else {
         // It's already a numbered marker (e.g., "q2") or not numberable (e.g., "p")
@@ -451,18 +466,17 @@ pub fn get_character_markers_list(
             if expand_numberable_markers {
                 if let Some(highest) = entry.highest_number_suffix {
                     for digit in 1..=highest {
-                        let m_with_digit = format_compact!("{}{}", adj_marker, digit);
+                        let m_with_digit = numbered_form(&adj_marker, digit);
                         result.push(m_with_digit.to_string());
                         
                         if include_nested_markers {
-                            result.push(if include_backslash { format_compact!("\\+{}{}", marker, digit) } else { format_compact!("+{}{}", marker, digit) }.to_string());
+                            result.push(if include_backslash { format_compact!("\\+{}", numbered_form(marker, digit)) } else { format_compact!("+{}", numbered_form(marker, digit)) }.to_string());
                         }
                         
                         if include_end_markers {
                             result.push(format_compact!("{}*", m_with_digit).to_string());
                             if include_nested_markers {
-                                result.push(if include_backslash { format_compact!("\\+{}*{}", marker, digit) } else { format_compact!("+{}*{}", marker, digit) }.to_string()); 
-                                // s1 -> \s1*
+                                result.push(if include_backslash { format_compact!("\\+{}*", numbered_form(marker, digit)) } else { format_compact!("+{}*", numbered_form(marker, digit)) }.to_string()); 
                             }
                         }
                     }
@@ -517,7 +531,7 @@ pub fn get_newline_markers_list(option: &str) -> Vec<String> {
                 if entry.level != USFMMarkerLevel::Newline { continue; }
                 if let Some(highest) = entry.highest_number_suffix {
                     for i in 1..=highest {
-                        res.push(format_compact!("{}{}", entry.marker, i).to_string());
+                        res.push(numbered_form(entry.marker, i).to_string());
                     }
                 } else {
                     res.push(entry.marker.to_string());
@@ -532,7 +546,7 @@ pub fn get_newline_markers_list(option: &str) -> Vec<String> {
                 res.push(entry.marker.to_string());
                 if let Some(highest) = entry.highest_number_suffix {
                     for i in 1..=highest {
-                        res.push(format_compact!("{}{}", entry.marker, i).to_string());
+                        res.push(numbered_form(entry.marker, i).to_string());
                     }
                 }
             }
@@ -545,7 +559,7 @@ pub fn get_newline_markers_list(option: &str) -> Vec<String> {
                 if entry.occurs_in != "Canonical Text" { continue; }
                 if let Some(highest) = entry.highest_number_suffix {
                     for i in 1..=highest {
-                        res.push(format_compact!("{}{}", entry.marker, i).to_string());
+                        res.push(numbered_form(entry.marker, i).to_string());
                     }
                 } else {
                     res.push(entry.marker.to_string());
@@ -882,6 +896,34 @@ mod tests {
         assert_eq!(get_valid_marker_level("p"), None); // Not numbered
         assert_eq!(get_valid_marker_level("toc4"), None); // toc4 is its own marker (not a level of toc)
         assert_eq!(get_valid_marker_level("xyz3"), None); // Unknown
+    }
+
+    #[test]
+    fn test_usfm_3_1_1_markers() {
+        // New or changed in USFM 3.1 and 3.1.1 (see Documentation/USFM3.1.1Compliance.md)
+        for marker in ["ipc", "mi1", "mi2", "mi3", "po", "lit", "qd", "p1", "p2", "k1", "k2", "esbe"] {
+            assert!(is_newline_marker(marker), "{marker} should be a newline marker");
+        }
+        for marker in ["fe", "efe", "ef"] {
+            assert!(is_note_marker(marker), "{marker} should be a note marker");
+        }
+        assert!(!is_valid_marker("e")); // The endnote marker is fe
+        for marker in ["ref", "addpn", "efm", "liv5", "th12", "thr12", "tc12", "tcr12", "thc1", "tcc12", "qt5-s", "qt5-e", "t-s", "t-e"] {
+            assert!(is_internal_marker(marker), "{marker} should be an internal marker");
+        }
+        assert!(!is_valid_marker("mi4"));
+        assert!(!is_valid_marker("qt-s1")); // Milestone numbers go before the -s/-e
+        assert_eq!(to_standard_marker("mi"), Some("mi"));
+        assert_eq!(to_standard_marker("mi1"), Some("mi"));
+        assert_eq!(to_standard_marker("mi2"), Some("mi2"));
+        assert_eq!(to_standard_marker("qt-s"), Some("qt1-s"));
+        assert_eq!(numbered_form("qt-e", 3).as_str(), "qt3-e");
+        assert!(!is_deprecated_marker("pr")); // Restored in USFM 3.0
+        assert!(is_deprecated_marker("ph"));
+        assert!(get_newline_markers_list("Combined").contains(&"mi3".to_string()));
+        assert!(get_character_markers_list(false, true, true, true).contains(&"+th12*".to_string()));
+        assert!(get_character_markers_list(false, false, false, true).contains(&"qt5-s".to_string()));
+        assert!(USFM_BIBLE_PARAGRAPH_MARKERS.contains(&"qd") && !USFM_ALL_SECTION_HEADING_MARKERS.contains(&"qc"));
     }
 
     #[test]

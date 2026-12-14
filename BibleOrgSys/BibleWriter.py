@@ -159,7 +159,7 @@ def setDefaultControlFolderpath( newFolderName:Path ) -> None:
 
 # The following are used by both toHTML5 and toBibleDoor
 ipHTMLClassDict = {'ip':'introductionParagraph', 'ipi':'introductionParagraphIndented',
-                    'ipq':'introductionQuoteParagraph', 'ipr':'introductionRightAlignedParagraph',
+                    'ipq':'introductionQuoteParagraph', 'ipr':'introductionRightAlignedParagraph', 'ipc':'introductionCenteredParagraph',
                     'im':'introductionFlushLeftParagraph', 'imi':'introductionIndentedFlushLeftParagraph',
                     'imq':'introductionFlushLeftQuoteParagraph',
                     'iq1':'introductionPoetryParagraph1','iq2':'introductionPoetryParagraph2','iq3':'introductionPoetryParagraph3','iq4':'introductionPoetryParagraph4',
@@ -168,12 +168,13 @@ pqHTMLClassDict = {'p':'proseParagraph', 'm':'flushLeftParagraph',
                     'pmo':'embeddedOpeningParagraph', 'pm':'embeddedParagraph', 'pmc':'embeddedClosingParagraph',
                     'pmr':'embeddedRefrainParagraph',
                     'pi1':'indentedProseParagraph1','pi2':'indentedProseParagraph2','pi3':'indentedProseParagraph3','pi4':'indentedProseParagraph4',
-                    'mi':'indentedFlushLeftParagraph', 'cls':'closureParagraph',
+                    'mi':'indentedFlushLeftParagraph','mi2':'indentedFlushLeftParagraph2','mi3':'indentedFlushLeftParagraph3', 'cls':'closureParagraph',
                     'pc':'centeredProseParagraph', 'pr':'rightAlignedProseParagraph',
                     'ph1':'hangingProseParagraph1','ph2':'hangingProseParagraph2','ph3':'hangingProseParagraph3','ph4':'hangingProseParagraph4',
+                    'po':'openingParagraph', 'lit':'liturgicalParagraph',
 
                     'q1':'poetryParagraph1','q2':'poetryParagraph2','q3':'poetryParagraph3','q4':'poetryParagraph4',
-                    'qr':'rightAlignedPoetryParagraph', 'qc':'centeredPoetryParagraph',
+                    'qr':'rightAlignedPoetryParagraph', 'qc':'centeredPoetryParagraph', 'qd':'poetryNoteParagraph',
                     'qm1':'embeddedPoetryParagraph1','qm2':'embeddedPoetryParagraph2','qm3':'embeddedPoetryParagraph3','qm4':'embeddedPoetryParagraph4', }
 
 
@@ -2554,8 +2555,8 @@ class BibleWriter( InternalBible ):
                     if text or extras: writerObject.writeLineOpenClose( 'p', BibleWriter.__formatHTMLVerseText( BBB, C, V, text, extras, ourGlobals ), ('class','descriptiveTitle'), noTextCheck=haveExtraFormatting )
                 elif marker == 'sp': # speaker
                     if text: writerObject.writeLineOpenClose( 'p', text, ('class','speaker') )
-                elif marker in ('p','m','pmo','pm','pmc','pmr','pi1','pi2','pi3','pi4','mi','cls','pc','pr','ph1','ph2','ph3','ph4',) \
-                or marker in ('q1','q2','q3','q4','qr','qc','qm1','qm2','qm3','qm4',):
+                elif marker in ('p','po','m','pmo','pm','pmc','pmr','pi1','pi2','pi3','pi4','mi','mi2','mi3','cls','pc','pr','ph1','ph2','ph3','ph4','lit',) \
+                or marker in ('q1','q2','q3','q4','qr','qc','qd','qm1','qm2','qm3','qm4',):
                     if haveOpenListItem: writerObject.writeLineClose( 'span' ); haveOpenListItem = False
                     if haveOpenList:
                         for lx in ('4','3','2','1',): # Close any open lists
@@ -3697,8 +3698,8 @@ class BibleWriter( InternalBible ):
                 elif marker == 'sp': # speaker
                     thisHTML = f'<p class="speaker">{text}</p>'
 
-                elif marker in ('p','m','pmo','pm','pmc','pmr','pi1','pi2','pi3','pi4','mi','cls','pc','pr','ph1','ph2','ph3','ph4',) \
-                or marker in ('q1','q2','q3','q4','qr','qc','qm1','qm2','qm3','qm4',):
+                elif marker in ('p','po','m','pmo','pm','pmc','pmr','pi1','pi2','pi3','pi4','mi','mi2','mi3','cls','pc','pr','ph1','ph2','ph3','ph4','lit',) \
+                or marker in ('q1','q2','q3','q4','qr','qc','qd','qm1','qm2','qm3','qm4',):
                     for lx in ('4','3','2','1'): # Close any open lists
                         if listOpen and lx in listOpen and listOpen[lx]: thisHTML += '</p>'; del listOpen[lx]
                     if vOpen: lastHTML += '</span>'; vOpen = False
@@ -5226,7 +5227,7 @@ class BibleWriter( InternalBible ):
 
         # Markers that can go inside an open paragraph or poetry line without closing it
         OSIS_INLINE_MARKERS = ('v','v~','XXXp~','v=','vp#','c','c#','c~','rem','nb',)
-        OSIS_PARAGRAPH_MARKERS = ('p','m','mi','po','pc','pr','pm','pmo','pmc','pmr','cls', 'pi1','pi2','pi3', 'ph1','ph2','ph3', 'lit',)
+        OSIS_PARAGRAPH_MARKERS = ('p','m','mi','mi2','mi3','po','pc','pr','pm','pmo','pmc','pmr','cls', 'pi1','pi2','pi3', 'ph1','ph2','ph3', 'lit',)
         OSIS_POETRY_MARKERS = ('q1','q2','q3','q4', 'qr','qc','qd', 'qm1','qm2','qm3',) # Lines inside an <lg>
         OSIS_INTRO_PARAGRAPH_MARKERS = ('ip','ipi','im','imi','ipq','imq','ipr', 'iq1','iq2','iq3', 'iex',)
         OSIS_TITLE_MARKERS = ('d','r','sr','mr','qa',) # Output as <title>s (but don't open a <div>)
@@ -8325,15 +8326,15 @@ class BibleWriter( InternalBible ):
                     #textBuffer += '\n' + ' '*numSpaces + cleanText # Roughly centred
                     if lastMarker not in ('s1','s2','s3','s4',): textBuffer += '\n' # Section headings already have one at the end
                     textBuffer += 'RrR' + ' '*((maxLineCharacters+1-len(cleanText))//2) + cleanText + '\n' # Roughly centred
-                elif marker in ('p', 'pi1','pi2','pi3','pi4', 'q1','q2','q3','q4', 'm','mi','im','imi', 'ph1','ph2','ph3','ph4','pc',
+                elif marker in ('p', 'pi1','pi2','pi3','pi4', 'q1','q2','q3','q4', 'm','mi','mi2','mi3','im','imi', 'ph1','ph2','ph3','ph4','pc',
                                 'li1','li2','li3','li4', 'ip','ipi', 'ili1','ili2' 'iex',):
                     # Just put it on a new line
                     textBuffer += '\n'
-                    if marker not in ('m','mi','im','imi','ph1','ph2','ph3','ph4',): textBuffer += '  ' # Non-break spaces won't be lost later
+                    if marker not in ('m','mi','mi2','mi3','im','imi','ph1','ph2','ph3','ph4',): textBuffer += '  ' # Non-break spaces won't be lost later
                     if marker in ('li1','li2','li3','li4', 'ili1','ili2'): textBuffer += '• '
                     if marker in ('ipi','pi1','q1','ph1','mi','imi','li1','ili1',): textBuffer += '_I1_'
-                    elif marker in ('pi2','q2','ph2','li2','ili2',): textBuffer += '_I2_'
-                    elif marker in ('pi3','q3','ph3','li3'): textBuffer += '_I3_'
+                    elif marker in ('pi2','q2','ph2','mi2','li2','ili2',): textBuffer += '_I2_'
+                    elif marker in ('pi3','q3','ph3','mi3','li3'): textBuffer += '_I3_'
                     elif marker in ('pi4','q4','ph4','li4'): textBuffer += '_I4_'
                     #if marker == 'q2': textBuffer += ' '
                     #elif marker == 'q3': textBuffer += '  '

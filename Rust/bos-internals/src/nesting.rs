@@ -18,7 +18,8 @@
 //                and count all the v= section markers (including ms3) in the sanity check
 //   2026-12-15 Rank-based section nesting: is1-2, ms1-3 and s1-4 all get end markers,
 //                and a section heading closes any open sections of the same or a lower level
-//   2026-12-15 po, qc, qd and lit are USFM 3.1 paragraphs (so get end markers), and d is heading-like
+//   2026-12-15 po, qc, qd and lit are USFM 3.1 paragraphs (so get end markers), and d is heading-like;
+//                an open paragraph (e.g., lit, allowed in introductions by USFM 3.1.1) is closed by the next intro paragraph
 //
 use compact_str::CompactString;
 use indexmap::IndexMap;
@@ -545,6 +546,17 @@ pub fn add_nesting_markers(
             }
             new_lines.push(InternalBibleEntry::nesting_marker("intro"));
             open_markers.push(CompactString::from("intro"));
+        }
+
+        // A main-text paragraph in the introduction (e.g., lit, which USFM 3.1.1 allows there)
+        //  is closed by the next introduction paragraph (headings close it themselves)
+        if (introduction_markers::is_introduction(marker) || marker == "ie")
+            && !heading_markers::is_heading(marker)
+            && let Some(last_p) = &last_p_marker
+            && open_markers.last().is_some_and(|m| m == last_p)
+        {
+            let pm = open_markers.pop().unwrap();
+            new_lines.push(InternalBibleEntry::end_marker(format!("¬{}", pm), "").unwrap());
         }
 
         if let Some(last_open) = open_markers.last().map(|s| s.to_string())
@@ -1591,6 +1603,22 @@ mod tests {
             "q1", "v", "v~", "¬q1",
             "qd", "v~", "¬qd", "¬v", // At the end of the book, the open markers are closed innermost first
             "¬c", "¬chapters",
+        ]);
+    }
+
+    #[test]
+    fn test_usfm311_lit_and_ipc_in_introduction() {
+        // USFM 3.1.1 added ipc, and allows lit in book introductions
+        let markers = nest_markers("test_usfm311_lit_and_ipc_in_introduction", "PSA", &[
+            ("id", "PSA"), ("h", "Psalms"), ("mt1", "Psalms"),
+            ("is1", "Introduction"), ("ip", "Some intro."), ("ipc", "A centred intro paragraph."),
+            ("lit", ""), ("v~", "Glory be."), ("ip", "More intro."), ("ie", ""),
+            ("c", "1"), ("q1", ""), ("v", "1"), ("v~", "Line."),
+        ]);
+        assert_eq!(markers, [
+            "id", "headers", "h", "mt1", "¬headers",
+            "intro", "is1", "ip", "ipc", "lit", "v~", "¬lit", "ip", "¬is1", "ie", "¬intro",
+            "chapters", "c", "q1", "v", "v~", "¬v", "¬q1", "¬c", "¬chapters",
         ]);
     }
 

@@ -198,7 +198,9 @@ pub mod paragraph_markers {
     pub const PC: &str = "pc";
     pub const PR: &str = "pr";
     pub const M: &str = "m";
-    pub const MI: &str = "mi";
+    pub const MI: &str = "mi"; // Our standard form of mi1 (see usfm_markers::to_standard_marker)
+    pub const MI2: &str = "mi2";
+    pub const MI3: &str = "mi3";
     pub const PM: &str = "pm";
     pub const PMO: &str = "pmo";
     pub const PMC: &str = "pmc";
@@ -232,7 +234,7 @@ pub mod paragraph_markers {
     ///     i.e., the USFM 3.1 body paragraph and poetry markers (except b and qa)
     ///     plus the main text list items.
     pub const ALL: &[&str] = &[
-        P, PO, PC, PR, M, MI, PM, PMO, PMC, PMR, CLS, PI1, PI2, PI3, PH1, PH2, PH3, LIT,
+        P, PO, PC, PR, M, MI, MI2, MI3, PM, PMO, PMC, PMR, CLS, PI1, PI2, PI3, PH1, PH2, PH3, LIT,
         Q1, Q2, Q3, Q4, QR, QC, QD, QM1, QM2, QM3, LI1, LI2, LI3, LI4, NB,
     ];
 
@@ -247,7 +249,7 @@ pub mod paragraph_markers {
 pub mod introduction_markers {
     pub const ALL: &[&str] = &[
         "imt", "imt1", "imt2", "imt3", "imt4", "is", "is1", "is2", "ip", "ipi", "im",
-        "imi", "ipq", "imq", "ipr", "iq", "iq1", "iq2", "iq3", "io", "io1", "io2", "io3", "io4",
+        "imi", "ipq", "imq", "ipr", "ipc", "iq", "iq1", "iq2", "iq3", "io", "io1", "io2", "io3", "io4",
         "iot", "ior", "ili1", "ili2", "iex", "ib",
     ];
 
