@@ -25,9 +25,11 @@ pub enum BibleFormat {
     Drupal,
     YET,
     ESFM,
+    PTX7,
     PTX8,
     ScriptureBurrito,
     USFM,
+    USFM2,
     DBL,
     USX,
     USFX,
@@ -58,9 +60,11 @@ impl BibleFormat {
             BibleFormat::Drupal => "Drupal Bible",
             BibleFormat::YET => "YET Bible",
             BibleFormat::ESFM => "ESFM Bible",
+            BibleFormat::PTX7 => "PTX7 Bible",
             BibleFormat::PTX8 => "PTX8 Bible",
             BibleFormat::ScriptureBurrito => "SB Bible",
             BibleFormat::USFM => "USFM Bible",
+            BibleFormat::USFM2 => "USFM2 Bible",
             BibleFormat::DBL => "DBL Bible",
             BibleFormat::USX => "USX XML Bible",
             BibleFormat::USFX => "USFX XML Bible",
@@ -154,12 +158,19 @@ fn check_scan(scan: &DirectoryScan, strict: bool) -> Vec<DetectedBible> {
     if let Some(res) = check_gobible(scan, strict) { detected.push(res); }
     if let Some(res) = check_sword(scan, strict) { detected.push(res); }
     if let Some(res) = check_yet(scan, strict) { detected.push(res); }
-    if let Some(res) = check_ptx8(scan, strict) { detected.push(res); }
+    let ptx7 = check_ptx7(scan, strict);
+    let ptx8 = check_ptx8(scan, strict);
+    let is_paratext = ptx7.is_some() || ptx8.is_some();
+    if let Some(res) = ptx7 { detected.push(res); }
+    if let Some(res) = ptx8 { detected.push(res); }
     if let Some(res) = check_esfm(scan, strict) { detected.push(res); }
     if let Some(res) = check_forge(scan, strict) { detected.push(res); }
     if let Some(res) = check_scripture_burrito(scan, strict) { detected.push(res); }
     if let Some(res) = check_dbl(scan, strict) { detected.push(res); }
-    if let Some(res) = check_usfm(scan, strict) { detected.push(res); }
+    // A Paratext project contains USFM files but should be opened as PTX7/8
+    if !is_paratext {
+        if let Some(res) = check_usfm(scan, strict) { detected.push(res); }
+    }
     if let Some(res) = check_usx(scan, strict) { detected.push(res); }
     if let Some(res) = check_usfx(scan, strict) { detected.push(res); }
     if let Some(res) = check_osis(scan, strict) { detected.push(res); }
@@ -188,33 +199,74 @@ fn check_pickled(scan: &DirectoryScan, _strict: bool) -> Option<DetectedBible> {
     None
 }
 
+/// Detects a folder of USFM book files (with a valid `\id` line near the top).
+///
+/// It's a USFM (3) Bible if any book file declares `\usfm 3` near the top,
+/// otherwise it's a USFM2 Bible. ESFM files (starting with `\esfm`) are left for check_esfm.
 fn check_usfm(scan: &DirectoryScan, _strict: bool) -> Option<DetectedBible> {
+    let mut first_id: Option<String> = None;
     for f in &scan.files {
         let upper = f.to_uppercase();
         if is_ignored_extension(&upper) { continue; }
-        if upper.ends_with(".USFM") || upper.ends_with(".SFM") || upper.ends_with(".SCP") || upper.ends_with(".TXT") {
-            let path = scan.path.join(f);
-            if let Some(id) = crate::discovery_filenames::get_code_from_usfm_id_line(&path) {
-                if let Ok(file) = fs::File::open(&path) {
-                    let reader = BufReader::new(file);
-                    for line_res in reader.lines().take(5) {
-                        if let Ok(line) = line_res {
-                            let l = line.to_lowercase();
-                            if l.starts_with("\\usfm 3") || l.starts_with("\\usfm3") {
-                                return Some(DetectedBible {
-                                    format: BibleFormat::USFM,
-                                    path: scan.path.clone(),
-                                    name: id.to_string(),
-                                    confidence: 100,
-                                });
-                            }
-                        }
-                    }
-                }
-            }
+        if !(upper.ends_with(".USFM") || upper.ends_with(".SFM") || upper.ends_with(".SCP") || upper.ends_with(".TXT")) { continue; }
+        let path = scan.path.join(f);
+        let Some(id) = crate::discovery_filenames::get_code_from_usfm_id_line(&path) else { continue; };
+        let Ok(file) = fs::File::open(&path) else { continue; };
+        let mut is_esfm = false;
+        let mut is_usfm3 = false;
+        for (i, line_res) in BufReader::new(file).lines().take(5).enumerate() {
+            let Ok(line) = line_res else { break; };
+            let l = line.trim_start_matches('\u{feff}').to_lowercase();
+            if i == 0 && l.starts_with("\\esfm") { is_esfm = true; break; }
+            if l.starts_with("\\usfm 3") || l.starts_with("\\usfm3") { is_usfm3 = true; break; }
         }
+        if is_esfm { continue; }
+        if is_usfm3 {
+            return Some(DetectedBible {
+                format: BibleFormat::USFM,
+                path: scan.path.clone(),
+                name: id.to_string(),
+                confidence: 100,
+            });
+        }
+        if first_id.is_none() { first_id = Some(id.to_string()); }
     }
-    None
+    first_id.map(|id| DetectedBible {
+        format: BibleFormat::USFM2,
+        path: scan.path.clone(),
+        name: id,
+        confidence: 90, // No version declared so slightly less sure
+    })
+}
+
+/// Paratext 7 project files (UPPER-CASE) that suggest (or exclude) a PTX7 project.
+const PTX7_MARKER_FILENAMES: &[&str] = &["AUTOCORRECT.TXT", "BOOKNAMES.XML", "CHECKINGSTATUS.XML", "COMMENTTAGS.XML",
+    "LEXICON.XML", "PRINTDRAFTCONFIGBASIC.XML", "PROJECTUSERS.XML",
+    "PROJECTUSERFIELDS.XML", "SPELLINGSTATUS.XML", "USFM-COLOR.STY"];
+const PTX7_EXCLUDE_FILENAMES: &[&str] = &["LICENSE.JSON", "PROJECTUSERACCESS.XML", "SETTINGS.XML", "TERMRENDERINGS.XML", "UNIQUE.ID"];
+const PTX7_MARKER_FILE_EXTENSIONS: &[&str] = &[".SSF", ".VRS", ".LDS"];
+const PTX7_EXCLUDE_FILE_EXTENSIONS: &[&str] = &[".LDML"];
+const PTX7_MARKER_THRESHOLD: i32 = 3;
+
+/// Detects a Paratext 7 project folder (scored the same way as the Python PTX7BibleFileCheck).
+fn check_ptx7(scan: &DirectoryScan, strict: bool) -> Option<DetectedBible> {
+    let mut score = 0;
+    for f in &scan.files {
+        let upper = f.to_uppercase();
+        if PTX7_MARKER_FILENAMES.contains(&upper.as_str()) { score += 1; }
+        else if PTX7_EXCLUDE_FILENAMES.contains(&upper.as_str()) { score -= 2; }
+        if PTX7_MARKER_FILE_EXTENSIONS.iter().any(|ext| upper.ends_with(ext)) { score += 1; }
+        if PTX7_EXCLUDE_FILE_EXTENSIONS.iter().any(|ext| upper.ends_with(ext)) { score -= 2; }
+    }
+    if score < PTX7_MARKER_THRESHOLD { return None; }
+    // Must also contain some USFM books
+    let usfm = check_usfm(scan, strict)?;
+    Some(DetectedBible {
+        format: BibleFormat::PTX7,
+        path: scan.path.clone(),
+        name: usfm.name,
+        confidence: 100,
+    })
 }
 
 fn check_usx(scan: &DirectoryScan, _strict: bool) -> Option<DetectedBible> {
@@ -691,4 +743,65 @@ fn check_gobible(scan: &DirectoryScan, _strict: bool) -> Option<DetectedBible> {
 
 fn is_ignored_extension(upper: &str) -> bool {
     crate::discovery_filenames::EXTENSIONS_TO_IGNORE.iter().any(|ext| upper.ends_with(ext))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Make a fresh temporary folder containing the given (filename, contents) files.
+    fn make_folder(name: &str, files: &[(&str, &str)]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("bos_format_discovery_{}_{}", name, std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for (filename, contents) in files {
+            fs::write(dir.join(filename), contents).unwrap();
+        }
+        dir
+    }
+
+    fn formats(dir: &Path) -> Vec<BibleFormat> {
+        check_scan(&DirectoryScan::scan(dir), true).iter().map(|d| d.format).collect()
+    }
+
+    #[test]
+    fn usfm3_declared_is_usfm() {
+        let dir = make_folder("usfm3", &[("41MATtest.usfm", "\\id MAT Test\n\\usfm 3.0\n\\c 1\n\\v 1 Text\n"),
+                                         ("42MRKtest.usfm", "\\id MRK Test\n\\c 1\n\\v 1 Text\n")]);
+        assert_eq!(formats(&dir), vec![BibleFormat::USFM]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn undeclared_is_usfm2() {
+        let dir = make_folder("usfm2", &[("41MATtest.usfm", "\\id MAT Test\n\\c 1\n\\v 1 Text\n"),
+                                         ("copr.htm", "<html></html>")]);
+        assert_eq!(formats(&dir), vec![BibleFormat::USFM2]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn esfm_is_not_usfm2() {
+        let dir = make_folder("esfm", &[("MAT.ESFM.SFM", "\\esfm\n\\id MAT Test\n\\c 1\n\\v 1 Text\n")]);
+        assert!(!formats(&dir).contains(&BibleFormat::USFM2));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ptx7_project_is_only_ptx7() {
+        let dir = make_folder("ptx7", &[("TST01GEN.SCP", "\\id GEN Test\n\\c 1\n\\v 1 Text\n"),
+                                        ("TEST.SSF", "<ScriptureText></ScriptureText>"),
+                                        ("BookNames.xml", "<BookNames/>"),
+                                        ("usfm-color.sty", "")]);
+        assert_eq!(formats(&dir), vec![BibleFormat::PTX7]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ptx8_project_is_not_also_usfm() {
+        let dir = make_folder("ptx8", &[("01GENTST.SFM", "\\id GEN Test\n\\c 1\n\\v 1 Text\n"),
+                                        ("Settings.xml", "<ScriptureText></ScriptureText>")]);
+        assert_eq!(formats(&dir), vec![BibleFormat::PTX8]);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

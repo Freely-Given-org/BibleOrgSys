@@ -405,18 +405,19 @@ def theWordAdjustLine( BBB:BookCode, C:str, V:str, originalLine:str ):
         for marker in ( 'xo', ): # simply remove these whole fields if they exist
             line = remove_usfm_character_field( marker, line, closed_flag=None )
         for safetyCount in range(1,10):
-            if '\\x' not in line: break # all done
-            ixStart = line.index( '\\x ')
-            assert ixStart != -1
-            ixXT = line.index( '\\xt ', ixStart+3)
-            assert ixXT != -1
-            ixEnd = line.index( '\\x*', ixXT+4)
-            assert ixEnd != -1
+            ixStart = line.find( '\\x ' )
+            if ixStart == -1: break # all done
+            ixEnd = line.find( '\\x*', ixStart+3 )
+            ixXT = line.find( '\\xt ', ixStart+3 )
+            if ixEnd == -1 or ixXT == -1 or ixXT > ixEnd:
+                logging.error( f"theWordAdjustLine couldn't convert cross-reference in {BBB} {C}:{V} {originalLine!r}" )
+                line = remove_usfm_character_field( 'x', line, closed_flag=True ).lstrip() # Remove superfluous spaces
+                break
             xrList = line[ixXT+4:ixEnd].strip().split(';')
-            newList = [f'<RX {entry.strip()}>' for entry in xrList]
-            line = f"{line[:ixStart]}{''.join(newList)}{line[ixEnd+3]}" # Reassemble the line
+            newList = [f'<RX {entry.strip()}>' for entry in xrList if entry.strip()]
+            line = f"{line[:ixStart]}{''.join(newList)}{line[ixEnd+3:]}" # Reassemble the line
         else:
-            logging.critical( "theWordAdjustLine had footnote nesting problem with {BBB} {C}:{V} '{originalLine}'" )
+            logging.critical( f"theWordAdjustLine had cross-reference nesting problem with {BBB} {C}:{V} {originalLine!r}" )
             line = remove_usfm_character_field( 'x', originalLine, closed_flag=True ).lstrip() # Remove superfluous spaces
 
     if '\\f' in line: # Handle footnotes

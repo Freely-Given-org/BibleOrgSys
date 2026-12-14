@@ -101,7 +101,8 @@ from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisational
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
 from BibleOrgSys.Misc.NoisyReplaceFunctions import noisyRegExDeleteAll
 import usfm_markers_py
-from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, USFM_PRECHAPTER_MARKERS
+from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, USFM_PRECHAPTER_MARKERS, \
+                            USFM_ALL_BIBLE_PARAGRAPH_MARKERS, USFM_ALL_SECTION_HEADING_MARKERS, USFM_ALL_TITLE_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
@@ -2810,7 +2811,7 @@ class BibleWriter( InternalBible ):
         # Adjust the extracted outputs
         paragraphMarkers = USFM_ALL_TITLE_MARKERS + USFM_ALL_SECTION_HEADING_MARKERS \
                                 + USFM_ALL_BIBLE_PARAGRAPH_MARKERS \
-                                + ('r','d','ms1','mr','sr','sp','ib','b','nb','cl¤','tr')
+                                + ['r','d','ms1','mr','sr','sp','ib','b','nb','cl¤','tr']
         for BBB,bookObject in self.books.items():
             try: haveSectionHeadingsForBook = self.discoveryResults[BBB]['haveSectionHeadings']
             except AttributeError: haveSectionHeadingsForBook = False
@@ -2907,7 +2908,7 @@ class BibleWriter( InternalBible ):
                     currentParagraphMarker = pseudoMarker
                 elif pseudoMarker == 'v~':
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Ooops {pseudoMarker!r} {currentText[-4:]!r} {currentParagraphMarker!r}" )
-                    assert currentText[-1] == '}' # Verse marker
+                    # NOTE: Usually follows a verse marker, but not after a section heading in the middle of a verse (e.g., Gen 2:4b)
                     if currentParagraphMarker in ('','s1','r'):
                         logger.warning( f"_toBibleDoorText {self.abbreviation} {BBB} encountered a paragraph error with a verse following {currentParagraphMarker!r} around {C}:{V}" )
                         currentText += f'm{paragraphDelimiter}' # Put in a margin paragraph
@@ -2965,8 +2966,11 @@ class BibleWriter( InternalBible ):
             for startC,startV,endC,endV,fileOffset,length in bookIndexList: # Convert strings to integers for the JSON index
                 if startC=='I': startC = -1
                 if endC=='I': endC = -1
-                intStartC, intStartV = int( startC ), int( startV )
-                intEndC, intEndV = int( endC ), int( endV )
+                def leadingInt( value ) -> int: # Handles verses like '4b' (where there's a section heading in the middle of the verse)
+                    match = re.match( r'-?\d+', str(value) )
+                    return int( match.group() ) if match else 0
+                intStartC, intStartV = leadingInt( startC ), leadingInt( startV )
+                intEndC, intEndV = leadingInt( endC ), leadingInt( endV )
                 if intEndC==intStartC: newBookIndexList.append( (intStartC,intStartV, fileOffset,length, intEndV) )
                 else: newBookIndexList.append( (intStartC,intStartV, fileOffset,length, intEndV,intEndC) )
             if C != 'I': # Check the index list
@@ -4347,7 +4351,7 @@ class BibleWriter( InternalBible ):
                     if self.doExtraChecking:
                         assert C=='-1' or marker=='rem' or marker.startswith('mte')
                     V = str( int(V) + 1 )
-                getMarkerContentType = usfm_markers_py.getMarkerContentType( marker )
+                getMarkerContentType = usfm_markers_py.get_marker_content_type( marker )
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, marker, getMarkerContentType, haveOpenPara, paraJustOpened )
 
                 adjText = handleNotes( text, extras )
@@ -4396,7 +4400,7 @@ class BibleWriter( InternalBible ):
                     if paraJustOpened: paraJustOpened = False
                     else:
                         xw.removeFinalNewline( suppressFollowingIndent=True )
-                        if version>=2: xw._writeToBuffer( ' ' ) # Space between verses
+                        if version>=2: xw.writeRaw( ' ' ) # Space between verses
                      # Remove anything that'll cause a big XML problem later
                     if adjText:
                         xw.writeLineOpenSelfclose( 'verse', [('number',adjText.replace('<','').replace('>','').replace('"','')),('style','v')] )
@@ -4860,6 +4864,7 @@ class BibleWriter( InternalBible ):
             C, V = '-1', '-1' # So first/id line starts at -1:0
             xw.writeLineOpen( 'book', ('id',USFXAbbrev) )
             haveOpenPara = paraJustOpened = False
+            openParaTag = 'p'
             gotVP = None
             for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
                 marker, originalMarker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getOriginalMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
@@ -4869,7 +4874,7 @@ class BibleWriter( InternalBible ):
                     if self.doExtraChecking:
                         assert C=='-1' or marker=='rem' or marker.startswith('mte')
                     V = str( int(V) + 1 )
-                getMarkerContentType = usfm_markers_py.getMarkerContentType( marker )
+                getMarkerContentType = usfm_markers_py.get_marker_content_type( marker )
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, marker, getMarkerContentType, haveOpenPara, paraJustOpened )
 
                 adjText = handleNotes( text, extras )
@@ -4877,7 +4882,7 @@ class BibleWriter( InternalBible ):
                     if haveOpenPara: # This should never happen coz the ID line should have been the first line in the file
                         logger.error( "toUSFXXML: Book {}{} has a id line inside an open paragraph: {!r}".format( BBB, f" ({USFXAbbrev})" if USFXAbbrev!=BBB else '', adjText ) )
                         xw.removeFinalNewline( suppressFollowingIndent=True )
-                        xw.writeLineClose( 'p' )
+                        xw.writeLineClose( openParaTag )
                         haveOpenPara = False
                     adjTxLen = len( adjText )
                     if adjTxLen<3 or (adjTxLen>3 and adjText[3]!=' '): # Doesn't seem to have a standard BBB at the beginning of the ID line
@@ -4891,7 +4896,7 @@ class BibleWriter( InternalBible ):
                 elif marker == 'c':
                     if haveOpenPara:
                         xw.removeFinalNewline( suppressFollowingIndent=True )
-                        xw.writeLineClose( 'p' )
+                        xw.writeLineClose( openParaTag )
                         haveOpenPara = False
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, 'C', repr(text), repr(adjText) )
                     C, V = text, '0' # not adjText!
@@ -4925,7 +4930,7 @@ class BibleWriter( InternalBible ):
                 elif getMarkerContentType == 'N': # N = never, e.g., b, nb
                     if haveOpenPara:
                         xw.removeFinalNewline( suppressFollowingIndent=True )
-                        xw.writeLineClose( 'p' )
+                        xw.writeLineClose( openParaTag )
                         haveOpenPara = False
                     if adjText:
                         logger.error( f"toUSFXXML: {BBB} {C}:{V} has a {originalMarker} line containing text ({adjText!r}) that was ignored" )
@@ -4933,11 +4938,12 @@ class BibleWriter( InternalBible ):
                 elif getMarkerContentType == 'S': # S = sometimes, e.g., p,pi,q,q1,q2,q3,q4,m
                     if haveOpenPara:
                         xw.removeFinalNewline( suppressFollowingIndent=True )
-                        xw.writeLineClose( 'p' )
+                        xw.writeLineClose( openParaTag )
                         haveOpenPara = False
                     if not adjText: xw.writeLineOpen( originalMarker )
                     else:
                         xw.writeLineOpenText( originalMarker, handleInternalTextMarkersForUSFX(adjText)+xtra, noTextCheck=True ) # no checks coz might already have embedded XML
+                    openParaTag = originalMarker # Might be q1, etc.
                     haveOpenPara = paraJustOpened = True
                 else:
                     #assert getMarkerContentType == 'A' # A = always, e.g.,  ide, mt, h, s, ip, etc.
@@ -4945,12 +4951,12 @@ class BibleWriter( InternalBible ):
                         logger.debug( f"BibleWriter.toUSFXXML: ToProgrammer — should be 'A': {marker!r} is {getMarkerContentType!r} Why?" )
                     if haveOpenPara:
                         xw.removeFinalNewline( suppressFollowingIndent=True )
-                        xw.writeLineClose( 'p' )
+                        xw.writeLineClose( openParaTag )
                         haveOpenPara = False
                     xw.writeLineOpenClose( marker, handleInternalTextMarkersForUSFX(adjText)+xtra, noTextCheck=True ) # no checks coz might already have embedded XML
             if haveOpenPara:
                 xw.removeFinalNewline( suppressFollowingIndent=True )
-                xw.writeLineClose( 'p' )
+                xw.writeLineClose( openParaTag )
             xw.writeLineClose( 'book' )
         # end of toUSFXXML.writeUSFXBook
 
@@ -6750,7 +6756,6 @@ class BibleWriter( InternalBible ):
         def writeIndexEntry( writerObject, indexFile ) -> None:
             """ Writes a newline to the main file and an entry to the index file. """
             writerObject.writeNewLine()
-            writerObject._writeToBuffer( "IDX " ) # temp … XXXXXXX
             indexFile.write( struct.pack( "IH", toSwordGlobals['offset'], toSwordGlobals['length'] ) )
             toSwordGlobals['offset'] = writerObject.getFilePosition() # Get the new offset
             toSwordGlobals['length'] = 0 # Reset
@@ -7617,12 +7622,14 @@ class BibleWriter( InternalBible ):
             """
             #writer.write( "\ufeff*Bible\n#shortname fullname language\n" ) # Starts with BOM
             writer.write( "*Bible\n#shortname fullname language\n" ) # No BOM
+            fullName = self.getAName()
             shortName = self.shortName if self.shortName else self.name
             if shortName is None \
             or self.abbreviation and len(shortName)>5:
                 shortName = self.abbreviation
+            if shortName is None: shortName = fullName
             shortName = shortName[:5] # Maximum of five characters
-            writer.write( f"{shortName}|{self.name}|{'en'}\n\n" )
+            writer.write( f"{shortName}|{fullName}|{'en'}\n\n" )
         # end of toDrupalBible.writeDrupalBibleHeader
 
 
@@ -10072,12 +10079,14 @@ class BibleWriter( InternalBible ):
     # end of BibleWriter.doExportHelper
 
 
-    def doAllExports( self, givenOutputFolderName=None, wantPhotoBible=None, wantODFs=None, wantPDFs=None ) -> dict[str,bool]:
+    def doAllExports( self, givenOutputFolderName=None, wantPhotoBible=None, wantODFs=None, wantPDFs=None,
+                            wantUSFM2:bool=False, wantUSX2:bool=False ) -> dict[str,bool]:
         """
         If the output folder is specified, it is expected that it's already created.
         Otherwise a new subfolder is created in the current folder.
 
         The three very processor intensive exports require explicit inclusion.
+        The legacy USFM2 and USX2 exports also require explicit inclusion.
 
         Returns a dictionary of result flags.
         """
@@ -10145,6 +10154,14 @@ class BibleWriter( InternalBible ):
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
                 vPrint( 'Info', DEBUGGING_THIS_MODULE, "BibleWriter.doAllExports: " + "Skipping TeX/PDF export" )
             TeXExportResult = None
+        if not wantUSFM2:
+            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+                vPrint( 'Info', DEBUGGING_THIS_MODULE, "BibleWriter.doAllExports: " + "Skipping USFM2 export" )
+            USFM2ExportResult = None
+        if not wantUSX2:
+            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+                vPrint( 'Info', DEBUGGING_THIS_MODULE, "BibleWriter.doAllExports: " + "Skipping USX2 export" )
+            USX2ExportResult = None
 
         # Pickle this Bible object
         # NOTE: This must be done before self.__setupWriter is called
@@ -10164,7 +10181,7 @@ class BibleWriter( InternalBible ):
             listOutputResult = self.makeLists( listOutputFolder )
             BCVExportResult = self.toBOSBCV( BCVOutputFolder )
             pseudoUSFMExportResult = self.toPseudoUSFM( pseudoUSFMOutputFolder )
-            USFM2ExportResult = self.toUSFM2( USFM2OutputFolder )
+            if wantUSFM2: USFM2ExportResult = self.toUSFM2( USFM2OutputFolder )
             USFM3ExportResult = self.toUSFM3( USFM3OutputFolder )
             ESFMExportResult = self.toESFM( ESFMOutputFolder )
             textExportResult = self.toText( textOutputFolder )
@@ -10174,7 +10191,7 @@ class BibleWriter( InternalBible ):
             htmlExportResult = self.toHTML5( htmlOutputFolder )
             BDExportResult = self.toBibleDoor( BDOutputFolder )
             EWBExportResult = self.toEasyWorshipBible( EWBOutputFolder )
-            USX2ExportResult = self.toUSX2XML( USX2OutputFolder )
+            if wantUSX2: USX2ExportResult = self.toUSX2XML( USX2OutputFolder )
             USX3ExportResult = self.toUSXXML( USX3OutputFolder )
             USFXExportResult = self.toUSFXXML( USFXOutputFolder )
             OSISExportResult = self.toOSISXML( OSISOutputFolder )
@@ -10203,11 +10220,11 @@ class BibleWriter( InternalBible ):
                                     self.toTeX if wantPDFs else None,
                                     self.toPickledBible, self.makeLists,
                                     self.toBOSBCV, self.toPseudoUSFM,
-                                    self.toUSFM2, self.toUSFM3, self.toESFM, self.toText, self.toVPL,
+                                    self.toUSFM2 if wantUSFM2 else None, self.toUSFM3, self.toESFM, self.toText, self.toVPL,
                                     self.toMarkdown, #self.toDoor43,
                                     self.toHTML5,
                                     self.toBibleDoor, self.toEasyWorshipBible,
-                                    self.toUSX2XML, self.toUSXXML, self.toUSFXXML, self.toOSISXML,
+                                    self.toUSX2XML if wantUSX2 else None, self.toUSXXML, self.toUSFXXML, self.toOSISXML,
                                     self.toZefaniaXML, self.toHaggaiXML, self.toOpenSongXML,
                                     self.toSwordModule, self.totheWord, self.toMySword, self.toESword, self.toMyBible,
                                     self.toSwordSearcher, self.toDrupalBible, ]
@@ -10261,12 +10278,8 @@ class BibleWriter( InternalBible ):
                 pool.terminate() # No results available now
                 #pool.join()
                 #results = asyncResultObject.get() # Should work now
-                result = timeoutSeconds # Will count as True yet be different
-                results = [result if wantPhotoBible else None, # Just have to assume everything worked
-                                    #result if wantODFs else None,
-                                    result if wantPDFs else None,
-                                    result, result, result, result, result, result, result, result, result, result, result, result,
-                                    result, result, result, result, result, result, result, result, result, result, result, ]
+                # Just have to assume everything requested worked (timeoutSeconds will count as True yet be different)
+                results = [None if process is None else timeoutSeconds for process in self.__outputProcesses]
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "async results2 are", results )
             BibleOrgSysGlobals.alreadyMultiprocessing = False
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f"BibleWriter.doAllExports: Multiprocessing got {len(results)} results" )
@@ -10326,11 +10339,12 @@ class BibleWriter( InternalBible ):
                 pseudoUSFMExportResult = False
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toPseudoUSFM: Unexpected {err}: {traceback.format_exc()})' )
                 logger.error( f"BibleWriter.doAllExports.toPseudoUSFM: Oops, failed with {err}!" )
-            try: USFM2ExportResult = self.toUSFM2( USFM2OutputFolder )
-            except Exception as err:
-                USFM2ExportResult = False
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toUSFM2: Unexpected {err}: {traceback.format_exc()})' )
-                logger.error( f"BibleWriter.doAllExports.toUSFM2: Oops, failed with {err}!" )
+            if wantUSFM2:
+                try: USFM2ExportResult = self.toUSFM2( USFM2OutputFolder )
+                except Exception as err:
+                    USFM2ExportResult = False
+                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toUSFM2: Unexpected {err}: {traceback.format_exc()})' )
+                    logger.error( f"BibleWriter.doAllExports.toUSFM2: Oops, failed with {err}!" )
             try: USFM3ExportResult = self.toUSFM3( USFM3OutputFolder )
             except Exception as err:
                 USFM3ExportResult = False
@@ -10376,11 +10390,12 @@ class BibleWriter( InternalBible ):
                 EWBExportResult = False
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toEasyWorshipBible: Unexpected {err}: {traceback.format_exc()})' )
                 logger.error( f"BibleWriter.doAllExports.toEasyWorshipBible: Oops, failed with {err}!" )
-            try: USX2ExportResult = self.toUSX2XML( USX2OutputFolder )
-            except Exception as err:
-                USX2ExportResult = False
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toUSX2XML: Unexpected {err}: {traceback.format_exc()})' )
-                logger.error( f"BibleWriter.doAllExports.toUSX2XML: Oops, failed with {err}!" )
+            if wantUSX2:
+                try: USX2ExportResult = self.toUSX2XML( USX2OutputFolder )
+                except Exception as err:
+                    USX2ExportResult = False
+                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toUSX2XML: Unexpected {err}: {traceback.format_exc()})' )
+                    logger.error( f"BibleWriter.doAllExports.toUSX2XML: Oops, failed with {err}!" )
             try: USX3ExportResult = self.toUSXXML( USX3OutputFolder )
             except Exception as err:
                 USX3ExportResult = False
@@ -10466,28 +10481,7 @@ class BibleWriter( InternalBible ):
                     vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toTeX: Unexpected {err}: {traceback.format_exc()})' )
                     logger.error( f"BibleWriter.doAllExports.toTeX: Oops, failed with {err}!" )
 
-        if BibleOrgSysGlobals.verbosityLevel > 1:
-            finishString = "BibleWriter.doAllExports finished:  Pck={}  Lst={}  BCV={} PsUSFM={} USFM2={} USFM3={} ESFM={} Tx={} VPL={}  md={}  " \
-                            "HTML={} BD={} EWB={}  USX2={} USX3={}  USFX={} OSIS={}  Zef={} Hag={} OS={}  Sw={}  " \
-                            f"tW={pickleResult} MySw={listOutputResult} eSw={BCVExportResult} MyB={pseudoUSFMExportResult}  SwS={USFM2ExportResult} Dr={USFM3ExportResult}  PB={ESFMExportResult} ODF={textExportResult} TeX={VPLExportResult} {markdownExportResult}"
-            trueCount  = finishString.count( 'True' )
-            falseCount = finishString.count( 'False' )
-            noneCount  = finishString.count( 'None' )
-
-            #if pickleResult and listOutputResult and BCVExportResult \
-            #and pseudoUSFMExportResult and USFM2ExportResult and ESFMExportResult and textExportResult \
-            #and VPLExportResult and markdownExportResult and D43ExportResult and htmlExportResult \
-            #and BDExportResult and EWBExportResult \
-            #and USX2ExportResult and USX3ExportResult and USFXExportResult and OSISExportResult \
-            #and ZefExportResult and HagExportResult and OSExportResult \
-            #and swExportResult and tWExportResult and MySwExportResult and ESwExportResult and MyBExportResult \
-            #and SwSExportResult and DrExportResult \
-            #and (PhotoBibleExportResult or not wantPhotoBible) and (ODFExportResult or not wantODFs) and (TeXExportResult or not wantPDFs):
-            if falseCount == 0:
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.doAllExports finished all requested (which was {trueCount}/30) exports successfully!" )
-            else:
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{finishString} ({trueCount} True, {falseCount} False, {noneCount} None)" )
-        return { 'Pickle':pickleResult, 'listOutput':listOutputResult, 'BCVOutput':BCVExportResult,
+        results = { 'Pickle':pickleResult, 'pickledBibleOutput':pickledBibleOutputResult, 'listOutput':listOutputResult, 'BCVOutput':BCVExportResult,
                 'pseudoUSFMExport':pseudoUSFMExportResult, 'USFM2Export':USFM2ExportResult, 'USFM3Export':USFM3ExportResult, 'ESFMExport':ESFMExportResult,
                 'textExport':textExportResult, 'VPLExport':VPLExportResult,
                 'markdownExport':markdownExportResult, #'D43Export':D43ExportResult,
@@ -10499,6 +10493,16 @@ class BibleWriter( InternalBible ):
                 'tWExport':tWExportResult, 'MySwExport':MySwExportResult, 'ESwExport':ESwExportResult, 'MyBExport':MyBExportResult,
                 'SwSExport':SwSExportResult, 'DrExport':DrExportResult,
                 'PhotoBibleExport':PhotoBibleExportResult, 'ODFExport':ODFExportResult, 'TeXExport':TeXExportResult, }
+
+        if BibleOrgSysGlobals.verbosityLevel > 1:
+            skipped = [name for name,result in results.items() if result is None]
+            failed = [name for name,result in results.items() if result is not None and not result]
+            succeeded = [name for name,result in results.items() if result]
+            if failed:
+                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.doAllExports finished: {len(succeeded)} succeeded, {len(failed)} FAILED ({', '.join(failed)}), {len(skipped)} not requested" )
+            else:
+                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.doAllExports finished all {len(succeeded)} requested exports successfully ({len(skipped)} not requested)" )
+        return results
     # end of BibleWriter.doAllExports
 # end of class BibleWriter
 

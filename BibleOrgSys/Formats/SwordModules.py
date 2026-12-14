@@ -42,10 +42,12 @@ TODO: Do we want to replace 'replace' with something more helpful (e.g., 'backsl
 TODO: I think this entire module is very messy and needs to be completely rewritten! ???
 """
 import os
+import getpass
 import logging
 import time
 import multiprocessing
 import struct, zlib
+import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, BOOKLIST_OT39, BOOKLIST_NT27
@@ -71,8 +73,8 @@ DEBUGGING_THIS_MODULE = False
 #   These should be the folders that contain mods.d and modules folders inside them
 DEFAULT_SWORD_SEARCH_FOLDERS = ( '/usr/share/sword/',
                         os.path.join( os.path.expanduser('~'), '.sword/'),
-                        f'C:\\Users\\{os.getlogin()}\\AppData\\Roaming\\Sword\\',
-                        f'C:\\Users\\{os.getlogin()}\\AppData\\Local\\VirtualStore\\Program Files\\BPBible\\resources\\',
+                        f'C:\\Users\\{getpass.getuser()}\\AppData\\Roaming\\Sword\\',
+                        f'C:\\Users\\{getpass.getuser()}\\AppData\\Local\\VirtualStore\\Program Files\\BPBible\\resources\\',
                         'C:\\Program Files\\BPBible\\resources\\', 'C:\\Program Files (x86)\\BPBible\\resources\\',
                         'TestData/', )
 SwordSearchFolders = list( DEFAULT_SWORD_SEARCH_FOLDERS )

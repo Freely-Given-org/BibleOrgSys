@@ -38,7 +38,14 @@ pub enum NoteOriginIssueKind {
     /// note's location, e.g., `\fr 10.6 \ft 10:6-8 Deut 30:12,14` placed at the
     /// end of verse 8. The origin should really give the whole range.
     RangeInNoteText,
+    /// The origin uses an unusual character for a range, e.g., `\fr 25.1―25.2`
+    /// with U+2015 horizontal bar. It's accepted, but an en dash (or hyphen) is preferred.
+    /// (This is reported as well as any other issue with the same origin.)
+    UnusualRangeSeparator,
 }
+
+/// Characters that we accept as range separators but which aren't usual in references.
+pub const UNUSUAL_RANGE_SEPARATORS: [char; 2] = ['―', '−']; // U+2015 horizontal bar, U+2212 minus sign
 
 /// A single problem found with a note origin field.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,7 +140,7 @@ fn tokenize(s: &str) -> Vec<Token> {
         }
         let token = match c {
             ':' | '.' => Token::ChapSep,
-            '-' | '‐' | '‑' | '‒' | '–' | '—' => Token::RangeSep,
+            '-' | '‐' | '‑' | '‒' | '–' | '—' | '―' | '−' => Token::RangeSep, // See also UNUSUAL_RANGE_SEPARATORS
             ',' | ';' => Token::ListSep,
             _ if c.is_whitespace() => continue,
             _ => Token::Other,
@@ -340,6 +347,18 @@ pub fn check_note_origins(entries: &InternalBibleEntryList) -> Vec<NoteOriginIss
                 continue;
             };
 
+            if origin.contains(UNUSUAL_RANGE_SEPARATORS) {
+                issues.push(NoteOriginIssue {
+                    kind: NoteOriginIssueKind::UnusualRangeSeparator,
+                    origin_marker,
+                    chapter: chapter_str.clone(),
+                    verse: verse_str.clone(),
+                    line_marker: marker.to_string(),
+                    origin: origin.to_string(),
+                    note_text: note_text.to_string(),
+                });
+            }
+
             // Allow for a leading book abbreviation, e.g., `\xo Gen 1:1`
             let parsed = parse_reference(origin).or_else(|| {
                 origin.split_once(char::is_whitespace).and_then(|(_, rest)| parse_reference(rest))
@@ -392,6 +411,7 @@ mod tests {
         assert_eq!(parse_reference("3:16a"), Some(Span((3, 16), (3, 16))));
         assert_eq!(parse_reference("3:16-18"), Some(Span((3, 16), (3, 18))));
         assert_eq!(parse_reference("3:16–18"), Some(Span((3, 16), (3, 18))));
+        assert_eq!(parse_reference("25.1―25.2"), Some(Span((25, 1), (25, 2)))); // U+2015 horizontal bar
         assert_eq!(parse_reference("3:16b-18a"), Some(Span((3, 16), (3, 18))));
         assert_eq!(parse_reference("3:16, 18"), Some(Span((3, 16), (3, 18))));
         assert_eq!(parse_reference("1:31-2:1"), Some(Span((1, 31), (2, 1))));
@@ -516,6 +536,21 @@ mod tests {
                 (Mismatch, "11", "10.10"),
             ]
         );
+    }
+
+    #[test]
+    fn test_unusual_range_separator() {
+        use NoteOriginIssueKind::*;
+        let issues = check(&[
+            ("id", "GEN test"),
+            ("c", "25"),
+            ("p", ""),
+            ("v", "1 Text"),
+            ("v", r"2 Text\f + \fr 25.1―25.2 \ft Note.\f* more."),
+            ("v", r"3 Text\f + \fr 25.3–25.4 \ft Note.\f* more."),
+        ]);
+        let kinds: Vec<_> = issues.iter().map(|i| (i.kind, i.verse.as_str())).collect();
+        assert_eq!(kinds, vec![(UnusualRangeSeparator, "2")]); // Accepted as a range, but flagged
     }
 
     #[test]

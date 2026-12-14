@@ -23,6 +23,7 @@ import os
 import logging
 import re
 import multiprocessing
+import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
@@ -49,9 +50,108 @@ EXTENSION_TO_IGNORE = ( 'ASC', 'BAK', 'BAK2', 'BAK3', 'BAK4', 'BBLX', 'BC', 'CCT
 
 
 
+def isUSFM3File( filename, folder ) -> bool:
+    """
+    Returns True if the file declares itself as USFM 3 (\\usfm 3) in its first few lines.
+    """
+    try:
+        for line in BibleOrgSysGlobals.peekIntoFile( filename, folder, numLines=4 ):
+            if line.lower().startswith('\\usfm 3') or line.lower().startswith('\\usfm3'):
+                return True
+    except TypeError: pass # If file is empty peekIntoFile returns None
+    return False
+# end of isUSFM3File
+
+
+def checkUSFMFolders( checkName:str, BibleClass, wantUSFM3:bool,
+                    givenFolderName, strictCheck:bool, autoLoad:bool, autoLoadBooks:bool, discountSSF:bool ):
+    """
+    Shared by USFMBibleFileCheck (wantUSFM3=True) and USFM2BibleFileCheck (wantUSFM3=False).
+
+    Given a folder, search for USFM Bible files in the folder and in the next level down.
+    A folder counts as USFM3 if any book file declares \\usfm 3 near the top,
+        otherwise as USFM2.
+
+    Returns False if an error is found.
+
+    if autoLoad is false (default)
+        returns None, or the number of Bibles found.
+
+    if autoLoad is true and exactly one Bible is found,
+        returns the loaded BibleClass object.
+
+    if discountSSF is set, finding a Paratext 7 project (SSF file plus other PTX7 files)
+        prevents a True result (because it should be opened as a PTX7 Bible).
+    """
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
+        fnPrint( DEBUGGING_THIS_MODULE, f"{checkName}( {givenFolderName}, {strictCheck}, {autoLoad}, {autoLoadBooks}, {discountSSF} )" )
+    if BibleOrgSysGlobals.debugFlag or DEBUGGING_THIS_MODULE:
+        assert givenFolderName and isinstance( givenFolderName, (str,Path) )
+        assert autoLoad in (True,False,) and autoLoadBooks in (True,False,)
+
+    # Check that the given folder is readable
+    if not os.access( givenFolderName, os.R_OK ):
+        logging.critical( f"{checkName}: Given {givenFolderName!r} folder is unreadable" )
+        return False
+    if not os.path.isdir( givenFolderName ):
+        logging.critical( f"{checkName}: Given {givenFolderName!r} path is not a folder" )
+        return False
+
+    def folderMatches( folder, searchAbove:bool ) -> bool:
+        """ See if there's a Bible of the wanted USFM version in this folder. """
+        UFns = USFMFilenames( folder ) # Assuming they have standard Paratext style filenames
+        filenameTuples = UFns.getMaximumPossibleFilenameTuples( strictCheck=strictCheck ) # Returns (BBB,filename) 2-tuples
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
+            vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"  {checkName} maximum in {folder}:", len(filenameTuples), filenameTuples )
+        if not filenameTuples: return False
+        isUSFM3 = any( isUSFM3File( filename, folder ) for _BBB,filename in filenameTuples )
+        if isUSFM3 != wantUSFM3: return False
+        if discountSSF and UFns.getSSFFilenames( searchAbove=searchAbove ):
+            from BibleOrgSys.Formats.PTX7Bible import isPTX7ProjectFolder # Here to avoid circular imports
+            if isPTX7ProjectFolder( folder ): # (A lone SSF file isn't enough)
+                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+                    vPrint( 'Info', DEBUGGING_THIS_MODULE, f"{checkName}: Ignoring {folder} because it's a PTX7 project" )
+                return False
+        return True
+    # end of folderMatches
+
+    def loadOrCount( foundProjects:list ):
+        """ Return the loaded Bible if exactly one was found and requested, else the count. """
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"{checkName} found {len(foundProjects)}: {foundProjects}" )
+        if len(foundProjects) == 1 and (autoLoad or autoLoadBooks):
+            uB = BibleClass( foundProjects[0] )
+            uB.preload()
+            if autoLoadBooks: uB.loadBooks() # Load and process the book files
+            return uB
+        return len(foundProjects)
+    # end of loadOrCount
+
+    # See if there's a Bible project here in this given folder
+    if folderMatches( givenFolderName, searchAbove=False ):
+        return loadOrCount( [givenFolderName] )
+
+    # Look one level down
+    foundProjects = []
+    for something in sorted( os.listdir( givenFolderName ) ):
+        tryFolderName = os.path.join( givenFolderName, something+'/' )
+        if not os.path.isdir( tryFolderName ) or something in BibleOrgSysGlobals.COMMONLY_IGNORED_FOLDERS:
+            continue
+        if not os.access( tryFolderName, os.R_OK ): # The subfolder is not readable
+            logging.warning( f"{checkName}: {tryFolderName!r} subfolder is unreadable" )
+            continue
+        if folderMatches( tryFolderName, searchAbove=True ):
+            foundProjects.append( tryFolderName )
+    if foundProjects:
+        return loadOrCount( foundProjects )
+    return None
+# end of checkUSFMFolders
+
+
 def USFMBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=False, autoLoadBooks:bool=False, discountSSF:bool=True ) -> 'bool | USFMBible | int | None':
     """
-    Given a folder, search for USFM Bible files or folders in the folder and in the next level down.
+    Given a folder, search for USFM3 Bible files or folders in the folder and in the next level down.
+    (Folders without a \\usfm 3 declaration are handled by USFM2BibleFileCheck.)
 
     Returns False if an error is found.
 
@@ -63,173 +163,8 @@ def USFMBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=Fa
 
     if discountSSF is set, finding a SSF file prevents a True result.
     """
-    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
-        fnPrint( DEBUGGING_THIS_MODULE, f"USFMBibleFileCheck( {givenFolderName}, {strictCheck}, {autoLoad}, {autoLoadBooks}, {discountSSF} )" )
-    if BibleOrgSysGlobals.debugFlag or DEBUGGING_THIS_MODULE:
-        assert givenFolderName and isinstance( givenFolderName, (str,Path) )
-        assert autoLoad in (True,False,) and autoLoadBooks in (True,False,)
-
-    # Check that the given folder is readable
-    if not os.access( givenFolderName, os.R_OK ):
-        logging.critical( f"USFMBibleFileCheck: Given {givenFolderName!r} folder is unreadable" )
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-            vPrint( 'Never', DEBUGGING_THIS_MODULE, "  USFM returningA1", False )
-        return False
-    if not os.path.isdir( givenFolderName ):
-        logging.critical( f"USFMBibleFileCheck: Given {givenFolderName!r} path is not a folder" )
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-            vPrint( 'Never', DEBUGGING_THIS_MODULE, "  USFM returningA2", False )
-        return False
-
-    # Find all the files and folders in this folder
-    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
-        vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f" USFMBibleFileCheck: Looking for files in given {givenFolderName}" )
-    foundFolders, foundFiles = [], []
-    for something in os.listdir( givenFolderName ):
-        somepath = os.path.join( givenFolderName, something )
-        if os.path.isdir( somepath ):
-            if something in BibleOrgSysGlobals.COMMONLY_IGNORED_FOLDERS:
-                continue # don't visit these directories
-            foundFolders.append( something )
-        #elif os.path.isfile( somepath ):
-            #somethingUpper = something.upper()
-            #somethingUpperProper, somethingUpperExt = os.path.splitext( somethingUpper )
-            #ignore = False
-            #for ending in FILENAME_ENDINGS_TO_IGNORE:
-                #if somethingUpper.endswith( ending): ignore=True; break
-            #if ignore: continue
-            #if somethingUpperExt[1:] in EXTENSION_TO_IGNORE: continue # Compare without the first dot
-            #if strictCheck or BibleOrgSysGlobals.strictCheckingFlag:
-                #firstLine = BibleOrgSysGlobals.peekIntoFile( something, givenFolderName )
-                ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'U1', repr(firstLine) )
-                #if firstLine is None: continue # seems we couldn't decode the file
-                #if firstLine and firstLine[0]==BibleOrgSysGlobals.BOM:
-                    #logging.info( f"USFMBibleFileCheck: Detected Unicode Byte Order Marker (BOM) in {something}" )
-                    #firstLine = firstLine[1:] # Remove the Unicode Byte Order Marker (BOM)
-                #if not firstLine: continue # don't allow a blank first line
-                #if firstLine[0] != '\\': continue # Must start with a backslash
-            #foundFiles.append( something )
-
-    # See if there's an USFMBible project here in this given folder
-    numFound = 0
-    UFns = USFMFilenames( givenFolderName ) # Assuming they have standard Paratext style filenames
-    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 5:
-        dPrint( 'Never', DEBUGGING_THIS_MODULE, UFns )
-    filenameTuples = UFns.getMaximumPossibleFilenameTuples( strictCheck=strictCheck ) # Returns (BBB,filename) 2-tuples
-    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
-        vPrint( 'Verbose', DEBUGGING_THIS_MODULE, "  Maximum:", len(filenameTuples), filenameTuples )
-    # Check they are USFM3 (not 2)
-    goodIndexList = []
-    for n,(BBB,filename) in enumerate(filenameTuples):
-        try:
-            for line in BibleOrgSysGlobals.peekIntoFile( filename, givenFolderName, numLines=4 ):
-                if line.lower().startswith('\\usfm 3') or line.lower().startswith('\\usfm3'):
-                    goodIndexList.append(n); break # Can't delete it yet
-        except TypeError: pass # If file is empty peekIntoFile returns None
-    if BibleOrgSysGlobals.verbosityLevel > 2 and filenameTuples and goodIndexList:
-        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  Found {len(filenameTuples)} USFM3 file{'' if len(filenameTuples)==1 else 's'}." )
-    if filenameTuples and goodIndexList:
-        SSFs = UFns.getSSFFilenames()
-        if SSFs:
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Got USFM3 SSFs: ({len(SSFs)}) {SSFs}" )
-            ssfFilepath = os.path.join( givenFolderName, SSFs[0] )
-            if not discountSSF:
-                # if there's an SSF, we won't accept it as a USFM Bible, because it should be opened as a PTX7 Bible
-                numFound += 1
-        else: numFound += 1
-    if numFound:
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"USFMBibleFileCheck got {numFound} in {givenFolderName}" )
-        if numFound == 1 and (autoLoad or autoLoadBooks):
-            uB = USFMBible( givenFolderName )
-            if autoLoad or autoLoadBooks: uB.preload()
-            if autoLoadBooks: uB.loadBooks() # Load and process the book files
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-                vPrint( 'Never', DEBUGGING_THIS_MODULE, "  USFM3 returningB1", uB )
-            return uB
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-            vPrint( 'Never', DEBUGGING_THIS_MODULE, "  USFM3 returningB2", numFound )
-        return numFound
-
-    # Look one level down
-    numFound = 0
-    foundProjects = []
-    for thisFolderName in sorted( foundFolders ):
-        tryFolderName = os.path.join( givenFolderName, thisFolderName+'/' )
-        if not os.access( tryFolderName, os.R_OK ): # The subfolder is not readable
-            logging.warning( f"USFMBibleFileCheck: {tryFolderName!r} subfolder is unreadable" )
-            continue
-        #if 0:
-            #dPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"    USFMBibleFileCheck: Looking for files in {tryFolderName}" )
-            #foundSubfolders, foundSubfiles = [], []
-            #for something in os.listdir( tryFolderName ):
-                #somepath = os.path.join( givenFolderName, thisFolderName, something )
-                #if os.path.isdir( somepath ): foundSubfolders.append( something )
-                #elif os.path.isfile( somepath ):
-                    #somethingUpper = something.upper()
-                    #somethingUpperProper, somethingUpperExt = os.path.splitext( somethingUpper )
-                    #ignore = False
-                    #for ending in FILENAME_ENDINGS_TO_IGNORE:
-                        #if somethingUpper.endswith( ending): ignore=True; break
-                    #if ignore: continue
-                    #if somethingUpperExt[1:] in EXTENSION_TO_IGNORE: continue # Compare without the first dot
-                    #if strictCheck or BibleOrgSysGlobals.strictCheckingFlag:
-                        #firstLine = BibleOrgSysGlobals.peekIntoFile( something, tryFolderName )
-                        ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'U2', repr(firstLine) )
-                        #if firstLine is None: continue # seems we couldn't decode the file
-                        #if firstLine and firstLine[0]==BibleOrgSysGlobals.BOM:
-                            #logging.info( f"USFMBibleFileCheck: Detected Unicode Byte Order Marker (BOM) in {something}" )
-                            #firstLine = firstLine[1:] # Remove the Unicode Byte Order Marker (BOM)
-                        #if not firstLine: continue # don't allow a blank first line
-                        #if firstLine[0] != '\\': continue # Must start with a backslash
-                    #foundSubfiles.append( something )
-
-        # See if there's an USFM Bible here in this folder
-        UFns = USFMFilenames( tryFolderName ) # Assuming they have standard Paratext style filenames
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 5:
-            dPrint( 'Never', DEBUGGING_THIS_MODULE, UFns )
-        filenameTuples = UFns.getMaximumPossibleFilenameTuples( strictCheck=strictCheck ) # Returns (BBB,filename) 2-tuples
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
-            vPrint( 'Verbose', DEBUGGING_THIS_MODULE, "  Maximum:", len(filenameTuples), filenameTuples )
-        # Check they are USFM3 (not 2)
-        goodIndexList = []
-        for n,(BBB,filename) in enumerate(filenameTuples):
-            try:
-                for line in BibleOrgSysGlobals.peekIntoFile( filename, tryFolderName, numLines=4 ):
-                    if line.lower().startswith('\\usfm 3') or line.lower().startswith('\\usfm3'):
-                        goodIndexList.append(n); break # Can't delete it yet
-            except TypeError: pass # If file is empty peekIntoFile returns None
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Found {len(filenameTuples)} USFM3 file{'' if len(filenameTuples)==1 else 's'}" )
-        if filenameTuples and goodIndexList:
-            SSFs = UFns.getSSFFilenames( searchAbove=True )
-            if SSFs:
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                    vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Got USFM3 SSFs: ({len(SSFs)}) {SSFs}" )
-                ssfFilepath = os.path.join( thisFolderName, SSFs[0] )
-                if not discountSSF:
-                    # if there's an SSF, we won't accept it as a USFM Bible, because it should be opened as a PTX7 Bible
-                    foundProjects.append( tryFolderName )
-                    numFound += 1
-            else:
-                foundProjects.append( tryFolderName )
-                numFound += 1
-    if numFound:
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"USFMBibleFileCheck foundProjects {numFound} {foundProjects}" )
-        if numFound == 1 and (autoLoad or autoLoadBooks):
-            uB = USFMBible( foundProjects[0] )
-            if autoLoad or autoLoadBooks: uB.preload()
-            if autoLoadBooks: uB.loadBooks() # Load and process the book files
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-                vPrint( 'Never', DEBUGGING_THIS_MODULE, "  USFM3 returningC1", uB )
-            return uB
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-            vPrint( 'Never', DEBUGGING_THIS_MODULE, "  USFM3 returningC2", numFound )
-        return numFound
-    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-        vPrint( 'Never', DEBUGGING_THIS_MODULE, "  USFM3 returningN", None )
+    return checkUSFMFolders( 'USFMBibleFileCheck', USFMBible, True,
+                    givenFolderName, strictCheck, autoLoad, autoLoadBooks, discountSSF )
 # end of USFMBibleFileCheck
 
 
@@ -492,7 +427,10 @@ class USFMBible( Bible ):
     """
     Class to load and manipulate USFM Bibles.
 
+    Subclasses (e.g., USFM2Bible) can override bookClass.
     """
+    bookClass = USFMBibleBook # The class used to load each book
+
     def __init__( self, sourceFolder, givenName:str|None=None, givenAbbreviation:str|None=None, encoding:str|None=None, *, versification=None ) -> None:
         """
         Create the internal USFM Bible object.
@@ -615,7 +553,7 @@ class USFMBible( Bible ):
             raise e
         if filename is None: raise FileNotFoundError( f"USFMBible.loadBook: Unable to find file for {BBB}" )
 
-        UBB = USFMBibleBook( self, BBB )
+        UBB = self.bookClass( self, BBB )
         UBB.load( filename, self.sourceFolder, self.encoding )
         if UBB._rawLines:
             UBB.validateMarkers() # Usually activates InternalBibleBook.processLines()
@@ -625,7 +563,7 @@ class USFMBible( Bible ):
     # end of USFMBible.loadBook
 
 
-    def _loadBookMP( self, BBB_Filename_duple ) -> USFMBibleBook:
+    def _loadBookMP( self, BBB_Filename_duple ) -> USFMBibleBook | None:
         """
         Multiprocessing version!
         Load the requested book if it's not already loaded (but doesn't save it as that is not safe for multiprocessing)
@@ -651,8 +589,11 @@ class USFMBible( Bible ):
         self.bookNeedsReloading[BBB] = False
         if BibleOrgSysGlobals.verbosityLevel > 2 or BibleOrgSysGlobals.debugFlag:
             vPrint( 'Quiet', DEBUGGING_THIS_MODULE, '  ' + f"Loading {BBB} from {self.name} from {self.sourceFolder}…" )
-        UBB = USFMBibleBook( self, BBB ) # Ensure that we point back to the original instance
+        UBB = self.bookClass( self, BBB ) # Ensure that we point back to the original instance
         UBB.load( self.possibleFilenameDict[BBB], self.sourceFolder, self.encoding )
+        if not UBB._rawLines: # Same as loadBook() -- don't try to process an empty book
+            logging.info( f"USFM book {BBB} was completely blank" )
+            return None
         UBB.validateMarkers() # Usually activates InternalBibleBook.processLines()
         if BibleOrgSysGlobals.verbosityLevel > 2 or BibleOrgSysGlobals.debugFlag: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"    Finishing loading USFM book {BBB}." )
         return UBB
@@ -683,6 +624,7 @@ class USFMBible( Bible ):
                     results = pool.map( self._loadBookMP, self.maximumPossibleFilenameTuples ) # have the pool do our loads
                     assert len(results) == len(self.maximumPossibleFilenameTuples)
                     for bBook in results:
+                        if bBook is None: continue # Book was completely blank
                         #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"Stashing {bBook.BBB} {id(bBook)} with {id(bBook.containerBibleObject)}" )
                         bBook.containerBibleObject = self # Because the pickling and unpickling messes this up
                         self.stashBook( bBook ) # Saves them in the correct order

@@ -65,6 +65,7 @@ from collections import defaultdict
 import re
 import multiprocessing
 import copy
+import usfm_markers_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, BOOKLIST_OT39, BOOKLIST_NT27

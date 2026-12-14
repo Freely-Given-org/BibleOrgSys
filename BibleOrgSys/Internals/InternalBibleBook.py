@@ -91,6 +91,8 @@ USFM_FAMILY_OBJECT_TYPES = ('USFM','USFM2','USFM3','ESFM','USX','USFX')
 BCV_VERSION = '1.0'
 
 MAX_NONCRITICAL_ERRORS_PER_BOOK_NORMAL = 3
+UNUSUAL_RANGE_CHARACTERS = '―−' # U+2015 horizontal bar, U+2212 minus sign (must match UNUSUAL_RANGE_SEPARATORS in note_origins.rs)
+WARNED_UNUSUAL_RANGE_SEPARATOR_WORKS:set[tuple[str,str]] = set() # (workName,char) so we only warn once for each (in each process)
 MAX_NONCRITICAL_ERRORS_PER_BOOK_VERBOSE = 5
 
 
@@ -998,6 +1000,9 @@ class InternalBibleBook:
         Verse ranges are handled in either direction, i.e., a bridged verse (\\v 4-5) can contain \\fr 1:5,
             and verse 5 can contain \\fr 1:4-6.
 
+        Unusual range characters, e.g., U+2015 horizontal bar, are accepted but give a warning
+            (only the first time for each character in each work).
+
         A note placed at the end of a passage is also accepted (with a warning)
             if its text starts with a range beginning at the origin and covering the note's location,
             e.g., \\fr 10.6 \\ft 10:6-8 Deut 30:12,14 at the end of verse 8 (but it should really be \\fr 10.6-8).
@@ -1014,6 +1019,12 @@ class InternalBibleBook:
                 mismatchCount += 1
                 logging.critical( f"{self.workName} {self.BBB} {C}:{V} {noteType} origin \\{originMarker} {origin!r} doesn't match its location (in {lineMarker!r} line): {noteText!r}" )
                 self.addPriorityError( 92, C, V, f"Mismatched {noteType} origin \\{originMarker} {origin!r}" )
+            elif kind == 'UnusualRangeSeparator': # e.g., U+2015 horizontal bar -- accepted but not preferred
+                for char in sorted( set(origin) & set(UNUSUAL_RANGE_CHARACTERS) ):
+                    if (self.workName,char) not in WARNED_UNUSUAL_RANGE_SEPARATOR_WORKS:
+                        WARNED_UNUSUAL_RANGE_SEPARATOR_WORKS.add( (self.workName,char) )
+                        logging.warning( f"{self.workName} {self.BBB} {C}:{V} {noteType} origin \\{originMarker} {origin!r} uses U+{ord(char):04X} ({char}) for a range: an en dash (–) is preferred, or else a hyphen (-) (only warning once for this character in this work)" )
+                self.addPriorityError( 12, C, V, f"Unusual range character in {noteType} origin \\{originMarker} {origin!r}" )
             elif kind == 'RangeInNoteText':
                 logging.warning( f"{self.workName} {self.BBB} {C}:{V} {noteType} origin \\{originMarker} {origin!r} doesn't match its location, but the note text gives a range that covers it (so the origin should probably be that range): {noteText!r}" )
                 self.addPriorityError( 32, C, V, f"Incomplete {noteType} origin range \\{originMarker} {origin!r}" )

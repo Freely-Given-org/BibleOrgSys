@@ -41,6 +41,7 @@ import logging
 from pathlib import Path
 import multiprocessing
 from xml.etree.ElementTree import ElementTree, ParseError
+import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint

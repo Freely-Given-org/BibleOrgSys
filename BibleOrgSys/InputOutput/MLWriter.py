@@ -30,7 +30,10 @@ from bible_organisational_system import (
 )
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
-from bible_organisational_system import InternalBibleExtraList
+from bible_organisational_system import InternalBibleExtra, InternalBibleExtraList
+
+
+ESCAPE_MAP = { '&':'&amp;', '"':'&quot;', '<':'&lt;', '>':'&gt;' } # Must match the Rust escapeCharacters
 
 
 LAST_MODIFIED_DATE = '2026-10-06' # by RJH (Rust conversion)
@@ -165,14 +168,34 @@ class MLWriter:
     def escape_characters_with_extras( rawTextString:str, extras:InternalBibleExtraList, checkFirst:bool=False ) -> tuple[str,InternalBibleExtraList]:
         """
         Does XML escapes, e.g., & -> &amp;
+
+        Extras contain an index number into the text string,
+            so any expansion of the text string must also update those numbers.
+
+        If checkFirst is set, prechecks that escapes haven't already been done and gives an error.
         """
-        # This is a complex one, keeping it in Python for now if not already in Rust.
-        # But for efficiency, we should move it later.
-        if not extras:
-             return rust_escape_characters(rawTextString), extras
-        
-        # Fallback to manual if extras present (as in original)
-        raise Exception("MLWriter: escape characters with extras NOT FULLY MIGRATED YET")
+        if checkFirst:
+            for escapedChars in ESCAPE_MAP.values():
+                if escapedChars in rawTextString:
+                    logging.error( f"""MLWriter.escape_characters_with_extras found already escaped '{escapedChars}' in string '{rawTextString}'{" -- they'll now be wrongly escaped twice!!!" if extras else ''}""" )
+
+        escapedText = rust_escape_characters( rawTextString )
+        if not extras or len(escapedText) == len(rawTextString): # Nothing to adjust
+            return escapedText, extras
+
+        # Work out how far each original character position has moved
+        shiftAt, shift = [], 0 # shiftAt[ix] is the total expansion before original position ix
+        for char in rawTextString:
+            shiftAt.append( shift )
+            if char in ESCAPE_MAP: shift += len(ESCAPE_MAP[char]) - 1
+        shiftAt.append( shift ) # For an extra right at the end of the text
+
+        adjExtras = InternalBibleExtraList()
+        for extra in extras:
+            ix = extra.getIndex()
+            newIx = ix + shiftAt[min(ix,len(rawTextString))]
+            adjExtras.append( InternalBibleExtra( extra.getType(), newIx, extra.getFullText(), extra.getCleanText() ) )
+        return escapedText, adjExtras
     # end of MLWriter.escape_characters_with_extras static function
 
     def start( self, lineEndings:str='l', noAutoXML:bool=False, writeBOM:bool=False ) -> None:
@@ -212,6 +235,27 @@ class MLWriter:
         """
         return self._rust_inner.write_line_text(text, no_nl=noNL)
     # end of MLWriter.writeLineText
+
+
+    def writeRaw( self, text:str ) -> None:
+        """
+        Writes the text exactly as given (no indenting or newline).
+
+        NOTE: This doesn't update the current column (because we don't know what we're writing here).
+        """
+        self._rust_inner.write_raw( text )
+    # end of MLWriter.writeRaw
+
+
+    def removeFinalNewline( self, suppressFollowingIndent:bool=False ) -> None:
+        """
+        Removes the final newline sequence written by the last write.
+        """
+        if not self._rust_inner.remove_final_newline( suppressFollowingIndent ):
+            errorMsg = "MLWriter: " + "No newline to remove"
+            logging.error( errorMsg )
+            if self.haltOnErrors: raise Exception( errorMsg )
+    # end of MLWriter.removeFinalNewline
 
 
     def writeLineOpen( self, openTag:str, attribInfo:tuple|list|dict|None=None, noNL:bool|None=None ) -> None:

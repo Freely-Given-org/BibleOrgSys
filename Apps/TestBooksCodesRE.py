@@ -19,6 +19,7 @@ Module which tests the regular expression for Bible Books Codes.
 import sys
 import re
 from collections import defaultdict
+import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint

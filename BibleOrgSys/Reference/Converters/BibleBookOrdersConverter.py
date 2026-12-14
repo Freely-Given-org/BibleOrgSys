@@ -20,6 +20,7 @@ import os
 import logging
 from datetime import datetime
 from xml.etree.ElementTree import ElementTree
+import bos_books_codes_py
 
 from BibleOrgSys.Misc.singleton import singleton
 from BibleOrgSys import BibleOrgSysGlobals

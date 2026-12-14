@@ -23,6 +23,7 @@ This is the interface module used to give a unified interface to either:
 """
 import logging
 import re
+import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint

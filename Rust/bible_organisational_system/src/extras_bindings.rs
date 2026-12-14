@@ -101,6 +101,11 @@ impl PyInternalBibleExtra {
         self.inner.note_text()
     }
 
+    /// Get the note text (older Python name, same as getFullText).
+    fn getText(&self) -> &str {
+        self.inner.note_text()
+    }
+
     /// Get the clean note text (Python compat).
     fn getCleanText(&self) -> &str {
         self.inner.clean_note_text()

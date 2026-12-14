@@ -537,7 +537,8 @@ class BibleBrainBible( GenericOnlineBible ):
             for bookDict in bookList:
                 OSISCode = bookDict['book_id']
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "OSIS", OSISCode )
-                BBB = bos_books_codes_py.get_bbb_from_osis_book_code( OSISCode )
+                try: BBB = bos_books_codes_py.osis_book_code_to_bos_book_code( OSISCode )
+                except KeyError: BBB = bos_books_codes_py.usfm_abbrev_to_bos_book_code( OSISCode ) # Newer API uses USFM codes
                 if isinstance( BBB, list ): BBB = BBB[0] # Take the first one if we get something like ['EZR','EZN']
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "BBB", BBB )
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, bookDict )

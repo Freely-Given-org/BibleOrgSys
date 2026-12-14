@@ -132,7 +132,7 @@ def checkNoteOrigins(entries: InternalBibleEntryList) -> list[tuple[str, str, st
     
     Returns a list of tuples:
     (kind, origin_marker, C, V, line_marker, origin, note_text)
-    where kind is 'Mismatch', 'Unparseable' or 'RangeInNoteText'.
+    where kind is 'Mismatch', 'Unparseable', 'RangeInNoteText' or 'UnusualRangeSeparator'.
     """
 
 def validateBibleMarkers(books_dict: dict, work_name: str, strict_checking: bool) -> dict:
@@ -504,6 +504,9 @@ class InternalBibleExtra:
 
     def getFullText(self) -> str:
         """Get the note text (Python compat)."""
+
+    def getText(self) -> str:
+        """Get the note text (older Python name, same as getFullText)."""
 
     def getCleanText(self) -> str:
         """Get the clean note text (Python compat)."""
@@ -1426,6 +1429,12 @@ class MlWriter:
         ...
 
     def close(self, write_final_nl: bool) -> None:
+        ...
+
+    def write_raw(self, text: str) -> None:
+        ...
+
+    def remove_final_newline(self, suppress_following_indent: bool) -> bool:
         ...
 
     def get_file_position(self) -> int:
