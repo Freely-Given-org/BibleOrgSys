@@ -920,8 +920,7 @@ def briefDemo() -> None:
                         adjustedText, original_text = verseDataEntry.getAdjustedText(), verseDataEntry.getOriginalText()
                         fullText = verseDataEntry.getFullText()
                         if BibleOrgSysGlobals.verbosityLevel > 0:
-                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "marker={} cleanText={!r}{}".format( marker, cleanText,
-                                                    f" extras={extras}" if extras else '' ) )
+                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"marker={marker} cleanText={cleanText!r}{f' extras={extras}' if extras else ''}" )
                             if adjustedText and adjustedText!=cleanText:
                                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, ' '*(len(marker)+4), f"adjustedText={adjustedText!r}" )
                             if fullText and fullText!=cleanText:
@@ -1148,8 +1147,7 @@ def fullDemo() -> None:
                             adjustedText, original_text = verseDataEntry.getAdjustedText(), verseDataEntry.getOriginalText()
                             fullText = verseDataEntry.getFullText()
                             if BibleOrgSysGlobals.verbosityLevel > 0:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "marker={} cleanText={!r}{}".format( marker, cleanText,
-                                                        f" extras={extras}" if extras else '' ) )
+                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"marker={marker} cleanText={cleanText!r}{f' extras={extras}' if extras else ''}" )
                                 if adjustedText and adjustedText!=cleanText:
                                     vPrint( 'Quiet', DEBUGGING_THIS_MODULE, ' '*(len(marker)+4), f"adjustedText={adjustedText!r}" )
                                 if fullText and fullText!=cleanText:

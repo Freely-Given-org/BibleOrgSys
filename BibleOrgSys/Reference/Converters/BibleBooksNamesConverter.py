@@ -124,7 +124,7 @@ class BibleBooksNamesConverter:
         return self
     # end of loadSystems
 
-    def __validateSystem( self, systemName ):
+    def __validateSystem( self, systemName ) -> None:
         """
         Checks for basic formatting/content errors in a Bible book name system.
         """
@@ -250,7 +250,7 @@ class BibleBooksNamesConverter:
         return len( self.__XMLSystems )
     # end of __len__
 
-    def expandInputs ( self, bookList ):
+    def expandInputs ( self, bookList ) -> None:
         """
         This is a helper function to expand the inputAbbreviation fields to include all unambiguous shorter abbreviations.
 
@@ -355,7 +355,7 @@ class BibleBooksNamesConverter:
     # end of importDataToPython
 
 
-    def pickle( self, filepath=None ):
+    def pickle( self, filepath=None ) -> None:
         """
         Writes the information tables to a .pickle file that can be easily loaded into a Python3 program.
         """
@@ -376,11 +376,11 @@ class BibleBooksNamesConverter:
     # end of pickle
 
 
-    def exportDataToPython( self, filepath=None ):
+    def exportDataToPython( self, filepath=None ) -> None:
         """
         Writes the information tables to a .py file that can be cut and pasted into a Python program.
         """
-        def exportPythonDict( theFile, theDict, dictName, keyComment, fieldsComment ):
+        def exportPythonDict( theFile, theDict, dictName, keyComment, fieldsComment ) -> None:
             """Exports theDict to theFile."""
             assert isinstance( theDict, dict )
             for dictKey in theDict.keys(): # Have to iterate this :(
@@ -404,7 +404,7 @@ class BibleBooksNamesConverter:
             #theFile.write( f"  ]), # end of {dictName} ({len(theDict)} entries)\n\n" )
         ## end of exportPythonOrderedDict
 
-        def exportPythonList( theFile, theList, listName, fieldsComment ):
+        def exportPythonList( theFile, theList, listName, fieldsComment ) -> None:
             """Exports theList to theFile."""
             assert isinstance( theList, list )
             fieldsCount = len( theList[0] ) if isinstance( theList[0], (tuple,dict,list) ) else 1
@@ -463,7 +463,7 @@ class BibleBooksNamesConverter:
                 myFile.write( f"}} # end of bookNamesInputDict ({len(self.__BookNamesSystemsDict)} systems)\n" )
     # end of exportDataToPython
 
-    def exportDataToJSON( self, filepath=None ):
+    def exportDataToJSON( self, filepath=None ) -> None:
         """
         Writes the information tables to a .json file that can be easily loaded into a Java program.
 
@@ -489,11 +489,11 @@ class BibleBooksNamesConverter:
             #myFile.write( f"\n\n# end of {os.path.basename(filepath)}"
     # end of exportDataToJSON
 
-    def exportDataToC( self, filepath=None ):
+    def exportDataToC( self, filepath=None ) -> None:
         """
         Writes the information tables to a .h file that can be included in c and c++ programs.
         """
-        def exportPythonDict( theFile, theDict, dictName, structName, fieldsComment ):
+        def exportPythonDict( theFile, theDict, dictName, structName, fieldsComment ) -> None:
             """Exports theDict to theFile."""
             def convertEntry( entry ):
                 """Convert special characters in an entry…"""

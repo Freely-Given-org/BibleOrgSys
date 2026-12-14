@@ -76,7 +76,7 @@ NEW_CASES = (
 )
 
 
-def refs(text) -> tuple[tuple, ...]:
+def refs(text) -> tuple[tuple,...]:
     result = []
     for span in text.split(';'):
         for point in parse_reference_span(span).points():

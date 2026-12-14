@@ -1057,7 +1057,7 @@ class InternalBibleBook:
     # end of InternalBibleBook.makeBookCVIndex
 
 
-    def saveFast(self, filepath: str) -> bool:
+    def saveFast(self, filepath:str) -> bool:
         """
         Saves the processed lines and indexes to a fast .BOSBible file using Rust.
         """
@@ -1073,7 +1073,7 @@ class InternalBibleBook:
     # end of InternalBibleBook.saveFast
 
 
-    def loadFast(self, filepath: str) -> bool:
+    def loadFast(self, filepath:str) -> bool:
         """
         Loads the processed lines and indexes from a fast .BOSBible file using Rust.
         """
@@ -2044,7 +2044,7 @@ def fullDemo() -> None:
     from BibleOrgSys.Formats.USFMBibleBook import USFMBibleBook
     def demoFile( name, filename, folder, BBB:BookCode ) -> None:
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Loading {} from {}{}…".format( BBB, filename, f" from {folder}" if BibleOrgSysGlobals.verbosityLevel > 2 else '' ) )
+            vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Loading {BBB} from {filename}{f' from {folder}' if BibleOrgSysGlobals.verbosityLevel > 2 else ''}…" )
         UBB = USFMBibleBook( name, BBB )
         UBB.load( filename, folder, encoding )
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:

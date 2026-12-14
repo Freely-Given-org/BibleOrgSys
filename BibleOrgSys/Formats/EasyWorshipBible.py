@@ -394,7 +394,7 @@ class EasyWorshipBible( Bible ):
     # end of EasyWorshipBible.__init__
 
 
-    def load( self ) -> dict[str, tuple]:
+    def load( self ) -> dict[str,tuple]:
         """
         Load the compressed data file and import book objects.
         """

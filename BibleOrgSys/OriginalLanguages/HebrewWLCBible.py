@@ -119,7 +119,7 @@ class HebrewWLCBibleAddon():
             fnPrint( DEBUGGING_THIS_MODULE, f"getVerseDictList( {verseDataEntry}, {ref} )" )
         assert isinstance( verseDataEntry, InternalBibleEntry )
 
-        def handleExtra( thisExtra ) -> dict | None:
+        def handleExtra( thisExtra ) -> dict|None:
             """
             Checks an extra to see if it's a ww extra (word attributes).
 

@@ -461,7 +461,7 @@ class HebrewLexiconSimple:
     # end of HebrewLexiconSimple.getBrDrBrEntryField
 
 
-    def getBrDrBrEntryHTML( self, key, getFull:bool=False ) -> str | None:
+    def getBrDrBrEntryHTML( self, key, getFull:bool=False ) -> str|None:
         """Render BDB mixed-content XML without changing its wording or punctuation.
 
         ``key`` is a BDB identifier such as ``a.ab.ab``. Missing entries return

@@ -296,7 +296,7 @@ class BibleBookOrderSystem:
     # end of BibleBookOrderSystem.__str__
 
 
-    def __len__( self ) -> int | None:
+    def __len__( self ) -> int|None:
         """ Returns the number of books in this system. """
         try: return len( self.__BookOrderList )
         except AttributeError: return None

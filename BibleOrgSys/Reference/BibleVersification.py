@@ -44,7 +44,7 @@ def _known_system(name) -> bool:
     return name in BibleVersificationSystems().loadData()
 
 
-def _resolve_metadata(value, namespace) -> str | None:
+def _resolve_metadata(value, namespace) -> str|None:
     if type(value) not in (str, int):
         return None
     name = str(value).strip()
@@ -310,7 +310,7 @@ class BibleVersificationMixin:
             self._recordVersificationMetadata(source, 'refSystem', None, reason=f'Cannot read OSIS header: {error}')
 
 
-def _project_mapping_reason(folder) -> str | None:
+def _project_mapping_reason(folder) -> str|None:
     if folder is None:
         return None
     try:

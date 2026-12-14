@@ -555,7 +555,7 @@ class PTX7Bible( Bible ):
     # end of PTX7Bible.__init__
 
 
-    def preload( self ):
+    def preload( self ) -> None:
         """
         Loads the SSF file if it can be found.
         Loads other metadata files that are provided.
@@ -680,7 +680,7 @@ class PTX7Bible( Bible ):
     # end of PTX7Bible.preload
 
 
-    def loadPTXBooksNames( self ):
+    def loadPTXBooksNames( self ) -> None:
         """
         Load the BookNames.xml file (if it exists) and parse it into the dictionary self.suppliedMetadata.
         """
@@ -738,7 +738,7 @@ class PTX7Bible( Bible ):
     # end of PTX7Bible.loadPTXBooksNames
 
 
-    def loadPTX7ProjectUsers( self ):
+    def loadPTX7ProjectUsers( self ) -> None:
         """
         Load the ProjectUsers.xml file (if it exists) and parse it into the dictionary self.suppliedMetadata.
         """
@@ -810,7 +810,7 @@ class PTX7Bible( Bible ):
     # end of PTX7Bible.loadPTX7ProjectUsers
 
 
-    def loadPTX7ProjectUserFields( self ):
+    def loadPTX7ProjectUserFields( self ) -> None:
         """
         Load the ProjectUserFields.xml file (if it exists) and parse it into the dictionary self.suppliedMetadata.
         """
@@ -882,7 +882,7 @@ class PTX7Bible( Bible ):
     # end of PTX7Bible.loadPTX7ProjectUserFields
 
 
-    def loadPTXLexicon( self ):
+    def loadPTXLexicon( self ) -> None:
         """
         Load the Lexicon.xml file (if it exists) and parse it into the dictionary self.suppliedMetadata.
         """
@@ -899,7 +899,7 @@ class PTX7Bible( Bible ):
         lexiconDict = { 'Entries':{} }
         #loadErrors:list[str] = []
 
-        def processLexiconItem( element, treeLocation ):
+        def processLexiconItem( element, treeLocation ) -> None:
             """
             """
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "processLexiconItem()" )
@@ -1018,7 +1018,7 @@ class PTX7Bible( Bible ):
     # end of PTX7Bible.loadPTXLexicon
 
 
-    def loadPTXSpellingStatus( self ):
+    def loadPTXSpellingStatus( self ) -> None:
         """
         Load the SpellingStatus.xml file (if it exists) and parse it into the dictionary self.suppliedMetadata.
         """
@@ -1091,7 +1091,7 @@ class PTX7Bible( Bible ):
     # end of PTX7Bible.loadPTXSpellingStatus
 
 
-    def loadPTXComments( self ):
+    def loadPTXComments( self ) -> None:
         """
         Load the Comments_*.xml files (if they exist) and parse them into the dictionary self.suppliedMetadata['PTX7'].
         """
@@ -1192,7 +1192,7 @@ class PTX7Bible( Bible ):
     # end of PTX7Bible.loadPTXComments
 
 
-    def loadPTXBiblicalTermRenderings( self ):
+    def loadPTXBiblicalTermRenderings( self ) -> None:
         """
         Load the BiblicalTerms*.xml file (if it exists) and parse it into the dictionary self.suppliedMetadata['PTX7'].
         """
@@ -1304,7 +1304,7 @@ class PTX7Bible( Bible ):
     # end of PTX7Bible.loadPTXBiblicalTermRenderings
 
 
-    def loadPTXProgress( self ):
+    def loadPTXProgress( self ) -> None:
         """
         Load the Progress*.xml file (if it exists) and parse it into the dictionary self.suppliedMetadata['PTX7'].
         """
@@ -1491,7 +1491,7 @@ class PTX7Bible( Bible ):
     # end of PTX7Bible.loadPTXProgress
 
 
-    def loadPTXPrintConfig( self ):
+    def loadPTXPrintConfig( self ) -> None:
         """
         Load the PrintConfig*.xml file (if it exists) and parse it into the dictionary self.suppliedMetadata['PTX7'].
         """
@@ -1578,7 +1578,7 @@ class PTX7Bible( Bible ):
     # end of PTX7Bible.loadPTXPrintConfig
 
 
-    def loadPTXAutocorrects( self ):
+    def loadPTXAutocorrects( self ) -> None:
         """
         Load the AutoCorrect.txt file (which is a text file)
             and parse it into the ordered dictionary PTXAutocorrects.
@@ -1624,7 +1624,7 @@ class PTX7Bible( Bible ):
     # end of PTX7Bible.loadPTXAutocorrects
 
 
-    def loadPTXStyles( self ):
+    def loadPTXStyles( self ) -> None:
         """
         Load the something.sty file (which is a SFM file) and parse it into the dictionary PTXStyles.
         """
@@ -1697,7 +1697,7 @@ class PTX7Bible( Bible ):
     # end of PTX7Bible.loadPTXStyles
 
 
-    def loadBook( self, BBB:str, filename=None ):
+    def loadBook( self, BBB:str, filename=None ) -> None:
         """
         Load the requested book into self.books if it's not already loaded.
 
@@ -1756,7 +1756,7 @@ class PTX7Bible( Bible ):
     # end of PTX7Bible.loadBookMP
 
 
-    def loadBooks( self ):
+    def loadBooks( self ) -> None:
         """
         Load all the books.
         """
@@ -1794,13 +1794,13 @@ class PTX7Bible( Bible ):
         self.doPostLoadProcessing()
     # end of PTX7Bible.loadBooks
 
-    def load( self ):
+    def load( self ) -> None:
         self.loadBooks()
 # end of class PTX7Bible
 
 
 
-def __processPTX7Bible( parametersTuple ): # for demo
+def __processPTX7Bible( parametersTuple ) -> None: # for demo
     """
     Special shim function used below for multiprocessing.
     """

@@ -737,7 +737,7 @@ class BibleVersificationSystem:
     # end of BibleVersificationSystem.getVersificationSystemName
 
 
-    def getNumChapters( self, BBB:BookCode ) -> int | None:
+    def getNumChapters( self, BBB:BookCode ) -> int|None:
         """
         Returns the number of chapters (int) in the given book.
         Returns None if we don't have any chapter information for this book.
@@ -880,7 +880,7 @@ class BibleVersificationSystem:
     # end of BibleVersificationSystem.isValidBCVRef
 
 
-    def expandCVRange( self, startRef, endRef, referenceString=None, bookOrderSystem=None ) -> list[tuple] | None:
+    def expandCVRange( self, startRef, endRef, referenceString=None, bookOrderSystem=None ) -> list[tuple]|None:
         """ Returns a list containing all valid references (inclusive) between the given values. """
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
             fnPrint( DEBUGGING_THIS_MODULE, "BibleVersificationSystem.expandCVRange:", startRef, endRef, referenceString, bookOrderSystem )

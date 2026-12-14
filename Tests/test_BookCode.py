@@ -12,12 +12,12 @@ from BibleOrgSys.Reference.VerseRef import VerseRef
 
 
 class BookCodeTests(unittest.TestCase):
-    def test_is_a_str_alias(self):
+    def test_is_a_str_alias(self) -> None:
         self.assertIs(BookCode.__value__, str)
-        code: BookCode = 'GEN'
+        code:BookCode = 'GEN'
         self.assertIsInstance(code, str)
 
-    def test_format_check(self):
+    def test_format_check(self) -> None:
         for good in ('GEN', 'MAT', '1SA', 'PS2', 'LAO'):
             with self.subTest(good=good):
                 self.assertTrue(isBookCodeFormat(good))
@@ -25,18 +25,18 @@ class BookCodeTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.assertFalse(isBookCodeFormat(bad))
 
-    def test_make_book_code(self):
+    def test_make_book_code(self) -> None:
         self.assertEqual(makeBookCode('1SA'), '1SA')
         with self.assertRaises(ValueError):
             makeBookCode('1sa')
 
-    def test_make_book_code_shares_one_string(self):
+    def test_make_book_code_shares_one_string(self) -> None:
         line = 'GEN 1:1 MAT 2:2'
         separateCopy = line[:3] # A new string object each time
         self.assertIsNot(separateCopy, line[:3])
         self.assertIs(makeBookCode(separateCopy), makeBookCode(line[:3]))
 
-    def test_codes_from_rust_share_one_string(self):
+    def test_codes_from_rust_share_one_string(self) -> None:
         import bos_books_codes_py
         first = bos_books_codes_py.get_bos_book_code_from_reference_number(1)
         self.assertEqual(first, 'GEN')
@@ -46,7 +46,7 @@ class BookCodeTests(unittest.TestCase):
         self.assertIs(first, bos_books_codes_py.get_all_bos_book_codes()[0])
         self.assertIs(first, makeBookCode('GEN 1:1'[:3]))
 
-    def test_intern_book_codes_in_nested_data(self):
+    def test_intern_book_codes_in_nested_data(self) -> None:
         def separate(text): return (text + ' ')[:3] # Makes a new string object
         data = { separate('GEN'): [separate('EXO'), 5, 'Genesis'],
                  (separate('MAT'), '1'): (separate('MRK'), {separate('LUK'): None}),
@@ -66,7 +66,7 @@ class BookCodeTests(unittest.TestCase):
         unchanged = ('abc', 5)
         self.assertIs(internBookCodes(unchanged), unchanged)
 
-    def test_verse_ref_field_is_book_code(self):
+    def test_verse_ref_field_is_book_code(self) -> None:
         self.assertIs(typing.get_type_hints(VerseRef)['BBB'], BookCode)
 
 

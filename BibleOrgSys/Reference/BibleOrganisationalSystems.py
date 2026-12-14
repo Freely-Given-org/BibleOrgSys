@@ -255,7 +255,7 @@ class BibleOrganisationalSystem( BibleBookOrderSystem, BibleVersificationSystem,
         """
         def getOrganisationalSystemValue( valueName ):
             """ Gets a value for the system. """
-            def getMoreBasicTypes() -> tuple[str, ...]:
+            def getMoreBasicTypes() -> tuple[str,...]:
                 """ Returns a list of more basic (original) types. """
                 ix = BibleOrgSysGlobals.ALLOWED_ORGANISATIONAL_TYPES.index( self.__dataDict["type"] )
                 return BibleOrgSysGlobals.ALLOWED_ORGANISATIONAL_TYPES[ix+1:]
@@ -369,7 +369,7 @@ class BibleOrganisationalSystem( BibleBookOrderSystem, BibleVersificationSystem,
     # end of BibleOrganisationalSystem.getOrganisationalSystemType
 
 
-    def getMoreBasicTypes( self ) -> tuple[str, ...]:
+    def getMoreBasicTypes( self ) -> tuple[str,...]:
         """ Returns a list of more basic (original) types. """
         ix = BibleOrgSysGlobals.ALLOWED_ORGANISATIONAL_TYPES.index( self.__dataDict["type"] )
         return BibleOrgSysGlobals.ALLOWED_ORGANISATIONAL_TYPES[ix+1:]

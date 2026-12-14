@@ -32,18 +32,18 @@ class PassagePortion(NamedTuple):
     entries retain their own verse labels: an indivisible stored bridge can
     contain more text than the requested address alone. No text is renumbered.
     """
-    reference: tuple[str, str, str]
-    entries: InternalBibleEntryList
-    context: list[str]
+    reference:tuple[str,str,str]
+    entries:InternalBibleEntryList
+    context:list[str]
 
 
 @dataclass(frozen=True)
 class MappedBiblePassage:
     """Mapping provenance and retrieved text; allowAbsent can explicitly be partial."""
-    mapping: MappingResult
-    portions: tuple[PassagePortion, ...]
-    native_references: tuple = ()
-    absent_source_references: tuple = ()
+    mapping:MappingResult
+    portions:tuple[PassagePortion,...]
+    native_references:tuple = ()
+    absent_source_references:tuple = ()
 
 
 class MissingPassageBookError(KeyError):
@@ -94,7 +94,7 @@ class _UnsupportedVerseLabel(ValueError):
 
 
 @lru_cache(maxsize=262_144)
-def _expand_verse_label(BBB:BookCode, C, value) -> tuple[VerseRef, ...]:
+def _expand_verse_label(BBB:BookCode, C, value) -> tuple[VerseRef,...]:
     """Expand one stored verse label into its references.
 
     The same (book, chapter, label) is looked up again and again (for every edition,
@@ -125,7 +125,7 @@ def _expand_verse_label(BBB:BookCode, C, value) -> tuple[VerseRef, ...]:
     return (normalize_reference((BBB,C,first,suffix)),)
 
 
-def _verse_references(BBB:BookCode, C, value, source=None) -> tuple[VerseRef, ...]:
+def _verse_references(BBB:BookCode, C, value, source=None) -> tuple[VerseRef,...]:
     """Expand a stored numeric bridge; preserve an explicit verse suffix."""
     try:
         return _expand_verse_label(BBB, C, value)
@@ -136,7 +136,7 @@ def _verse_references(BBB:BookCode, C, value, source=None) -> tuple[VerseRef, ..
 
 
 @lru_cache(maxsize=32_768)
-def _labels_by_verse(BBB:BookCode, C, labels:tuple[str, ...]) -> dict:
+def _labels_by_verse(BBB:BookCode, C, labels:tuple[str,...]) -> dict:
     """Map each verse number in a chapter to the (label, references) pairs of the stored portions touching it.
 
     Most editions have exactly the same labels in a given chapter, and the same chapter
@@ -218,7 +218,7 @@ class _ChapterPassageData:
         return [label for label, _refs in found]
 
 
-def _native_reference_points(reference, bible) -> tuple[VerseRef, ...] | tuple[VerseRef]:
+def _native_reference_points(reference, bible) -> tuple[VerseRef,...]|tuple[VerseRef]:
     """Expand a native verse label; keep scalar mapping validation unchanged.
 
     A separate suffix can accompany a numeric verse, but must not be appended
@@ -231,7 +231,7 @@ def _native_reference_points(reference, bible) -> tuple[VerseRef, ...] | tuple[V
     return (normalize_reference(reference),)
 
 
-def passageReferencesFromEntries(reference, entries, sourceSystem, *, sourceBible=None) -> tuple[VerseRef, ...]:
+def passageReferencesFromEntries(reference, entries, sourceSystem, *, sourceBible=None) -> tuple[VerseRef,...]:
     """Extract ordered scripture references from a BOS entry list.
 
     reference supplies the starting (BBB,C[,V]); c fields update the chapter.
@@ -358,7 +358,7 @@ def get_passage_data(bible, references, *, chapter_cache=None, combine_adjacent:
     return _copy_portions(portions, combine_adjacent, bible)
 
 
-def _is_next_address(previous: VerseRef, current: VerseRef) -> bool:
+def _is_next_address(previous:VerseRef, current:VerseRef) -> bool:
     """True if current directly follows previous in the same chapter.
 
     That is either the next whole verse (5 then 6), or the next single-letter

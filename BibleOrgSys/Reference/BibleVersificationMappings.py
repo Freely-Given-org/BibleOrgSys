@@ -50,30 +50,30 @@ class MappingStatus(str, Enum):
 
 @dataclass(frozen=True)
 class MappingDiagnostic:
-    code: str
-    message: str
-    system: str
-    references: tuple[Reference, ...] = ()
-    rule: str | None = None
+    code:str
+    message:str
+    system:str
+    references:tuple[Reference,...] = ()
+    rule:str|None = None
 
 
 @dataclass(frozen=True)
 class MappingResult:
-    source_system: str
-    target_system: str
-    source_references: tuple[Reference, ...]
-    status: MappingStatus
+    source_system:str
+    target_system:str
+    source_references:tuple[Reference,...]
+    status:MappingStatus
     # Populated only when the entire requested passage has an exact mapping.
-    references: tuple[Reference, ...] = ()
+    references:tuple[Reference,...] = ()
     # Each alternative is a complete candidate group in target_system.
-    alternatives: tuple[tuple[Reference, ...], ...] = ()
-    diagnostics: tuple[MappingDiagnostic, ...] = ()
-    provenance: tuple[str, ...] = ()
-    reference_version: str = ''
-    data_revision: str = ''
-    mapping_policy_version: str = '3'
+    alternatives:tuple[tuple[Reference,...],...] = ()
+    diagnostics:tuple[MappingDiagnostic,...] = ()
+    provenance:tuple[str,...] = ()
+    reference_version:str = ''
+    data_revision:str = ''
+    mapping_policy_version:str = '3'
     # The caller's original selection when complete-group expansion was used.
-    requested_references: tuple[Reference, ...] = ()
+    requested_references:tuple[Reference,...] = ()
 
     @property
     def is_expanded(self) -> bool:
@@ -96,7 +96,7 @@ class MappingResult:
 
 
 class VersificationMappingError(ValueError):
-    def __init__(self, result: MappingResult) -> None:
+    def __init__(self, result:MappingResult) -> None:
         self.result = result
         reason = result.diagnostics[0].message if result.diagnostics else 'The result contains multiple references.'
         super().__init__(f'{result.source_system} → {result.target_system}: {result.status.value}: {reason}')
@@ -158,7 +158,7 @@ def _unique(values) -> tuple:
     return tuple(dict.fromkeys(values))
 
 
-def _points(text) -> tuple[VerseRef, ...]:
+def _points(text) -> tuple[VerseRef,...]:
     span = parse_reference_span(text)
     points = span.points()
     if points is None:
@@ -180,9 +180,9 @@ def _in_scope(ref, book, chapter) -> bool:
 @dataclass
 class _VerseRun:
     """A run of consecutive verses within one chapter, for coverage reports."""
-    chapter: int
-    first: int
-    last: int
+    chapter:int
+    first:int
+    last:int
 
 
 def _group_points(value) -> tuple:
@@ -290,9 +290,9 @@ def _apply_supplement(systems, reference_definition, bundle) -> str:
 
 @dataclass(frozen=True)
 class _Relation:
-    source: tuple[Reference, ...]
-    target: tuple[Reference, ...]
-    provenance: str
+    source:tuple[Reference,...]
+    target:tuple[Reference,...]
+    provenance:str
 
 
 class _Domain:
@@ -673,7 +673,7 @@ class VersificationMappingEngine:
     def get_system_names(self) -> tuple:
         return (*self._definitions, self.reference_name)
 
-    def get_legacy_tables(self, name) -> dict[str, dict]:
+    def get_legacy_tables(self, name) -> dict[str,dict]:
         """Adapt counts for the existing BOS registry without adding metadata keys."""
         domain = self._domains[name]
         cv = {book: {'numChapters': str(len(counts)), **{str(c): str(v) for c, v in enumerate(counts, 1)}}
@@ -721,7 +721,7 @@ class VersificationMappingEngine:
                 gaps[ref.BBB][category].append(ref)
         for book, counts in books.items():
             for category in ('unmapped', 'blocked'):
-                runs: list[_VerseRun] = []
+                runs:list[_VerseRun] = []
                 for ref in gaps[book][category]:
                     chapter, verse = int(ref.C), int(ref.V)
                     if runs and runs[-1].chapter == chapter and runs[-1].last + 1 == verse:

@@ -980,7 +980,7 @@ class InternalBible(BibleVersificationMixin):
     # end of InternalBible.stashBook
 
 
-    def pickle( self, filename:str=None, folderpath=None ) -> bool:
+    def pickle( self, filename:str|None=None, folderpath=None ) -> bool:
         """
         Writes the object to a .pickle file that can be easily loaded into a Python3 program.
             If folderpath is None (or missing), defaults to the default cache folder specified in BibleOrgSysGlobals.
@@ -1703,7 +1703,7 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
     # end of InternalBible.check
 
 
-    def doExtensiveChecks( self, givenOutputFolderName=None, ntFinished=None, otFinished=None, dcFinished=None, allFinished=None ) -> bool | None:
+    def doExtensiveChecks( self, givenOutputFolderName=None, ntFinished=None, otFinished=None, dcFinished=None, allFinished=None ) -> bool|None:
         """
         If the output folder is specified, it is expected that it's already created.
         Otherwise a new subfolder is created in the current folder.
@@ -1735,7 +1735,7 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
     #end of InternalBible.doExtensiveChecks
 
 
-    def getCheckResults( self, givenBookList=None ) -> dict[str, dict]:
+    def getCheckResults( self, givenBookList=None ) -> dict[str,dict]:
         """
         Returns the error dictionary.
             All keys ending in 'Errors' give lists of strings.

@@ -234,7 +234,7 @@ class DCSBibles:
     ## end of DCSBibles.searchNames
 
 
-    def searchReposExact( self, wantedRepoOwner=None, wantedRepoTitle=None ) -> dict | list[dict]:
+    def searchReposExact( self, wantedRepoOwner=None, wantedRepoTitle=None ) -> dict|list[dict]:
         """
         Search thru the list of available online Bibles to find
             a match of the optional title and optional owner.
@@ -259,7 +259,7 @@ class DCSBibles:
     # end of DCSBibles.searchReposExact
 
 
-    def searchReposFuzzy( self, wantedRepoOwner=None, wantedRepoTitle=None ) -> dict | list[dict]:
+    def searchReposFuzzy( self, wantedRepoOwner=None, wantedRepoTitle=None ) -> dict|list[dict]:
         """
         Search thru the list of available online Bibles to find
             a match of the optional title and optional owner.

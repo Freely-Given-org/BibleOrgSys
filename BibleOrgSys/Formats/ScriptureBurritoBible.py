@@ -193,7 +193,7 @@ def _read_metadata(bundle, *, allowWrapper:bool=False) -> dict:
     return metadata
 
 
-def _ingredient_format(name, descriptor) -> str | None:
+def _ingredient_format(name, descriptor) -> str|None:
     mime = descriptor.get('mimeType', '').split(';', 1)[0].strip().lower()
     suffix = PurePosixPath(name).suffix.lower()
     if mime in _USFM_MIMES:
@@ -450,7 +450,7 @@ class ScriptureBurritoBible(Bible):
         # Keep arbitrary future fields, nested arrays, false and zero verbatim in
         # suppliedMetadata, rather than flattening them into a lossy string map.
 
-    def _loadBookMP(self, BBB_Filename_duple) -> USFMBibleBook | USXXMLBibleBook:
+    def _loadBookMP(self, BBB_Filename_duple) -> USFMBibleBook|USXXMLBibleBook:
         BBB, _ = BBB_Filename_duple
         name, parserType = self._bookSources[BBB]
         data = _Bundle(self.sourceFilepath, self.burritoPath).read(name)

@@ -102,7 +102,7 @@ def readControlFile( folder, filename, controls, haveLog:bool=True, debug:bool=F
 # end of readControlFile
 
 
-def booleanValue ( value ) -> bool | None:
+def booleanValue ( value ) -> bool|None:
     """Return True or False is value is something sensible.
         Else return None."""
 

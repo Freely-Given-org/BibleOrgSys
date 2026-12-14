@@ -11867,7 +11867,7 @@ print( f"Have {len(oldWords):,} old words -> {len(newWords):,} modern English wo
 del oldWords, newWords
 
 
-def _prepareEnglishReplacements( allowOptions:bool ) -> tuple[tuple[str,str], ...]:
+def _prepareEnglishReplacements( allowOptions:bool ) -> tuple[tuple[str,str],...]:
     """Expand the static table into ordered replacements, including HTML boundaries."""
     replacements = []
     for oldWords,newWord in ENGLISH_WORD_MAP:
@@ -11902,7 +11902,7 @@ def _letterGroups( text:str ) -> set[str]:
     """Every three- and four-character group in the text (the possible index keys)."""
     return {text[p:p+4] for p in range(len(text)-3)} | {text[p:p+3] for p in range(len(text)-2)}
 
-def _indexEnglishReplacements( replacements:tuple[tuple[str,str], ...] ) -> tuple[dict[str,tuple[int,...]], tuple[int,...]]:
+def _indexEnglishReplacements( replacements:tuple[tuple[str,str],...] ) -> tuple[dict[str,tuple[int,...]],tuple[int,...]]:
     """
     Index each replacement by the rarest four-character group of its source form
         (three for a three-character source), so that a call only tries the replacements

@@ -1212,7 +1212,7 @@ class SwordInterface():
     # end of SwordInterface.getAvailableModuleCodes
 
 
-    def getAvailableModuleCodeDuples( self, onlyModuleTypes=None ) -> list[tuple] | None:
+    def getAvailableModuleCodeDuples( self, onlyModuleTypes=None ) -> list[tuple]|None:
         """
         Module type is a list of strings for the type(s) of modules to include.
 
@@ -1615,7 +1615,7 @@ class SwordInterface():
     # end of SwordInterface.getContextVerseData
 
 
-    def getVerseDataList( self, module, key ) -> list[tuple] | InternalBibleEntryList | None:
+    def getVerseDataList( self, module, key ) -> list[tuple]|InternalBibleEntryList|None:
         """
         Overrides the one in InternalBible?
             No, it has different parameters (two instead of one).

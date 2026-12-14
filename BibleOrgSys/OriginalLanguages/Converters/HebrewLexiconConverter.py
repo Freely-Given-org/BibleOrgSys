@@ -384,7 +384,7 @@ class LexicalIndexFileConverter:
     # end of LexicalIndexFileConverter.validateEntry
 
 
-    def importDataToPython( self ) -> dict | None:
+    def importDataToPython( self ) -> dict|None:
         """
         Loads (and pivots) the data (not including the header) into suitable Python containers to use in a Python program.
         (Of course, you can just use the elementTree in self.XMLTree if you prefer.)
@@ -598,7 +598,7 @@ class HebrewStrongsFileConverter:
     # end of HebrewStrongsFileConverter.validateEntry
 
 
-    def importDataToPython( self ) -> dict | None:
+    def importDataToPython( self ) -> dict|None:
         """
         Loads (and pivots) the data (not including the header) into suitable Python containers to use in a Python program.
         (Of course, you can just use the elementTree in self.XMLTree if you prefer.)

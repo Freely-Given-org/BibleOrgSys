@@ -6,7 +6,7 @@ from BibleOrgSys.Reference.BibleVersificationSystems import BibleVersificationSy
 from BibleOrgSys.Reference.Converters.BibleVersificationMappingsConverter import load_bundle
 
 
-def ref(v) -> tuple[str, str, str, None]:
+def ref(v) -> tuple[str,str,str,None]:
     return ('LAO', '1', str(v), None)
 
 

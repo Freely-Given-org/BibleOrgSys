@@ -1109,8 +1109,7 @@ class OSISXMLBible( Bible ):
                         loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub-element of {subelement.tag} at {sublocation} (1sc5)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  reference attributes: noteType={!r}, referenceText={!r}, referenceOsisRef={!r}, referenceType={!r}, referenceTail={!r}". \
-                                        format( noteType, referenceText, referenceOsisRef, referenceType, referenceTail ) )
+                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  reference attributes: noteType={noteType!r}, referenceText={referenceText!r}, referenceOsisRef={referenceOsisRef!r}, referenceType={referenceType!r}, referenceTail={referenceTail!r}" )
                 if referenceText and not referenceType: # Maybe we can infer the anchor reference
                     if verseMilestone and verseMilestone.count('.')==2: # Something like Gen.1.3
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'vm', verseMilestone )
@@ -1863,7 +1862,7 @@ class OSISXMLBible( Bible ):
                                 loadErrors.append( f"Unprocessed {sublocation!r} attribute ({attrib}) in {value} (9f2d)" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                                vPrint( 'Info', DEBUGGING_THIS_MODULE, "    Creator (role={!r}{}) was {!r}".format( creatorRole, f", type={creatorType!r}" if creatorType else '', self.suppliedMetadata['OSIS']['Creator'] ) )
+                                vPrint( 'Info', DEBUGGING_THIS_MODULE, f"    Creator (role={creatorRole!r}{f', type={creatorType!r}' if creatorType else ''}) was {self.suppliedMetadata['OSIS']['Creator']!r}" )
                     elif subelement.tag == OSISXMLBible.OSISNameSpace+'contributor':
                         sublocation = "contributor of " + location
                         BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation, '2u5z', loadErrors )
@@ -1902,7 +1901,7 @@ class OSISXMLBible( Bible ):
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         if descriptionType: assert descriptionType in ('usfm','x-english','x-lwc')
                         if self.suppliedMetadata['OSIS']['Description'] and BibleOrgSysGlobals.verbosityLevel > 2:
-                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "    Description{} is {!r}".format( f" ({descriptionType})" if descriptionType else '', self.suppliedMetadata['OSIS']['Description'] ) )
+                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"    Description{f' ({descriptionType})' if descriptionType else ''} is {self.suppliedMetadata['OSIS']['Description']!r}" )
                     elif subelement.tag == OSISXMLBible.OSISNameSpace+'format':
                         sublocation = "format of " + location
                         BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation, '8v3x', loadErrors )
@@ -1970,7 +1969,7 @@ class OSISXMLBible( Bible ):
                                 loadErrors.append( f"Unprocessed {sublocation!r} attribute ({attrib}) in {value} (6h7h)" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                                vPrint( 'Info', DEBUGGING_THIS_MODULE, "    Source{} was {!r}".format( f" ({sourceRole})" if sourceRole else '', self.suppliedMetadata['OSIS']['Source'] ) )
+                                vPrint( 'Info', DEBUGGING_THIS_MODULE, f"    Source{f' ({sourceRole})' if sourceRole else ''} was {self.suppliedMetadata['OSIS']['Source']!r}" )
                     elif subelement.tag == OSISXMLBible.OSISNameSpace+'publisher':
                         sublocation = "publisher of " + location
                         BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation, '8n3x', loadErrors )
@@ -2047,7 +2046,7 @@ class OSISXMLBible( Bible ):
                             vPrint( 'Never', DEBUGGING_THIS_MODULE, "copyrightType", copyrightType )
                         if BibleOrgSysGlobals.debugFlag:
                             assert copyrightType in (None,'x-copyright','x-license','x-license-url','x-BY-SA','x-BY','x-comments-to')
-                            vPrint( 'Info', DEBUGGING_THIS_MODULE, "    Rights{} are/were {!r}".format( f" ({copyrightType})" if copyrightType else '', subelement.text ) )
+                            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"    Rights{f' ({copyrightType})' if copyrightType else ''} are/were {subelement.text!r}" )
                         self.suppliedMetadata['OSIS']['Rights'] = subelement.text
                         if copyrightType: self.suppliedMetadata['OSIS']['CopyrightType'] = copyrightType
                     elif subelement.tag == OSISXMLBible.OSISNameSpace+'relation':

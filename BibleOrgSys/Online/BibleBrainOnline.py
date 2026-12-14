@@ -585,7 +585,7 @@ class BibleBrainBible( GenericOnlineBible ):
     # end of BibleBrainBible.getOnlineData
 
 
-    def getVerseDataList( self, key ) -> list | None:
+    def getVerseDataList( self, key ) -> list|None:
         """
         Equivalent to the one in InternalBible, except we may have to fetch the data.
         """
