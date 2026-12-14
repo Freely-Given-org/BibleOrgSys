@@ -3,6 +3,7 @@
 import typing as t
 
 __all__ = [
+    "getBOSNestingMarkers",
     "exportToText",
     "exportToHtml5",
     "getSmallLeadingInt",
@@ -68,6 +69,9 @@ __all__ = [
 ]
 
 # Module: bible_organisational_system
+def getBOSNestingMarkers() -> list[str]:
+    """Get the markers that are nested (and so get '¬' end markers) when a Bible is loaded."""
+
 def exportToText(books_dict: dict, output_path_str: str, column_width: int) -> set:
     """Python-accessible wrapper for `export_to_text`."""
 

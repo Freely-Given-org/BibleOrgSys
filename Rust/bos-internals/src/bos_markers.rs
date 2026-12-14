@@ -338,13 +338,39 @@ pub fn base_of_end_marker(end_marker: &str) -> Option<&str> {
     end_marker.strip_prefix('¬')
 }
 
-/// All markers that require nesting (and thus have end markers).
+/// Section heading markers that open a section which is closed with an end marker
+///     (by the nesting code at load time).
+///
+/// Lower-level headings (e.g., s2, ms2, is2) are not (yet) nested, so they're not included here.
+pub mod nested_section_markers {
+    pub const ALL: &[&str] = &["is1", "ms1", "s1"];
+
+    #[inline]
+    pub fn is_nested_section(marker: &str) -> bool {
+        ALL.contains(&marker)
+    }
+}
+
+/// All markers that are nested (and thus get end markers when the Bible is loaded),
+///     i.e., all the markers that can occur after the `¬` in an end marker.
+///
+/// This must match what the nesting code actually does.
 pub fn all_nesting_markers() -> Vec<&'static str> {
-    let mut markers = Vec::with_capacity(50);
-    markers.extend_from_slice(regular_nesting::ALL);
-    markers.extend_from_slice(custom_nesting::ALL);
-    markers.extend_from_slice(paragraph_markers::ALL);
-    markers.extend_from_slice(major_section_markers::ALL);
+    let mut markers: Vec<&'static str> = Vec::with_capacity(60);
+    for group in [
+        regular_nesting::ALL,
+        custom_nesting::ALL,
+        paragraph_markers::ALL,
+        main_text_list_markers::ALL,
+        nested_section_markers::ALL,
+    ] {
+        for marker in group {
+            if *marker != custom_nesting::TABLE // Tables aren't nested (yet)
+            && !markers.contains(marker) {
+                markers.push(marker);
+            }
+        }
+    }
     markers
 }
 

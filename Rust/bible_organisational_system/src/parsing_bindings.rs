@@ -45,6 +45,7 @@ fn bible_organisational_system(m: &Bound<'_, PyModule>) -> PyResult<()> {
     // Forward Rust logs to Python logging
     let _ = pyo3_log::try_init();
 
+    m.add_function(wrap_pyfunction!(get_bos_nesting_markers, m)?)?;
     m.add_function(wrap_pyfunction!(py_export_to_text, m)?)?;
     m.add_function(wrap_pyfunction!(py_export_to_html5, m)?)?;
     m.add_function(wrap_pyfunction!(get_small_leading_int, m)?)?;
@@ -124,6 +125,13 @@ fn bible_organisational_system(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PySectionName>()?;
 
     Ok(())
+}
+
+/// Get the markers that are nested (and so get '¬' end markers) when a Bible is loaded.
+#[pyfunction]
+#[pyo3(name = "getBOSNestingMarkers")]
+fn get_bos_nesting_markers() -> Vec<&'static str> {
+    bos_internals::bos_markers::all_nesting_markers()
 }
 
 /// Extract leading integer from a string (e.g., "17a" -> 17).

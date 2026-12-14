@@ -1067,7 +1067,7 @@ class BibleWriter( InternalBible ):
                             logger.info( f"Updating {BBB} ESFM rem line from {value!r} to v0.5" )
                         ESFMLine = f'\\rem ESFM v0.5 {BBB}'
                     else:
-                        if '¬' in pseudoMarker and pseudoMarker[1:] not in ('ms','ms1','ms2','ms3','ms4'): # We don't indent for them
+                        if '¬' in pseudoMarker:
                             if indentLevel > 0:
                                 indentLevel -= 1
                             else:

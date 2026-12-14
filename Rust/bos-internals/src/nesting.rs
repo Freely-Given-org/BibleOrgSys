@@ -13,6 +13,9 @@
 //   2026-05-27 Make 'nb' cause a close 'nb' to be added BEFORE the new 'c' marker, but the 'nb' itself is closed with the original paragraph marker
 //   2026-07-03 Improve list handling
 //   2026-08-24 Improve embedded list nesting with indent levels by Gemini for RJH
+//   2026-12-15 Don't let a stale 'is1' (closed by 'ie') close the chapter instead,
+//                close a list that ends at a chapter boundary before its paragraph or section,
+//                and count all the v= section markers (including ms3) in the sanity check
 //
 use compact_str::CompactString;
 use std::collections::HashMap;
@@ -88,8 +91,10 @@ fn close_lists_down_to(
     }
 }
 
-// TODO: These need to go into BOS Markers
 /// Markers that can define section boundaries.
+///
+/// The section heading markers here (is1, ms1, s1) are the ones that get end markers,
+///     and they must match crate::bos_markers::nested_section_markers.
 const NESTABLE_SECTION_MARKERS: &[&str] = &[
     "is1", // Introductory sections
     "ms1", //"ms2", "ms3", // Major sections
@@ -274,24 +279,12 @@ fn validate_preverse_marker_insertions(processed_lines: &InternalBibleEntryList)
 
         _previous_marker = current_marker;
     }
-    assert!(
-        marker_counts.get("v=").cloned().unwrap_or(0)
-            <= marker_counts.get("s1").cloned().unwrap_or(0)
-                + marker_counts.get("s2").cloned().unwrap_or(0)
-                + marker_counts.get("s3").cloned().unwrap_or(0)
-                + marker_counts.get("s4").cloned().unwrap_or(0)
-                + marker_counts.get("ms1").cloned().unwrap_or(0)
-                + marker_counts.get("ms2").cloned().unwrap_or(0)
-                + marker_counts.get("sp").cloned().unwrap_or(0),
+    let num_preverse_markers = marker_counts.get("v=").cloned().unwrap_or(0);
+    let num_section_markers: usize = SECTION_HEADER_FIELDS_PRECEDED_BY_PREVERSE_NUMBER.iter()
+        .map(|m| marker_counts.get(*m).cloned().unwrap_or(0)).sum();
+    assert!(num_preverse_markers <= num_section_markers,
         "There should not be more preverse 'v=' markers than section markers, but found {} 'v=' markers and {} section markers",
-        marker_counts.get("v=").cloned().unwrap_or(0),
-        marker_counts.get("s1").cloned().unwrap_or(0)
-            + marker_counts.get("s2").cloned().unwrap_or(0)
-            + marker_counts.get("s3").cloned().unwrap_or(0)
-            + marker_counts.get("s4").cloned().unwrap_or(0)
-            + marker_counts.get("ms1").cloned().unwrap_or(0)
-            + marker_counts.get("ms2").cloned().unwrap_or(0)
-            + marker_counts.get("sp").cloned().unwrap_or(0)
+        num_preverse_markers, num_section_markers
     ); // This is a sanity check to make sure we don't have an unexpected number of v= markers
 
     issues
@@ -528,6 +521,13 @@ pub fn add_nesting_markers(
             current_verse = CompactString::from(new_lines.len().to_string());
         }
 
+        // Forget the last section marker if it's already been closed (e.g., an 'is1' closed by 'ie' or by the start of the chapters)
+        if let Some(last_s) = &last_s_marker
+            && !open_markers.iter().any(|m| m == last_s)
+        {
+            last_s_marker = None;
+        }
+
         // Header and Intro logic
         if ["h", "mt1", "mt2", "mt3"].contains(&marker) && !open_markers.iter().any(|m| m == "headers") {
             new_lines.push(InternalBibleEntry::nesting_marker("headers"));
@@ -608,6 +608,14 @@ pub fn add_nesting_markers(
                 new_lines.push(InternalBibleEntry::end_marker(format!("¬{}", m), current_verse.as_str()).unwrap());
             }
 
+            // If a list has ended (rather than continuing in the new chapter),
+            //  close it now, i.e., before closing any paragraph or section that contains it
+            if (!open_list_levels.is_empty() || open_markers.iter().any(|m| m == "list"))
+            && list_has_ended(j, &entries_vec) {
+                close_lists_down_to(0, &mut open_markers, &mut open_list_levels, &mut new_lines);
+                last_l_marker = None;
+            }
+
             // Check if there's an nb marker after this chapter
             let nb_follows = has_nb_after_c(j, &entries_vec);
 
@@ -633,7 +641,7 @@ pub fn add_nesting_markers(
 
             // Close a section BEFORE closing the chapter if it hasn't crossed chapter boundaries
             if let Some(last_s) = &last_s_marker
-            && let Some(s_pos) = open_markers.iter().rposition(|m| NESTABLE_SECTION_MARKERS.contains(&&m.as_str())) {
+            && let Some(s_pos) = open_markers.iter().rposition(|m| m == last_s) {
                 if section_has_ended(last_s, j, &entries_vec)
                 && !section_crosses_chapters[last_s] {
                     // println!(
@@ -676,7 +684,7 @@ pub fn add_nesting_markers(
 
             // Close a section AFTER closing the chapter if it has crossed chapter boundaries
             if let Some(last_s) = &last_s_marker
-            && let Some(s_pos) = open_markers.iter().rposition(|m| NESTABLE_SECTION_MARKERS.contains(&&m.as_str())) {
+            && let Some(s_pos) = open_markers.iter().rposition(|m| m == last_s) {
                 if section_has_ended(last_s, j, &entries_vec)
                 && section_crosses_chapters[last_s] {
                     // println!(
@@ -1316,7 +1324,7 @@ fn validate_nesting(processed_lines: &InternalBibleEntryList) -> Vec<String> {
                 issues.push(format!(
                     "Preverse number marker 'v=' at index {} after {}:{} is followed by an end marker '{}'",
                     n, c, v, next_marker));
-            } else if !["s1", "s2", "s3", "s4", "ms1", "ms2", "ms3", "sp"].contains(&next_marker.as_str()) {
+            } else if !SECTION_HEADER_FIELDS_PRECEDED_BY_PREVERSE_NUMBER.contains(&next_marker.as_str()) {
                 issues.push(format!(
                     "Preverse number marker 'v=' at index {} after {}:{} is not followed by a verse or section marker (found '{}')",
                     n, c, v, next_marker));
@@ -1515,6 +1523,77 @@ mod tests {
         assert!(list[13].marker()=="v=" && list[13].adjusted_text()=="3"); // This s1/s2 is for v3
         assert!(list[19].marker()=="v=" && list[19].adjusted_text()=="1"); // This s1/rem/s3 is for v1
         assert!(list[28].marker()=="v=" && list[28].adjusted_text()=="2b"); // This ms1/s1 is still in v2 -- the 'b' says it's the second part of the verse
+    }
+
+    #[test]
+    fn test_nested_section_markers_match_nesting_code() {
+        for marker in crate::bos_markers::nested_section_markers::ALL {
+            assert!(super::NESTABLE_SECTION_MARKERS.contains(marker), "{marker} missing from NESTABLE_SECTION_MARKERS");
+        }
+        for marker in super::NESTABLE_SECTION_MARKERS {
+            assert!(crate::bos_markers::nested_section_markers::is_nested_section(marker) || ["iex","c"].contains(marker),
+                "{marker} missing from nested_section_markers");
+        }
+    }
+
+    #[test]
+    fn test_add_nesting_markers_ie_then_chapters() {
+        // An 'is1' introduction section closed by 'ie' mustn't cause the first chapter to be closed early
+        //  (which previously lost the '¬c' for the first chapter, and added an extra '¬is1')
+        set_strict_checking_flag(true);
+        let mut list = InternalBibleEntryList::new();
+        list.push(InternalBibleEntry::simple("id", "SIR"));
+        list.push(InternalBibleEntry::simple("h", "Sirach"));
+        list.push(InternalBibleEntry::simple("mt1", "Sirach"));
+        list.push(InternalBibleEntry::simple("is1", "Prologue"));
+        list.push(InternalBibleEntry::simple("ip", "Introduction paragraph."));
+        list.push(InternalBibleEntry::simple("ie", ""));
+        list.push(InternalBibleEntry::simple("c", "1"));
+        list.push(InternalBibleEntry::simple("v", "1"));
+        list.push(InternalBibleEntry::simple("v~", "Chapter one verse one."));
+        list.push(InternalBibleEntry::simple("c", "2"));
+        list.push(InternalBibleEntry::simple("v", "1"));
+        list.push(InternalBibleEntry::simple("v~", "Chapter two verse one."));
+
+        let list = add_additional_markers(list, "test_add_nesting_markers_ie_then_chapters", "SIR");
+        let markers: Vec<&str> = list.iter().map(|e| e.marker()).collect();
+        assert_eq!(markers, [
+            "id", "headers", "h", "mt1", "¬headers", "intro", "is1", "ip", "¬is1", "ie", "¬intro",
+            "chapters", "c", "v", "v~", "¬v", "¬c",
+            "c", "v", "v~", "¬v", "¬c", "¬chapters"
+        ]);
+    }
+
+    #[test]
+    fn test_add_nesting_markers_list_ending_with_chapter_and_section() {
+        // A list at the end of a chapter must be closed before the section that contains it
+        //  (as in 1 Chronicles 11:47 in the PTX7Test Bible)
+        set_strict_checking_flag(true);
+        let mut list = InternalBibleEntryList::new();
+        list.push(InternalBibleEntry::simple("id", "CH1"));
+        list.push(InternalBibleEntry::simple("c", "11"));
+        list.push(InternalBibleEntry::simple("s1", "Heading one"));
+        list.push(InternalBibleEntry::simple("p", ""));
+        list.push(InternalBibleEntry::simple("v", "46"));
+        list.push(InternalBibleEntry::simple("v~", "Verse 46."));
+        list.push(InternalBibleEntry::simple("li1", ""));
+        list.push(InternalBibleEntry::simple("v", "47"));
+        list.push(InternalBibleEntry::simple("v~", "Verse 47"));
+        list.push(InternalBibleEntry::simple("li1", ""));
+        list.push(InternalBibleEntry::simple("v~", "continued."));
+        list.push(InternalBibleEntry::simple("c", "12"));
+        list.push(InternalBibleEntry::simple("s1", "Heading two"));
+        list.push(InternalBibleEntry::simple("p", ""));
+        list.push(InternalBibleEntry::simple("v", "1"));
+        list.push(InternalBibleEntry::simple("v~", "Chapter twelve."));
+
+        let list = add_additional_markers(list, "test_add_nesting_markers_list_ending_with_chapter_and_section", "CH1");
+        let markers: Vec<&str> = list.iter().map(|e| e.marker()).collect();
+        assert_eq!(markers, [
+            "id", "chapters", "c", "v=", "s1", "p", "v", "v~", "¬v", "¬p",
+                "list", "li1", "v", "v~", "¬li1", "li1", "v~", "¬v", "¬li1", "¬list", "¬s1", "¬c",
+            "c", "v=", "s1", "p", "v", "v~", "¬v", "¬p", "¬s1", "¬c", "¬chapters"
+        ]);
     }
 
     #[test]
