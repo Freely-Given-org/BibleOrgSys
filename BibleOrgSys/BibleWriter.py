@@ -129,6 +129,21 @@ logger = logging.getLogger( SHORT_PROGRAM_NAME )
 
 
 defaultControlFolderpath = Path( 'ControlFiles/' ) # Relative to the current working directory
+def getSourceMarker( entry ) -> str:
+    """
+    Returns the marker to write in a USFM or ESFM export.
+
+    This is the processed marker, except if the source had a numbered level above what USFM3 allows (e.g., ili3)
+        which was processed as the highest valid level (e.g., ili2) but kept as the original marker
+        (i.e., if not loaded in mission critical mode).
+    """
+    marker, originalMarker = entry.getMarker(), entry.getOriginalMarker()
+    if originalMarker != marker and BibleOrgSysGlobals.getValidNewlineMarkerLevel( originalMarker ) == marker:
+        return originalMarker
+    return marker
+# end of BibleWriter.getSourceMarker
+
+
 def setDefaultControlFolderpath( newFolderName:Path ) -> None:
     """
     Set the global default folder for control files.
@@ -746,8 +761,9 @@ class BibleWriter( InternalBible ):
                     elif pseudoMarker in ('f','x',): inField = pseudoMarker # Remember these so we can close them later
                     elif pseudoMarker in ('fr','fq','ft','xo',): bookUSFM += ' ' # These go on the same line just separated by spaces and don't get closed
                     elif bookUSFM: bookUSFM += '\n' # paragraph markers go on a new line
-                    if not fullText: bookUSFM += f'\\{pseudoMarker}'
-                    else: bookUSFM += f'\\{pseudoMarker} {adjValue}'
+                    outputMarker = getSourceMarker( processedBibleEntry ) # e.g., ili3 that was processed as ili2
+                    if not fullText: bookUSFM += f'\\{outputMarker}'
+                    else: bookUSFM += f'\\{outputMarker} {adjValue}'
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, pseudoMarker, bookUSFM[-200:] )
 
             # Adjust the bookUSFM output
@@ -941,8 +957,9 @@ class BibleWriter( InternalBible ):
                     elif pseudoMarker in ('f','x',): inField = pseudoMarker # Remember these so we can close them later
                     elif pseudoMarker in ('fr','fq','ft','xo',): bookUSFM += ' ' # These go on the same line just separated by spaces and don't get closed
                     elif bookUSFM: bookUSFM += '\n' # paragraph markers go on a new line
-                    if not fullText: bookUSFM += f'\\{pseudoMarker}'
-                    else: bookUSFM += f'\\{pseudoMarker} {adjValue}'
+                    outputMarker = getSourceMarker( processedBibleEntry ) # e.g., ili3 that was processed as ili2
+                    if not fullText: bookUSFM += f'\\{outputMarker}'
+                    else: bookUSFM += f'\\{outputMarker} {adjValue}'
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, pseudoMarker, bookUSFM[-200:] )
 
             # Adjust the bookUSFM output
@@ -1129,8 +1146,9 @@ class BibleWriter( InternalBible ):
                             elif pseudoMarker in ('f','x',): inField = pseudoMarker # Remember these so we can close them later
                             elif pseudoMarker in ('fr','fq','ft','xo',): ESFMLine += ' ' # These go on the same line just separated by spaces and don't get closed
                             #elif ESFMLine: ESFMLine += '\n' # paragraph markers go on a new line
-                            if not value: ESFMLine += f'\\{pseudoMarker}'
-                            else: ESFMLine += f'\\{pseudoMarker} {adjValue}'
+                            outputMarker = getSourceMarker( processedBibleEntry ) # e.g., ili3 that was processed as ili2
+                            if not value: ESFMLine += f'\\{outputMarker}'
+                            else: ESFMLine += f'\\{outputMarker} {adjValue}'
 
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, pseudoMarker, repr(ESFMLine) )
                     #if BBB=='GEN' and j > 20: assert False, "We want to stop here"

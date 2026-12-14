@@ -509,7 +509,7 @@ class USFMBibleBook( BibleBook ):
         loadErrors:list[str] = []
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "USFMBibleBook.load():", type(originalBook), type(originalBook.lines), len(originalBook.lines), originalBook.lines[0] )
         for marker,text in originalBook.lines: # Always process a line behind in case we have to combine lines
-            if marker: marker = BibleOrgSysGlobals.fixInvalidMarkerLevel( marker, f"{self.workName} {self.BBB} {C}:{V}", loadErrors ) # e.g., ili3 -> ili2
+            if marker: marker = BibleOrgSysGlobals.fixInvalidMarkerLevel( marker, f"{self.workName} {self.BBB} {C}:{V}", loadErrors ) # e.g., ili3 (or ili2 if mission critical)
             # if self.workName=='SR-GNT' and self.BBB=='MRK' and C=='5' and V=='26': assert False, "We want to stop here"
             if DEBUGGING_THIS_MODULE and gotUWEncoding:
                 dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'''\n'{self.workName}' {self.BBB} USFMBible.load() loop for line {marker}='{text}' for alignment level = {alignmentVariables['level']} (Max so far = {alignmentVariables['maxLevel']})
@@ -619,7 +619,7 @@ class USFMBibleBook( BibleBook ):
             elif marker=='restore': continue # Ignore these lines completely
 
             # Now load the actual Bible book data
-            if usfm_markers_py.is_newline_marker( marker ):
+            if BibleOrgSysGlobals.isNewlineMarker( marker ): # Also accepts e.g., ili3
                 if lastMarker:
                     #  dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Add1")
                     doAddLine( lastMarker, lastText )

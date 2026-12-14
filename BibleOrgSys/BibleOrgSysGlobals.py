@@ -122,7 +122,7 @@ except ImportError:
     import getpass
 
 # Rust implementations for better memory usage and speed (drop-in replacements with camelCase API)
-from bible_organisational_system import set_rust_verbosity, set_rust_debug, set_rust_strict_checking
+from bible_organisational_system import set_rust_verbosity, set_rust_debug, set_rust_strict_checking, set_rust_mission_critical
 
 # OBD's own Rust extension keeps a separate copy of the strict-checking static,
 # so it needs its own toggle too (only available where openbibledata_rust is installed).
@@ -1243,21 +1243,56 @@ def fixInvalidMarkerLevel( marker:str, location:str, loadErrors:list[str]|None=N
     """
     Some resources (e.g., the UBS Handbook Series) use numbered marker levels above what USFM3 allows,
         e.g., \\ili3, \\ili4, \\ms4, \\pi4.
-    These aren't in the USFM3 marker tables, so return the highest valid level (e.g., ili2, ms3, pi3)
-        with a warning (and a load error if loadErrors is given),
-        or raise a ValueError if strict checking.
+
+    Returns the marker that the loader should store:
+        - if strict checking, raises a ValueError
+        - if mission critical, returns the highest valid level (e.g., ili2, ms3, pi3), i.e., the data is changed
+        - otherwise, returns the marker unchanged
+            (processLines() then processes it as the highest valid level, but keeps it as the original marker,
+                so that it's still written by the USFM, ESFM and USX exports)
+    In the last two cases, an entry is added to loadErrors (if given).
 
     Returns the marker unchanged if its level is already valid (or it's not a numbered marker).
+
+    Use isNewlineMarker() to classify the returned marker.
     """
-    import usfm_markers_py
-    validMarker = usfm_markers_py.get_valid_marker_level( marker )
+    validMarker = getValidNewlineMarkerLevel( marker )
     if validMarker is None: return marker
     if strictCheckingFlag: raise ValueError( f"{location} Invalid USFM3 marker level '\\{marker}' (highest valid level is '\\{validMarker}')" )
-    message = f"{location} Invalid USFM3 marker level '\\{marker}' changed to '\\{validMarker}'"
-    logging.warning( message )
-    if loadErrors is not None: loadErrors.append( message )
-    return validMarker
+    if missionCriticalFlag:
+        message = f"{location} Invalid USFM3 marker level '\\{marker}' changed to '\\{validMarker}'"
+        logging.warning( message ) # processLines() won't see the invalid marker, so we log it here
+        if loadErrors is not None: loadErrors.append( message )
+        return validMarker
+    # processLines() will log a warning
+    if loadErrors is not None: loadErrors.append( f"{location} Invalid USFM3 marker level '\\{marker}' (highest valid level is '\\{validMarker}')" )
+    return marker
 # end of BibleOrgSysGlobals.fixInvalidMarkerLevel
+
+
+def getValidNewlineMarkerLevel( marker:str ) -> str|None:
+    """
+    If the marker is a newline (paragraph-level) marker with a numbered level above what USFM3 allows
+        (e.g., ili3, ms4, q5), returns the highest valid level (e.g., ili2, ms3, q4), else None.
+
+    Doesn't apply to internal markers like table cells (e.g., tc5 -- a fifth column is real data),
+        or to the Door43 s5 chunk marker (which the loaders handle separately).
+    """
+    if marker == 's5': return None # Door43 chunk marker
+    import usfm_markers_py
+    validMarker = usfm_markers_py.get_valid_marker_level( marker )
+    return validMarker if validMarker and usfm_markers_py.is_newline_marker( validMarker ) else None
+# end of BibleOrgSysGlobals.getValidNewlineMarkerLevel
+
+
+def isNewlineMarker( marker:str ) -> bool:
+    """
+    Returns True if the marker is a USFM newline (paragraph-level) marker,
+        including numbered levels above what USFM3 allows (e.g., ili3), which fixInvalidMarkerLevel() can return.
+    """
+    import usfm_markers_py
+    return usfm_markers_py.is_newline_marker( getValidNewlineMarkerLevel( marker ) or marker )
+# end of BibleOrgSysGlobals.isNewlineMarker
 
 
 def getFlattenedXML( element, locationString, idString=None, level=0 ) -> str:
@@ -1657,13 +1692,16 @@ def setStrictCheckingFlag( newValue:bool=True ) -> None:
 
 def setMissionCriticalFlag( newValue:bool=True ) -> None:
     """
-    See the strict checking flag.
+    Set the mission critical flag,
+        i.e., try to keep going despite formatting or other errors,
+            even if that means changing the data (e.g., an invalid \\ili3 becomes \\ili2).
     """
     global missionCriticalFlag
     missionCriticalFlag = newValue
+    set_rust_mission_critical( missionCriticalFlag )
     if (DEBUGGING_THIS_MODULE) or debugFlag or verbosityLevel >= 4:
         dPrint( 'Verbose', DEBUGGING_THIS_MODULE, f'  {missionCriticalFlag=}')
-# end of BibleOrgSysGlobals.setStrictCheckingFlag
+# end of BibleOrgSysGlobals.setMissionCriticalFlag
 
 
 # Some global variables

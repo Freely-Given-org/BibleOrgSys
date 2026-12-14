@@ -131,6 +131,8 @@ use std::sync::atomic::{AtomicU8, AtomicBool, Ordering};
 pub static VERBOSITY_LEVEL: AtomicU8 = AtomicU8::new(2);
 pub static STRICT_CHECKING_FLAG: AtomicBool = AtomicBool::new(false);
 pub static DEBUG_FLAG: AtomicBool = AtomicBool::new(false);
+/// Mission-critical mode: keep going despite formatting and other errors, even if that means changing the data (e.g., ili3 -> ili2)
+pub static MISSION_CRITICAL_FLAG: AtomicBool = AtomicBool::new(false);
 
 pub fn set_verbosity_level(level: u8) {
     // Store the level (0-4) using Relaxed ordering (fastest)
@@ -145,6 +147,13 @@ pub fn set_strict_checking_flag(value: bool) {
 }
 pub fn have_strict_checking_flag() -> bool {
     STRICT_CHECKING_FLAG.load(Ordering::Relaxed)
+}
+
+pub fn set_mission_critical_flag(value: bool) {
+    MISSION_CRITICAL_FLAG.store(value, Ordering::Relaxed);
+}
+pub fn have_mission_critical_flag() -> bool {
+    MISSION_CRITICAL_FLAG.load(Ordering::Relaxed)
 }
 
 pub fn set_debug_flag(value: bool) {

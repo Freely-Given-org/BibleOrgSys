@@ -216,18 +216,60 @@ pub fn line_fix_and_move_extras_out(
 //     Move notes out of the text into extras.
 //
 //     Returns the list of processedLines.
+/// If the marker is a newline (paragraph-level) marker with a numbered level above what USFM3 allows (e.g., ili3, ms4, q5),
+///     returns the highest valid level (e.g., ili2, ms3, q4).
+///
+/// Doesn't apply to internal markers like table cells (e.g., tc5), or to the Door43 s5 chunk marker.
+pub fn get_valid_newline_marker_level(marker: &str) -> Option<&'static str> {
+    if marker == "s5" { return None; } // Door43 chunk marker
+    usfm_markers::get_valid_marker_level(marker).filter(|valid| usfm_markers::is_newline_marker(valid))
+}
+
+/// How to handle a marker with a numbered level above what USFM3 allows (e.g., ili3, ms4, pi4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InvalidLevelMode {
+    /// Panic
+    Strict,
+    /// Process it as the highest valid level, but keep the source marker as the original marker
+    ///     (so that USFM, ESFM and USX exports still write the source marker)
+    Normal,
+    /// Change it to the highest valid level (the source marker isn't kept)
+    MissionCritical,
+}
+
+impl InvalidLevelMode {
+    fn current() -> Self {
+        if have_strict_checking_flag() { Self::Strict }
+        else if crate::have_mission_critical_flag() { Self::MissionCritical }
+        else { Self::Normal }
+    }
+}
+
 /// Some resources (e.g., the UBS Handbook Series) use numbered levels above what USFM3 allows (e.g., ili3, ms4, pi4).
-/// They're not in the USFM3 marker tables, so they're mapped to the highest valid level (e.g., ili2, ms3, pi3) with a warning,
-///     or cause a panic if strict checking.
-fn map_invalid_marker_level<'a>(marker: &'a str, get_location: impl FnOnce() -> String, strict: bool) -> &'a str {
-    match usfm_markers::get_valid_marker_level(marker) {
+/// They're not in the USFM3 marker tables, so they're processed as the highest valid level (e.g., ili2, ms3, pi3).
+///
+/// Returns (marker, original_marker) where marker is the one to process,
+///     and original_marker is the one to store for exports (the source marker unless mission critical).
+///
+/// Only applies to newline (paragraph-level) markers, e.g., not to table cells like tc5 (a fifth column is real data),
+///     and not to the Door43 s5 chunk marker.
+fn map_invalid_marker_level<'a>(marker: &'a str, get_location: impl FnOnce() -> String, mode: InvalidLevelMode) -> (&'a str, &'a str) {
+    match get_valid_newline_marker_level(marker) {
         Some(valid_marker) => {
             let location = get_location();
-            if strict { panic!("process_lines: {location} Invalid USFM3 marker level '\\{marker}' (highest valid level is '\\{valid_marker}')"); }
-            log::warn!("{location} Invalid USFM3 marker level '\\{marker}' changed to '\\{valid_marker}'");
-            valid_marker
+            match mode {
+                InvalidLevelMode::Strict => panic!("process_lines: {location} Invalid USFM3 marker level '\\{marker}' (highest valid level is '\\{valid_marker}')"),
+                InvalidLevelMode::Normal => {
+                    log::warn!("{location} Invalid USFM3 marker level '\\{marker}' processed as '\\{valid_marker}'");
+                    (valid_marker, marker)
+                }
+                InvalidLevelMode::MissionCritical => {
+                    log::warn!("{location} Invalid USFM3 marker level '\\{marker}' changed to '\\{valid_marker}'");
+                    (valid_marker, valid_marker)
+                }
+            }
         }
-        None => marker,
+        None => (marker, marker),
     }
 }
 
@@ -245,10 +287,11 @@ pub fn process_lines(
     let mut verse_num_str = "0".to_string();
     let mut have_waiting_c: Option<String> = None;
     let mut errors = Vec::new();
+    let invalid_level_mode = InvalidLevelMode::current();
 
     for (n,(marker, text)) in raw_lines.iter().enumerate() {
         let marker = crate::bos_markers::normalize_marker(marker.as_str());
-        let marker = map_invalid_marker_level(marker, || format!("{work_name} {bos_book_code} {chapter_num_str}:{verse_num_str}"), have_strict_checking_flag());
+        let (marker, original_marker) = map_invalid_marker_level(marker, || format!("{work_name} {bos_book_code} {chapter_num_str}:{verse_num_str}"), invalid_level_mode);
         log::info!("process_lines: Processing marker {} '{}' with text '{}'", n, marker, text);
         // println!("process_lines: Processing marker {} with text '{}'", marker, text);
         // if text.contains("O Yahweh, do not rebuke me in your anger,") {
@@ -363,7 +406,7 @@ pub fn process_lines(
                 line_fix_and_move_extras_out(&text, &chapter_num_str, &verse_num_str, bos_book_code, marker, options, &mut errors);
             processed.push(InternalBibleEntry::new_unchecked(
                 "cl¤",
-                marker,
+                original_marker,
                 text,
                 adj,
                 Some(extras),
@@ -379,10 +422,10 @@ pub fn process_lines(
         if (marker == "b" || crate::bos_markers::paragraph_markers::is_paragraph(marker))
             && (!clean.is_empty() || !extras.is_empty())
         {
-            processed.push(InternalBibleEntry::new_unchecked(marker, marker, "", "", None, ""));
+            processed.push(InternalBibleEntry::new_unchecked(marker, original_marker, "", "", None, ""));
             processed.push(InternalBibleEntry::new_unchecked(
                 "v~",
-                marker,
+                original_marker,
                 text,
                 adj,
                 Some(extras),
@@ -391,7 +434,7 @@ pub fn process_lines(
         } else {
             processed.push(InternalBibleEntry::new_unchecked(
                 marker,
-                marker,
+                original_marker,
                 text,
                 adj,
                 Some(extras),
@@ -709,19 +752,39 @@ mod tests {
     #[test]
     fn test_map_invalid_marker_level() {
         // Some resources (e.g., UBS Handbooks) use ili3/ili4/ms4, which aren't valid USFM3
+        use InvalidLevelMode::*;
         let location = || "JON 0:1".to_string();
-        assert_eq!(map_invalid_marker_level("ili3", location, false), "ili2");
-        assert_eq!(map_invalid_marker_level("ili4", location, false), "ili2");
-        assert_eq!(map_invalid_marker_level("ms4", location, false), "ms3");
-        assert_eq!(map_invalid_marker_level("pi4", location, false), "pi3");
-        assert_eq!(map_invalid_marker_level("ili2", location, true), "ili2"); // valid, so no panic even if strict
-        assert_eq!(map_invalid_marker_level("p", location, true), "p");
+        assert_eq!(map_invalid_marker_level("ili3", location, Normal), ("ili2", "ili3"));
+        assert_eq!(map_invalid_marker_level("ili4", location, Normal), ("ili2", "ili4"));
+        assert_eq!(map_invalid_marker_level("ms4", location, Normal), ("ms3", "ms4"));
+        assert_eq!(map_invalid_marker_level("pi4", location, MissionCritical), ("pi3", "pi3"));
+        assert_eq!(map_invalid_marker_level("ili2", location, Strict), ("ili2", "ili2")); // valid, so no panic even if strict
+        assert_eq!(map_invalid_marker_level("p", location, Strict), ("p", "p"));
+        assert_eq!(map_invalid_marker_level("q9", location, Normal), ("q4", "q9"));
+        assert_eq!(map_invalid_marker_level("tc5", location, Strict), ("tc5", "tc5")); // Table column, not a level
+        assert_eq!(map_invalid_marker_level("s5", location, Strict), ("s5", "s5")); // Door43 chunk marker
     }
 
     #[test]
     #[should_panic(expected = "Invalid USFM3 marker level")]
     fn test_map_invalid_marker_level_strict() {
-        map_invalid_marker_level("ili3", || "JON 0:1".to_string(), true);
+        map_invalid_marker_level("ili3", || "JON 0:1".to_string(), InvalidLevelMode::Strict);
+    }
+
+    #[test]
+    fn test_invalid_marker_levels_keep_original_marker() {
+        // process_lines() uses the global flags, so call it via the mode-independent parts:
+        //  check that the original (source) marker survives processing and nesting
+        let raw_lines = vec![
+            ("id".to_string(), "JON".to_string()),
+            ("c".to_string(), "1".to_string()),
+            ("pi4".to_string(), String::new()),
+            ("v".to_string(), "1 Text".to_string()),
+        ];
+        if have_strict_checking_flag() { return; } // Another test has set the global flag
+        let processed_lines = process_lines(raw_lines, "JON", "WORK", &ProcessLinesOptions::default());
+        let pairs: Vec<(&str, &str)> = processed_lines.iter().map(|e| (e.marker(), e.original_marker())).collect();
+        assert!(pairs.contains(&("pi3", "pi4")) && pairs.contains(&("¬pi3", "¬pi3")), "{pairs:?}");
     }
 
     #[test]

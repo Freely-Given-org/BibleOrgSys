@@ -53,6 +53,7 @@ fn bible_organisational_system(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(set_rust_verbosity, m)?)?;
     m.add_function(wrap_pyfunction!(set_rust_debug, m)?)?;
     m.add_function(wrap_pyfunction!(set_rust_strict_checking, m)?)?;
+    m.add_function(wrap_pyfunction!(set_rust_mission_critical, m)?)?;
     m.add_function(wrap_pyfunction!(py_process_lines, m)?)?;
     m.add_function(wrap_pyfunction!(py_process_bible, m)?)?;
     m.add_function(wrap_pyfunction!(py_parse_osis, m)?)?;
@@ -175,6 +176,11 @@ pub fn set_rust_debug(value: bool) {
 #[pyfunction]
 pub fn set_rust_strict_checking(value: bool) {
     STRICT_CHECKING_FLAG.store(value, Ordering::Relaxed);
+}
+
+#[pyfunction]
+pub fn set_rust_mission_critical(value: bool) {
+    bos_internals::set_mission_critical_flag(value);
 }
 
 /// Parse word attributes from a USFM3 `\w` field.

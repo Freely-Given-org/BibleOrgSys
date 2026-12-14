@@ -541,7 +541,7 @@ class InternalBibleBook:
         forceDebugHere = False
         marker = originalMarker
         if marker not in BOS_CUSTOM_CONTENT_MARKERS and marker not in ('cl¤',):
-            marker = to_standard_marker( marker )
+            marker = to_standard_marker( marker ) or marker # Not in the USFM3 tables, e.g., ili3 (see BibleOrgSysGlobals.fixInvalidMarkerLevel)
         if forceDebugHere or ( BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE ):
             vPrint( 'Quiet', forceDebugHere or DEBUGGING_THIS_MODULE,
                 f"InternalBibleBook.addLine( {marker}= '{text}' ) for {self.objectTypeString} '{self.workName} …" )

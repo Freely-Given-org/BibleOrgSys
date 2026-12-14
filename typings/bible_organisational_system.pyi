@@ -11,6 +11,7 @@ __all__ = [
     "set_rust_verbosity",
     "set_rust_debug",
     "set_rust_strict_checking",
+    "set_rust_mission_critical",
     "processLines",
     "processBible",
     "parseOsis",
@@ -91,6 +92,9 @@ def set_rust_debug(value: bool) -> None:
     ...
 
 def set_rust_strict_checking(value: bool) -> None:
+    ...
+
+def set_rust_mission_critical(value: bool) -> None:
     ...
 
 def processLines(raw_lines: list[tuple[str, str]], bos_book_code: str, work_name: str, options: ProcessLinesOptions) -> InternalBibleEntryList:

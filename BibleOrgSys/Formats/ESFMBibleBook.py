@@ -458,7 +458,7 @@ class ESFMBibleBook( BibleBook ):
                 logging.critical( f"After {self.BBB} {C}:{V} \\{marker} {original_text!r}" )
                 if DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
                 continue
-            marker = BibleOrgSysGlobals.fixInvalidMarkerLevel( marker, f"{self.workName} {self.BBB} {C}:{V}", loadErrors ) # e.g., ili3 -> ili2
+            marker = BibleOrgSysGlobals.fixInvalidMarkerLevel( marker, f"{self.workName} {self.BBB} {C}:{V}", loadErrors ) # e.g., ili3 (or ili2 if mission critical)
 
             # Keep track of where we are for more helpful error messages
             if marker=='c' and original_text: C, V = original_text.split()[0], '0'
@@ -475,7 +475,7 @@ class ESFMBibleBook( BibleBook ):
             #     text = original_text
             # else:
             #     text = oldESFMPreprocessing( self.BBB, C, V, marker, original_text ) # Convert ESFM encoding to pseudo-USFM
-            if usfm_markers_py.is_newline_marker( marker ):
+            if BibleOrgSysGlobals.isNewlineMarker( marker ): # Also accepts e.g., ili3
                 if lastMarker: doAddLine( lastMarker, lastText )
                 lastMarker, lastText = marker, text
             elif usfm_markers_py.is_internal_marker( marker ) \
