@@ -153,11 +153,14 @@ pub fn line_fix_and_move_extras_out(
     });
 
     let mut final_adj = String::with_capacity(adj_text.len());
+    let mut final_adj_char_count = 0; // Extras indexes count characters (not UTF-8 bytes) into the adjusted text
     let mut last_pos = 0;
 
     for cap in EXTRA_RE.captures_iter(&adj_text) {
         let full_match = cap.get(0).unwrap();
-        final_adj.push_str(&adj_text[last_pos..full_match.start()]);
+        let segment = &adj_text[last_pos..full_match.start()];
+        final_adj.push_str(segment);
+        final_adj_char_count += segment.chars().count();
 
         let (extra_type, content) = if let Some(c) = cap.get(1) {
             (ExtraType::Footnote, c.as_str())
@@ -181,7 +184,7 @@ pub fn line_fix_and_move_extras_out(
 
         let clean_note = content.replace(r"\ft ", "").replace(r"\xt ", "").replace(r"\fqa ", "");
 
-        let extra = InternalBibleExtra::new_unchecked(extra_type, final_adj.len(), content, clean_note);
+        let extra = InternalBibleExtra::new_unchecked(extra_type, final_adj_char_count, content, clean_note);
         extras.push(extra);
 
         last_pos = full_match.end();
@@ -473,6 +476,27 @@ mod tests {
     use super::*;
     use std::fs::File;
     use std::io::{BufRead, BufReader};
+
+    #[test]
+    fn test_extras_indexes_count_characters_not_bytes() {
+        // ¶ is 2 bytes in UTF-8, and “ ” are 3 bytes each
+        let (adj_text, _clean_text, extras) = line_fix_and_move_extras_out(
+            r"¶ He said, “Behold,\f + \fr 1:1 \ft Note one.\f* I come.” \x + \xo 1:1 \xt Gen 1:1.\x*Amen.",
+            "1",
+            "1",
+            "TST",
+            "v~",
+            &ProcessLinesOptions::default(),
+            &mut Vec::new(),
+        );
+        assert_eq!(adj_text, "¶ He said, “Behold, I come.” Amen.");
+        assert_eq!(extras.len(), 2);
+        let chars: Vec<char> = adj_text.chars().collect();
+        assert_eq!(extras[0].index(), 19);
+        assert_eq!(chars[..extras[0].index()].iter().collect::<String>(), "¶ He said, “Behold,");
+        assert_eq!(extras[1].index(), 29);
+        assert_eq!(chars[..extras[1].index()].iter().collect::<String>(), "¶ He said, “Behold, I come.” ");
+    }
 
     #[test]
     fn test_line_fix_and_move_extras_out() {

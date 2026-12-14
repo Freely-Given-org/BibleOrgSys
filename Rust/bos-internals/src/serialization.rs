@@ -13,7 +13,10 @@ use crate::error::BosError;
 
 // v4 widened the CV index entry count from u8 to u16.
 //  The archived layout only differs in what was a zeroed padding byte, so v3 files are still read correctly.
-const BOS_BIBLE_VERSION: u32 = 4;
+// v5 saves the extras (footnote, cross-reference, etc.) indexes as character offsets into the adjusted text.
+//  v3 and v4 files saved them as UTF-8 byte offsets, so they're converted when they're loaded.
+const BOS_BIBLE_VERSION: u32 = 5;
+const FIRST_CHAR_INDEXED_EXTRAS_BOS_BIBLE_VERSION: u32 = 5;
 const OLDEST_READABLE_BOS_BIBLE_VERSION: u32 = 3;
 
 /// Structure representing a serialized Bible book.
@@ -61,12 +64,17 @@ pub fn load_bos_bible<P: AsRef<Path>+Clone>(path: P) -> Result<BOSBibleFile, Bos
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).map_err(BosError::Io)?;
 
-    let deserialized = rkyv::from_bytes::<BOSBibleFile, rkyv::rancor::Error>(&bytes).map_err(|e| {
+    let mut deserialized = rkyv::from_bytes::<BOSBibleFile, rkyv::rancor::Error>(&bytes).map_err(|e| {
         crate::error::BosError::Parse(crate::error::ParseError::Generic(format!("Deserialization error: {}", e)))
     })?;
 
     if deserialized.version < OLDEST_READABLE_BOS_BIBLE_VERSION {
         panic!("Serialised file from {} was v{} not v{}–v{}", path.as_ref().to_str().unwrap(), deserialized.version, OLDEST_READABLE_BOS_BIBLE_VERSION, BOS_BIBLE_VERSION);
+    }
+    if deserialized.version < FIRST_CHAR_INDEXED_EXTRAS_BOS_BIBLE_VERSION {
+        for entry in deserialized.entries.iter_mut() {
+            entry.convert_extras_byte_indexes_to_char_indexes();
+        }
     }
     
     Ok(deserialized)
