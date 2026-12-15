@@ -19,9 +19,16 @@ SOURCE_USFM = '\\id JHN\n\\c 1\n\\s1 Hh\n\\p\n' \
 
 
 def readCounts( filepath:Path ) -> list[tuple[str,str,str,int]]:
-    """ Read a character counts csv file (after its heading row). """
+    """
+    Read a character counts csv file (after its heading row)
+        and return (character, code point, name, count) tuples.
+    The sort key (count or character) is in the first column.
+    """
     with open( filepath, 'rt', encoding='utf-8', newline='' ) as csvFile:
         rows = list( csv.reader( csvFile ) )
+    if filepath.stem.endswith( '_sorted_by_count' ):
+        assert rows[0] == ['Count','Character','CodePoint','Name']
+        return [(char,codePoint,name,int(count)) for count,char,codePoint,name in rows[1:]]
     assert rows[0] == ['Character','CodePoint','Name','Count']
     return [(char,codePoint,name,int(count)) for char,codePoint,name,count in rows[1:]]
 # end of readCounts
@@ -47,19 +54,19 @@ class ListsExportTestCase(unittest.TestCase):
 
     def test_files(self) -> None:
         self.assertTrue( self.result )
-        for typeString in ('All_charactercounts','Main_text_charactercounts','All_wordcounts','Main_text_wordcounts'):
+        for typeString in ('All_character_counts','Main_text_character_counts','All_word_counts','Main_text_word_counts'):
             for sortName in (('character','count') if 'character' in typeString else ('word','count')):
                 for folder,extension in (('TXT','txt'),('CSV','csv'),('XML','xml'),('HTML','html')):
                     self.assertTrue( self.outputFolder.joinpath( folder, f'{typeString}_sorted_by_{sortName}.{extension}' ).is_file() )
 
     def test_mainTextCounts(self) -> None:
-        counts = { char:count for char,_codePoint,_name,count in readCounts( self.outputFolder.joinpath( 'CSV', 'Main_text_charactercounts_sorted_by_character.csv' ) ) }
+        counts = { char:count for char,_codePoint,_name,count in readCounts( self.outputFolder.joinpath( 'CSV', 'Main_text_character_counts_sorted_by_character.csv' ) ) }
         # The heading and the verse text (with the markers and word attributes removed),
         #   but not the chapter and verse numbers, the notes, or the figure
         self.assertEqual( counts, {'':3, 'A':1, 'E':1, 'H':1, 'b':1, 'c':1, 'd':1, 'e':2, 'g':2, 'h':1, 'k':1, '◌\u0301':1} )
 
     def test_allCounts(self) -> None:
-        rows = readCounts( self.outputFolder.joinpath( 'CSV', 'All_charactercounts_sorted_by_count.csv' ) )
+        rows = readCounts( self.outputFolder.joinpath( 'CSV', 'All_character_counts_sorted_by_count.csv' ) )
         counts = { char:count for char,_codePoint,_name,count in rows }
         # The footnote and cross-reference are added (without their callers)
         self.assertEqual( (counts['Z'], counts['z'], counts['M'], counts['1'], counts['2'], counts[':'], counts['.']), (1, 1, 1, 5, 1, 3, 1) )
@@ -70,11 +77,24 @@ class ListsExportTestCase(unittest.TestCase):
 
     def test_wordCounts(self) -> None:
         # The combined (ALL) discovery results include the word counts
-        mainText = self.outputFolder.joinpath( 'TXT', 'Main_text_wordcounts_sorted_by_word.txt' ).read_text( encoding='utf-8' ).lstrip( BibleOrgSysGlobals.BOM )
+        mainText = self.outputFolder.joinpath( 'TXT', 'Main_text_word_counts_sorted_by_word.txt' ).read_text( encoding='utf-8' ).lstrip( BibleOrgSysGlobals.BOM )
         self.assertIn( 'Ab 1\n', mainText )
         self.assertIn( 'gg 1\n', mainText )
         self.assertNotIn( 'Zz', mainText ) # That's in the footnote
-        self.assertIn( 'Zz', self.outputFolder.joinpath( 'TXT', 'All_wordcounts_sorted_by_word.txt' ).read_text( encoding='utf-8' ) )
+        self.assertIn( 'Zz', self.outputFolder.joinpath( 'TXT', 'All_word_counts_sorted_by_word.txt' ).read_text( encoding='utf-8' ) )
+
+    def test_sortKeyFirst(self) -> None:
+        # The sort key (word, character, or count) is the first column
+        def readFile( folder:str, filename:str ) -> list[str]:
+            return self.outputFolder.joinpath( folder, filename ).read_text( encoding='utf-8' ).lstrip( BibleOrgSysGlobals.BOM ).splitlines()
+        self.assertEqual( readFile( 'CSV', 'Main_text_word_counts_sorted_by_word.csv' )[:2], ['Word,Count', 'Ab,1'] )
+        self.assertEqual( readFile( 'CSV', 'Main_text_word_counts_sorted_by_count.csv' )[0], 'Count,Word' )
+        self.assertEqual( readFile( 'TXT', 'Main_text_word_counts_sorted_by_count.txt' )[-1], '1 ke\u0301' ) # Then sorted by word
+        self.assertEqual( readFile( 'TXT', 'All_character_counts_sorted_by_count.txt' )[-1], '6\t\tU+0020\tSPACE' )
+        self.assertEqual( readFile( 'TXT', 'All_character_counts_sorted_by_character.txt' )[0], '\tU+0020\tSPACE\t6' )
+        self.assertIn( '<entry><count>6</count><character></character><codePoint>U+0020</codePoint><name>SPACE</name></entry>',
+                        readFile( 'XML', 'All_character_counts_sorted_by_count.xml' ) )
+        self.assertIn( '<tr><td>6</td><td></td><td>U+0020</td><td>SPACE</td></tr>', readFile( 'HTML', 'All_character_counts_sorted_by_count.html' ) )
 
     def test_missingWordCounts(self) -> None:
         # Missing word counts in the discovery results are logged, and the result is False if there are none

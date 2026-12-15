@@ -107,7 +107,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUC
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-15' # by RJH
+LAST_MODIFIED_DATE = '2026-12-16' # by RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
 PROGRAM_VERSION = '0.99'
@@ -421,58 +421,43 @@ class BibleWriter( InternalBible ):
         def printWordCounts( typeString:str, dictionary:dict[str,int] ) -> None:
             """
             Given a description and a dictionary,
-                sorts and writes the word count data to text, csv, and xml files.
+                sorts and writes the word count data to text, csv, xml, and html files
+                (once sorted by word, and once sorted by count),
+                with the sort key in the first column.
             """
-            title = BibleOrgSysGlobals.makeSafeXML( typeString.replace('_',' ') + " sorted by word" )
-            filenamePortion = BibleOrgSysGlobals.makeSafeFilename( typeString + "_sorted_by_word." )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+            import csv
+            for sortName, sortedWords in ( ('word', sorted( dictionary )),
+                                           ('count', sorted( dictionary, key=lambda word: (dictionary[word],word) )) ):
+                title = BibleOrgSysGlobals.makeSafeXML( f"{typeString.replace('_',' ')} sorted by {sortName}" )
+                filenamePortion = BibleOrgSysGlobals.makeSafeFilename( f'{typeString}_sorted_by_{sortName}.' )
                 vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Writing '{filenamePortion}*'…" )
-            sortedWords = sorted(dictionary)
-            with open( os.path.join( txtOutputFolder, filenamePortion )+'txt', 'wt', encoding='utf-8' ) as txtFile, \
-                 open( os.path.join( csvOutputFolder, filenamePortion )+'csv', 'wt', encoding='utf-8' ) as csvFile, \
-                 open( os.path.join( xmlOutputFolder, filenamePortion )+'xml', 'wt', encoding='utf-8' ) as xmlFile, \
-                 open( os.path.join( htmlOutputFolder, filenamePortion )+'html', 'wt', encoding='utf-8' ) as htmlFile:
+                countFirst = sortName == 'count'
+                with open( os.path.join( txtOutputFolder, filenamePortion )+'txt', 'wt', encoding='utf-8' ) as txtFile, \
+                     open( os.path.join( csvOutputFolder, filenamePortion )+'csv', 'wt', encoding='utf-8', newline='' ) as csvFile, \
+                     open( os.path.join( xmlOutputFolder, filenamePortion )+'xml', 'wt', encoding='utf-8' ) as xmlFile, \
+                     open( os.path.join( htmlOutputFolder, filenamePortion )+'html', 'wt', encoding='utf-8' ) as htmlFile:
                     if BibleOrgSysGlobals.prependBOMFlag:
                         txtFile.write( BibleOrgSysGlobals.BOM )
-                    xmlFile.write( '<?xml version="1.0" encoding="utf-8"?>\n' ) # Write the xml header
-                    xmlFile.write( '<entries>\n' ) # root element
-                    htmlFile.write( f'<html><header><title>{title}</title></header>\n' ) # Write the html header
-                    htmlFile.write( f'<body><h1>{title}</h1>\n' ) # Write the header
-                    htmlFile.write( '<table><tr><th>Word</th><th>Count</th></tr>\n' )
+                    csvWriter = csv.writer( csvFile )
+                    csvWriter.writerow( ('Count','Word') if countFirst else ('Word','Count') )
+                    xmlFile.write( '<?xml version="1.0" encoding="utf-8"?>\n<entries>\n' )
+                    htmlFile.write( f'<html><header><title>{title}</title></header>\n<body><h1>{title}</h1>\n' )
+                    htmlFile.write( '<table><tr><th>Count</th><th>Word</th></tr>\n' if countFirst else '<table><tr><th>Word</th><th>Count</th></tr>\n' )
                     for word in sortedWords:
                         if self.doExtraChecking: assert ' ' not in word
-                        txtFile.write( f"{word} {dictionary[word]}\n" )
-                        csvFile.write( f"{repr(word) if ',' in word else word},{dictionary[word]}\n" )
-                        #if  '<' in word or '>' in word or '"' in word: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "BibleWriter.makeLists: Here 3g5d", repr(word) )
-                        #if self.doExtraChecking: assert '<' not in word and '>' not in word and '"' not in word
-                        xmlFile.write( f"<entry><word>{BibleOrgSysGlobals.makeSafeXML(word)}</word><count>{dictionary[word]}</count></entry>\n" )
-                        htmlFile.write( f"<tr><td>{BibleOrgSysGlobals.makeSafeXML(word)}</td><td>{dictionary[word]}</td></tr>\n" )
-                    xmlFile.write( '</entries>' ) # close root element
-                    htmlFile.write( '</table></body></html>' ) # close open elements
-            title = BibleOrgSysGlobals.makeSafeXML( typeString.replace('_',' ') + " sorted by count" )
-            filenamePortion = BibleOrgSysGlobals.makeSafeFilename( typeString + "_sorted_by_count." )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Writing '{filenamePortion}*'…" )
-            with open( os.path.join( txtOutputFolder, filenamePortion )+'txt', 'wt', encoding='utf-8' ) as txtFile, \
-                 open( os.path.join( csvOutputFolder, filenamePortion )+'csv', 'wt', encoding='utf-8' ) as csvFile, \
-                 open( os.path.join( xmlOutputFolder, filenamePortion )+'xml', 'wt', encoding='utf-8' ) as xmlFile, \
-                 open( os.path.join( htmlOutputFolder, filenamePortion )+'html', 'wt', encoding='utf-8' ) as htmlFile:
-                    if BibleOrgSysGlobals.prependBOMFlag:
-                        txtFile.write( BibleOrgSysGlobals.BOM )
-                    xmlFile.write( '<?xml version="1.0" encoding="utf-8"?>\n' ) # Write the xml header
-                    xmlFile.write( '<entries>\n' ) # root element
-                    htmlFile.write( f'<html><header><title>{title}</title></header>\n' ) # Write the html header
-                    htmlFile.write( f'<body><h1>{title}</h1>\n' ) # Write the header
-                    htmlFile.write( '<table><tr><th>Word</th><th>Count</th></tr>\n' )
-                    for word in sorted(sortedWords, key=dictionary.get):
-                        if self.doExtraChecking: assert ' ' not in word
-                        txtFile.write( f"{word} {dictionary[word]}\n" )
-                        csvFile.write( f"{repr(word) if ',' in word else word},{dictionary[word]}\n" )
-                        #if self.doExtraChecking: assert '<' not in word and '>' not in word and '"' not in word
-                        xmlFile.write( f"<entry><word>{BibleOrgSysGlobals.makeSafeXML(word)}</word><count>{dictionary[word]}</count></entry>\n" )
-                        htmlFile.write( f"<tr><td>{BibleOrgSysGlobals.makeSafeXML(word)}</td><td>{dictionary[word]}</td></tr>\n" )
-                    xmlFile.write( '</entries>' ) # close root element
-                    htmlFile.write( '</table></body></html>' ) # close open elements
+                        count, safeWord = dictionary[word], BibleOrgSysGlobals.makeSafeXML( word )
+                        if countFirst:
+                            txtFile.write( f'{count} {word}\n' )
+                            csvWriter.writerow( (count, word) )
+                            xmlFile.write( f'<entry><count>{count}</count><word>{safeWord}</word></entry>\n' )
+                            htmlFile.write( f'<tr><td>{count}</td><td>{safeWord}</td></tr>\n' )
+                        else:
+                            txtFile.write( f'{word} {count}\n' )
+                            csvWriter.writerow( (word, count) )
+                            xmlFile.write( f'<entry><word>{safeWord}</word><count>{count}</count></entry>\n' )
+                            htmlFile.write( f'<tr><td>{safeWord}</td><td>{count}</td></tr>\n' )
+                    xmlFile.write( '</entries>' )
+                    htmlFile.write( '</table></body></html>' )
         # end of printWordCounts
 
 
@@ -515,7 +500,8 @@ class BibleWriter( InternalBible ):
             Given a description and a dictionary of character counts,
                 sorts them and writes them to text, csv, xml, and html files
                 (once sorted by character, and once sorted by count),
-                showing the Unicode code point and name of each character.
+                showing the Unicode code point and name of each character,
+                with the sort key in the first column.
             """
             import csv, unicodedata
             def getDisplay( char:str ) -> str:
@@ -536,18 +522,21 @@ class BibleWriter( InternalBible ):
                     if BibleOrgSysGlobals.prependBOMFlag:
                         txtFile.write( BibleOrgSysGlobals.BOM )
                     csvWriter = csv.writer( csvFile )
-                    csvWriter.writerow( ('Character','CodePoint','Name','Count') )
+                    countFirst = sortName == 'count'
+                    csvWriter.writerow( ('Count','Character','CodePoint','Name') if countFirst else ('Character','CodePoint','Name','Count') )
                     xmlFile.write( '<?xml version="1.0" encoding="utf-8"?>\n<entries>\n' )
                     htmlFile.write( f'<html><header><title>{title}</title></header>\n<body><h1>{title}</h1>\n' )
-                    htmlFile.write( '<table><tr><th>Character</th><th>Code point</th><th>Name</th><th>Count</th></tr>\n' )
+                    htmlFile.write( '<table><tr><th>Count</th><th>Character</th><th>Code point</th><th>Name</th></tr>\n' if countFirst
+                                    else '<table><tr><th>Character</th><th>Code point</th><th>Name</th><th>Count</th></tr>\n' )
                     for char in sortedChars:
                         display, codePoint, name, count = getDisplay( char ), f'U+{ord(char):04X}', getName( char ), counts[char]
-                        txtFile.write( f'{display}\t{codePoint}\t{name}\t{count}\n' )
-                        csvWriter.writerow( (display, codePoint, name, count) )
-                        xmlFile.write( f'<entry><character>{BibleOrgSysGlobals.makeSafeXML(display)}</character><codePoint>{codePoint}</codePoint>'
-                                       f'<name>{BibleOrgSysGlobals.makeSafeXML(name)}</name><count>{count}</count></entry>\n' )
-                        htmlFile.write( f'<tr><td>{BibleOrgSysGlobals.makeSafeXML(display)}</td><td>{codePoint}</td>'
-                                        f'<td>{BibleOrgSysGlobals.makeSafeXML(name)}</td><td>{count}</td></tr>\n' )
+                        fields = (display, codePoint, name)
+                        txtFile.write( '\t'.join( (str(count),)+fields if countFirst else fields+(str(count),) ) + '\n' )
+                        csvWriter.writerow( (count,)+fields if countFirst else fields+(count,) )
+                        xmlFields = f'<character>{BibleOrgSysGlobals.makeSafeXML(display)}</character><codePoint>{codePoint}</codePoint><name>{BibleOrgSysGlobals.makeSafeXML(name)}</name>'
+                        xmlFile.write( f'<entry><count>{count}</count>{xmlFields}</entry>\n' if countFirst else f'<entry>{xmlFields}<count>{count}</count></entry>\n' )
+                        htmlFields = f'<td>{BibleOrgSysGlobals.makeSafeXML(display)}</td><td>{codePoint}</td><td>{BibleOrgSysGlobals.makeSafeXML(name)}</td>'
+                        htmlFile.write( f'<tr><td>{count}</td>{htmlFields}</tr>\n' if countFirst else f'<tr>{htmlFields}<td>{count}</td></tr>\n' )
                     xmlFile.write( '</entries>' )
                     htmlFile.write( '</table></body></html>' )
         # end of printCharacterCounts
@@ -672,13 +661,13 @@ class BibleWriter( InternalBible ):
         printTable( 'Cross-references', ('Book','Chapter','Verse','Caller','Origin','Cross-references'), crossReferences )
 
         # Now sort the lists and write them each twice (sorted by word and sorted by count)
-        printCharacterCounts( 'All_charactercounts', mainTextCharacterCounts + notesCharacterCounts )
-        printCharacterCounts( 'Main_text_charactercounts', mainTextCharacterCounts )
+        printCharacterCounts( 'All_character_counts', mainTextCharacterCounts + notesCharacterCounts )
+        printCharacterCounts( 'Main_text_character_counts', mainTextCharacterCounts )
         #   The word counts come from the (combined) discovery results
         missingWordCountKeys = []
-        for typeString,key in ( ('All_wordcounts','allWordCounts'), ('Main_text_wordcounts','mainTextWordCounts'),
-                                ('All_wordcounts_case_insensitive','allCaseInsensitiveWordCounts'),
-                                ('Main_text_wordcounts_case_insensitive','mainTextCaseInsensitiveWordCounts') ):
+        for typeString,key in ( ('All_word_counts','allWordCounts'), ('Main_text_word_counts','mainTextWordCounts'),
+                                ('All_word_counts_case_insensitive','allCaseInsensitiveWordCounts'),
+                                ('Main_text_word_counts_case_insensitive','mainTextCaseInsensitiveWordCounts') ):
             try: wordCounts = self.discoveryResults['ALL'][key]
             except KeyError:
                 logger.error( f"BibleWriter.makeLists: Discovery results for {self.abbreviation or self.name} have no '{key}' so can't write {typeString} lists" )
@@ -2905,6 +2894,31 @@ class BibleWriter( InternalBible ):
         if validationSchema: return validationResult # Returns a 3-tuple: intCode, logString, errorLogString
         return True
     # end of BibleWriter.toHTML5
+
+
+
+    def toEPUB( self, outputFolderpath:Path|None=None, controlDict=None ) -> bool:
+        """
+        Using settings from the given control file,
+            converts the USFM information to an EPUB 3 file for e-readers.
+        """
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
+            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Running BibleWriter:toEPUB…" )
+        if self.doExtraChecking: assert self.books
+
+        if not self.doneSetupGeneric: self.__setupWriter()
+        if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_EPUB_Export/' )
+        if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
+        if not controlDict:
+            controlDict, defaultControlFilename = {}, "To_EPUB_controls.txt"
+            try: ControlFiles.readControlFile( defaultControlFolderpath, defaultControlFilename, controlDict )
+            except FileNotFoundError:
+                logger.warning( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
+        self.__adjustControlDict( controlDict )
+
+        from BibleOrgSys.Formats.EpubBible import createEpubBible
+        return createEpubBible( self, outputFolderpath, controlDict )
+    # end of BibleWriter.toEPUB
 
 
 
@@ -8369,6 +8383,7 @@ class BibleWriter( InternalBible ):
         markdownOutputFolder = os.path.join( givenOutputFolderName, 'BOS_Markdown_Export/' )
         #D43OutputFolder = os.path.join( givenOutputFolderName, 'BOS_Door43_' + ('Reexport/' if self.objectTypeString=='Door43' else 'Export/' ) )
         htmlOutputFolder = os.path.join( givenOutputFolderName, 'BOS_HTML5_Export/' )
+        EPUBOutputFolder = os.path.join( givenOutputFolderName, 'BOS_EPUB_' + ('Reexport/' if self.objectTypeString=='ePub' else 'Export/' ) )
         BDOutputFolder = os.path.join( givenOutputFolderName, 'BOS_BibleDoor_' + 'Export/' )
         EWBOutputFolder = os.path.join( givenOutputFolderName, 'BOS_EasyWorshipBible_' + 'Export/' )
         USX2OutputFolder = os.path.join( givenOutputFolderName, 'BOS_USX2_' + ('Reexport/' if self.objectTypeString=='USX' else 'Export/' ) )
@@ -8436,6 +8451,7 @@ class BibleWriter( InternalBible ):
             markdownExportResult = self.toMarkdown( markdownOutputFolder )
             #D43ExportResult = self.toDoor43( D43OutputFolder )
             htmlExportResult = self.toHTML5( htmlOutputFolder )
+            EPUBExportResult = self.toEPUB( EPUBOutputFolder )
             BDExportResult = self.toBibleDoor( BDOutputFolder )
             EWBExportResult = self.toEasyWorshipBible( EWBOutputFolder )
             if wantUSX2: USX2ExportResult = self.toUSX2XML( USX2OutputFolder )
@@ -8469,7 +8485,7 @@ class BibleWriter( InternalBible ):
                                     self.toBOSBCV, self.toPseudoUSFM,
                                     self.toUSFM2 if wantUSFM2 else None, self.toUSFM3, self.toESFM, self.toText, self.toVPL,
                                     self.toMarkdown, #self.toDoor43,
-                                    self.toHTML5,
+                                    self.toHTML5, self.toEPUB,
                                     self.toBibleDoor, self.toEasyWorshipBible,
                                     self.toUSX2XML if wantUSX2 else None, self.toUSXXML, self.toUSFXXML, self.toOSISXML,
                                     self.toZefaniaXML, self.toHaggaiXML, self.toOpenSongXML,
@@ -8482,7 +8498,7 @@ class BibleWriter( InternalBible ):
                                     USFM2OutputFolder, USFM3OutputFolder, ESFMOutputFolder,
                                     textOutputFolder, VPLOutputFolder,
                                     markdownOutputFolder, #D43OutputFolder,
-                                    htmlOutputFolder, BDOutputFolder, EWBOutputFolder,
+                                    htmlOutputFolder, EPUBOutputFolder, BDOutputFolder, EWBOutputFolder,
                                     USX2OutputFolder, USX3OutputFolder, USFXOutputFolder, OSISOutputFolder,
                                     zefOutputFolder, hagOutputFolder, OSOutputFolder,
                                     swOutputFolder, tWOutputFolder, MySwOutputFolder, ESwOutputFolder, MyBOutputFolder,
@@ -8536,7 +8552,7 @@ class BibleWriter( InternalBible ):
                 pickledBibleOutputResult, listOutputResult, BCVExportResult, pseudoUSFMExportResult,
                 USFM2ExportResult, USFM3ExportResult, ESFMExportResult, textExportResult, VPLExportResult,
                 markdownExportResult, #D43ExportResult,
-                htmlExportResult, BDExportResult, EWBExportResult,
+                htmlExportResult, EPUBExportResult, BDExportResult, EWBExportResult,
                 USX2ExportResult, USX3ExportResult, USFXExportResult, OSISExportResult, ZefExportResult, HagExportResult, OSExportResult,
                 swExportResult, tWExportResult, MySwExportResult, ESwExportResult, MyBExportResult, SwSExportResult,
                 DrExportResult ) = results
@@ -8627,6 +8643,11 @@ class BibleWriter( InternalBible ):
                 htmlExportResult = False
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toHTML5: Unexpected {err}: {traceback.format_exc()})' )
                 logger.error( f"BibleWriter.doAllExports.toHTML5: Oops, failed with {err}!" )
+            try: EPUBExportResult = self.toEPUB( EPUBOutputFolder )
+            except Exception as err:
+                EPUBExportResult = False
+                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toEPUB: Unexpected {err}: {traceback.format_exc()})' )
+                logger.error( f"BibleWriter.doAllExports.toEPUB: Oops, failed with {err}!" )
             try: BDExportResult = self.toBibleDoor( BDOutputFolder )
             except Exception as err:
                 BDExportResult = False
@@ -8732,7 +8753,7 @@ class BibleWriter( InternalBible ):
                 'pseudoUSFMExport':pseudoUSFMExportResult, 'USFM2Export':USFM2ExportResult, 'USFM3Export':USFM3ExportResult, 'ESFMExport':ESFMExportResult,
                 'textExport':textExportResult, 'VPLExport':VPLExportResult,
                 'markdownExport':markdownExportResult, #'D43Export':D43ExportResult,
-                'htmlExport':htmlExportResult,
+                'htmlExport':htmlExportResult, 'EPUBExport':EPUBExportResult,
                 'BibleDoorExport':BDExportResult, 'EasyWorshipBibleExport':EWBExportResult,
                 'USX2Export':USX2ExportResult, 'USX3Export':USX3ExportResult, 'USFXExport':USFXExportResult, 'OSISExport':OSISExportResult,
                 'ZefExport':ZefExportResult, 'HagExport':HagExportResult, 'OSExport':OSExportResult,

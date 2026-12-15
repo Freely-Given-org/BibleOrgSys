@@ -1,0 +1,33 @@
+# To_EPUB_controls.txt
+#
+# This is a sample control file for creating an EPUB 3 Bible for e-readers
+# You should edit this file for your specific situation
+#
+# Any line with a # in the first column is a comment line ignored by the program
+# Unless otherwise specified, most entries consist of a variable name on the left,
+#   and equals sign (with optional spaces either side), and the assigned value.
+#       e.g., DoThis = True
+# Note that all fieldnames and settings are CASE SENSITIVE
+#
+
+# The following values can all be left blank
+#   If so, the title, language, publisher, and rights come from the Bible's own metadata (if it has any)
+
+EPUBTitle =
+# The language code, e.g., en or mbt
+EPUBLanguage =
+EPUBPublisher =
+EPUBRights =
+EPUBContributors =
+EPUBSource =
+EPUBDescription =
+EPUBSubject =
+
+# A unique identifier, e.g., urn:isbn:9780000000000
+#   If it's blank, an identifier is made from the Bible's name and language
+EPUBIdentifier =
+
+# If this is blank, the filename is made from the title
+EPUBOutputFilename =
+
+## End of To_EPUB_controls.txt
