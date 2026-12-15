@@ -115,6 +115,8 @@ PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
 
+MAX_PSEUDO_USFM_INDENT_LEVEL = 16 # Nested lists can have verses at each level, e.g., chapters c s1 list li1 v list li2 v list li3 v list li4 v (15)
+
 # toODF timeouts (Linux) for each book, in case LibreOffice locks up:
 #   at least the minimum, but longer for longer books
 ODF_TIMEOUT_MINIMUM_SECONDS = 200
@@ -620,11 +622,10 @@ class BibleWriter( InternalBible ):
                     if marker in BOS_NESTING_MARKERS:
                         indentLevel += 1
                     elif indentLevel and marker[0]=='¬': indentLevel -= 1
-                    if indentLevel > 7:
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
-                            dPrint( 'Quiet', DEBUGGING_THIS_MODULE,
-                                    f"BibleWriter.toPseudoUSFM: {BBB} {C}:{V} indentLevel={indentLevel} marker={marker}" )
-                    if self.doExtraChecking: assert indentLevel <= 7 # Should only be 7: e.g., chapters c s1 p v list li1
+                    # Nested lists add levels, e.g., BSB NUM 1:10 is chapters c s1 list li1 v list li2 (8)
+                    if indentLevel > MAX_PSEUDO_USFM_INDENT_LEVEL:
+                        logging.warning( f"BibleWriter.toPseudoUSFM: {BBB} {C}:{V} unexpectedly deep nesting: indentLevel={indentLevel} marker={marker}" )
+                        if self.doExtraChecking: assert indentLevel <= MAX_PSEUDO_USFM_INDENT_LEVEL
             if self.doExtraChecking: assert indentLevel == 0
 
         # Now create a zipped collection
