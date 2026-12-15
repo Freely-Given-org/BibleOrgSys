@@ -13,13 +13,18 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 """
-Module reading and loading EasyWorship Bible undocumented binary files.
+Module reading and loading EasyWorship Bible (old format) binary files, and writing (exporting) them.
+The format is partly documented at https://github.com/ben221199/EasyWorship-Docs/blob/master/files/EWB.md
 
 Filenames usually end with .ewb and contain some header info
-    including a table of book abbreviations with numbers of chapters and verses
+    (including the language and a version number which increments with each new version of the Bible),
+    a table of book names with numbers of chapters and verses,
+    a compressed work name, e.g., ezFreeKJV,
     followed by compressed blobs of basic book data (no headings, footnotes, etc.)
+    with lines like C:V verse text separated by blank lines.
 
-Seems that some non-UTF8 versions can't be read yet. :(
+The text is UTF-8 in some modules, and Windows-1252 in others (e.g., in many of the non-English ones).
+The newer EasyWorship (SQLite) format isn't handled.
 """
 import logging
 import os.path
@@ -37,10 +42,10 @@ from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisational
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-15' # by RJH
 SHORT_PROGRAM_NAME = "EasyWorshipBible"
 PROGRAM_NAME = "EasyWorship Bible format handler"
-PROGRAM_VERSION = '0.17'
+PROGRAM_VERSION = '0.20'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -177,72 +182,64 @@ def createEasyWorshipBible( BibleObject, outputFolder=None ) -> bool:
 
         textBuffer = ''
         vBridgeStartInt = vBridgeEndInt = None # For printing missing (bridged) verse numbers
+        C, V, lastVWritten, verseText = '0', '0', '0', '' # verseText collects all the text of a verse (e.g., several poetry lines)
+        def writeVerse() -> None:
+            """ Write the text that we've collected for verse V (copied to each verse if it's a verse bridge). """
+            nonlocal textBuffer, lastVWritten, vBridgeStartInt, vBridgeEndInt, verseText
+            if not verseText: return
+            try:
+                if int(V) <= int(lastVWritten):
+                    logging.warning( f'createEasyWorshipBible: Maybe duplicating {BBB} {C}:{V} after {lastVWritten} with {verseText}' )
+            except ValueError: pass # had a verse bridge
+            if vBridgeStartInt and vBridgeEndInt: # We had a verse bridge -- copy the bridged text to all the verses
+                vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"createEasyWorshipBible: handling verse bridge in {BibleObject.abbreviation} at {BBB} {C}:{vBridgeStartInt}-{vBridgeEndInt}" )
+                for vNum in range( vBridgeStartInt, vBridgeEndInt+1 ): # Fill in missing verse numbers
+                    textBuffer += ('\r\n\r\n' if textBuffer else '') + f'{C}:{vNum} ({VBridgedText}) {verseText}'
+                lastVWritten = str( vBridgeEndInt )
+                vBridgeStartInt = vBridgeEndInt = None
+            else:
+                textBuffer += ('\r\n\r\n' if textBuffer else '') + f'{C}:{V} {verseText}'
+                lastVWritten = V
+            verseText = ''
         for entry in pseudoESFMData:
             marker, text = entry.getMarker(), entry.getCleanText()
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, marker, text )
             if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS: continue # Just ignore added markers -- not needed here
             elif marker == 'c':
+                writeVerse()
                 C = int( text ) # Just so we get an error if we have something different
                 V = lastVWritten = '0'
             elif marker == 'v':
-                #V = text.replace( '–', '-' ).replace( '—', '-' ) # Replace endash, emdash with hyphen
+                writeVerse()
                 V = text
                 for bridgeChar in ('-', '–', '—'): # hyphen, endash, emdash
                     ix = V.find( bridgeChar )
                     if ix != -1:
-                        if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel>2:
-                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"createEasyWorshipBible: preparing for verse bridge in {BibleObject.abbreviation} at {BBB} {C}:{V}" )
+                        vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"createEasyWorshipBible: preparing for verse bridge in {BibleObject.abbreviation} at {BBB} {C}:{V}" )
                         # Remove verse bridges
                         vStart = V[:ix].replace( 'a', '' ).replace( 'b', '' ).replace( 'c', '' )
                         vEnd = V[ix+1:].replace( 'a', '' ).replace( 'b', '' ).replace( 'c', '' )
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, repr(vStart), repr(vEnd) )
                         try: vBridgeStartInt, vBridgeEndInt = int( vStart ), int( vEnd )
                         except ValueError:
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"createEasyWorshipBible: bridge doesn't seem to be integers in {BBB} {C}:{V!r}" )
+                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"createEasyWorshipBible: bridge doesn't seem to be integers in {BBB} {C}:{V!r}" )
                             vBridgeStartInt = vBridgeEndInt = None # One of them isn't an integer
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, ' ', BBB, repr(vBridgeStartInt), repr(vBridgeEndInt) )
                         VBridgedText = V
                         V = vStart
                         break
-            elif marker == 'v~':
-                try:
-                    if int(V) <= int(lastVWritten):
-                        # TODO: Not sure what level the following should be? info/warning/error/critical ????
-                        logging.warning( f'createEasyWorshipBible: Maybe duplicating {BBB} {C}:{V} after {lastVWritten} with {text}' )
-                        #continue
-                except ValueError: pass # had a verse bridge
-                if vBridgeStartInt and vBridgeEndInt: # We had a verse bridge
-                    if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel>2:
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"createEasyWorshipBible: handling verse bridge in {BibleObject.abbreviation} at {BBB} {C}:{vBridgeStartInt}-{vBridgeEndInt}" )
-                    if 1: # new code -- copies the bridged text to all verses
-                        for vNum in range( vBridgeStartInt, vBridgeEndInt+1 ): # Fill in missing verse numbers
-                            textBuffer += ('\r\n\r\n' if textBuffer else '') + f'{C}:{vNum} ({VBridgedText}) {text}'
-                    else: # old code
-                        textBuffer += ('\r\n\r\n' if textBuffer else '') + f'{C}:{vBridgeStartInt} ({vBridgeEndInt}) {text}'
-                        for vNum in range( vBridgeStartInt+1, vBridgeEndInt+1 ): # Fill in missing verse numbers
-                            textBuffer += f'\r\n\r\n{C}:{vNum} (-)'
-                    lastVWritten = str( vBridgeEndInt )
-                    vBridgeStartInt = vBridgeEndInt = None
-                else:
-                    textBuffer += ('\r\n\r\n' if textBuffer else '') + f'{C}:{V} {text}'
-                    lastVWritten = V
-            # elif marker == 'XXXp~':
-            #     if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.strictCheckingFlag:
-            #         assert textBuffer # This is a continued part of the verse -- failed with this bad source USFM:
-            #                             #     \c 1 \v 1 \p These events happened…
-            #     textBuffer += f' {text}' # continuation of the same verse
+            elif marker == 'v~': # Verse text (maybe one of several lines, e.g., for poetry)
+                if text: verseText = f'{verseText} {text}' if verseText else text
             else:
                 ignoredMarkers.add( marker )
+        writeVerse()
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, textBuffer )
         textBuffer = textBuffer \
                         .replace( '“', '"' ).replace( '”', '"' ) \
                         .replace( "‘", "'" ).replace( "’", "'" ) \
                         .replace( '–', '--' ).replace( '—', '--' )
-        bookBytes = zlib.compress( textBuffer.encode( 'utf8' ), ZLIB_COMPRESSION_LEVEL )
+        textBytes = textBuffer.encode( 'utf8' )
+        bookBytes = zlib.compress( textBytes, ZLIB_COMPRESSION_LEVEL )
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, hexlify(bookBytes[:20]), bookBytes )
         assert bookBytes[0]==0x78 and bookBytes[1]==0xda # Zlib compression header
-        appendage = b'QK\x03\x04' + struct.pack( '<I', len(textBuffer) ) + b'\x08\x00'
+        appendage = b'QK\x03\x04' + struct.pack( '<I', len(textBytes) ) + b'\x08\x00' # The uncompressed length in bytes (not characters)
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "appendage", len(appendage), hexlify(appendage), appendage )
         assert len(appendage) == 10
         compressedDictionary[BBB] = bookBytes + appendage
@@ -255,7 +252,11 @@ def createEasyWorshipBible( BibleObject, outputFolder=None ) -> bool:
         #elif name.endswith( ' Version' ): name = name[:-8]
     #name = name.replace( ' ', '' )
     #if not name.startswith( 'ezFree' ): name = 'ezFree' + name
-    name = 'ezFree' + ( BibleObject.abbreviation if BibleObject.abbreviation else 'UNK' )
+    sourceStem = os.path.splitext( BibleObject.sourceFilename )[0] if getattr( BibleObject, 'sourceFilename', None ) else ''
+    baseName = BibleObject.abbreviation or BibleObject.shortName or BibleObject.name or sourceStem or 'export'
+    name = BibleObject.getSetting( 'WorkName' ) # e.g., ezFreeKJV if we loaded an EasyWorship module
+    if not isinstance( name, str ) or not name.startswith( ('ezFree','ezPaid') ) or not name.isascii():
+        name = 'ezFree' + ( ''.join( char for char in baseName if char.isascii() and char.isalnum() ).upper() or 'UNK' )
     if len(name)>16: name = name[:16] # Shorten
     encodedNameBytes = zlib.compress( name.encode( 'utf8' ), ZLIB_COMPRESSION_LEVEL )
     if BibleOrgSysGlobals.debugFlag:
@@ -263,7 +264,7 @@ def createEasyWorshipBible( BibleObject, outputFolder=None ) -> bool:
     assert encodedNameBytes[0]==0x78 and encodedNameBytes[1]==0xda # Zlib compression header
     assert len(encodedNameBytes) <= 26
 
-    filename = f'{BibleObject.abbreviation}{FILENAME_ENDING}'.lower()
+    filename = f'{baseName}{FILENAME_ENDING}'.lower()
     filepath = os.path.join( outputFolder, BibleOrgSysGlobals.makeSafeFilename( filename ) )
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
         vPrint( 'Info', DEBUGGING_THIS_MODULE, '  createEasyWorshipBible: ' + f"Writing {filepath!r}…" )
@@ -274,9 +275,15 @@ def createEasyWorshipBible( BibleObject, outputFolder=None ) -> bool:
         # Write the header info to binary file
         myFile.write( b'EasyWorship Bible Text\x1a\x02<\x00\x00\x00\xe0\x00\x00\x00' )
         assert myFile.tell() == 32
-        nameBytes = ( BibleObject.getAName() ).encode( 'utf8' )
-        myFile.write( nameBytes + b'\x00' * (56 - len(nameBytes)) )
-        assert myFile.tell() == 88 # 32 + 56
+        # Then the language (52 bytes, can be empty) and the version number of this Bible
+        #   See https://github.com/ben221199/EasyWorship-Docs/blob/master/files/EWB.md
+        language = BibleObject.getSetting( 'Language' )
+        languageBytes = language.strip().encode( 'utf8' )[:51].decode( 'utf8', errors='ignore' ).encode( 'utf8' ) if isinstance( language, str ) else b''
+        myFile.write( languageBytes + b'\x00' * (52 - len(languageBytes)) )
+        try: version = int( BibleObject.getSetting( 'Version' ) )
+        except (TypeError, ValueError): version = 0
+        myFile.write( struct.pack( '<I', version if 0 <= version < 2**32 else 0 ) )
+        assert myFile.tell() == 88 # 32 + 52 + 4
 
         # Write the numChapters,numVerses info along with the file position and length
         for BBB in BOS.getBookList():
@@ -360,6 +367,17 @@ def createEasyWorshipBible( BibleObject, outputFolder=None ) -> bool:
 
 BOS = None
 
+def decodeEWBText( textBytes:bytes ) -> str:
+    """
+    EasyWorship Bible text is UTF-8 in some modules, and Windows-1252 in others
+        (e.g., in many of the non-English ones).
+    """
+    try: return textBytes.decode( 'utf-8' )
+    except UnicodeDecodeError: return textBytes.decode( 'cp1252', errors='replace' )
+# end of decodeEWBText
+
+
+
 class EasyWorshipBible( Bible ):
     """
     Class for reading, validating, and converting EasyWorshipBible files.
@@ -426,30 +444,17 @@ class EasyWorshipBible( Bible ):
         # Skipped some (important?) binary here??? but it's the same for every module
         index += 32
 
-        # Block 2 is 56-bytes long
+        # Block 2 is 56-bytes long: the language (52 bytes, empty in many English modules) and a version number
+        #   (which increments with each new version of the Bible)
+        #   See https://github.com/ben221199/EasyWorship-Docs/blob/master/files/EWB.md
         moduleNameBlock = fileBytes[index:index+56]
         keep['moduleNameBlock'] = (index,moduleNameBlock)
-        #dPrint( 'Never', DEBUGGING_THIS_MODULE, 'moduleNameBlock', hexlify( moduleNameBlock ), moduleNameBlock )
-        nString = ''
-        for j in range( 32 ):
-            char8 = fileBytes[index+j]
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, char8, repr(char8) )
-            if char8 < 0x20: break
-            nString += chr( char8 )
-        #if BibleOrgSysGlobals.debugFlag or DEBUGGING_THIS_MODULE: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'nString', repr(nString), index )
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "EasyWorshipBible.load: " + f"Setting module name to {self.name!r}" )
-        self.name = nString
-        #assert self.name # Not there for amp and gkm
-        moduleNameBlockb = fileBytes[index+j:index+56]
-        #if BibleOrgSysGlobals.debugFlag: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'moduleNameBlockb', len(moduleNameBlockb), hexlify( moduleNameBlockb ), moduleNameBlockb )
-        #assert moduleNameBlockb.endswith( b'\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x00\x00' ) # b'000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001000000'
-        for ix in range( index+j, index+56 ): # Mostly zeroes remaining
-            if ix == 84: # What does this mean???
-                value = fileBytes[ix]
-                assert value in (0,1,2,3,4,5) # bbe=0, alb=1, esv2=2, esv=3, asv=4 nasb=5 Revision number???
-                keep['byte84'] = (index,value)
-            else: assert fileBytes[ix] == 0
+        language = decodeEWBText( moduleNameBlock[:52].split( b'\x00', 1 )[0] ).strip()
+        version, = struct.unpack( '<I', moduleNameBlock[52:56] )
+        keep['byte84'] = (index+52,version)
+        self.suppliedMetadata = { 'EasyWorship': {'Version':str(version)} }
+        if language: self.suppliedMetadata['EasyWorship']['Language'] = language
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"EasyWorshipBible.load: {self.abbreviation} language={language!r} version={version}" )
         index += 56
 
         # Get the optional booknames and the raw data for each book into a list
@@ -525,16 +530,14 @@ class EasyWorshipBible( Bible ):
                                  #len(byteResult), byteResult,
                                  #len(byteResult1), byteResult1,
                                  #len(byteResult2), byteResult2 ) )
-            textResult = byteResult.decode( 'utf8' )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Block4: Got {len(textResult)} chars {textResult!r} from {length3} bytes" )
+            textResult = decodeEWBText( byteResult )
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Block4: Got {len(textResult)} chars {textResult!r} from {length3} bytes" )
             assert textResult.startswith('ezFree') or textResult.startswith('ezPaid')
             keep['workName'] = (index+4,textResult)
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
                 vPrint( 'Normal', DEBUGGING_THIS_MODULE, "EasyWorshipBible.load: " + f"Setting module work name to {textResult!r}" )
-            if self.name: self.workName = textResult
-            else: # Should rarely happen
-                self.name = self.workName = textResult
+            self.name = self.workName = textResult
+            self.suppliedMetadata['EasyWorship']['WorkName'] = textResult
             workNameAppendage = fileBytes[index+4+length3-6-4:index+4+length3-4]
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "workNameAppendage", len(workNameAppendage), hexlify(workNameAppendage), workNameAppendage )
             keep['workNameAppendage'] = (index+4+length3-6-4,workNameAppendage)
@@ -567,9 +570,12 @@ class EasyWorshipBible( Bible ):
         endBytes = fileBytes[index:]
         #if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'endBytes', len(endBytes), hexlify(endBytes), endBytes )
-        assert len(endBytes) == 16
         keep['endBytes'] = (index,endBytes)
-        assert endBytes == b'\x18:\x00\x00\x00\x00\x00\x00ezwBible' # b'183a000000000000657a774269626c65'
+        # The footer has the offset of the (compressed) work name block, then a signature
+        if len(endBytes) != 16 or endBytes[8:] != b'ezwBible':
+            logging.critical( f"EasyWorshipBible: {self.abbreviation} doesn't have the expected ending {endBytes!r}" )
+        elif struct.unpack( '<Q', endBytes[:8] )[0] != 14872: # 32 + 56 + 224*66
+            logging.warning( f"EasyWorshipBible: {self.abbreviation} has an unexpected work name offset {endBytes[:8]!r}" )
         del fileBytes # Not needed any more
 
         # Now we have to decode the book text (compressed about 4x with zlib)
@@ -591,10 +597,7 @@ class EasyWorshipBible( Bible ):
             assert bookExtra[8:] == b'\x08\x00'
             byteResult = zlib.decompress( bookBytes )
             assert len(byteResult) == uncompressedBookLength
-            try: textResult = byteResult.decode( 'utf8' )
-            except UnicodeDecodeError:
-                logging.critical( f"Unable to decode {self.abbreviation} {BBB} bookText -- maybe it's not utf-8???" )
-                continue
+            textResult = decodeEWBText( byteResult ) # Many non-English modules use Windows-1252
             if DEBUGGING_THIS_MODULE:
                 rewriteResult1 = zlib.compress( byteResult, 9 )
                 byteResult1 = zlib.decompress( rewriteResult1 )
@@ -627,10 +630,12 @@ class EasyWorshipBible( Bible ):
                 CV,verseText = line.split( ' ', 1 )
                 newC,newV = CV.split( ':' )
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, newC, V, repr(verseText) )
+                if newC != C and int(newC) < int(C) and not (self.abbreviation=='hcsb' and BBB=='SA2'): # A bad chapter number, e.g., 9:31 in nlt GEN 10
+                    logging.error( f"EasyWorshipBible: Kept out-of-order {self.abbreviation} {BBB} {newC}:{newV} in chapter {C}" )
+                    newC = C
                 if newC != C:
                     if self.abbreviation=='hcsb' and BBB in ('SA2',): # Handle a bad bug -- chapter 24 has verses out of order
                         logging.critical( f"Skipping error for out-of-order chapters in {BBB}!" )
-                    else: assert int(newC) > int(C)
                     C, V = newC, '0'
                     thisBook.addLine( 'c', C )
                 if self.abbreviation=='TB' and BBB=='JOL': # Handle a bug -- chapter 3 repeats
@@ -658,6 +663,7 @@ class EasyWorshipBible( Bible ):
                 vPrint( 'Verbose', DEBUGGING_THIS_MODULE, "Saving", BBB )
             self.stashBook( thisBook )
 
+        self.applySuppliedMetadata( 'EasyWorship' ) # Copy it to self.settingsDict
         self.doPostLoadProcessing()
         return keep
     # end of EasyWorshipBible.load
