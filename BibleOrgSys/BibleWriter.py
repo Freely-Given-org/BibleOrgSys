@@ -5417,7 +5417,8 @@ class BibleWriter( InternalBible ):
     def toESword( self, outputFolderpath:Path|None=None, controlDict=None ) -> bool:
         """
         Using settings from the given control file,
-            converts the USFM information to a UTF-8 e-Sword file.
+            converts the USFM information to a UTF-8 e-Sword Bible module (.bblx),
+            plus a commentary module (.cmtx) with any book introductions, footnotes and cross-references.
 
         The format is described in Formats/ESwordBible.py (there is no published specification).
         """
@@ -5439,7 +5440,10 @@ class BibleWriter( InternalBible ):
                 #logger.critical( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
         #self.__adjustControlDict( controlDict )
 
-        return createESwordBibleModule( self, outputFolderpath, controlDict )
+        result = createESwordBibleModule( self, outputFolderpath, controlDict )
+        # e-Sword Bible modules can't contain book introductions, footnotes or cross-references, so put them in a companion commentary module
+        from BibleOrgSys.Formats.ESwordCommentary import createESwordCommentaryModule
+        return createESwordCommentaryModule( self, outputFolderpath, controlDict ) and result
     # end of BibleWriter.toESword
 
 

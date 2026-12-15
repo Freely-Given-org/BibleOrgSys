@@ -29,13 +29,14 @@ The Scripture text is plain text or RTF (see http://en.wikipedia.org/wiki/Rich_T
     \\uN? (or \\'xx for Windows-1252)   for non-ASCII characters
 The reader converts the RTF into theWord tags and then uses the theWord reader (see Formats/theWordBible.py).
 The writer composes the verses as for theWord and then converts the tags to RTF.
-    Footnotes, cross-references, poetry indents, Strong's numbers and the words of Jesus aren't exported.
+    Poetry indents, Strong's numbers and the words of Jesus aren't exported.
+    Book introductions, footnotes and cross-references go into a companion commentary module (see ESwordCommentary.py).
 """
 
 LAST_MODIFIED_DATE = '2026-12-15' # by RJH
 SHORT_PROGRAM_NAME = "e-SwordBible"
 PROGRAM_NAME = "e-Sword Bible format handler"
-PROGRAM_VERSION = '0.42'
+PROGRAM_VERSION = '0.43'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -49,7 +50,6 @@ from pathlib import Path
 import sqlite3
 import multiprocessing
 
-import usfm_markers_py
 import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
@@ -177,366 +177,6 @@ def ESwordBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=
         return numFound
 # end of ESwordBibleFileCheck
 
-
-
-def handleRTFLine( self, myName, BBB:BookCode, C:str, V:str, originalLine, bookObject, myGlobals ) -> None:
-    """
-    self here is a BibleObject
-
-    Adjusts the formatting of the RTF line for Bible reference BBB C:V
-        and then writes it to the bookObject.
-
-    C and V might be strings or integers
-
-    Try to convert display formatting to semantic formatting as much as possible
-
-    myGlobals dict contains flags.
-
-    Appends pseudo-USFM results to the supplied bookObject.
-
-    NOTE: originalLine can be None here.
-
-    NOTE: There are no checks in here yet to discover nested character-formatting markers.  :-(
-    """
-    if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.strictCheckingFlag:
-        #if DEBUGGING_THIS_MODULE:
-        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"ESwordModule.handleRTFLine( {myName} {BBB} {C}:{V} {myGlobals!r} … {originalLine}" )
-        assert originalLine is None or '\r' not in originalLine
-    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"ESwordModule.handleRTFLine: {BBB} {C}:{V} {originalLine!r}" )
-    line = originalLine
-
-    writtenV = False
-    if V==1: appendedCFlag = False
-    if C!=1 and V==1: bookObject.addLine( 'c', str(C) ); appendedCFlag = True
-
-    # It seems that some commentaries can have newlines in the entries
-    line = line.replace( '\n', '#$#' ) # Replace \n with our temporary newline sequence
-
-    # Now we have to convert RTF codes to our internal codes
-    # First do special characters
-    line = line.replace( '\\ldblquote', '“' ).replace( '\\rdblquote', '”' ) \
-                .replace( '\\lquote', '‘' ).replace( '\\rquote', '’' ) \
-                .replace( '\\emdash', '—' ).replace( '\\endash', '–' )
-    # Now do Unicode characters
-    while True: # Find patterns like \\'d3
-        match = re.search( r"\\'[0-9a-f][0-9a-f]", line )
-        if not match: break
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, originalLine )
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, line )
-        #h1, h2 = line[match.start()+2], line[match.start()+3]
-        i = int( line[match.start()+2:match.end()], 16 ) # Convert two hex characters to decimal
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, h1, h2, i, chr(i) )
-        line = line[:match.start()] + chr( i ) + line[match.end():]
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, line )
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, repr(line) )
-    while True: # Find patterns like \\u253?
-        match = re.search( r'\\u[1-2][0-9][0-9]\?', line )
-        if not match: break
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, originalLine )
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, line )
-        #h1, h2 = line[match.start()+2], line[match.start()+3]
-        i = int( line[match.start()+2:match.end()-1] ) # Convert three digits to decimal
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, h1, h2, i, chr(i) )
-        line = line[:match.start()] + chr( i ) + line[match.end():]
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, line )
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, repr(line) )
-
-    # We will temporarily use ~^~ instead of backslash so we can distinguish our own codes from the RTF codes
-    # Try to guess some semantic formatting
-    #line = re.sub( r'\\cf14 (.+?)\\cf0', r'~^~add \1~^~add*', line )
-    #line = re.sub( r'\\cf15\\i (.+?)\\cf0\\i0', r'~^~add \1~^~add*', line )
-    line = re.sub( r'\\cf6\\super (.{1,5})\\cf1\\nosupersub[ —”]', r'~^~ord \1~^~ord*', line ) # For Free Bible -- ordinal gives superscript
-    line = re.sub( r'\\cf6\\super (.{1,5})\\cf0\\i0\\b0\\ulnone\\nosupersub', r'~^~ord \1~^~ord*', line ) # For Free Bible at end of line -- ordinal gives superscript
-
-    # Stuff to just remove -- not sure what most of this RTF stuff is about yet
-    while True:
-        line = line.lstrip()
-        changed = False
-        for stuff in ( '\\viewkind4', '\\uc1', '\\nowidctlpar',
-                '\\paperw12240', '\\paperh15840',
-                '\\fi-360','\\li360',
-                '\\tx360','\\tx720', '\\tx1440', '\\tx2160' '\\tx2880', '\\tx3600', '\\tx4320','\\tx5040','\\tx5760','\\tx6480','\\tx7200', '\\tx7920', '\\tx8640', '\\tx9360', '\\tx10080',
-                '\\margl1440', '\\margt1440', '\\margr1440', '\\margb1440', '\\deftab1134', '\\widowctrl',
-                '\\formshade', '\\sectd', '\\pard', '\\keepn',
-                '\\headery720', '\\footery720', '\\pgwsxn12240', '\\pghsxn15840', '\\marglsxn1800',
-                '\\margtsxn1440', '\\margrsxn1800', '\\margbsxn1440', '\\pgbrdropt32',
-                '\\s17', '\\s1', '\\sa120','\\sb120'
-                '\\itap0', '\\nosupersub', '\\ulnone',
-                '\\cf15','\\cf14','\\cf10', '\\cf1','\\cf0',
-                '\\lang1030', '\\lang1033', '\\f0', '\\i0', '\\b0', ):
-            if line.startswith( stuff ): line = line[len(stuff):]; changed = True
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "stuff", repr(stuff) )
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "line", repr(line[:20]) )
-            #if line.startswith( '\\pd' ): assert False, "We want to stop here"
-        if not changed: break
-    for stuff in ( '\\nosupersub', '\\ulnone', '\\b0', '\\i0', '\\cf0', ):
-        if line.endswith( stuff ): line = line[:-len(stuff)]
-    if BibleOrgSysGlobals.debugFlag: savedLine = line
-
-    # Try to guess some semantic formatting
-    line = re.sub( r'\\b\\i\\f0 (.+?)\\cf0\\b0\\i0\\line', r'~^~s1 \1*#$#', line ) # section heading
-    line = re.sub( r'\\cf10\\b\\i (.+?)\\cf0\\b0\\i0\\line', r'~^~s1 \1*#$#', line ) # section heading in LEB
-    line = re.sub( r'\\cf14 (.+?)\\cf0', r'~^~add \1~^~add*', line )
-    line = re.sub( r'\\cf15\\i (.+?)\\cf0\\i0', r'~^~add \1~^~add*', line )
-    line = re.sub( r'\\cf15\\i(.+?)\\cf0\\i0 ', r'~^~add \1~^~add*', line ) # LEB (error???)
-    line = re.sub( r'^\\i (.+?)\\cf0\\i0 ', r'~^~add \1~^~add*', line ) # LEB (error???)
-    line = re.sub( r'{\\cf15\\I (.+?)}', r'~^~add \1~^~add*', line )
-    line = re.sub( r'{\\cf15 (.+?)}', r'~^~add \1~^~add*', line )
-    line = re.sub( r'\\i\\f0 (.+?)\\cf0\\i0', r'~^~add \1~^~add*', line )
-
-    # Unfortunately, it's all display formatting, no semantic formatting  :-(
-    # NOTE: This doesn't handle nesting yet
-    line = re.sub( r'{\\cf10\\b\\i (.+?)\\cf0\\b0\\i0', r'~^~bdit \1~^~bdit*', line )
-    line = re.sub( r'{\\b (.+?)}', r'~^~bd \1~^~bd*', line )
-    line = re.sub( r'{\\cf15\\i (.+?)}', r'~^~it \1~^~it*', line )
-    line = re.sub( r'{\\cf10\\i (.+?)}', r'~^~it \1~^~it*', line ) # What is different about these?
-    line = re.sub( r'{\\cf2\\i (.+?)}', r'~^~it \1~^~it*', line )
-    line = re.sub( r'{\\i (.+?)}', r'~^~it \1~^~it*', line )
-    line = re.sub( r'{\\i(.+?)}', r'~^~it \1~^~it*', line ) # Also occurs without the space in some modules
-    line = re.sub( r'{\\qc (.+?)}', r'~^~qc \1~^~qc*', line )
-
-    line = line.replace( '\\b1', '~^~bd ' ).replace( '\\b0', '~^~bd*' )
-    line = line.replace( '\\cf15\\i ', '~^~+it ' ).replace( '\\cf14\\i0', '~^~it*' ) # Attempt to handle some nesting in LEB
-    line = line.replace( '\\i ', '~^~it ' ).replace( '\\i1', '~^~it ' ).replace( '\\i0', '~^~it*' )
-
-    # Not sure what this is
-    line = re.sub( r'{\\cf2\\super (.+?)}', r'', line ) # Notes like '[2]' -- deleted for now
-    line = line.replace( '\\cf2  \\cf0', '' ) # LEB
-    line = line.replace( '\\cf0 ', '' ) # Calvin
-    line = line.replace( '\\loch\\f0', '' ).replace( '\\hich\\f0', '' ) # Calvin
-
-    line = line.replace( '\\par\\par', '\\par' )
-    #line = line.replace( '\\par', '#$#~^~p' ) # Hits \\pard wrongly
-    line = re.sub( r'\\par([^d])', r'#$#~^~p\1', line )
-    line = line.replace( '\\m ', '#$#~^~m ' )
-
-    # Handle module formatting errors -- formatting that goes across verses!
-    line = line.replace( '{\\cf2\\super [ ','[ ' ) # In one module Luke 22:42 -- weird
-    line = line.replace( '{\\cf 2 [','[' ) # In one module John 1:4 -- weird
-    line = line.replace( ']}',']' ) # In one module Luke 22:44; 23:34 -- weird
-    if myName=="Lexham English Bible": line = line.replace( '\\cf14 ','') # Not sure what this is in LEB
-
-    # Handle other left-overs
-    line = line \
-                .replace( '\\pard', '' ) \
-                .replace( '\\keepn', '' ) \
-                .replace( '\\sa120', '' ) \
-                .replace( '\\sb120', '' )
-
-    # Check what's left at the end
-    line = line.replace( '\\line', '#$#' ) # Use this for our newline marker
-    line = line.strip() # There seem to be extra spaces in many modules
-    if '\\' in line or '{' in line or '}' in line:
-        if BibleOrgSysGlobals.debugFlag:
-            logging.error( f"{myName} original line: {originalLine!r}" )
-            logging.error( f"Saved line: {savedLine!r}" )
-        logging.error( f"ESwordModule.load: Doesn't handle {BBB} {C}:{V} formatted line yet: {line!r}" )
-        if 1: # Unhandled stuff -- not done properly yet… xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-            line = re.sub( '<(.+?)>', '', line ) # Remove all remaining sets of angle brackets
-        if 0 and BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-    line = line.replace( '~^~', '\\' ) # Restore our internal formatting codes
-
-
-    if '#$#' in line: # We need to break the original line into different USFM markers
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"\nMessing with segments: {BBB} {C}:{V} {line!r}" )
-        segments = line.split( '#$#' )
-        assert len(segments) >= 2
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, " segments (split by backslash):", segments )
-        leftovers = ''
-        for segment in segments:
-            if segment and segment[0] == '\\':
-                bits = segment.split( None, 1 )
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, " bits", bits )
-                marker = bits[0][1:]
-                if len(bits) == 1:
-                    #if bits[0] in ('\\p','\\b'):
-                    if usfm_markers_py.is_newline_marker( marker ):
-                        if C==1 and V==1 and not appendedCFlag: bookObject.addLine( 'c', str(C) ); appendedCFlag = True
-                        bookObject.addLine( marker, '' )
-                    else:
-                        logging.error( f"It seems that we had a blank {bits[0]!r} field in {originalLine!r}" )
-                        #assert False, "We want to stop here"
-                else:
-                    assert len(bits) == 2
-                    if 0 and BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"\n{BBB} {C}:{V} {originalLine!r}" )
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "line", repr(line) )
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "seg", repr(segment) )
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "segments:", segments )
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "bits", bits )
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "marker", marker )
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "leftovers", repr(leftovers) )
-                    if usfm_markers_py.is_newline_marker( marker ):
-                        if BibleOrgSysGlobals.debugFlag:
-                            assert marker in ('mt1','mt2','mt3', 's1','s2','s3', 'p', 'q1','q2','q3', 'm', 'r', 'b',)
-                        bookObject.addLine( marker, bits[1] )
-                    elif not writtenV:
-                        bookObject.addLine( 'v', f'{V} \\{marker} {segment}' )
-                        writtenV = True
-                    else: leftovers += f'\\{marker} {segment}'
-            else: # What is segment is blank (\\NL* at end of line)???
-                if C==1 and V==1 and not appendedCFlag: bookObject.addLine( 'c', str(C) ); appendedCFlag = True
-                if not writtenV:
-                    bookObject.addLine( 'v', f'{V} {leftovers+segment}' )
-                    writtenV = True
-                else:
-                    bookObject.addLine( 'v~', leftovers+segment )
-                leftovers = ''
-                #if myGlobals['haveParagraph']:
-                    #bookObject.addLine( 'p', '' )
-                    #myGlobals['haveParagraph'] = False
-        if leftovers:
-            if 1 or BibleOrgSysGlobals.debugFlag or DEBUGGING_THIS_MODULE:
-                logging.critical( f"ESwordModule.handleRTFLine: Had leftovers {leftovers!r} from {originalLine!r}" )
-            else:
-                logging.critical( f"ESwordModule.handleRTFLine: Had leftovers {leftovers!r}" )
-        if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.strictCheckingFlag: assert not leftovers
-    else: # no newlines in the middle
-        if C in (0,'0') and V in (0,'0'):
-            bookObject.addLine( 'ip', line )
-        else:
-            if C==1 and V==1 and not appendedCFlag: bookObject.addLine( 'c', str(C) ); appendedCFlag = True
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, repr(line) )
-            bookObject.addLine( 'v', f'{V} {line}' )
-# end of ESwordModule.handleRTFLine
-
-
-def handleHTMLLine( self, myName, BBB:BookCode, C:str, V:str, originalLine, bookObject, myGlobals ) -> None:
-    """
-    self here is a BibleObject
-
-    Adjusts the formatting of the RTF line for Bible reference BBB C:V
-        and then writes it to the bookObject.
-
-    C and V might be strings or integers
-
-    Try to convert display formatting to semantic formatting as much as possible
-
-    myGlobals dict contains flags.
-
-    Appends pseudo-USFM results to the supplied bookObject.
-
-    NOTE: originalLine can be None here.
-
-    NOTE: There are no checks in here yet to discover nested character-formatting markers.  :-(
-    """
-    if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.strictCheckingFlag:
-        #if DEBUGGING_THIS_MODULE:
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"ESwordModule.handleHTMLLine( {myName} {BBB} {C}:{V} {myGlobals!r} … {originalLine}" )
-        assert originalLine is None or '\r' not in originalLine
-    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"ESwordModule.handleHTMLLine: {BBB} {C}:{V} {originalLine!r}" )
-    line = originalLine
-
-    if line and line[0]=='\n': line = line[1:] # Remove leading newline
-    if line and line[-1]=='\n': line = line[:-1] # Remove trailing newline
-    line = line.replace( '\n', '<br />' )
-
-    writtenV = False
-    if V==1: appendedCFlag = False
-    if C!=1 and V==1: bookObject.addLine( 'c', str(C) ); appendedCFlag = True
-
-    if '#$#' in line: # We need to break the original line into different USFM markers
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"\nMessing with segments: {BBB} {C}:{V} {line!r}" )
-        segments = line.split( '#$#' )
-        assert len(segments) >= 2
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, " segments (split by backslash):", segments )
-        leftovers = ''
-        for segment in segments:
-            if segment and segment[0] == '\\':
-                bits = segment.split( None, 1 )
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, " bits", bits )
-                marker = bits[0][1:]
-                if len(bits) == 1:
-                    #if bits[0] in ('\\p','\\b'):
-                    if usfm_markers_py.is_newline_marker( marker ):
-                        if C==1 and V==1 and not appendedCFlag: bookObject.addLine( 'c', str(C) ); appendedCFlag = True
-                        bookObject.addLine( marker, '' )
-                    else:
-                        logging.error( f"It seems that we had a blank {bits[0]!r} field in {originalLine!r}" )
-                        #assert False, "We want to stop here"
-                else:
-                    assert len(bits) == 2
-                    if 0 and BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"\n{BBB} {C}:{V} {originalLine!r}" )
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "line", repr(line) )
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "seg", repr(segment) )
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "segments:", segments )
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "bits", bits )
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "marker", marker )
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "leftovers", repr(leftovers) )
-                    if usfm_markers_py.is_newline_marker( marker ):
-                        if BibleOrgSysGlobals.debugFlag:
-                            assert marker in ('mt1','mt2','mt3', 's1','s2','s3', 'p', 'q1','q2','q3', 'm', 'r', 'b',)
-                        bookObject.addLine( marker, bits[1] )
-                    elif not writtenV:
-                        bookObject.addLine( 'v', f'{V} \\{marker} {segment}' )
-                        writtenV = True
-                    else: leftovers += f'\\{marker} {segment}'
-            else: # What is segment is blank (\\NL* at end of line)???
-                if C==1 and V==1 and not appendedCFlag: bookObject.addLine( 'c', str(C) ); appendedCFlag = True
-                if not writtenV:
-                    bookObject.addLine( 'v', f'{V} {leftovers+segment}' )
-                    writtenV = True
-                else:
-                    bookObject.addLine( 'v~', leftovers+segment )
-                leftovers = ''
-                #if myGlobals['haveParagraph']:
-                    #bookObject.addLine( 'p', '' )
-                    #myGlobals['haveParagraph'] = False
-        if leftovers: logging.critical( f"ESwordModule.handleRTFLine: Had leftovers {leftovers!r}" )
-        if BibleOrgSysGlobals.debugFlag: assert not leftovers
-        #assert False, "We want to stop here"
-    else: # no newlines in the middle
-        if C in (0,'0') and V in (0,'0'):
-            bookObject.addLine( 'ip', line )
-        else:
-            if C==1 and V==1 and not appendedCFlag: bookObject.addLine( 'c', str(C) ); appendedCFlag = True
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, repr(line) )
-            bookObject.addLine( 'v', f'{V} {line}' )
-# end of ESwordModule.handleHTMLLine
-
-
-def handleESwordLine( self, myName, BBB:BookCode, C:str, V:str, originalLine, bookObject, myGlobals ) -> None:
-    """
-    self here is a BibleObject
-
-    Adjusts the formatting of the RTF line for Bible reference BBB C:V
-        and then writes it to the bookObject.
-
-    C and V might be strings or integers
-
-    Try to convert display formatting to semantic formatting as much as possible
-
-    myGlobals dict contains flags.
-
-    Appends pseudo-USFM results to the supplied bookObject.
-
-    NOTE: originalLine can be None here.
-
-    NOTE: There are no checks in here yet to discover nested character-formatting markers.  :-(
-    """
-    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
-        fnPrint( DEBUGGING_THIS_MODULE, f"ESwordModule.handleESwordLine( {myName} {BBB} {C}:{V} {myGlobals!r} … {originalLine}" )
-    if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.strictCheckingFlag:
-        assert originalLine is None or '\r' not in originalLine
-
-    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"ESwordModule.handleESwordLine: {BBB} {C}:{V} {originalLine!r}" )
-    if originalLine is None: # We don't have an entry for this C:V
-        return
-
-    if '<span ' in originalLine or '<p ' in originalLine: # Seems to be HTML
-        handleHTMLLine( self, myName, BBB, C, V, originalLine, bookObject, myGlobals )
-        return
-    elif '\\viewkind' in originalLine or '\\uc1' in originalLine \
-    or '\\paper' in originalLine or '\\par' in originalLine: # Seems to be RTF
-        handleRTFLine( self, myName, BBB, C, V, originalLine, bookObject, myGlobals )
-        return
-    else:
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"ESwordModule.handleESwordLine: What's this: {myName} {BBB} {C}:{V} {originalLine!r}" )
-        if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.strictCheckingFlag: assert False, "We want to stop here" # What's this???
-        bookObject.addLine( 'v', f'{V} {originalLine}' )
-# end of ESwordModule.handleESwordLine
 
 
 
@@ -1115,8 +755,7 @@ def createESwordBibleModule( self, outputFolder, controlDict ) -> bool:
     A zipped copy of the module is also made.
     """
     import zipfile
-    from BibleOrgSys.Formats.theWordBible import theWordOTBookLines, theWordNTBookLines, theWordBookLines, \
-                                        composeTheWordBook, makeTheWordBookNameMap
+    from BibleOrgSys.Formats.theWordBible import composeTheWordBook, makeTheWordBookNameMap
 
     def writeESwordBibleBook( sqlObject, BBB:BookCode, ourGlobals ) -> None:
         """
@@ -1137,11 +776,11 @@ def createESwordBibleModule( self, outputFolder, controlDict ) -> bool:
 
     # Try to figure out if it's an OT/NT or what (allow for up to 6 extra books like FRT,GLS, etc.)
     if len(self) <= (39+6) and self.containsAnyOT39Books() and not self.containsAnyNT27Books():
-        testament, startBBB, endBBB, checkTotals = 'OT', 'GEN', 'MAL', theWordOTBookLines
+        testament, startBBB, endBBB = 'OT', 'GEN', 'MAL'
     elif len(self) <= (27+6) and self.containsAnyNT27Books() and not self.containsAnyOT39Books():
-        testament, startBBB, endBBB, checkTotals = 'NT', 'MAT', 'REV', theWordNTBookLines
+        testament, startBBB, endBBB = 'NT', 'MAT', 'REV'
     else: # assume it's an entire Bible
-        testament, startBBB, endBBB, checkTotals = 'BOTH', 'GEN', 'REV', theWordBookLines
+        testament, startBBB, endBBB = 'BOTH', 'GEN', 'REV'
     extension = '.bblx'
 
     vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Exporting to e-Sword format…" )

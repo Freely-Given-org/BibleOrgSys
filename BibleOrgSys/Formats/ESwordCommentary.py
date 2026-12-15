@@ -13,29 +13,33 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 """
-Module reading and loading e-Sword Bible commentary files.
+Module reading and loading e-Sword Bible commentary files, and writing (exporting) them.
 These can be downloaded from: http://www.BibleSupport.com and http://www.biblemodulesresource.com.
+Official e-Sword modules (and many others) are encrypted so can't be read here.
 
-e-Sword Bible commentary modules use RTF internally for formatting.
-    See http://en.wikipedia.org/wiki/Rich_Text_Format
-    and http://e-sword-users.org/users/node/3969
+An e-Sword commentary module (.cmtx, or the older .cmti) is an SQLite3 database with
+    a Details table (one row: Description, Abbreviation, Comments, Version),
+    a Books table (Book number 1-66, Comments) for comments on a whole book,
+    a Chapters table (Book, Chapter, Comments) for comments on a whole chapter, and
+    a Verses table (Book, ChapterBegin, ChapterEnd, VerseBegin, VerseEnd, Comments) for comments on a verse or range of verses
+        in the KJV versification.
+The comments are RTF (see http://en.wikipedia.org/wiki/Rich_Text_Format), like in e-Sword Bible modules (see ESwordBible.py),
+    with links to Bible references like \\cf11\\ul Gen_1:1-3\\cf0\\ulnone (using e-Sword book abbreviations).
 
-    Database has one verse per entry (KJV versification)
-    OT has 23145 lines
-    NT has 7957 lines
-    Bible has 31102 lines.
+The reader converts the RTF into theWord tags (as for e-Sword Bibles) and puts
+    the book comments into the book introduction (as is1 headings and ip paragraphs),
+    the chapter comments after the c marker (as s1 headings and p paragraphs), and
+    the verse comments into the verses (with a range of verses as a bridge, e.g., v 1-25).
 
-e.g.,
-    In the beginning of God's preparing the heavens and the earth--
-    the earth hath existed waste and void, and darkness <FI>is<Fi> on the face of the deep, and the Spirit of God fluttering on the face of the waters,<CM>
-    and God saith, `Let light be;' and light is.
-    And God seeth the light that <FI>it is<Fi> good, and God separateth between the light and the darkness,
-    and God calleth to the light `Day,' and to the darkness He hath called `Night;' and there is an evening, and there is a morning--day one.<CM>
-    And God saith, `Let an expanse be in the midst of the waters, and let it be separating between waters and waters.'
-    And God maketh the expanse, and it separateth between the waters which <FI>are<Fi> under the expanse, and the waters which <FI>are<Fi> above the expanse: and it is so.
-    And God calleth to the expanse `Heavens;' and there is an evening, and there is a morning--day second.<CM>
+The writer makes a companion notes module for an e-Sword Bible module (which can't contain them) with
+    the book introductions in the Books table,
+    notes before the first verse of a chapter (e.g., on a Psalm title) in the Chapters table, and
+    the footnotes and cross-references (as links) for each verse in the Verses table,
+        each starting with the word that it follows (in bold).
+For a commentary (e.g., loaded from an e-Sword commentary module), the text is written as well.
 """
 from pathlib import Path
+import html
 import logging
 import os
 import re
@@ -47,14 +51,14 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
-from BibleOrgSys.Formats.ESwordBible import handleESwordLine
+from BibleOrgSys.Formats.ESwordBible import eSwordRTFToTheWord, theWordLineToESwordRTF, rtfEscapeText
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-15' # by RJH
 SHORT_PROGRAM_NAME = "e-SwordCommentary"
 PROGRAM_NAME = "e-Sword Commentary format handler"
-PROGRAM_VERSION = '0.07'
+PROGRAM_VERSION = '0.10'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -182,13 +186,16 @@ def ESwordCommentaryFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:
 class ESwordCommentary( Bible ):
     """
     Class for reading, validating, and converting ESwordCommentary files.
+
+    Book comments go into the book introduction (as is1 headings and ip paragraphs),
+        chapter comments go after the c marker (as s1 headings and p paragraphs),
+        and verse comments go into the verses (with verse ranges as bridges, e.g., v 1-25).
     """
     def __init__( self, sourceFolder, givenFilename, encoding:str='utf-8' ) -> None:
         """
         Constructor: just sets up the Bible object.
         """
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
-            fnPrint( DEBUGGING_THIS_MODULE, f"ESwordCommentary.init( {sourceFolder!r}, {givenFilename!r}, {encoding!r} )" )
+        fnPrint( DEBUGGING_THIS_MODULE, f"ESwordCommentary.__init__( {sourceFolder}, {givenFilename}, {encoding} )" )
 
          # Setup and initialise the base class first
         Bible.__init__( self )
@@ -206,274 +213,162 @@ class ESwordCommentary( Bible ):
         filenameBits = os.path.splitext( self.sourceFilename )
         self.name = filenameBits[0]
         self.fileExtension = filenameBits[1]
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fileExtension", self.fileExtension )
         self.tableNames = ('Books','Chapters','Verses') if self.fileExtension.upper()=='.CMTX' else ('BookCommentary','ChapterCommentary','VerseCommentary')
 
-        #if self.fileExtension.upper().endswith('X'):
-            #logging.warning( f"ESwordCommentary: File {self.sourceFilepath!r} is encrypted" )
-        self.preloaded = False
+        self.preloaded = self.preloadDone = False
+        self.encrypted = self.unreadable = False
     # end of ESwordCommentary.__init__
-
-
-    #def checkForExtraMaterial( self, cursor, BOS ):
-        #"""
-        #"""
-        #if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "checkForExtraMaterial( …, … )" )
-
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Checking {self.sourceFilepath} for extra material…" )
-
-        #cursor.execute('select * from Bible' )
-        #for row in cursor:
-            #assert len(row) == 4
-            #BBBn, C, V, text = row # First three are integers, the last is a string
-            ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, repr(BBBn), repr(C), repr(V), repr(text) )
-            #if BBBn<1 or BBBn>66: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Found book number {BBBn}" )
-            #BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( BBBn )
-            #if not BOS.isValidBCVRef( (BBB,str(C),str(V),''), 'checkForExtraMaterial' ):
-                #logging.error( f"checkForExtraMaterial: {self.name} contains {BBB} {C}:{V} {text!r}" )
-                #if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"checkForExtraMaterial: {self.name} contains {BBB} {C}:{V} {text!r}" )
-                    ##assert False, "We want to stop here"
-    ## end of ESwordCommentary.checkForExtraMaterial
 
 
     def preload( self ) -> None:
         """
-        Load Bible details out of the SQLite3 database.
+        Load the commentary details out of the SQLite3 database.
         """
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
-            fnPrint( DEBUGGING_THIS_MODULE, "ESwordCommentary.preload()…" )
+        fnPrint( DEBUGGING_THIS_MODULE, "ESwordCommentary.preload()…" )
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Preloading {self.sourceFilepath}…" )
 
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Preloading {self.sourceFilepath}…" )
-        loadErrors:list[str] = []
-
-        fileExtensionUpper = self.fileExtension.upper()
-        if fileExtensionUpper not in FILENAME_ENDINGS_TO_ACCEPT:
-            logging.critical( f"{self.sourceFilename} doesn't appear to be a e-Sword file" )
-        elif not self.sourceFilename.upper().endswith( COMMENTARY_FILENAME_ENDINGS_TO_ACCEPT[0] ):
-            logging.critical( f"{self.sourceFilename} doesn't appear to be a e-Sword Commentary file" )
-
-        connection = sqlite3.connect( self.sourceFilepath )
-        connection.row_factory = sqlite3.Row # Enable row names
-        self.cursor = connection.cursor()
+        if self.fileExtension.upper() not in FILENAME_ENDINGS_TO_ACCEPT:
+            logging.critical( f"{self.sourceFilename} doesn't appear to be a e-Sword commentary file" )
 
         # First get the settings
         if self.suppliedMetadata is None: self.suppliedMetadata = {}
         self.suppliedMetadata['e-Sword-Commentary'] = {}
-        self.cursor.execute( 'select * from Details' )
-        row = self.cursor.fetchone()
-        for key in row.keys():
-            self.suppliedMetadata['e-Sword-Commentary'][key] = row[key]
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, self.suppliedMetadata['e-Sword-Commentary'] ); assert False, "We want to stop here"
-        #if 'Description' in self.settingsDict and len(self.settingsDict['Description'])<40: self.name = self.settingsDict['Description']
-        #if 'Abbreviation' in self.settingsDict: self.abbreviation = self.settingsDict['Abbreviation']
-        if 'encryption' in self.suppliedMetadata['e-Sword-Commentary']:
-            logging.critical( f"{self.sourceFilename} is encrypted: level {self.suppliedMetadata['e-Sword-Commentary']['encryption']}" )
-
-
-        ## Just get some information from the file
-        #self.cursor.execute( 'select * from Bible' )
-        #rows = self.cursor.fetchall()
-        #numRows = len(rows)
-        #if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel>2: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'{numRows} rows found' )
-        #BBBn1 = rows[0][0]
-        #if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel>2: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'First book number is {BBBn1}' )
-        #del rows
-        #BBB1 = None
-        #if BBBn1 <= 66: BBB1 = bos_books_codes_py.get_bos_book_code_from_reference_number( BBBn1 )
-
-
-        #testament = BBB = None
-        #booksExpected = textLineCountExpected = 0
-        #if self.suppliedMetadata['e-Sword-Commentary']['OT'] and self.suppliedMetadata['e-Sword-Commentary']['NT']:
-            #testament, BBB = 'BOTH', 'GEN'
-            #booksExpected, textLineCountExpected = 66, 31102
-        #elif self.suppliedMetadata['e-Sword-Commentary']['OT']:
-            #testament, BBB = 'OT', 'GEN'
-            #booksExpected, textLineCountExpected = 39, 23145
-        #elif self.suppliedMetadata['e-Sword-Commentary']['NT']:
-            #testament, BBB = 'NT', 'MAT'
-            #booksExpected, textLineCountExpected = 27, 7957
-        #elif self.suppliedMetadata['e-Sword-Commentary']['Abbreviation'] == 'VIN2011': # Handle encoding error
-            #logging.critical( f"e-Sword settings encoding error -- no testament set: {self.suppliedMetadata['e-Sword-Commentary']}" )
-            #loadErrors.append( f"e-Sword settings encoding error -- no testament set: {self.suppliedMetadata['e-Sword-Commentary']}" )
-            #testament, BBB = 'BOTH', 'GEN'
-            #booksExpected, textLineCountExpected = 66, 31102
-        #elif self.suppliedMetadata['e-Sword-Commentary']['Apocrypha']: # incomplete
-            #testament, BBB = 'AP', 'XXX'
-            #booksExpected, textLineCountExpected = 99, 999999
-            #assert False, "We want to stop here"
-        #if not BBB:
-            #logging.critical( f"e-Sword settings encoding error -- no testament set: {self.suppliedMetadata['e-Sword-Commentary']}" )
-            #loadErrors.append( f"e-Sword settings encoding error -- no testament set: {self.suppliedMetadata['e-Sword-Commentary']}" )
-            #if 0:
-                #cursor.execute( 'select * from Bible' )
-                #rows = cursor.fetchall()
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "rows", len(rows) )
-                #for row in rows:
-                    #assert len(row) == 4
-                    #BBBn, C, V, text = row # First three are integers, the last is a string
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBBn, C, V, repr(text) )
-                    #if C==2: break
-                #del rows # Takes a lot of memory
-        #if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel>2:
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Testament={testament} BBB={BBB} BBB1={BBB1}, bE={booksExpected}, tLCE={textLineCountExpected} nR={numRows}" )
-        #if BBB1 != BBB:
-            #logging.critical( f"First book seems wrong: {BBB1} instead of {BBB}" )
-            #loadErrors.append( f"First book seems wrong: {BBB1} instead of {BBB}" )
-            #if not BBB: BBB = BBB1
-        #if numRows != textLineCountExpected:
-            #logging.critical( f"Row count for {self.sourceFilename} seems wrong: {numRows} instead of {textLineCountExpected}" )
-            #loadErrors.append( f"Row count for {self.sourceFilename} seems wrong: {numRows} instead of {textLineCountExpected}" )
-        ##assert False, "We want to stop here"
+        try:
+            row = self._queryRows( 'select * from Details', rowFactory=sqlite3.Row )[0]
+            for key in row.keys():
+                self.suppliedMetadata['e-Sword-Commentary'][key] = row[key]
+            self.encrypted = 'encryption' in self.suppliedMetadata['e-Sword-Commentary'] \
+                            or bool( self._queryRows( "select name from sqlite_master where type='table' and name='sqliteplus_license'" ) )
+            if self.encrypted:
+                logging.critical( f"{self.sourceFilename} seems to be an encrypted e-Sword module" )
+        except (sqlite3.DatabaseError, IndexError) as err: # e.g., an empty file
+            logging.critical( f"ESwordCommentary: Unable to read {self.sourceFilename} details: {err}" )
+            self.unreadable = True
 
         self.BibleOrganisationalSystem = BibleOrganisationalSystem( 'GENERIC-KJV-66-ENG' )
-        assert self.BibleOrganisationalSystem is not None
-        self.preloaded = True
+        self.preloaded = self.preloadDone = True
     # end of ESwordCommentary.preload
+
+
+    def _queryRows( self, sql:str, parameters:tuple=(), rowFactory=None ) -> list:
+        """
+        Open the database read-only, run the query, and close it again.
+        """
+        connection = sqlite3.connect( f'{Path(self.sourceFilepath).resolve().as_uri()}?mode=ro', uri=True )
+        try:
+            if rowFactory is not None: connection.row_factory = rowFactory
+            return connection.execute( sql, parameters ).fetchall()
+        finally: connection.close()
+    # end of ESwordCommentary._queryRows
+
+
+    def _queryTables( self, bookNumber:int|None=None ) -> tuple[list,list,list]:
+        """
+        Get the rows of the book, chapter, and verse comment tables
+            (for all books, or for the given book number).
+        """
+        results = []
+        for tableName in self.tableNames:
+            sql, parameters = f'select * from {tableName}', ()
+            if bookNumber is not None: sql, parameters = f'{sql} where Book=?', (bookNumber,)
+            try: results.append( self._queryRows( sql, parameters ) )
+            except sqlite3.OperationalError as err: # e.g., a missing table
+                logging.warning( f"ESwordCommentary: Unable to read {self.sourceFilename} {tableName} table: {err}" )
+                results.append( [] )
+        return tuple( results )
+    # end of ESwordCommentary._queryTables
+
+
+    def _getTheWordLine( self, line, where:str ) -> str:
+        """
+        Convert a comment (RTF, HTML, or plain text) into theWord tags.
+        """
+        if not isinstance( line, str ):
+            try: line = line.decode( 'utf-8' )
+            except (AttributeError, UnicodeDecodeError):
+                logging.critical( f"ESwordCommentary: Unable to decode {self.sourceFilename} comment for {where} {line!r}" )
+                return ''
+        if '<span ' in line or '<p ' in line or '<p>' in line: # It seems to be HTML which the theWord reader mostly handles
+            return line.replace( '\r', '' ).replace( '\n', '<br>' )
+        line = ESWORD_LINK_REFERENCE_RE.sub( r'\1 \2', line ) # e.g., Gen_1:1 (a link) -> Gen 1:1
+        line = eSwordRTFToTheWord( line.replace( '\r', '' ).replace( '\n', ' ' ) )
+        line = re.sub( r'<CM>(?:\s*<C[MLI]>)+', '<CM>', line ) # Blank lines between paragraphs are just for spacing
+        return re.sub( r'^(?:\s*<C[MLI]>)+|(?:<C[MLI]>\s*)+$', '', line ).strip()
+    # end of ESwordCommentary._getTheWordLine
+
+
+    def _makeBook( self, BBB:BookCode, bookRows, chapterRows, verseRows ) -> BibleBook|None:
+        """
+        Make a book from the given database rows.
+        Returns None if there were no comments.
+        """
+        from BibleOrgSys.Formats.theWordBible import handleRTFLine
+
+        thisBook = BibleBook( self, BBB )
+        thisBook.objectNameString = 'e-Sword Commentary Book object'
+        thisBook.objectTypeString = 'e-Sword-Commentary'
+        ourGlobals = { 'haveParagraph':False }
+        haveLines = False
+
+        for row in bookRows: # Book comments go into the introduction
+            for isHeading, text in theWordToUSFMParagraphs( self._getTheWordLine( row[-1], f'{BBB} book' ) ):
+                thisBook.addLine( 'is1' if isHeading else 'ip', text )
+                haveLines = True
+
+        chapterComments, verseComments = {}, {}
+        for row in chapterRows:
+            try: chapterComments[int(row[1])] = row[-1]
+            except (TypeError, ValueError): logging.error( f"ESwordCommentary: Ignored {BBB} chapter {row[1]!r} comment" )
+        for row in verseRows:
+            try: CB, CE, VB, VE = (int(number) for number in row[1:5])
+            except (TypeError, ValueError):
+                logging.error( f"ESwordCommentary: Ignored {BBB} comment with a bad reference {row[1:5]}" ); continue
+            if VB == 0: chapterComments.setdefault( CB, row[-1] ); continue # Seems to be a chapter comment
+            if CE != CB:
+                vPrint( 'Info', DEBUGGING_THIS_MODULE, f"ESwordCommentary: {self.sourceFilename} {BBB} {CB}:{VB}–{CE}:{VE} comment is only kept as {CB}:{VB}" )
+            verseComments.setdefault( CB, [] ).append( (VB, f'{VB}-{VE}' if CE==CB and VE>VB else str(VB), row[-1]) )
+
+        for C in sorted( set(chapterComments) | set(verseComments) ):
+            thisBook.addLine( 'c', str(C) )
+            ourGlobals['chapterAdded'] = (id(thisBook),C) # So that the theWord reader doesn't add it again
+            haveLines = True
+            if C in chapterComments:
+                for isHeading, text in theWordToUSFMParagraphs( self._getTheWordLine( chapterComments[C], f'{BBB} {C}' ) ):
+                    thisBook.addLine( 's1' if isHeading else 'p', text )
+            for _VB, VText, comment in sorted( verseComments.get( C, [] ) ):
+                line = self._getTheWordLine( comment, f'{BBB} {C}:{VText}' )
+                if not line: continue
+                ourGlobals['haveParagraph'] = 'CM' # Each comment starts a new paragraph
+                handleRTFLine( self.name, BBB, C, VText, line, thisBook, ourGlobals ) # VText is a string, e.g., '1-25' for a range
+        return thisBook if haveLines else None
+    # end of ESwordCommentary._makeBook
 
 
     def load( self ) -> None:
         """
         Load all the books out of the SQLite3 database.
         """
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
-            fnPrint( DEBUGGING_THIS_MODULE, "load()…" )
-        if not self.preloaded: self.preload()
+        fnPrint( DEBUGGING_THIS_MODULE, "ESwordCommentary.load()…" )
+        if not self.preloadDone: self.preload()
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Loading {self.sourceFilepath}…" )
 
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Loading {self.sourceFilepath}…" )
-        loadErrors:list[str] = []
+        if self.encrypted:
+            logging.critical( f"ESwordCommentary: Unable to read the encrypted comments in {self.sourceFilename}" )
+        elif not self.unreadable:
+            allRows, ignoredBooks = {}, set()
+            for tableIndex, rows in enumerate( self._queryTables() ):
+                for row in rows:
+                    try: bookNumber = int(row[0])
+                    except (TypeError, ValueError): bookNumber = None
+                    if not bookNumber or not 1 <= bookNumber <= 66: ignoredBooks.add( row[0] ); continue
+                    allRows.setdefault( bookNumber, ([],[],[]) )[tableIndex].append( row )
+            if ignoredBooks:
+                logging.warning( f"ESwordCommentary.load: Ignored {self.sourceFilename} books numbered {sorted( ignoredBooks, key=str )}" )
+            for bookNumber in sorted( allRows ):
+                BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( bookNumber )
+                thisBook = self._makeBook( BBB, *allRows[bookNumber] )
+                if thisBook is not None: self.stashBook( thisBook )
 
-        #fileExtensionUpper = self.fileExtension.upper()
-        #if fileExtensionUpper not in FILENAME_ENDINGS_TO_ACCEPT:
-            #logging.critical( f"{self.sourceFilename} doesn't appear to be a e-Sword file" )
-        #elif not self.sourceFilename.upper().endswith( COMMENTARY_FILENAME_ENDINGS_TO_ACCEPT[0] ):
-            #logging.critical( f"{self.sourceFilename} doesn't appear to be a e-Sword Commentary file" )
-
-        #connection = sqlite3.connect( self.sourceFilepath )
-        #connection.row_factory = sqlite3.Row # Enable row names
-        #cursor = connection.cursor()
-
-        ## First get the settings
-        #if self.suppliedMetadata is None: self.suppliedMetadata = {}
-        #self.suppliedMetadata['e-Sword-Commentary'] = {}
-        #cursor.execute( 'select * from Details' )
-        #row = cursor.fetchone()
-        #for key in row.keys():
-            #self.suppliedMetadata['e-Sword-Commentary'][key] = row[key]
-        ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, self.suppliedMetadata['e-Sword-Commentary'] ); assert False, "We want to stop here"
-        ##if 'Description' in self.settingsDict and len(self.settingsDict['Description'])<40: self.name = self.settingsDict['Description']
-        ##if 'Abbreviation' in self.settingsDict: self.abbreviation = self.settingsDict['Abbreviation']
-        #if 'encryption' in self.suppliedMetadata['e-Sword-Commentary']:
-            #logging.critical( f"{self.sourceFilename} is encrypted: level {self.suppliedMetadata['e-Sword-Commentary']['encryption']}" )
-
-
-        # Get the data out of the sqlite database
-        # NOTE: There may or may not be data in the book and chapter tables
-        # Start with the book table
-        self.cursor.execute( f'select * from {self.tableNames[0]}' )
-        bookRows = self.cursor.fetchall()
-        if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel>2:
-            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'{len(bookRows)} book rows found' )
-        BBBn1 = BBB1 = None
-        BBBList = []
-        if bookRows:
-            BBBn1 = bookRows[0][0]
-            if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel>2:
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'  First book number is {BBBn1}' )
-            if BBBn1 <= 66: BBB1 = bos_books_codes_py.get_bos_book_code_from_reference_number( BBBn1 )
-
-            bookCommentary = {}
-            for bkNum,line in bookRows:
-                BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( bkNum )
-                BBBList.append( BBB )
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Bk={bkNum} BBB={BBB} Line: {line[:120]!r}…" )
-                bookCommentary[BBB] = line
-        del bookRows
-
-        # Now the chapter table
-        BBBChList = []
-        chapterCommentary = {}
-        self.cursor.execute( f'select * from {self.tableNames[1]}' )
-        chapterRows = self.cursor.fetchall()
-        if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel>2:
-            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'{len(chapterRows)} chapter rows found' )
-        for bkNum,chNum,line in chapterRows:
-            BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( bkNum )
-            if BBBn1 is None:
-                BBBn1, BBB1 = bkNum, BBB
-            if BBB not in BBBList:
-                BBBList.append( BBB )
-            BBBChList.append( (BBB,chNum) )
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BBB={BBB} Ch={chNum} Line: {line[:120]!r}…" )
-            if BBB not in chapterCommentary: chapterCommentary[BBB] = {}
-            chapterCommentary[BBB][chNum] = line
-        del chapterRows
-
-        # Now the verse table (we always expect data here)
-        verseCommentary = {}
-        self.cursor.execute( f'select * from {self.tableNames[2]}' )
-        verseRows = self.cursor.fetchall()
-        if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel>2:
-            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'{len(verseRows)} verse rows found' )
-        for bkNum,chBegin,chEnd,vBegin,vEnd,line in verseRows:
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, bkNum,chBegin,chEnd,vBegin,vEnd )
-            BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( bkNum )
-            if BBBn1 is None:
-                BBBn1, BBB1 = bkNum, BBB
-            if BBB not in BBBList:
-                BBBList.append( BBB )
-            #assert (BBB,chBegin) in BBBChList # Not always true
-            #assert chEnd == chBegin # Not true in John Darby's Synopsis of the New Testament
-            #if vEnd == vBegin:
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{BBB} {chBegin}:{vBegin} Line: {line[:120]!r}…" )
-            #else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{BBB} {chBegin}:{vBegin}-{vEnd} Line: {line[:120]!r}…" )
-            if BBB not in verseCommentary: verseCommentary[BBB] = {}
-            if chBegin not in verseCommentary[BBB]: verseCommentary[BBB][chBegin] = {}
-            verseCommentary[BBB][chBegin][vBegin] = (chBegin,chEnd,vBegin,vEnd,line)
-        del verseRows
-
-        # Create and process the books
-        if BibleOrgSysGlobals.verbosityLevel>1: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Processing {len(BBBList)} books…" )
-        ourGlobals = {}
-        for bookCount,BBB in enumerate( BBBList ):
-            if BibleOrgSysGlobals.verbosityLevel>2: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  Processing {BBB}…" )
-            thisBook = BibleBook( self, BBB )
-            thisBook.objectNameString = 'e-Sword Commentary Book object'
-            thisBook.objectTypeString = 'e-Sword-Commentary'
-
-            verseList = self.BibleOrganisationalSystem.getNumVersesList( BBB )
-
-            try:
-                if BBB in bookCommentary:
-                    handleESwordLine( self, self.name, BBB, '0', '0', bookCommentary[BBB], thisBook, ourGlobals )
-            except UnboundLocalError: pass # no bookCommentary
-            numC = len(verseList)
-            for C in range( 1, numC+1 ):
-                if BBB in chapterCommentary and C in chapterCommentary[BBB]:
-                    handleESwordLine( self, self.name, BBB, C, '0', chapterCommentary[BBB][C], thisBook, ourGlobals )
-                numV = verseList[C-1]
-                for V in range( 1, numV+1 ):
-                    if BBB in verseCommentary and C in verseCommentary[BBB] \
-                    and V in verseCommentary[BBB][C]:
-                        chBegin,chEnd,vBegin,vEnd,line = verseCommentary[BBB][C][V]
-                        #assert chEnd == chBegin # Not guaranteed (obviously)
-                        assert vBegin == V
-                        VV = vBegin if (vEnd==vBegin or chEnd!=chBegin) else f'{vBegin}-{vEnd}'
-                        handleESwordLine( self, self.name, BBB, C, VV, line, thisBook, ourGlobals )
-
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
-                vPrint( 'Verbose', DEBUGGING_THIS_MODULE, "  e-Sword saving", BBB, bookCount+1 )
-            self.stashBook( thisBook )
-
-        #if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag:
-            #self.checkForExtraMaterial( self.cursor, self.BibleOrganisationalSystem )
-        self.cursor.close()
-        del self.cursor
-        if loadErrors: self.checkResultsDictionary['Load Errors'] = loadErrors
         self.applySuppliedMetadata( 'e-Sword-Commentary' ) # Copy some to self.settingsDict
         self.doPostLoadProcessing()
     # end of ESwordCommentary.load
@@ -483,632 +378,270 @@ class ESwordCommentary( Bible ):
         """
         Load the requested book out of the SQLite3 database.
         """
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
-            fnPrint( DEBUGGING_THIS_MODULE, f"loadBook( {BBB} )" )
-
+        fnPrint( DEBUGGING_THIS_MODULE, f"ESwordCommentary.loadBook( {BBB} )" )
+        if not self.preloadDone: self.preload()
         if BBB in self.books:
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
-                dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  {BBB} is already loaded -- returning" )
+            dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  {BBB} is already loaded -- returning" )
             return # Already loaded
         if BBB in self.triedLoadingBook:
-            logging.warning( f"We had already tried loading e-Sword-Commentary {BBB} for {self.name}" )
+            logging.warning( f"We had already tried loading e-Sword commentary {BBB} for {self.name}" )
             return # We've already attempted to load this book
         self.triedLoadingBook[BBB] = True
         self.bookNeedsReloading[BBB] = False
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Loading {BBB} from {self.sourceFilepath}…" )
-        loadErrors:list[str] = []
-
-        # Create the book
-        thisBook = BibleBook( self, BBB )
-        thisBook.objectNameString = 'e-Sword Bible Commentary object'
-        thisBook.objectTypeString = 'e-Sword-Commentary'
-
-        verseList = self.BibleOrganisationalSystem.getNumVersesList( BBB )
+        if self.encrypted or self.unreadable:
+            if self.encrypted: logging.critical( f"ESwordCommentary: Unable to read the encrypted comments in {self.sourceFilename}" )
+            return
         nBBB = bos_books_codes_py.get_reference_number( BBB )
-
-        ourGlobals = {}
-        #continued = ourGlobals['haveParagraph'] = False
-        haveLines = False
-        displayedEncryptError = False
-
-        C = V = '0'
-        self.cursor.execute(f'select Comments from {self.tableNames[0]} where Book=?', (nBBB,) )
-        try:
-            row = self.cursor.fetchone()
-            assert len(row) == 1
-            line = row[0]
-        except TypeError: # This reference is missing (row is None)
-            #logging.info( f"ESwordCommentary.load: No book commentary for {BBB}" )
-            line = None
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, nBBB, BBB, C, V, 'e-Sw file line is "' + line + '"' )
-        if line is None:
-            logging.warning( f"ESwordCommentary.load: Have missing commentary book line at {BBB} {C}:{V}" )
-        else: # line is not None
-            if not isinstance( line, str ):
-                if 'encryption' in self.suppliedMetadata['e-Sword-Commentary']:
-                    logging.critical( f"ESwordCommentary.load: Unable to decrypt commentary book line at {BBB} {C}:{V} {line!r}" )
-                    displayedEncryptError = True
-                else:
-                    logging.critical( f"ESwordCommentary.load: Probably encrypted module: Unable to decode commentary book line at {BBB} {C}:{V} {line!r} {self.suppliedMetadata['e-Sword-Commentary']}" )
-                    displayedEncryptError = True
-            elif not line:
-                logging.warning( f"ESwordCommentary.load: Found blank commentary book line at {BBB} {C}:{V}" )
-            else:
-                handleESwordLine( self, self.name, BBB, '0', '0', line, thisBook, ourGlobals )
-                haveLines = True
-
-        numC = len(verseList)
-        for C in range( 1, numC+1 ):
-            self.cursor.execute(f'select Comments from {self.tableNames[1]} where Book=? and Chapter=?', (nBBB,C) )
-            try:
-                row = self.cursor.fetchone()
-                assert len(row) == 1
-                line = row[0]
-            except TypeError: # This reference is missing (row is None)
-                #logging.info( f"ESwordCommentary.load: No chapter commentary for {BBB} {C}" )
-                line = None
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, nBBB, BBB, C, V, 'e-Sw file line is "' + line + '"' )
-            if line is None:
-                logging.warning( f"ESwordCommentary.load: Have missing commentary chapter line at {BBB} {C}:{V}" )
-            else: # line is not None
-                if not isinstance( line, str ):
-                    if 'encryption' in self.suppliedMetadata['e-Sword-Commentary']:
-                        if not displayedEncryptError:
-                            logging.critical( f"ESwordCommentary.load: Unable to decrypt commentary chapter line at {BBB} {C}:{V} {line!r}" )
-                            displayedEncryptError = True
-                        break
-                    else:
-                        if not displayedEncryptError:
-                            logging.critical( f"ESwordCommentary.load: Probably encrypted module: Unable to decode commentary chapter line at {BBB} {C}:{V} {line!r} {self.suppliedMetadata['e-Sword-Commentary']}" )
-                            displayedEncryptError = True
-                        break
-                elif not line:
-                    logging.warning( f"ESwordCommentary.load: Found blank commentary chapter line at {BBB} {C}:{V}" )
-                else:
-                    handleESwordLine( self, self.name, BBB, C, '0', line, thisBook, ourGlobals )
-                    haveLines = True
-
-            numV = verseList[C-1]
-            for V in range( 1, numV+1 ):
-                self.cursor.execute(f'select * from {self.tableNames[2]} where Book=? and ChapterBegin=? and VerseBegin=?', (nBBB,C,V) )
-                try:
-                    row = self.cursor.fetchone()
-                    bkNum,chBegin,chEnd,vBegin,vEnd,line = row
-                except TypeError: # This reference is missing (row is None)
-                    #logging.info( f"ESwordCommentary.load: No verse commentary for {BBB} {C}" )
-                    line = None
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, nBBB, BBB, C, V, 'e-Sw file line is "' + line + '"' )
-                if line is None:
-                    logging.warning( f"ESwordCommentary.load: Have missing commentary verse line at {BBB} {C}:{V}" )
-                else: # line is not None
-                    if not isinstance( line, str ):
-                        if 'encryption' in self.suppliedMetadata['e-Sword-Commentary']:
-                            if not displayedEncryptError:
-                                logging.critical( f"ESwordCommentary.load: Unable to decrypt commentary verse line at {BBB} {C}:{V} {line!r}" )
-                                displayedEncryptError = True
-                            break
-                        else:
-                            if not displayedEncryptError:
-                                logging.critical( f"ESwordCommentary.load: Probably encrypted module: Unable to decode commentary verse line at {BBB} {C}:{V} {line!r} {self.suppliedMetadata['e-Sword-Commentary']}" )
-                                displayedEncryptError = True
-                            break
-                    elif not line:
-                        logging.warning( f"ESwordCommentary.load: Found blank commentary verse line at {BBB} {C}:{V}" )
-                    else:
-                        # NOTE: vEnd and chEnd are not handled that same here as in .load() above XXXXXXXXXXXXXXX
-                        handleESwordLine( self, self.name, BBB, C, V, line, thisBook, ourGlobals )
-                        haveLines = True
-                #if BBB in verseCommentary and C in verseCommentary[BBB] \
-                #and V in verseCommentary[BBB][C]:
-                    #chBegin,chEnd,vBegin,vEnd,line = verseCommentary[BBB][C][V]
-                    #assert chEnd == chBegin
-                    #assert vBegin == V
-                    #VV = vBegin if vEnd == vBegin else f'{vBegin}-{vEnd}'
-                    #self.handleLine( self.name, BBB, C, VV, line, thisBook, ourGlobals )
-
-        if haveLines:
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
-                vPrint( 'Verbose', DEBUGGING_THIS_MODULE, "  ESwordCommentary saving", BBB )
-            self.stashBook( thisBook )
+        thisBook = self._makeBook( BBB, *self._queryTables( nBBB ) )
+        if thisBook is not None: self.stashBook( thisBook )
     # end of ESwordCommentary.loadBook
 # end of ESwordCommentary class
 
 
 
+ESWORD_LINK_REFERENCE_RE = re.compile( r'\b([1-3]?[A-Z][a-z]{1,2})_(\d{1,3}:\d)' ) # e-Sword links are like Gen_1:1 or Gen_1:1-3
+THEWORD_PARAGRAPH_SPLIT_RE = re.compile( r'(<TS\d?>.*?<Ts\d?>)|<C[MLI]>' )
+THEWORD_TO_USFM_INLINE_TAGS = ( ('<FI>','\\add '), ('<Fi>','\\add*'), ('<b>','\\bd '), ('</b>','\\bd*'), ('<i>','\\it '), ('</i>','\\it*'),
+                                ('<sup>','\\sup '), ('</sup>','\\sup*'), ('<font size=-1>','\\sc '), ('</font>','\\sc*'), )
+
+def theWordToUSFMParagraphs( line:str ) -> list[tuple[bool,str]]:
+    """
+    Split a theWord line (as converted from an e-Sword comment) into paragraphs
+        and convert its formatting tags into USFM character markers.
+    Returns a list of (isHeading, text) tuples.
+    """
+    paragraphs = []
+    for part in THEWORD_PARAGRAPH_SPLIT_RE.split( line ):
+        if not part or not part.strip(): continue
+        isHeading = part.startswith( '<TS' )
+        if isHeading: part = re.sub( r'</?T[Ss]\d?>', '', part )
+        for tag, marker in THEWORD_TO_USFM_INLINE_TAGS: part = part.replace( tag, marker )
+        part = html.unescape( re.sub( r'<[^>]*>', '', part ) ) # Remove any other tags
+        part = ' '.join( part.split() )
+        if part: paragraphs.append( (isHeading, part) )
+    return paragraphs
+# end of theWordToUSFMParagraphs
+
+
+
+ESWORD_BOOK_ABBREVIATIONS = ( # As used in e-Sword links, e.g., Gen_1:1 (for book numbers 1-66)
+    'Gen','Exo','Lev','Num','Deu','Jos','Jdg','Rth','1Sa','2Sa','1Ki','2Ki','1Ch','2Ch','Ezr','Neh','Est','Job','Psa','Pro',
+    'Ecc','Son','Isa','Jer','Lam','Eze','Dan','Hos','Joe','Amo','Oba','Jon','Mic','Nah','Hab','Zep','Hag','Zec','Mal',
+    'Mat','Mar','Luk','Joh','Act','Rom','1Co','2Co','Gal','Eph','Php','Col','1Th','2Th','1Ti','2Ti','Tit','Phm','Heb',
+    'Jas','1Pe','2Pe','1Jn','2Jn','3Jn','Jud','Rev' )
+assert len(ESWORD_BOOK_ABBREVIATIONS) == 66
+THEWORD_XREF_TAG_RE = re.compile( r'<RX (\d+)\.(\d+)\.(\d+)(?:-(\d+))?>' )
+HEADING_MARKERS_RE = re.compile( r'(?:s\d?|ms\d?|mr|sr|r|d|sp|qa|cd|mte\d?)' )
+INTRO_HEADING_MARKERS_RE = re.compile( r'(?:imt\d?|imte\d?|is\d?|iot)' )
+NOTE_ANCHOR_WORD_RE = re.compile( r"\w[\w’'-]*" )
+
+
+def eSwordNoteToRTF( BBB:BookCode, C:str, V:str, extra, anchorText:str, ourGlobals:dict ) -> str:
+    """
+    Convert a BOS footnote, endnote or cross-reference into e-Sword commentary RTF,
+        starting with the word that it follows (in bold) if there is one.
+    Cross-references become e-Sword links, e.g., \\cf11\\ul Gen_1:1\\cf0\\ulnone,
+        if we can understand them.
+    """
+    from usfm_markers_py import remove_usfm_character_field
+    from BibleOrgSys.Formats.theWordBible import theWordAdjustLine, theWordXrefTags, USFM_LEFTOVER_MARKER_RE
+
+    noteText = extra.getText()
+    if extra.getType() == 'xr':
+        content = noteText.split( None, 1 )[1] if ' ' in noteText.strip() else '' # Remove the caller
+        for marker in ('xo','xop',): # Don't need the origin reference
+            content = remove_usfm_character_field( marker, content, closed_flag=None )
+        refText = ' '.join( USFM_LEFTOVER_MARKER_RE.sub( ' ', content ).split() )
+        tags = theWordXrefTags( refText, BBB, ourGlobals['bookNameMap'] ) if refText else None
+        if tags:
+            body = '; '.join( f"\\cf11\\ul {ESWORD_BOOK_ABBREVIATIONS[int(match.group(1))-1]}_{match.group(2)}:{match.group(3)}{'-'+match.group(4) if match.group(4) else ''}\\cf0\\ulnone "
+                                for match in THEWORD_XREF_TAG_RE.finditer( tags ) ).rstrip()
+        else: body = rtfEscapeText( refText )
+    else: # footnote or endnote
+        noteText = re.sub( r'\\x(?:o|op|t|ta|q|k|ot|nt|dc)\*? ?', '', noteText ) # e.g., a cross-reference inside the footnote (keep the text)
+        theWordLine = theWordAdjustLine( BBB, C, V, f'\\f {noteText}\\f*', ourGlobals )
+        body = theWordLineToESwordRTF( theWordLine.replace( '<RF>', '' ).replace( '<Rf>', '' ), ourGlobals )
+    if not body: return ''
+
+    # Find the word that the note follows (if any)
+    prefix = re.sub( r'\|[^\\]*', '', anchorText[:extra.getIndex()] ) # Remove any word attributes, e.g., |strong="H3320"
+    words = NOTE_ANCHOR_WORD_RE.findall( USFM_LEFTOVER_MARKER_RE.sub( '', prefix ) )
+    return f'\\b {rtfEscapeText(words[-1])}\\b0  {body}' if words else body
+# end of eSwordNoteToRTF
+
+
+def composeESwordCommentaryBook( BibleObject, BBB:BookCode, includeText:bool, ourGlobals:dict ) -> tuple[str,dict[int,str],dict[tuple[int,int],tuple[int,str]]]:
+    """
+    Compose the e-Sword commentary RTF for one book:
+        the book introduction (and any notes in it),
+        any notes before the first verse of each chapter (e.g., on a Psalm title),
+        and the footnotes and cross-references for each verse.
+    If includeText is set (e.g., for a commentary), the other text is also included,
+        i.e., the text before the first verse of a chapter, and the text of each verse.
+
+    Returns the book comments, a dictionary of chapter comments (by chapter number),
+        and a dictionary of verse comments (by (chapter number, first verse number)) containing (last verse number, comments).
+    """
+    from usfm_markers_py import USFM_ALL_INTRODUCTION_MARKERS, is_newline_marker
+    from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
+    from BibleOrgSys.Formats.theWordBible import theWordAdjustLine
+
+    collected = {} # Keys are ('B',), ('C',C), or ('V',C,V)
+    C = V = None # Book introduction until we get a chapter number
+    for entry in BibleObject.books[BBB]._processedLines:
+        marker = entry.getMarker()
+        if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS: continue
+        if marker == 'c':
+            match = re.match( r'\d+', entry.getCleanText().strip() )
+            C, V = (int(match.group()) if match else None), None
+            if C is None: logging.error( f"composeESwordCommentaryBook: Ignored {BBB} chapter {entry.getCleanText()!r}" )
+            continue
+        if marker == 'v':
+            V = entry.getCleanText().strip()
+            continue
+        if C is None and marker not in USFM_ALL_INTRODUCTION_MARKERS: continue # e.g., id, h, toc1, mt1 lines
+        key = ('B',) if C is None else ('C',C) if V is None else ('V',C,V)
+        stored = collected.setdefault( key, {'paragraphs':[], 'notes':[]} )
+        paragraphs = stored['paragraphs']
+        text = entry.getAdjustedText() or ''
+        strC, strV = str(C if C is not None else -1), V or '0'
+
+        if key == ('B',) or includeText:
+            theWordText = theWordAdjustLine( BBB, strC, strV, text, ourGlobals ) if text else ''
+            if key == ('B',): # Each introduction line is a paragraph
+                if theWordText:
+                    paragraphs.append( f'<TS>{theWordText}<Ts>' if INTRO_HEADING_MARKERS_RE.fullmatch( marker ) else theWordText )
+            elif marker in ('v~','p~'):
+                if not paragraphs: paragraphs.append( '' )
+                paragraphs[-1] = f'{paragraphs[-1]} {theWordText}'.strip()
+            elif HEADING_MARKERS_RE.fullmatch( marker ):
+                if theWordText: paragraphs.extend( (f'<TS>{theWordText}<Ts>', '') )
+            elif is_newline_marker( marker ):
+                paragraphs.append( theWordText )
+
+        for extra in entry.getExtras() or ():
+            if extra.getType() in ('fn','en','xr'):
+                noteRTF = eSwordNoteToRTF( BBB, strC, strV, extra, text, ourGlobals )
+                if noteRTF: stored['notes'].append( noteRTF )
+
+    bookComments, chapterComments, verseComments = '', {}, {}
+    for key, stored in collected.items():
+        textRTF = theWordLineToESwordRTF( '<CM>'.join( paragraph for paragraph in stored['paragraphs'] if paragraph.strip() ), ourGlobals )
+        comments = '\\par '.join( part for part in [textRTF] + stored['notes'] if part )
+        if not comments: continue
+        if key[0] == 'B': bookComments = comments
+        elif key[0] == 'C': chapterComments[key[1]] = comments
+        else:
+            match = re.match( r'(\d+)[a-z]?(?:[-–](\d+))?', key[2] )
+            if not match:
+                logging.error( f"composeESwordCommentaryBook: Ignored {BBB} {key[1]}:{key[2]} comments (bad verse number)" ); continue
+            V1 = int( match.group(1) )
+            V2 = max( V1, int(match.group(2)) ) if match.group(2) else V1
+            if (key[1],V1) in verseComments: # e.g., from verses 3a and 3b
+                lastV, previousComments = verseComments[(key[1],V1)]
+                verseComments[(key[1],V1)] = (max(lastV,V2), f'{previousComments}\\par {comments}')
+            else: verseComments[(key[1],V1)] = (V2, comments)
+    return bookComments, chapterComments, verseComments
+# end of composeESwordCommentaryBook
+
+
+
 def createESwordCommentaryModule( self, outputFolder, controlDict ) -> bool:
     """
-    Create a SQLite3 database module for the Windows program e-Sword.
+    Create a SQLite3 database commentary module (.cmtx) for the Windows program e-Sword.
 
-    self here is a Bible object with _processedLines
+    self here is a Bible object with _processedLines.
+
+    For a Bible, this makes a companion notes module for the e-Sword Bible module
+        (which can't contain them) with the book introductions, footnotes, and cross-references.
+    For a commentary (e.g., one loaded from an e-Sword commentary module), the text is included as well.
+
+    Nothing is written if there's nothing to put in the module.
+    A zipped copy of the module is also made.
     """
     import zipfile
-    from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, remove_usfm_character_field, replace_usfm_character_fields
-    from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, BOS_NESTING_MARKERS
-    from BibleOrgSys.Formats.theWordBible import theWordOTBookLines, theWordNTBookLines, theWordBookLines, theWordIgnoredIntroMarkers
+    from BibleOrgSys.Formats.theWordBible import makeTheWordBookNameMap
 
-    def adjustLine( BBB:BookCode, C:str, V:str, originalLine ):
-        """
-        Handle pseudo-USFM markers within the line (cross-references, footnotes, and character formatting).
+    fnPrint( DEBUGGING_THIS_MODULE, f"createESwordCommentaryModule( {outputFolder}, {controlDict} )" )
+    includeText = 'commentary' in self.objectTypeString.lower()
+    vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Exporting to e-Sword commentary format{'' if includeText else ' (notes only)'}…" )
+    ourGlobals = { 'unhandledMarkers':set(), 'bookNameMap':makeTheWordBookNameMap( self ) }
 
-        Parameters are the Scripture reference (for error messages)
-            and the line (string) containing the backslash codes.
-
-        Returns a string with the backslash codes replaced by e-Sword RTF formatting codes.
-        """
-        line = originalLine # Keep a copy of the original line for error messages
-
-        if '\\x' in line: # Remove cross-references completely (why???)
-            #line = line.replace('\\x ','<RX>').replace('\\x*','<Rx>')
-            line = remove_usfm_character_field( 'x', line, closed_flag=True ).lstrip() # Remove superfluous spaces
-
-        if '\\f' in line: # Handle footnotes
-            line = remove_usfm_character_field( 'f', line, closed_flag=True ).lstrip() # Remove superfluous spaces
-            #for marker in ( 'fr', 'fm', ): # simply remove these whole field
-                #line = remove_usfm_character_field( marker, line, closed_flag=None )
-            #for marker in ( 'fq', 'fqa', 'fl', 'fk', ): # italicise these ones
-                #while '\\'+marker+' ' in line:
-                    ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, marker, line.count('\\'+marker+' '), line )
-                    ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "was", "'"+line+"'" )
-                    #ix = line.find( '\\'+marker+' ' )
-                    #assert ix != -1
-                    #ixEnd = line.find( '\\', ix+len(marker)+2 )
-                    #if ixEnd == -1: # no following marker so assume field stops at the end of the line
-                        #line = line.replace( '\\'+marker+' ', '<i>' ) + '</i>'
-                    #elif line[ixEnd:].startswith( '\\'+marker+'*' ): # replace the end marker also
-                        #line = line.replace( '\\'+marker+' ', '<i>' ).replace( '\\'+marker+'*', '</i>' )
-                    #else: # leave the next marker in place
-                        #line = line[:ixEnd].replace( '\\'+marker+' ', '<i>' ) + '</i>' + line[ixEnd:]
-            #for marker in ( 'ft', ): # simply remove these markers (but leave behind the text field)
-                #line = line.replace( '\\'+marker+' ', '' ).replace( '\\'+marker+'*', '' )
-            ##for caller in '+*abcdefghijklmnopqrstuvwxyz': line.replace('\\f '+caller+' ','<RF>') # Handle single-character callers
-            #line = re.sub( r'(\\f [a-z+*]{1,4} )', '<RF>', line ) # Handle one to three character callers
-            #line = line.replace('\\f ','<RF>').replace('\\f*','<Rf>') # Must be after the italicisation
-            ##if '\\f' in originalLine:
-                ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "o", originalLine )
-                ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "n", line )
-                ##assert False, "We want to stop here"
-
-        if '\\' in line: # Handle character formatting fields
-            line = remove_usfm_character_field( 'fig', line, closed_flag=True ) # Remove figures
-            line = remove_usfm_character_field( 'str', line, closed_flag=True ) # Remove Strong's numbers
-            line = remove_usfm_character_field( 'sem', line, closed_flag=True ) # Remove semantic tagging
-            replacements = (
-                ( ('add',), '~^~cf15~^~i','~^~cf0~^~i0' ),
-                ( ('qt',), '<FO>','<Fo>' ),
-                ( ('wj',), '<FR>','<Fr>' ),
-                ( ('ca','va',), '(',')' ),
-                ( ('bdit',), '<b><i>','</i></b>' ),
-                ( ('bd','em','k',), '<b>','</b>' ),
-                ( ('it','rq','bk','dc','qs','sig','sls','tl',), '<i>','</i>' ),
-                ( ('nd','sc',), '<font size=-1>','</font>' ),
-                )
-            line = replace_usfm_character_fields( replacements, line ) # This function also handles USFM 2.4 nested character markers
-            if '\\nd' not in originalLine and '\\+nd' not in originalLine:
-                line = line.replace('LORD', '<font size=-1>LORD</font>')
-                #line = line.replace('\\nd ','<font size=-1>',).replace('\\nd*','</font>').replace('\\+nd ','<font size=-1>',).replace('\\+nd*','</font>')
-            #else:
-                #line = line.replace('LORD', '<font size=-1>LORD</font>')
-            #line = line.replace('\\add ','<FI>').replace('\\add*','<Fi>').replace('\\+add ','<FI>').replace('\\+add*','<Fi>')
-            #line = line.replace('\\qt ','<FO>').replace('\\qt*','<Fo>').replace('\\+qt ','<FO>').replace('\\+qt*','<Fo>')
-            #line = line.replace('\\wj ','<FR>').replace('\\wj*','<Fr>').replace('\\+wj ','<FR>').replace('\\+wj*','<Fr>')
-
-        #if '\\' in line: # Output simple HTML tags (with no semantic info)
-            #line = line.replace('\\bdit ','<b><i>').replace('\\bdit*','</i></b>').replace('\\+bdit ','<b><i>').replace('\\+bdit*','</i></b>')
-            #for marker in ( 'it', 'rq', 'bk', 'dc', 'qs', 'sig', 'sls', 'tl', ): # All these markers are just italicised
-                #line = line.replace('\\'+marker+' ','<i>').replace('\\'+marker+'*','</i>').replace('\\+'+marker+' ','<i>').replace('\\+'+marker+'*','</i>')
-            #for marker in ( 'bd', 'em', 'k', ): # All these markers are just bolded
-                #line = line.replace('\\'+marker+' ','<b>').replace('\\'+marker+'*','</b>').replace('\\+'+marker+' ','<b>').replace('\\+'+marker+'*','</b>')
-            #line = line.replace('\\sc ','<font size=-1>',).replace('\\sc*','</font>').replace('\\+sc ','<font size=-1>',).replace('\\+sc*','</font>')
-
-        # Check what's left at the end
-        if '\\' in line:
-            logging.warning( f"toESword.adjustLine: Doesn't handle formatted line yet: {BBB} {C}:{V} {line!r}" )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toESword.adjustLine: Doesn't handle formatted line yet: {BBB} {C}:{V} {line!r}" )
-            if DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-        return line
-    # end of toESword.adjustLine
-
-
-    def handleIntroduction( BBB:BookCode, bookData, ourGlobals ):
-        """
-        Go through the book introduction (if any) and extract main titles for e-Sword export.
-
-        Parameters are BBB (for error messages),
-            the actual book data, and
-            ourGlobals dictionary for persistent variables.
-
-        Returns the information in a composed line string.
-        """
-        intC, intV = -1, 0
-        composedLine = ''
-        while True:
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toESword.handleIntroduction", BBB, intC, intV )
-            try: result = bookData.getContextVerseData( (BBB,str(intC),str(intV),) ) # Currently this only gets one line
-            except KeyError: break # Reached the end of the introduction
-            verseData, context = result
-            if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.strictCheckingFlag:
-                assert len(verseData) == 1 # in the introductory section (each individual line is a "verse")
-            marker, text = verseData[0].getMarker(), verseData[0].getFullText()
-            if marker not in theWordIgnoredIntroMarkers and '¬' not in marker and marker not in BOS_CUSTOM_NESTING_MARKERS: # don't need added markers here either
-                if   marker in ('mt1','mte1',): composedLine += '<TS1>'+adjustLine(BBB,intC,intV,text)+'<Ts>~^~line '
-                elif marker in ('mt2','mte2',): composedLine += '<TS2>'+adjustLine(BBB,intC,intV,text)+'<Ts>~^~line '
-                elif marker in ('mt3','mte3',): composedLine += '<TS3>'+adjustLine(BBB,intC,intV,text)+'<Ts>~^~line '
-                elif marker in ('mt4','mte4',): composedLine += '<TS3>'+adjustLine(BBB,intC,intV,text)+'<Ts>~^~line '
-                elif marker=='ms1': composedLine += '<TS2>'+adjustLine(BBB,intC,intV,text)+'<Ts>~^~line '
-                elif marker in ('ms2','ms3','ms4'): composedLine += '<TS3>'+adjustLine(BBB,intC,intV,text)+'<Ts>~^~line '
-                elif marker=='mr': composedLine += '<TS3>'+adjustLine(BBB,intC,intV,text)+'<Ts>~^~line '
-                else:
-                    logging.warning( f"toESword.handleIntroduction: doesn't handle {BBB} {marker!r} yet" )
-                    if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toESword.handleIntroduction: doesn't handle {BBB} {marker!r} yet" )
-                        assert False, "We want to stop here"
-                    ourGlobals['unhandledMarkers'].add( marker + ' (in intro)' )
-            intV += 1 # Step to the next introductory section "verse"
-
-        # Check what's left at the end
-        if '\\' in composedLine:
-            logging.warning( f"toESword.handleIntroduction: Doesn't handle formatted line yet: {BBB} {composedLine!r}" )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toESword.handleIntroduction: Doesn't handle formatted line yet: {BBB} {composedLine!r}" )
-            if DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-        return composedLine.replace( '~^~', '\\' )
-    # end of toESword.handleIntroduction
-
-
-    def composeVerseLine( BBB:BookCode, C:str, V:str, verseData, ourGlobals ):
-        """
-        Composes a single line representing a verse.
-
-        Parameters are the Scripture reference (for error messages),
-            the verseData (a list of InternalBibleEntries: pseudo-USFM markers and their contents),
-            and a ourGlobals dictionary for holding persistent variables (between calls).
-
-        This function handles the paragraph/new-line markers;
-            adjustLine (above) is called to handle internal/character markers.
-
-        Returns the composed line.
-        """
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toESword.composeVerseLine( {BBB} {C}:{V} {verseData} {ourGlobals}" )
-        composedLine = ourGlobals['line'] # We might already have some book headings to precede the text for this verse
-        ourGlobals['line'] = '' # We've used them so we don't need them any more
-        #marker = text = None
-
-        vCount = 0
-        lastMarker = gotVP = None
-        #if BBB=='MAT' and C==4 and 14<V<18: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, ourGlobals, verseData )
-        for verseDataEntry in verseData:
-            marker, text = verseDataEntry.getMarker(), verseDataEntry.getFullText()
-            if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS: continue # Just ignore added markers -- not needed here
-            if marker in ('c','c#','cl','cp','rem',): lastMarker = marker; continue  # ignore all of these for this
-            if marker == 'v=': continue # The (non-printed) verse number that a following section heading belongs to
-
-            if marker == 'vp#': # This precedes a v field and has the verse number to be printed
-                gotVP = text # Just remember it for now
-            elif marker == 'v': # handle versification differences here
-                vCount += 1
-                if vCount == 1: # Handle verse bridges
-                    if text != str(V):
-                        composedLine += '<sup>('+text+')</sup> ' # Put the additional verse number into the text in parenthesis
-                elif vCount > 1: # We have an additional verse number
-                    if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert text != str(V)
-                    composedLine += ' <sup>('+text+')</sup>' # Put the additional verse number into the text in parenthesis
-                lastMarker = marker
-                continue
-
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toESword.composeVerseLine:", BBB, C, V, marker, text )
-            if marker in theWordIgnoredIntroMarkers:
-                logging.error( f"toESword.composeVerseLine: Found unexpected {marker} introduction marker at {BBB} {C}:{V} {repr(text)}" )
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toESword.composeVerseLine:", BBB, C, V, marker, text, verseData )
-                if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
-                    assert marker not in theWordIgnoredIntroMarkers # these markers shouldn't occur in verses
-
-            if marker == 'ms1': composedLine += '<TS2>'+adjustLine(BBB,C,V,text)+'<Ts>~^~line '
-            elif marker in ('ms2','ms3','ms4'): composedLine += '<TS3>'+adjustLine(BBB,C,V,text)+'<Ts>~^~line '
-            elif marker == 's1':
-                if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
-                    ourGlobals['lastLine'] = ourGlobals['lastLine'].rstrip() + '\\line ' # append the new paragraph marker to the previous line
-                composedLine += '~^~b~^~i~^~f0 '+adjustLine(BBB,C,V,text)+'~^~cf0~^~b0~^~i0~^~line '
-            elif marker == 's2': composedLine += '~^~b~^~i~^~f0 '+adjustLine(BBB,C,V,text)+'~^~cf0~^~b0~^~i0~^~line '
-            elif marker in ( 's3','s4', 'sr','mr', 'd', ): composedLine += '~^~b~^~i~^~f0 '+adjustLine(BBB,C,V,text)+'~^~b~^~i~^~f0 '
-            elif marker in ( 'qa', 'r', ):
-                if marker=='r' and text and text[0]!='(' and text[-1]!=')': # Put parenthesis around this if not already there
-                    text = '(' + text + ')'
-                composedLine += '<TS3><i>'+adjustLine(BBB,C,V,text)+'</i><Ts>'
-            elif marker in ( 'm', ):
-                assert not text
-                if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
-                    ourGlobals['lastLine'] = ourGlobals['lastLine'].rstrip() + '\\line ' # append the new paragraph marker to the previous line
-                #if text:
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'm', repr(text), verseData )
-                    #composedLine += '~^~line '+adjustLine(BBB,C,V,text)
-                    #if ourGlobals['pi1'] or ourGlobals['pi2'] or ourGlobals['pi3'] or ourGlobals['pi4'] or ourGlobals['pi5'] or ourGlobals['pi6'] or ourGlobals['pi7']:
-                        #composedLine += '~^~line '
-                    #else: composedLine += '~^~line '
-                #else: # there is text
-                    #composedLine += '~^~line'+adjustLine(BBB,C,V,text)
-            elif marker in ( 'p', 'b', ):
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, marker, text )
-                assert not text
-                if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
-                    ourGlobals['lastLine'] = ourGlobals['lastLine'].rstrip() + '\\line ' # append the new paragraph marker to the previous line
-                #else: composedLine += '~^~line '
-                #composedLine += adjustLine(BBB,C,V,text)
-            elif marker in ( 'pi1', ):
-                assert not text
-            elif marker in ( 'pi2', ):
-                assert not text
-            elif marker in ( 'pi3', 'pmc', ):
-                assert not text
-            elif marker in ( 'pi4', ):
-                assert not text
-            elif marker in ( 'pc', ):
-                assert not text
-            elif marker in ( 'pr', 'pmr', 'cls', ):
-                assert not text
-            elif marker in ( 'b','nb','ib', 'mi', 'pm', 'pmo', ):
-                assert not text
-            elif marker in ( 'q1', 'qm1', 'qr', 'qc', 'qd', ): # qr (e.g., Selah) and qc can't be aligned here, so just start a new line
-                assert not text
-                if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
-                    ourGlobals['lastLine'] += '\\line ' # append the new quotation paragraph marker to the previous line
-                else: composedLine += '~^~line '
-                #composedLine += adjustLine(BBB,C,V,text)
-            elif marker in ( 'q2', 'qm2', ):
-                assert not text
-                if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
-                    ourGlobals['lastLine'] += '\\line ' # append the new quotation paragraph marker to the previous line
-                else: composedLine += '~^~line '
-                #composedLine += '~^~line<PI2>'+adjustLine(BBB,C,V,text)
-            elif marker in ( 'q3', 'qm3', ):
-                assert not text
-                if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
-                    ourGlobals['lastLine'] += '\\line ' # append the new quotation paragraph marker to the previous line
-                else: composedLine += '~^~line '
-                #composedLine += '~^~line<PI3>'+adjustLine(BBB,C,V,text)
-            elif marker in ( 'q4', 'qm4', ):
-                assert not text
-                if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
-                    ourGlobals['lastLine'] += '\\line ' # append the new quotation paragraph marker to the previous line
-                else: composedLine += '~^~line '
-                #composedLine += '~^~line<PI4>'+adjustLine(BBB,C,V,text)
-            elif marker == 'li1': composedLine += '<PI>• '+adjustLine(BBB,C,V,text)
-            elif marker == 'li2': composedLine += '<PI2>• '+adjustLine(BBB,C,V,text)
-            elif marker == 'li3': composedLine += '<PI3>• '+adjustLine(BBB,C,V,text)
-            elif marker == 'li4': composedLine += '<PI4>• '+adjustLine(BBB,C,V,text)
-            elif marker in ( 'cd', 'sp', ): composedLine += '<i>'+adjustLine(BBB,C,V,text)+'</i>'
-            elif marker in ( 'v~', 'XXXp~', ):
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, lastMarker )
-                if lastMarker in ('p','m'): composedLine += '~^~line ' # We had a continuation paragraph
-                # NOTE: Other paragraph markers (e.g., q1) have already been handled above, so we only add the text (once) here
-                #if ourGlobals['pi1']: composedLine += '<PI>'
-                #elif ourGlobals['pi2']: composedLine += '<PI2>'
-                #elif ourGlobals['pi3']: composedLine += '<PI3>'
-                #elif ourGlobals['pi4']: composedLine += '<PI4>'
-                #elif ourGlobals['pi5']: composedLine += '<PI5>'
-                #elif ourGlobals['pi6']: composedLine += '<PI6>'
-                #elif ourGlobals['pi7']: composedLine += '<PI7>'
-                composedLine += adjustLine(BBB,C,V, text )
-            else:
-                logging.warning( f"toESword.composeVerseLine: doesn't handle {marker!r} yet" )
-                if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toESword.composeVerseLine: doesn't handle {marker!r} yet" )
-                    assert False, "We want to stop here"
-                ourGlobals['unhandledMarkers'].add( marker )
-            lastMarker = marker
-
-        # Final clean-up
-        #while '  ' in composedLine: # remove double spaces
-            #composedLine = composedLine.replace( '  ', ' ' )
-
-        # Check what's left at the end (but hide e-Sword \line markers first)
-        if '\\' in composedLine.replace( '\\line ', '' ):
-            logging.warning( f"toESword.composeVerseLine: Doesn't handle formatted line yet: {BBB} {C}:{V} {composedLine!r}" )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toESword.composeVerseLine: Doesn't handle formatted line yet: {BBB} {C}:{V} {composedLine!r}" )
-            if DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-        return composedLine.replace( '~^~', '\\' ).rstrip()
-    # end of toESword.composeVerseLine
-
-
-    def writeESwordCommentaryBook( sqlObject, BBB:BookCode, ourGlobals ) -> None:
-        """
-        Writes a book to the e-Sword sqlObject file.
-        """
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
-            fnPrint( DEBUGGING_THIS_MODULE, f"toESword.writeESwordCommentaryBook( {sqlObject}, {BBB}, {ourGlobals}" )
-        assert False, "We want to stop here" # Not written yet
-
-        nonlocal lineCount
-        bkData = self.books[BBB] if BBB in self.books else None
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, bkData._processedLines )
-        verseList = BOS.getNumVersesList( BBB )
+    bookRows, chapterRows, verseRows, ignoredBooks = [], [], [], []
+    for BBB in self.books:
         nBBB = bos_books_codes_py.get_reference_number( BBB )
-        numC, numV = len(verseList), verseList[0]
+        if not nBBB or not 1 <= nBBB <= 66: ignoredBooks.append( BBB ); continue # e-Sword commentaries only have the 66 books
+        bookComments, chapterComments, verseComments = composeESwordCommentaryBook( self, BBB, includeText, ourGlobals )
+        if bookComments: bookRows.append( (nBBB, bookComments) )
+        chapterRows.extend( (nBBB, C, comments) for C, comments in chapterComments.items() )
+        verseRows.extend( (nBBB, C, C, V1, V2, comments) for (C,V1), (V2,comments) in verseComments.items() )
+    if ignoredBooks:
+        vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"createESwordCommentaryModule: Ignored books {ignoredBooks} (not in e-Sword)" )
+    if not bookRows and not chapterRows and not verseRows:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, "  createESwordCommentaryModule: Nothing to write" )
+        return True
 
-        ourGlobals['line'], ourGlobals['lastLine'] = '', None
-        if bkData:
-            # Write book headings (stuff before chapter 1)
-            ourGlobals['line'] = handleIntroduction( BBB, bkData, ourGlobals )
-
-            # Write the verses
-            C = V = 1
-            ourGlobals['lastLine'] = ourGlobals['lastBCV'] = None
-            while True:
-                verseData = None
-                if bkData:
-                    try:
-                        result = bkData.getContextVerseData( (BBB,str(C),str(V),) )
-                        verseData, context = result
-                    except KeyError: # Just ignore missing verses
-                        logging.warning( f"BibleWriter.toESword: missing source verse at {BBB} {C}:{V}" )
-                    # Handle some common versification anomalies
-                    if (BBB,C,V) == ('JN3',1,14): # Add text for v15 if it exists
-                        try:
-                            result15 = bkData.getContextVerseData( ('JN3','1','15',) )
-                            verseData15, context15 = result15
-                            verseData.extend( verseData15 )
-                        except KeyError: pass #  just ignore it
-                    elif (BBB,C,V) == ('REV',12,17): # Add text for v15 if it exists
-                        try:
-                            result18 = bkData.getContextVerseData( ('REV','12','18',) )
-                            verseData18, context18 = result18
-                            verseData.extend( verseData18 )
-                        except KeyError: pass #  just ignore it
-                    composedLine = ''
-                    if verseData:
-                        composedLine = composeVerseLine( BBB, C, V, verseData, ourGlobals )
-                        #if composedLine: # don't bother writing blank (unfinished?) verses
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toESword: Writing", BBB, nBBB, C, V, marker, repr(line) )
-                            #sqlObject.execute( 'INSERT INTO "Bible" VALUES(?,?,?,?)', (nBBB,C,V,composedLine) )
-                        # Stay one line behind (because paragraph indicators get appended to the previous line)
-                        if ourGlobals['lastBCV'] is not None \
-                        and ourGlobals['lastLine']: # don't bother writing blank (unfinished?) verses
-                            sqlObject.execute( 'INSERT INTO "Bible" VALUES(?,?,?,?)', \
-                                (ourGlobals['lastBCV'][0],ourGlobals['lastBCV'][1],ourGlobals['lastBCV'][2],ourGlobals['lastLine']) )
-                            lineCount += 1
-                    ourGlobals['lastLine'] = composedLine
-                ourGlobals['lastBCV'] = (nBBB,C,V)
-                V += 1
-                if V > numV:
-                    C += 1
-                    if C > numC:
-                        break
-                    else: # next chapter only
-                        numV = verseList[C-1]
-                        V = 1
-            #assert not ourGlobals['line'] and not ourGlobals['lastLine'] #  We should have written everything
-
-        # Write the last line of the file
-        if ourGlobals['lastLine']: # don't bother writing blank (unfinished?) verses
-            sqlObject.execute( 'INSERT INTO "Bible" VALUES(?,?,?,?)', \
-                (ourGlobals['lastBCV'][0],ourGlobals['lastBCV'][1],ourGlobals['lastBCV'][2],ourGlobals['lastLine']) )
-            lineCount += 1
-    # end of toESword.writeESwordCommentaryBook
-
-
-    # Set-up their Bible reference system
-    BOS = BibleOrganisationalSystem( 'GENERIC-KJV-66-ENG' )
-    #BRL = BibleReferenceList( BOS, BibleObject=None )
-    assert False, "We want to stop here" # Not written yet
-
-    # Try to figure out if it's an OT/NT or what (allow for up to 4 extra books like FRT,GLS, etc.)
-    if len(self) <= (39+4) and self.containsAnyOT39Books() and not self.containsAnyNT27Books():
-        testament, startBBB, endBBB = 'OT', 'GEN', 'MAL'
-        booksExpected, textLineCountExpected, checkTotals = 39, 23145, theWordOTBookLines
-    elif len(self) <= (27+4) and self.containsAnyNT27Books() and not self.containsAnyOT39Books():
-        testament, startBBB, endBBB = 'NT', 'MAT', 'REV'
-        booksExpected, textLineCountExpected, checkTotals = 27, 7957, theWordNTBookLines
-    else: # assume it's an entire Bible
-        testament, startBBB, endBBB = 'BOTH', 'GEN', 'REV'
-        booksExpected, textLineCountExpected, checkTotals = 66, 31102, theWordBookLines
-    extension = '.bblx'
-
-    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-        vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Exporting to e-Sword format…" )
-    mySettings = {}
-    mySettings['unhandledMarkers'] = set()
-    handledBooks = []
-
-    if 'e-SwordOutputFilename' in controlDict: filename = controlDict['e-SwordOutputFilename']
-    elif self.sourceFilename: filename = self.sourceFilename
-    elif self.shortName: filename = self.shortName
-    elif self.abbreviation: filename = self.abbreviation
-    elif self.name: filename = self.name
-    else: filename = 'export'
-    if not filename.endswith( extension ): filename += extension # Make sure that we have the right file extension
-    filepath = os.path.join( outputFolder, BibleOrgSysGlobals.makeSafeFilename( filename ) )
+    # Choose a filename -- the original one if we're re-exporting an e-Sword commentary
+    sourceStem = os.path.splitext( self.sourceFilename )[0] if self.sourceFilename else ''
+    if 'e-SwordCommentaryOutputFilename' in controlDict: filename = controlDict['e-SwordCommentaryOutputFilename']
+    else:
+        if sourceStem and self.sourceFilename.lower().endswith( ('.bblx','.cmtx','.cmti') ): filename = sourceStem
+        else: filename = self.abbreviation or self.shortName or self.name or sourceStem or 'export'
+        if not includeText: filename = f'{filename} Notes'
+    if not filename.lower().endswith( '.cmtx' ): filename += '.cmtx'
+    filename = BibleOrgSysGlobals.makeSafeFilename( filename )
+    filepath = os.path.join( outputFolder, filename )
     if os.path.exists( filepath ): os.remove( filepath )
-    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-        vPrint( 'Info', DEBUGGING_THIS_MODULE, '  writeESwordCommentaryBook: ' + f"Writing {filepath!r}…" )
-    conn = sqlite3.connect( filepath )
-    cursor = conn.cursor()
+    vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  createESwordCommentaryModule: Writing {filepath!r}…" )
 
-    # First write the settings Details table
-    exeStr = 'CREATE TABLE Details (Description NVARCHAR(255), Abbreviation NVARCHAR(50), Comments TEXT, Version TEXT, VersionDate DATETIME, PublishDate DATETIME, RightToLeft BOOL, OT BOOL, NT BOOL, Strong BOOL' # incomplete
-    customCSS = self.getSetting( 'CustomCSS' )
-    if customCSS: exeStr += ', CustomCSS TEXT'
-    exeStr += ')'
-    cursor.execute( exeStr )
-
-    values = []
-
-    description = self.getSetting( 'Description' )
-    if not description: description = self.getSetting( 'description' )
-    if not description: description = self.getAName()
-    values.append( description )
-
-    if self.abbreviation: abbreviation = self.abbreviation
-    else: abbreviation = self.getSetting( 'WorkAbbreviation' )
-    if not abbreviation: abbreviation = self.getAName()[:3].upper()
-    values.append( abbreviation )
-
+    # Work out the module details
+    def getText( *values ) -> str|None:
+        """ Return the first non-blank string (on one line), else None. """
+        for value in values:
+            if value and isinstance( value, str ):
+                value = ' '.join( value.split() )
+                if value == self.sourceFilename: value = sourceStem # Rather than, e.g., 'eng-web_usfx.xml'
+                if value: return value
+        return None
+    title = getText( self.getSetting('Title'), self.getSetting('FullName'), self.name, self.shortName, self.abbreviation, sourceStem, self.getAName() ) or 'export'
+    description = getText( self.getSetting('Description'), self.getSetting('description'), title )
+    abbreviation = getText( self.abbreviation, self.getSetting('Abbreviation'), self.getSetting('WorkAbbreviation'), self.shortName, sourceStem, self.getAName() ) or title
     comments = self.getSetting( 'Comments' )
-    values.append( comments )
+    if includeText:
+        if comments and isinstance( comments, str ) and not re.search( r'\\[a-z]', comments ): comments = rtfEscapeText( comments ) # It's not already RTF
+    else:
+        description, abbreviation = f'{description} Notes', f'{abbreviation} Notes'
+        comments = rtfEscapeText( f'Book introductions, footnotes and cross-references from {title}.' )
+    try: version = int( self.getSetting( 'Version' ) )
+    except (TypeError, ValueError): version = 1
 
-    version = self.getSetting( 'Version' )
-    values.append( version )
+    connection = sqlite3.connect( filepath )
+    cursor = connection.cursor()
+    # These are the tables (and indexes) found in real (unencrypted) e-Sword commentary modules
+    cursor.execute( 'CREATE TABLE Details(Description NVARCHAR(255), Abbreviation NVARCHAR(50), Comments TEXT, Version INT)' )
+    cursor.execute( 'INSERT INTO Details VALUES(?,?,?,?)', (description, abbreviation, comments, version) )
+    cursor.execute( 'CREATE TABLE Books(Book INT, Comments TEXT)' )
+    cursor.execute( 'CREATE TABLE Chapters(Book INT, Chapter INT, Comments TEXT)' )
+    cursor.execute( 'CREATE TABLE Verses(Book INT, ChapterBegin INT, ChapterEnd INT, VerseBegin INT, VerseEnd INT, Comments TEXT)' )
+    cursor.executemany( 'INSERT INTO Books VALUES(?,?)', sorted( bookRows ) )
+    cursor.executemany( 'INSERT INTO Chapters VALUES(?,?,?)', sorted( chapterRows ) )
+    cursor.executemany( 'INSERT INTO Verses VALUES(?,?,?,?,?,?)', sorted( verseRows ) )
+    cursor.execute( 'CREATE INDEX BookIndex ON Books (Book)' )
+    cursor.execute( 'CREATE INDEX BookChapterIndex ON Chapters (Book, Chapter)' )
+    cursor.execute( 'CREATE INDEX BookChapterVerseIndex ON Verses (Book, ChapterBegin, VerseBegin)' )
+    connection.commit()
+    connection.close()
 
-    versionDate = self.getSetting( 'VersionDate' )
-    values.append( versionDate )
-
-    publishDate = self.getSetting( 'PublishDate' )
-    values.append( publishDate )
-
-    rightToLeft = self.getSetting( 'RightToLeft' )
-    values.append( rightToLeft )
-
-    values.append( True if testament=='OT' or testament=='BOTH' else False )
-    values.append( True if testament=='NT' or testament=='BOTH' else False )
-
-    Strong = self.getSetting( 'Strong' )
-    values.append( Strong if Strong else False )
-
-    if customCSS: values.append( customCSS )
-
-    exeStr = 'INSERT INTO "Details" VALUES(' + '?,'*(len(values)-1) + '?)'
-    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, exeStr, values )
-    cursor.execute( exeStr, values )
-
-    # Now create and fill the Bible table
-    cursor.execute( 'CREATE TABLE Bible(Book INT, Chapter INT, Verse INT, Scripture TEXT)' )
-    conn.commit() # save (commit) the changes
-    BBB, lineCount = startBBB, 0
-    while True: # Write each Bible commentary book in the KJV order
-        writeESwordCommentaryBook( cursor, BBB, mySettings )
-        conn.commit() # save (commit) the changes
-        handledBooks.append( BBB )
-        if BBB == endBBB: break
-        BBB = BOS.getNextBookCode( BBB )
-
-    # Now create the index
-    cursor.execute( 'CREATE INDEX BookChapterVerseIndex ON Bible (Book, Chapter, Verse)' )
-    conn.commit() # save (commit) the changes
-    cursor.close()
-
-    if mySettings['unhandledMarkers']:
-        logging.warning( f"BibleWriter.toESword: Unhandled markers were {mySettings['unhandledMarkers']}" )
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled toESword markers were {mySettings['unhandledMarkers']}" )
-    unhandledBooks = []
-    for BBB in self.getBookList():
-        if BBB not in handledBooks: unhandledBooks.append( BBB )
-    if unhandledBooks:
-        logging.warning( f"toESword: Unhandled books were {unhandledBooks}" )
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled toESword books were {unhandledBooks}" )
+    vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  createESwordCommentaryModule: Wrote {len(bookRows)} book, {len(chapterRows)} chapter, and {len(verseRows)} verse comments to {filename}" )
+    if ourGlobals['unhandledMarkers']:
+        logging.warning( f"createESwordCommentaryModule: Unhandled markers were {ourGlobals['unhandledMarkers']}" )
 
     # Now create a zipped version
-    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Zipping {filename} e-Sword file…" )
-    zf = zipfile.ZipFile( filepath+'.zip', 'w', compression=zipfile.ZIP_DEFLATED )
-    zf.write( filepath, filename )
-    zf.close()
+    vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Zipping {filename} e-Sword commentary file…" )
+    with zipfile.ZipFile( filepath+'.zip', 'w', compression=zipfile.ZIP_DEFLATED ) as zf:
+        zf.write( filepath, filename )
 
-    if BibleOrgSysGlobals.verbosityLevel > 0 and BibleOrgSysGlobals.maxProcesses > 1:
-        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toESword finished successfully." )
+    vPrint( 'Info', DEBUGGING_THIS_MODULE, "  createESwordCommentaryModule finished successfully." )
     return True
 # end of createESwordCommentaryModule
 
