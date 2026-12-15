@@ -34,7 +34,9 @@ output; the runner does not roll back side effects.
 
 The default context is the platform's multiprocessing context. Select `fork`
 explicitly when a supported application must share large, preloaded, read-only
-datasets through inheritance. For `spawn` or `forkserver`, normal multiprocessing
+datasets through inheritance, and only after checking that the Rust extensions
+don't deadlock in the forked workers (see "Multiprocessing modes" in the README).
+For `spawn` or `forkserver`, normal multiprocessing
 requirements apply: functions and arguments must be picklable, and the entry
 point must use an `if __name__ == '__main__'` guard. Application-specific build
 flags and resource initialization remain the caller's responsibility.

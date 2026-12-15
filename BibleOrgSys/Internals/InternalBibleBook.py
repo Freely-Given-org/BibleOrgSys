@@ -68,7 +68,8 @@ from BibleOrgSys.Reference.VerseReferences import SimpleVerseKey
 
 # Rust imports
 import bos_books_codes_py
-from bible_organisational_system import processLines, ProcessLinesOptions, ObjectType, checkNoteOrigins
+from bible_organisational_system import processLines, ProcessLinesOptions, ObjectType, checkNoteOrigins, \
+                                            getBOSNestingMarkers
 from usfm_markers_py import to_standard_marker, get_newline_markers_list, is_newline_marker, \
                             USFM_ALL_TITLE_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, \
                             USFM_ALL_SECTION_HEADING_MARKERS, \
@@ -138,19 +139,11 @@ BOS_ALL_CUSTOM_NESTING_MARKERS = BOS_CUSTOM_NESTING_MARKERS + ['iot']
     list       Inserted at the start of lists (before li markers)
 """
 
-BOS_NESTING_MARKERS = BOS_REGULAR_NESTING_MARKERS + BOS_ALL_CUSTOM_NESTING_MARKERS \
-                            + USFM_BIBLE_PARAGRAPH_MARKERS + ['ms1','ms2','ms3']
-
-#BOS_END_MARKERS = ['¬intro', '¬iot', '¬ilist', '¬chapters', '¬c', '¬v', '¬list', ]
-#for marker in USFM_BIBLE_PARAGRAPH_MARKERS: BOS_END_MARKERS.append( '¬'+marker )
-#dPrint( 'Quiet', DEBUGGING_THIS_MODULE, len(BOS_END_MARKERS), BOS_END_MARKERS )
+# The markers that get '¬' end markers when the Bible is loaded (as determined by the Rust nesting code),
+#   i.e., c, v, the custom nesting markers, the paragraph and list item markers (including nb), and the ranked section headings (is1-2, ms1-3, s1-4).
+BOS_NESTING_MARKERS = getBOSNestingMarkers()
+assert set(BOS_REGULAR_NESTING_MARKERS + BOS_ALL_CUSTOM_NESTING_MARKERS).issubset( BOS_NESTING_MARKERS )
 BOS_END_MARKERS = [ f'¬{marker}' for marker in BOS_NESTING_MARKERS]
-#dPrint( 'Quiet', DEBUGGING_THIS_MODULE, len(BOS_END_MARKERS), BOS_END_MARKERS );assert False, "We want to stop here"
-# (46) ['¬c', '¬v', '¬headers', '¬intro', '¬ilist', '¬chapters', '¬list', '¬iot', '¬p', '¬pc', '¬pr',
-#       '¬m', '¬mi', '¬pm', '¬pmo', '¬pmc', '¬pmr', '¬cls',
-#       '¬pi','¬pi1','¬pi2','¬pi3','¬pi4', '¬ph','¬ph1','¬ph2','¬ph3','¬ph4',
-#       '¬q','¬q1','¬q2','¬q3','¬q4', '¬qr', '¬qm','¬qm1','¬qm2','¬qm3','¬qm4',
-#       '¬li','¬li1','¬li2','¬li3','¬li4', '¬ms1','¬ms2','¬ms3']
 
 
 #BOS_MARKERS = BOS_CUSTOM_CONTENT_MARKERS + BOS_ALL_CUSTOM_NESTING_MARKERS + BOS_END_MARKERS
@@ -355,8 +348,8 @@ f'''\nInternalBibleBook cleanUWalignments: Have {len(cleanedAlignmentList):,} al
 
 
 
-OUR_HEADING_MARKERS = ( 's','s1','s2','s3','s4', 'sr', 'is','is1','is2','is3','is4', 'mr', 'qa', 'qc' ) # Usually only one line
-OUR_HEADING_BLOCK_MARKERS = ( 'ms','ms1','ms2','ms3','ms4' ) # Stay open for many chapters/verses
+OUR_HEADING_MARKERS = ( 's','s1','s2','s3','s4', 'sr', 'is','is1','is2', 'mr', 'qa', 'qc' ) # Usually only one line
+OUR_HEADING_BLOCK_MARKERS = ( 'ms','ms1','ms2','ms3' ) # Stay open for many chapters/verses
 OUR_INTRO_OUTLINE_MARKERS = ( 'io','io1','io2','io3','io4' )
 OUR_INTRO_LIST_MARKERS = ( 'ili','ili1','ili2', )
 OUR_MAIN_TEXT_LIST_MARKERS = ( 'li','li1','li2','li3','li4' )
@@ -548,7 +541,7 @@ class InternalBibleBook:
         forceDebugHere = False
         marker = originalMarker
         if marker not in BOS_CUSTOM_CONTENT_MARKERS and marker not in ('cl¤',):
-            marker = to_standard_marker( marker )
+            marker = to_standard_marker( marker ) or marker # Not in the USFM3 tables, e.g., ili3 (see BibleOrgSysGlobals.fixInvalidMarkerLevel)
         if forceDebugHere or ( BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE ):
             vPrint( 'Quiet', forceDebugHere or DEBUGGING_THIS_MODULE,
                 f"InternalBibleBook.addLine( {marker}= '{text}' ) for {self.objectTypeString} '{self.workName} …" )
@@ -1602,12 +1595,15 @@ class InternalBibleBook:
         """
         from bible_organisational_system import checkBook, CheckOptions, DiscoveryFlags
 
+        # NOTE: The aggregated 'ALL' discovery results add up the per-book flags (so they can be ints)
+        #   but the Rust DiscoveryFlags needs strict bools and a float
+        discoveryDict = discoveryDict or {}
         discoveryFlags = DiscoveryFlags(
-            partly_done=discoveryDict.get('partlyDone', False) if discoveryDict else False,
-            percentage_progress=discoveryDict.get('percentageProgress', 0.0) if discoveryDict else 0.0,
-            seems_finished=discoveryDict.get('seemsFinished', False) if discoveryDict else False,
-            have_main_headings=discoveryDict.get('haveMainHeadings', False) if discoveryDict else False,
-            have_introductory_text=discoveryDict.get('haveIntroductoryText', False) if discoveryDict else False
+            partly_done=bool( discoveryDict.get('partlyDone', False) ),
+            percentage_progress=float( discoveryDict.get('percentageProgress', 0.0) or 0.0 ),
+            seems_finished=bool( discoveryDict.get('seemsFinished', False) ),
+            have_main_headings=bool( discoveryDict.get('haveMainHeadings', False) ),
+            have_introductory_text=bool( discoveryDict.get('haveIntroductoryText', False) )
         )
 
         options = CheckOptions()

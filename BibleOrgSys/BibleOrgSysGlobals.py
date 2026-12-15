@@ -107,6 +107,7 @@ CHANGELOG:
 """
 import sys
 import logging
+import re
 import os.path
 from pathlib import Path
 import pickle
@@ -122,7 +123,20 @@ except ImportError:
     import getpass
 
 # Rust implementations for better memory usage and speed (drop-in replacements with camelCase API)
-from bible_organisational_system import set_rust_verbosity, set_rust_debug, set_rust_strict_checking
+from bible_organisational_system import set_rust_verbosity, set_rust_debug, set_rust_strict_checking, set_rust_mission_critical
+
+# Other venvs can use this source (as an editable install) but still have older builds of the Rust modules,
+#   so check the versions here rather than failing later with a puzzling AttributeError
+def _checkRustModuleVersions() -> None:
+    from importlib.metadata import version, PackageNotFoundError
+    for packageName, folderName, minimumVersion in ( ('usfm_markers_py','usfm_markers_py',(0,4,0)),
+                                                     ('bibleorgsys_rust','bible_organisational_system',(0,5,0)) ):
+        try: installedVersion = version( packageName )
+        except PackageNotFoundError: continue # Perhaps built in some other way
+        if tuple( int(part) for part in re.findall( r'\d+', installedVersion )[:3] ) < minimumVersion:
+            raise ImportError( f"BibleOrgSys needs {packageName} {'.'.join(str(n) for n in minimumVersion)} or later, but {installedVersion} is installed in {sys.prefix}: "
+                               f"rebuild it with 'maturin develop --release' in BibleOrgSys/Rust/{folderName} (with this venv active)" )
+_checkRustModuleVersions()
 
 # OBD's own Rust extension keeps a separate copy of the strict-checking static,
 # so it needs its own toggle too (only available where openbibledata_rust is installed).
@@ -1239,6 +1253,103 @@ def checkXMLNoSubelementsWithText( element, locationString, idString=None, loadE
 # end of BibleOrgSysGlobals.checkXMLNoSubelementsWithText
 
 
+def fixInvalidMarkerLevel( marker:str, location:str, loadErrors:list[str]|None=None ) -> str:
+    """
+    Some resources (e.g., the UBS Handbook Series) use numbered marker levels above what USFM3 allows,
+        e.g., \\ili3, \\ili4, \\ms4, \\pi4.
+
+    Returns the marker that the loader should store:
+        - if strict checking, raises a ValueError
+        - if mission critical, returns the highest valid level (e.g., ili2, ms3, pi3), i.e., the data is changed
+        - otherwise, returns the marker unchanged
+            (processLines() then processes it as the highest valid level, but keeps it as the original marker,
+                so that it's still written by the USFM, ESFM and USX exports)
+    In the last two cases, an entry is added to loadErrors (if given).
+
+    Returns the marker unchanged if its level is already valid (or it's not a numbered marker).
+
+    Use isNewlineMarker() to classify the returned marker.
+    """
+    validMarker = getValidNewlineMarkerLevel( marker )
+    if validMarker is None: return marker
+    if strictCheckingFlag: raise ValueError( f"{location} Invalid USFM3 marker level '\\{marker}' (highest valid level is '\\{validMarker}')" )
+    if missionCriticalFlag:
+        message = f"{location} Invalid USFM3 marker level '\\{marker}' changed to '\\{validMarker}'"
+        logging.warning( message ) # processLines() won't see the invalid marker, so we log it here
+        if loadErrors is not None: loadErrors.append( message )
+        return validMarker
+    # processLines() will log a warning
+    if loadErrors is not None: loadErrors.append( f"{location} Invalid USFM3 marker level '\\{marker}' (highest valid level is '\\{validMarker}')" )
+    return marker
+# end of BibleOrgSysGlobals.fixInvalidMarkerLevel
+
+
+MISSING_CV_SPACE_RE = re.compile( r'([cv])(\d[-\w]*)' )
+def fixMissingChapterVerseSpace( marker:str, text:str, location:str, loadErrors:list[str]|None=None ) -> tuple[str,str]:
+    """
+    Fixes a chapter or verse marker with a missing space before its number, e.g., \\v24 or \\c3
+        (which can't mean anything else, and otherwise the whole chapter or verse would be lost).
+
+    This is done in all modes (unlike the guessing at other unknown markers which is only done if mission critical).
+
+    Returns the (possibly changed) marker and text.
+    """
+    match = MISSING_CV_SPACE_RE.fullmatch( marker )
+    if match is None: return marker, text
+    newMarker, number = match.groups()
+    message = f"{location} Changed '\\{marker}' to '\\{newMarker} {number}' (missing space)"
+    logging.warning( message )
+    if loadErrors is not None: loadErrors.append( message )
+    return newMarker, f"{number} {text}" if text else number
+# end of BibleOrgSysGlobals.fixMissingChapterVerseSpace
+
+
+_sortedNewlineMarkers:list[str]|None = None
+def checkUnknownNewlineMarker( marker:str, location:str ) -> None:
+    """
+    Checks an unknown newline marker (outside mission-critical mode, where it's kept unchanged)
+        and raises a ValueError if it's clearly a genuine error rather than a custom marker,
+        i.e., a valid marker followed by an uppercase letter, e.g., \\q1At (missing the space before 'At').
+
+    (USFM markers are always lowercase, so custom markers like \\mt3n or \\qp in the UBS Translator's Notes are accepted.)
+    """
+    global _sortedNewlineMarkers
+    if _sortedNewlineMarkers is None:
+        import usfm_markers_py
+        _sortedNewlineMarkers = sorted( usfm_markers_py.get_newline_markers_list('Combined'), key=len, reverse=True )
+    for validMarker in _sortedNewlineMarkers: # Longest first
+        if marker.startswith( validMarker ) and len(marker) > len(validMarker):
+            if marker[len(validMarker)].isupper():
+                raise ValueError( f"{location} Invalid USFM marker '\\{marker}' (probably a missing space after '\\{validMarker}')" )
+            break
+# end of BibleOrgSysGlobals.checkUnknownNewlineMarker
+
+
+def getValidNewlineMarkerLevel( marker:str ) -> str|None:
+    """
+    If the marker is a newline (paragraph-level) marker with a numbered level above what USFM3 allows
+        (e.g., ili3, ms4, q5), returns the highest valid level (e.g., ili2, ms3, q4), else None.
+
+    Doesn't apply to internal markers like table cells (e.g., tc5 -- a fifth column is real data),
+        or to the Door43 s5 chunk marker (which the loaders handle separately).
+    """
+    if marker == 's5': return None # Door43 chunk marker
+    import usfm_markers_py
+    validMarker = usfm_markers_py.get_valid_marker_level( marker )
+    return validMarker if validMarker and usfm_markers_py.is_newline_marker( validMarker ) else None
+# end of BibleOrgSysGlobals.getValidNewlineMarkerLevel
+
+
+def isNewlineMarker( marker:str ) -> bool:
+    """
+    Returns True if the marker is a USFM newline (paragraph-level) marker,
+        including numbered levels above what USFM3 allows (e.g., ili3), which fixInvalidMarkerLevel() can return.
+    """
+    import usfm_markers_py
+    return usfm_markers_py.is_newline_marker( getValidNewlineMarkerLevel( marker ) or marker )
+# end of BibleOrgSysGlobals.isNewlineMarker
+
+
 def getFlattenedXML( element, locationString, idString=None, level=0 ) -> str:
     """
     Return the XML nested inside the element as a text string.
@@ -1636,13 +1747,16 @@ def setStrictCheckingFlag( newValue:bool=True ) -> None:
 
 def setMissionCriticalFlag( newValue:bool=True ) -> None:
     """
-    See the strict checking flag.
+    Set the mission critical flag,
+        i.e., try to keep going despite formatting or other errors,
+            even if that means changing the data (e.g., an invalid \\ili3 becomes \\ili2).
     """
     global missionCriticalFlag
     missionCriticalFlag = newValue
+    set_rust_mission_critical( missionCriticalFlag )
     if (DEBUGGING_THIS_MODULE) or debugFlag or verbosityLevel >= 4:
         dPrint( 'Verbose', DEBUGGING_THIS_MODULE, f'  {missionCriticalFlag=}')
-# end of BibleOrgSysGlobals.setStrictCheckingFlag
+# end of BibleOrgSysGlobals.setMissionCriticalFlag
 
 
 # Some global variables

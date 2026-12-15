@@ -5,6 +5,9 @@ An optional character encoding specification	ide	No	Newline	None	No	Always	No	No
 Project status tracking	sts	No	Newline	None	No	Always	No	No	Header	No	The contents of the status marker can be defined by the downstream system being used to track project status.
 Remark/Comment	rem	No	Newline	None	No	Always	No	No	Header	No	Used for adding brief comments by a translator, consultant, or support person.
 Running header text	h	Yes	Newline	None	No	Always	Yes	No	Header	No	
+Running header text	h1	No	Newline	None	No	Always	Yes	No	Header	Yes	Deprecated: use \h.
+Running header text, left side of page	h2	No	Newline	None	No	Always	Yes	No	Header	Yes	Deprecated.
+Running header text, right side of page	h3	No	Newline	None	No	Always	Yes	No	Header	Yes	Deprecated.
 Long table of contents text	toc1	No	Newline	None	No	Always	Yes	No	Header	No	Not for use directly within the front matter (FRT) peripheral file.
 Short table of contents text	toc2	No	Newline	None	No	Always	Yes	No	Header	No	Not for use directly within the front matter (FRT) peripheral file.
 Book abbreviation	toc3	No	Newline	None	No	Always	Yes	No	Header	No	Commonly used for books names in a list of cross-reference.
@@ -13,7 +16,7 @@ Alternative language long table of contents text	toca1	No	Newline	None	No	Always
 Alternative language short table of contents text	toca2	No	Newline	None	No	Always	Yes	No	Header	No	Used to specify an alternate set of table of contents texts (for example, in a language of wider communication).
 Alternative language book abbreviation	toca3	No	Newline	None	No	Always	Yes	No	Header	No	Used to specify an alternate set of table of contents texts (for example, in a language of wider communication).
 Introduction main title	imt	No	Newline	4	No	Always	Yes	No	Introduction	No	May be used for the introduction title or other major introduction division (rather than \is) when the introduction text contains numerous additional sub-divisions.
-Introduction section heading	is	No	Newline	4	No	Always	Yes	No	Introduction	No	
+Introduction section heading	is	No	Newline	2	No	Always	Yes	No	Introduction	No	
 Introduction paragraph	ip	No	Newline	None	No	Always	Yes	No	Introduction	No	
 Indented introduction paragraph	ipi	No	Newline	None	No	Always	Yes	No	Introduction	No	
 Introduction flush left (margin) paragraph	im	No	Newline	None	No	Always	Yes	No	Introduction	No	
@@ -21,19 +24,20 @@ Introduction flush left (margin) indented paragraph	imi	No	Newline	None	No	Alway
 Introduction quote from text paragraph	ipq	No	Newline	None	No	Always	Yes	No	Introduction	No	
 Introduction flush left (margin) quote from text paragraph	imq	No	Newline	None	No	Always	Yes	No	Introduction	No	
 Introduction right-aligned paragraph	ipr	No	Newline	None	No	Always	Yes	No	Introduction	No	Typically used for a quote from text reference.
-Introduction poetic line	iq	No	Newline	4	No	Always	Yes	No	Introduction	No	
+Introduction centred paragraph	ipc	No	Newline	None	No	Always	Yes	No	Introduction	No	Added in USFM 3.1.1 to correspond to \pc.
+Introduction poetic line	iq	No	Newline	3	No	Always	Yes	No	Introduction	No	
 Introduction blank line	ib	No	Newline	None	No	Never	Yes	No	Introduction	No	May be used to explicitly indicate additional white space between paragraphs.
-Introduction list item	ili	No	Newline	4	No	Always	Yes	No	Introduction	No	
+Introduction list item	ili	No	Newline	2	No	Always	Yes	No	Introduction	No	
 Introduction outline title	iot	No	Newline	None	No	Always	Yes	No	Introduction	No	
 Introduction outline entry	io	No	Newline	4	No	Always	Yes	No	Introduction	No	The outline entry typically ends with a range of references in parentheses.
 Introduction outline reference range	ior	No	Internal	None	No	Always	Yes	Always	Introduction	No	An outline entry typically ends with a range of references in parentheses. This is an optional character style for marking (and potentially formatting) these references separately.
 Introduction explanatory or bridge text	iex	No	Newline	None	No	Always	Yes	No	Introduction	No	e.g. explanation of missing book in a short Old Testament.
 Introduction quoted text	iqt	No	Internal	None	No	Always	Yes	Always	Introduction	No	Scripture quotations, or other quoted text, appearing in the introduction.
-Introduction major title ending	imte	No	Newline	4	No	Always	Yes	No	Introduction	No	Used to mark a major title indicating the end of the introduction.
+Introduction major title ending	imte	No	Newline	2	No	Always	Yes	No	Introduction	No	Used to mark a major title indicating the end of the introduction.
 Introduction end	ie	No	Newline	None	No	Always	Yes	No	Introduction	No	Optionally included to explicitly indicate the end of the introduction material.
 Major title	mt	No	Newline	4	No	Always	Yes	No	Header	No	The key components in the title of a biblical book.
-Major title at ending	mte	No	Newline	4	No	Always	Yes	No	Text	No	May be used in texts which repeat the main title at the end of the introduction, or to mark a major title indicating the end of the introduction. The content is not typically identical to \mt#.
-Major section heading	ms	No	Newline	4	No	Always	Yes	No	Text	No	"These are headings before larger text divisions than what is typically considered a ""section"" division (see \s#)."
+Major title at ending	mte	No	Newline	2	No	Always	Yes	No	Text	No	May be used in texts which repeat the main title at the end of the introduction, or to mark a major title indicating the end of the introduction. The content is not typically identical to \mt#.
+Major section heading	ms	No	Newline	3	No	Always	Yes	No	Text	No	"These are headings before larger text divisions than what is typically considered a ""section"" division (see \s#)."
 Major section reference range	mr	No	Newline	None	No	Always	Yes	No	Text	No	The text reference range listed under a major section heading. Perhaps it could be described as the verse range which the \ms major section heading above it applies to.
 Section heading	s	No	Newline	4	No	Always	Yes	No	Text	No	The typical (common) section division heading.
 Section reference range	sr	No	Newline	None	No	Always	Yes	No	Text	No	The text reference range listed under a section heading. \sr is not equivalent to \r which is used for marking parallel references. Perhaps it could be described as the verse range which the \s section heading above it applies to.
@@ -57,9 +61,9 @@ Embedded text opening	pmo	No	Newline	None	No	Always	Yes	No	Canonical Text	No
 Embedded text paragraph	pm	No	Newline	None	No	Sometimes	Yes	No	Canonical Text	No	
 Embedded text closing	pmc	No	Newline	None	No	Always	Yes	No	Canonical Text	No	
 Embedded text refrain	pmr	No	Newline	None	No	Always	Yes	No	Canonical Text	No	
-Indented paragraph	pi	No	Newline	4	No	Sometimes	Yes	No	Canonical Text	No	"Used in some texts for discourse sections. The variable # represents the level of indent.
+Indented paragraph	pi	No	Newline	3	No	Sometimes	Yes	No	Canonical Text	No	"Used in some texts for discourse sections. The variable # represents the level of indent.
         See also \pm."
-Indented flush left paragraph	mi	No	Newline	None	No	Sometimes	Yes	No	Canonical Text	No	No first line indent.
+Indented flush left paragraph	mi	No	Newline	3	No	Sometimes	Yes	No	Canonical Text	No	No first line indent.
 No-break paragraph continuation	nb	No	Newline	None	No	Never	Yes	No	Canonical Text	No	"Indicates ""no-break"" with previous paragraph (regardless of previous paragraph type).
         Commonly used in cases where the previous paragraph spans the chapter boundary.
         No-break markup within poetry: Some translations have a publishing tradition of inserting a small
@@ -73,10 +77,10 @@ List footer	lf	No	Newline	None	No	Always	Yes	No	Canonical Text	No	Some lists inc
 Embedded list item	lim	No	Newline	4	No	Sometimes	Yes	No	Canonical Text	No	An out-dented paragraph meant to highlight the items of an embedded list. The variable # represents the level of indent.
 List entry total	litl	No	Internal	None	No	Always	Yes	Always	Canonical Text	No	Use in “accounting” lists for denoting the total component of the text within a list item (\li). An alternative to using tables for the same content.
 List entry “key” content	lik	No	Internal	None	No	Always	Yes	Always	Canonical Text	No	
-List entry “value” content	liv	No	Internal	2	No	Always	Yes	Always	Canonical Text	No	
+List entry “value” content	liv	No	Internal	5	No	Always	Yes	Always	Canonical Text	No	
 Centered paragraph	pc	No	Newline	None	No	Sometimes	Yes	No	Canonical Text	No	Recommended for inscriptions.
-Right-aligned paragraph	pr	No	Newline	None	No	Sometimes	Yes	No	Canonical Text	Yes	"""Deprecated"" (i.e. use is strongly discouraged). Recommended alternate: \pmr."
-Indented paragraph with hanging indent	ph	No	Newline	4	No	Sometimes	Yes	No	Canonical Text	Yes	"""Deprecated"" (i.e. use is strongly discouraged).
+Right-aligned paragraph	pr	No	Newline	None	No	Sometimes	Yes	No	Canonical Text	No	Restored in USFM 3.0 for use as a text refrain.
+Indented paragraph with hanging indent	ph	No	Newline	3	No	Sometimes	Yes	No	Canonical Text	Yes	"""Deprecated"" (i.e. use is strongly discouraged).
         The variable # represents the level of overall paragraph indent."
 Blank line	b	No	Newline	None	No	Never	Yes	No	Text, Poetry	No	"May be used to explicitly indicate additional white space between paragraphs.
         No text should follow this marker, and it should not be used before or after titles to indicate white-space.
@@ -87,15 +91,18 @@ Centered poetic line	qc	No	Newline	None	No	Always	Yes	No	Canonical Text	No
 Selah field	qs	No	Internal	None	No	Always	Yes	Always	Canonical Text	No	"Used for the expression ""Selah"" commonly found in Psalms and Habakkuk. This text is frequently right aligned, and rendered on the same line as the previous poetic text, if space allows."
 Acrostic heading	qa	No	Newline	None	No	Always	Yes	No	Canonical Text	No	For example, the Aleph, Beth, etc. headings in Lamentations or Psalm 119.
 Acrostic letter	qac	No	Internal	None	No	Always	Yes	Always	Acrostic verse	No	Marker to indicate the acrostic letter within a poetic line.
-Embedded text poetic line	qm	No	Newline	4	No	Always	Yes	No	Canonical Text	No	The variable # represents the level of indent (i.e. \qm1, \qm2 etc.).
+Embedded text poetic line	qm	No	Newline	3	No	Always	Yes	No	Canonical Text	No	The variable # represents the level of indent (i.e. \qm1, \qm2 etc.).
 Hebrew note	qd	No	Newline	None	No	Always	Yes	No	Canonical Text	No	A Hebrew musical performance comment similar in content to many of the Hebrew Psalm titles (\d), but placed at the end of the poetic section.
 Table row start	tr	No	Newline	None	No	Always	Yes	No	Text	No	The first \tr initiates a new table. Rows contain column headings or cells.
-Table column heading	th	No	Internal	4	No	Always	Yes	No	Table row	No	The variable # represents the table column number.
-Right-aligned table column heading	thr	No	Internal	4	No	Always	Yes	No	Table row	No	The variable # represents the table column number.
-Table cell	tc	No	Internal	4	No	Always	Yes	No	Table row	No	The variable # represents the table column number. An empty table cell still requires a corresponding marker in the table text.
-Right-aligned table cell	tcr	No	Internal	4	No	Always	Yes	No	Table row	No	The variable # represents the table column number. An empty table cell still requires a corresponding marker in the table text.
+Table column heading	th	No	Internal	12	No	Always	Yes	No	Table row	No	The variable # represents the table column number.
+Right-aligned table column heading	thr	No	Internal	12	No	Always	Yes	No	Table row	No	The variable # represents the table column number.
+Table cell	tc	No	Internal	12	No	Always	Yes	No	Table row	No	The variable # represents the table column number. An empty table cell still requires a corresponding marker in the table text.
+Right-aligned table cell	tcr	No	Internal	12	No	Always	Yes	No	Table row	No	The variable # represents the table column number. An empty table cell still requires a corresponding marker in the table text.
+Centred table column heading	thc	No	Internal	12	No	Always	Yes	No	Table row	No	The variable # represents the table column number.
+Centred table cell	tcc	No	Internal	12	No	Always	Yes	No	Table row	No	The variable # represents the table column number.
 Footnote	f	No	Note	None	No	Always	Yes	Always	Text	No	Footnotes are entered inline within the main scripture body text. The boundaries of the footnote text are defined by an opening and closing marker.
-Endnote	e	No	Note	None	No	Always	Yes	Always	Text	No	Endnotes are entered inline within the main scripture body text. The boundaries of the endnote text are defined by an opening and closing marker.
+Endnote	fe	No	Note	None	No	Always	Yes	Always	Text	No	Endnotes are entered inline within the main scripture body text. The boundaries of the endnote text are defined by an opening and closing marker.
+Extended study endnote	efe	No	Note	None	No	Always	Yes	Always	Text	No	In study Bibles.
 "Footnote ""origin"" reference"	fr	No	Note	None	No	Always	Yes	Optional	Footnote	No	This is the chapter and verse(s) that note refers to. Chapter and verse numbers must have a separator between them.
 Footnote keyword	fk	No	Note	None	No	Always	Yes	Optional	Footnote	No	The specific keyword/term from the text for which the footnote is being provided.
 Footnote translation quotation	fq	No	Note	None	No	Always	Yes	Optional	Footnote	No	"A quotation from the current scripture text translation for which the note is being provided. Longer quotations are sometimes shortened using an ellipsis (i.e. suspension dots ""…""). Many existing translation texts have marked both quotations from the existing translation text, as well as alternative translations, using \fq. An additional marker – \fqa – is provided for marking alternative translations, and can be used to distinguish between quotations and alternatives."
@@ -108,6 +115,7 @@ Footnote number	fn	No	Note	None	No	Always	Yes	Optional	Footnote	No	To mark the l
 Footnote text	ft	No	Note	None	No	Always	Yes	Optional	Footnote	No	The essential (explanatory) text of the footnote.
 Deuterocanon footnote text	fdc	No	Note	None	No	Always	Yes	Always	Footnote	No	Text between these markers is material to be included only in published editions that contain the Deuterocanonical books.
 Footnote reference mark	fm	No	Note	None	No	Always	Yes	Always	Footnote	No	Used where two or more locations in the scripture text should ideally refer the reader to the same footnote text (as seen in identical footnote text which is referred to at Gen 2.9 and Gen 2.17 in some English translations). Because the nature of this marker is related directly to the published form of the text, it is not intended for use in scripture authoring. It may be used during the publishing process to connect two callers to the same footnote text.
+Footnote reference mark in a study Bible	efm	No	Internal	None	No	Always	Yes	Always	Footnote	No	Reference to caller of previous footnote in a study Bible.
 Cross-reference	x	No	Note	None	No	Always	Yes	Always	Text	No	Cross-references are entered inline within the main scripture body text. The boundaries of the cross-reference text are defined by an opening and closing marker.
 "Cross-reference ""origin"" reference"	xo	No	Note	None	No	Always	Yes	Optional	Cross-reference	No	This is the chapter and verse(s) that note refers to. Chapter and verse numbers must have a separator between them.
 Cross-reference keyword	xk	No	Note	None	No	Always	Yes	Optional	Cross-reference	No	A keyword from the scripture translation text which the target reference(s) also refer to.
@@ -126,6 +134,7 @@ Liturgical note/comment	lit	No	Newline	None	No	Always	Yes	No	Text	No	e.g. a guid
 Name of God/Deity	nd	No	Internal	None	Yes	Always	Yes	Always	Text	No	
 Ordinal number ending	ord	No	Internal	None	Yes	Always	Yes	Always	Text	No	"i.e. in ""1st""."
 Proper name	pn	No	Internal	None	Yes	Always	Yes	Always	Text	No	
+Proper name within translator addition	addpn	No	Internal	None	No	Always	Yes	Always	Text	Yes	Deprecated: use \add ...\+pn ...\+pn*\add*.
 Geographic proper name	png	No	Internal	None	Yes	Always	Yes	Always	Text	No	Particularly in China, there are various groups which have the practice of distinguishing visually between proper names of people and proper names of geographic places in published texts. Published materials may use a single underline to present proper names of people, and double underline to present proper names of geographic places. Alternatively, dotted underlines have been used for geographic proper names. Special presentation for names can assist readers to know what the text means, especially readers who may struggle with reading skills and may be overloaded by the transliterated names.
 Quoted text	qt	No	Internal	None	Yes	Always	Yes	Always	Text	No	Old Testament quotations in the New Testament, or other quotations.
 Signature	sig	No	Internal	None	Yes	Always	Yes	Always	Text	No	of the author of an epistle/letter.
@@ -148,19 +157,27 @@ Wordlist/glossary/dictionary entry	w	No	Internal	None	No	Always	Yes	Always	Text	
 Greek wordlist entry	wg	No	Internal	None	No	Always	No	Always	Text	No	Surround word(s) with this markup to indicate that it should appear in the Greek word list.
 Hebrew wordlist entry	wh	No	Internal	None	No	Always	No	Always	Text	No	Surround word(s) with this markup to indicate that it should appear in the Hebrew word list.
 Aramaic wordlist entry	wa	No	Internal	None	No	Always	No	Always	Text	No	Surround word(s) with this markup to indicate that it should appear in the Aramaic word list.
-Quotation start	qt-s	No	Internal	4	No	Always	Yes	Self	Text	No	Quotation start milestone. Typically used for indicating the speaker of the text. The (optional) number represents the level of nesting of the quotation being marked (i.e. a quote within a quote).
-Quotation end	qt-e	No	Internal	4	No	Always	Yes	Self	Text	No	Quotation end milestone. Typically used for indicating the speaker of the text. The (optional) number represents the level of nesting of the quotation being marked (i.e. a quote within a quote).
+Quotation start	qt-s	No	Internal	5	No	Always	Yes	Self	Text	No	Quotation start milestone. Typically used for indicating the speaker of the text. The (optional) number represents the level of nesting of the quotation being marked (i.e. a quote within a quote).
+Quotation end	qt-e	No	Internal	5	No	Always	Yes	Self	Text	No	Quotation end milestone. Typically used for indicating the speaker of the text. The (optional) number represents the level of nesting of the quotation being marked (i.e. a quote within a quote).
 Translator's section	ts	No	Newline	None	No	Never	No	No	Text	No	Translator’s section milestone. For identifying a section (chunk) of text suitable for translating at one time.
 Translator's section start	ts-s	No	Newline	None	No	Never	No	Self	Text	No	Translator’s section start milestone. For identifying a section (chunk) of text suitable for translating at one time.
 Translator's section end	ts-e	No	Newline	None	No	Never	No	Self	Text	No	Translator’s section end milestone. For identifying a section (chunk) of text suitable for translating at one time.
-Extended footnote	ef	No	Internal	None	No	Always	Yes	Always	Text	No	Extended footnotes (for study Bibles) are entered inline within the main scripture body text. The boundaries of the footnote text are defined by an opening and closing marker.
+Translator's section start	t-s	No	Internal	None	No	Never	No	Self	Text	No	Generic section start milestone.
+Translator's section end	t-e	No	Internal	None	No	Never	No	Self	Text	No	Generic section end milestone.
+Extended footnote	ef	No	Note	None	No	Always	Yes	Always	Text	No	Extended footnotes (for study Bibles) are entered inline within the main scripture body text. The boundaries of the footnote text are defined by an opening and closing marker.
 Footnote summary	fs	No	Internal	None	No	Always	Yes	Optional	Footnote	Yes	"""Deprecated"" (i.e. use is strongly discouraged). A summary text for the concept/idea/quotation from the current Scripture text translation for which the note is being provided."
 Extended cross-reference	ex	No	Internal	None	No	Always	Yes	Always	Text	No	Extended cross-references (for study Bibles) are entered inline within the main scripture body text. The boundaries of the cross-reference text are defined by an opening and closing marker.
 Sidebar content	esb	No	Newline	None	No	Never	Yes	No	Text	No	In study Bibles. Finishes at next \esb marker or at end of chapter.
+Sidebar end	esbe	No	Newline	None	No	Never	No	No	Text	No	In study Bibles. Ends the sidebar started by \esb.
 Category tag	cat	No	Internal	None	No	Always	Yes	Always	Text	No	Categories can optionally be assigned to extended study notes or sidebars by supplying a category tag (name) inside of opening and closing \cat … \cat* markers. Category tags should be restricted to alpha-numeric characters. A list of category tags are defined individually and uniquely for each study Bible project.
 Peripheral content	periph	No	Newline	None	No	Always	Yes	No	Front and back matter	No	
+Front or back matter text paragraph, level 1	p1	No	Newline	None	No	Always	Yes	No	Front and back matter	No	Not used in Scripture books.
+Front or back matter text paragraph, level 2	p2	No	Newline	None	No	Always	Yes	No	Front and back matter	No	Not used in Scripture books.
+Concordance main entry text or keyword, level 1	k1	No	Newline	None	No	Always	Yes	No	Front and back matter	No	Used in concordances (CNC).
+Concordance main entry text or keyword, level 2	k2	No	Newline	None	No	Always	Yes	No	Front and back matter	No	Used in concordances (CNC).
 PDI	pdi	No	Newline	None	No	Always	Yes	No	Text	Yes	"""Deprecated"" (i.e. use is strongly discouraged) in 2004 for USFM 2.0. Substituted with embedded text markup."
 PDE	pde	No	Newline	None	No	Always	Yes	No	Text	Yes	"""Deprecated"" (i.e. use is strongly discouraged) in 2004 for USFM 2.0. Substituted with embedded text markup."
 WR	wr	No	Internal	None	Yes	Always	Yes	Always	Text	Yes	"""Deprecated"" (i.e. use is strongly discouraged) in 2004 for USFM 2.0. Was really a duplicate of \w … \w* used for marking words in the Scripture text which are included in the wordlist."
 Span paragraph	ps	No	Newline	None	No	Sometimes	Yes	No	Text	Yes	"""Deprecated"" (i.e. use is strongly discouraged) in 2004 for USFM 2.0. This was used in conjunction with \nb to indicate that the paragraph spans the chapter boundary. It should be sufficient to just start the new chapter with \nb and use the appropriate paragraph marker for the previous chapter (\p, \m, etc.)."
-Link text	jmp	No	Internal	None	No	Always	Yes	Always	Text	Yes	Available for associating linking attributes to a span of text when no other character level markup is already applied to the text at this location.
+Link text	jmp	No	Internal	None	No	Always	Yes	Always	Text	No	Available for associating linking attributes to a span of text when no other character level markup is already applied to the text at this location.
+Scripture reference	ref	No	Internal	None	No	Always	Yes	Always	Text	No	Added in USFM 3.1, e.g., \ref Mark 2:1|MRK 2:1\ref*.

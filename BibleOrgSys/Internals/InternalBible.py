@@ -1676,17 +1676,19 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
             else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Checking {self.name} Bible books {givenBookList}…" )
         if 'discoveryResults' not in self.__dict__: self.discover()
 
-        import pickle
-        pickleFolder = os.path.join( os.path.dirname(__file__), 'DataFiles/', 'ScrapedFiles/' ) # Relative to module, not cwd
-        pickleFilepath = os.path.join( pickleFolder, "AddedUnitData.pickle" )
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
-            vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"Importing from {pickleFilepath}…" )
-        try:
-            with open( pickleFilepath, 'rb' ) as pickleFile:
-                typicalAddedUnitData = pickle.load( pickleFile ) # The protocol version used is detected automatically, so we do not have to specify it
-        except FileNotFoundError:
+        typicalAddedUnitData = None
+        if any( getattr( bookObject, 'checkAddedUnitsFlag', False ) for bookObject in self.books.values() ):
+            # The (optional) added units check is enabled, so load the typical added units data
+            import pickle
+            pickleFolder = os.path.join( os.path.dirname(__file__), 'DataFiles/', 'ScrapedFiles/' ) # Relative to module, not cwd
+            pickleFilepath = os.path.join( pickleFolder, "AddedUnitData.pickle" )
+            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
+                vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"Importing from {pickleFilepath}…" )
+            try:
+                with open( pickleFilepath, 'rb' ) as pickleFile:
+                    typicalAddedUnitData = pickle.load( pickleFile ) # The protocol version used is detected automatically, so we do not have to specify it
+            except FileNotFoundError:
                 logging.error( f"InternalBible.check: Unable to find file for typical added units checks: {pickleFilepath}" )
-                typicalAddedUnitData = None
 
         if BibleOrgSysGlobals.debugFlag: assert self.discoveryResults
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:

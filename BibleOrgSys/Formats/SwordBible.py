@@ -29,6 +29,7 @@ Note: The demo takes about 4 minutes with our Sword code,
 """
 import logging
 import os
+import re
 from pathlib import Path
 import multiprocessing
 
@@ -41,10 +42,10 @@ from BibleOrgSys.Formats import SwordResources # import SwordType, SwordInterfac
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-15' # by RJH
 SHORT_PROGRAM_NAME = "SwordBible"
 PROGRAM_NAME = "Sword Bible format handler"
-PROGRAM_VERSION = '0.36'
+PROGRAM_VERSION = '0.40'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -474,6 +475,210 @@ class SwordBible( Bible ):
     # end of SwordBible.load
 # end of SwordBible class
 
+
+
+# Writing Sword modules
+SWORD_MILESTONED_ELEMENTS = ('div','p','lg','l',) # OSIS containers that can span verses, so Sword needs them as sID/eID milestones (like osis2mod)
+OSIS_TOKEN_RE = re.compile( r'<[^>]*>|[^<]+' )
+OSIS_ATTRIBUTE_RE = re.compile( r'([\w:]+)="([^"]*)"' )
+
+def writeSwordRawTextModule( OSISText:str, dataFolderpath:Path, importerName:str ) -> tuple[str,dict[str,int]]:
+    """
+    Split a (valid, milestoned verses and chapters) OSIS document into the entries of a Sword RawText module
+        with the KJV versification (as used by default by Sword), and write the ot, nt, ot.vss and nt.vss files.
+
+    This follows the conventions of CrossWire's osis2mod:
+        - containers that can span verses (div, p, lg, l) become sID/eID milestones (with p becoming div type="x-p"),
+        - book introductions go into the book heading entry (e.g., Gen 0:0), and the chapter milestone into the chapter heading (e.g., Gen 1:0),
+        - end tags following a verse stay with that verse, but headings and other material before a verse
+            go into that verse wrapped in a x-preverse milestone,
+        - verse ranges (multiple osisIDs) are linked to the same entry,
+        - verses and chapters not in the versification are appended to the last valid entry,
+        - books not in the versification are skipped.
+
+    Returns the Sword module driver ('RawText', or 'RawText4' if an entry is too long for 16-bit sizes)
+        and a dictionary of counts (e.g., for verses that had to be appended).
+    """
+    import struct, unicodedata
+    from BibleOrgSys.Reference.BibleVersificationSystems import BibleVersificationSystem
+    versification = BibleVersificationSystem( 'KJV' ) # Matches Sword's KJV
+
+    # Calculate the index of each book, chapter and verse in the testament files:
+    #   0 = (empty), 1 = testament heading, then for each book: book heading, then for each chapter: chapter heading, verses
+    bookInfo:dict[str,tuple[int,int,list[int]]] = {} # BBB: (testament, bookHeadingIndex, chapterHeadingIndexes) with chapterHeadingIndexes[0] for chapter 1
+    testamentSizes = [2, 2]
+    for BBB in bos_books_codes_py.get_all_bos_book_codes():
+        if bos_books_codes_py.is_old_testament_nr( BBB ): testament = 0
+        elif bos_books_codes_py.is_new_testament_nr( BBB ): testament = 1
+        else: continue
+        bookIndex = index = testamentSizes[testament]
+        index += 1
+        chapterIndexes = []
+        for C in range( 1, versification.getNumChapters( BBB ) + 1 ):
+            chapterIndexes.append( index )
+            index += 1 + versification.getNumVerses( BBB, str(C) )
+        bookInfo[BBB] = (testament, bookIndex, chapterIndexes)
+        testamentSizes[testament] = index
+
+    def getKey( BBB:str, C:int, V:int ) -> tuple[int,int]|None:
+        """ Returns (testament, index) or None if the reference isn't in the versification. """
+        testament, bookIndex, chapterIndexes = bookInfo[BBB]
+        if C == 0: return (testament, bookIndex) if V == 0 else None
+        if C > len(chapterIndexes): return None
+        if V == 0: return (testament, chapterIndexes[C-1])
+        if V > versification.getNumVerses( BBB, str(C) ): return None
+        return (testament, chapterIndexes[C-1] + V)
+
+    entries:dict[tuple[int,int],list[str]] = {} # The text pieces for each entry
+    links:dict[tuple[int,int],tuple[int,int]] = {} # Linked verses (for verse ranges)
+    counts:dict[str,int] = {'appendedVerses':0, 'skippedBooks':0, 'linkedVerses':0}
+    milestoneStack:list[tuple[str,str]] = [] # (OSISTag, eIDMilestoneString)
+    buffer:list[tuple[str,bool]] = [] # Material after a verse end or chapter start (string, isEndLike) not yet allocated
+    buffering = False
+    currentKey:tuple[int,int]|None = None
+    currentBBB = skippingBookDepth = None
+    lastC = 0
+    milestoneNumber = preverseNumber = 0
+
+    def addText( key:tuple[int,int], text:str ) -> None:
+        entries.setdefault( key, [] ).append( text )
+
+    def flushBuffer( nextKey:tuple[int,int]|None, preverse:bool=False ) -> None:
+        """
+        Allocate the buffered material: end tags (and whitespace) stay with the current entry,
+            the rest goes to the start of the next entry (wrapped as preverse material if requested).
+        """
+        nonlocal preverseNumber, buffering
+        ix = 0
+        while ix < len(buffer) and buffer[ix][1]: ix += 1
+        if currentKey is not None:
+            for text,_isEndLike in buffer[:ix]: addText( currentKey, text )
+        remainder = ''.join( text for text,_isEndLike in buffer[ix:] )
+        buffer.clear()
+        buffering = False
+        if nextKey is None: nextKey = currentKey
+        if remainder.strip() and nextKey is not None:
+            if preverse and nextKey != currentKey:
+                preverseNumber += 1
+                remainder = f'<div type="x-milestone" subType="x-preverse" sID="pv{preverseNumber}"/>{remainder}<div type="x-milestone" subType="x-preverse" eID="pv{preverseNumber}"/>'
+            addText( nextKey, remainder )
+
+    startOfBooks = OSISText.find( '<div ' )
+    for match in OSIS_TOKEN_RE.finditer( OSISText, startOfBooks if startOfBooks!=-1 else 0 ):
+        token = match.group()
+        if token[0] != '<': # Text (whitespace is normalised at the end)
+            if skippingBookDepth is None and currentBBB:
+                if buffering or currentKey is None: buffer.append( (token, token.isspace()) )
+                else: addText( currentKey, token )
+            continue
+        if token.startswith( '<!--' ) or token.startswith( '<?' ): continue
+        tagName = token[1:].split( None, 1 )[0].rstrip( '/>' ).lstrip( '/' )
+        isEndTag, isEmptyTag = token[1] == '/', token.endswith( '/>' )
+
+        if skippingBookDepth is not None: # Skip a book that's not in the versification
+            if tagName == 'div' and not isEmptyTag:
+                if isEndTag:
+                    if len(milestoneStack) == skippingBookDepth: skippingBookDepth = currentBBB = None
+                    else: milestoneStack.pop()
+                else: milestoneStack.append( ('div', '') )
+            continue
+
+        if tagName == 'verse' and isEmptyTag:
+            attributes = dict( OSIS_ATTRIBUTE_RE.findall( token ) )
+            if 'sID' not in attributes: # Verse end -- just drop the milestone
+                buffering = True
+                continue
+            keys = []
+            for osisID in attributes.get( 'osisID', attributes['sID'] ).split():
+                bits = osisID.split( '.' )
+                try: keys.append( getKey( currentBBB, int(bits[1]), int(bits[2]) ) )
+                except (IndexError, ValueError): keys.append( None )
+            validKeys = [key for key in keys if key is not None]
+            if validKeys:
+                flushBuffer( validKeys[0], preverse=True )
+                currentKey = validKeys[0]
+                for key in validKeys[1:]: links[key] = currentKey; counts['linkedVerses'] += 1
+            else: # Not in the versification, so append it to the last entry
+                logging.info( f"writeSwordRawTextModule: {attributes['sID']} is not in the KJV versification so appending it to the previous verse" )
+                counts['appendedVerses'] += 1
+                flushBuffer( currentKey )
+            continue
+
+        if tagName == 'chapter' and isEmptyTag and ' sID="' in token and currentBBB:
+            attributes = dict( OSIS_ATTRIBUTE_RE.findall( token ) )
+            try: lastC = int( attributes.get( 'osisID', attributes['sID'] ).split('.')[1] )
+            except (IndexError, ValueError): lastC = 0
+            chapterKey = getKey( currentBBB, lastC, 0 ) if lastC else None
+            flushBuffer( chapterKey )
+            if chapterKey is not None: currentKey = chapterKey
+            if currentKey is not None: addText( currentKey, token )
+            buffering = True # Material until the first verse is buffered
+            continue
+
+        if tagName in SWORD_MILESTONED_ELEMENTS and not isEmptyTag:
+            if isEndTag:
+                if not milestoneStack: continue
+                OSISTag, eIDString = milestoneStack.pop()
+                if OSISTag == 'book': # The end of a book
+                    buffer.append( (eIDString, True) )
+                    flushBuffer( currentKey )
+                    currentBBB = None
+                    continue
+                token = eIDString
+            else:
+                milestoneNumber += 1
+                attributes = OSIS_ATTRIBUTE_RE.findall( token )
+                attribDict = dict( attributes )
+                if tagName == 'p':
+                    milestoneTag = 'div'
+                    attributes = [('type','x-p')] + ([('subType',attribDict['type'])] if 'type' in attribDict else []) \
+                                    + [(name,value) for name,value in attributes if name not in ('type','subType')]
+                else: milestoneTag = tagName
+                attributeString = ''.join( f' {name}="{value}"' for name,value in attributes )
+                eIDAttributes = ''.join( f' {name}="{value}"' for name,value in attributes if name in ('type','subType','level') )
+                isBook = tagName == 'div' and attribDict.get( 'type' ) == 'book'
+                milestoneStack.append( ('book' if isBook else tagName, f'<{milestoneTag} eID="gen{milestoneNumber}"{eIDAttributes}/>') )
+                token = f'<{milestoneTag}{attributeString} sID="gen{milestoneNumber}"/>'
+                if isBook:
+                    currentBBB = bos_books_codes_py.osis_book_code_to_bos_book_code( attribDict.get('osisID','') )
+                    lastC = 0
+                    if currentBBB not in bookInfo:
+                        logging.warning( f"writeSwordRawTextModule: Skipping {attribDict.get('osisID')} book which isn't in the KJV versification" )
+                        counts['skippedBooks'] += 1
+                        milestoneStack.pop()
+                        skippingBookDepth = len( milestoneStack )
+                        continue
+                    flushBuffer( None )
+                    currentKey = getKey( currentBBB, 0, 0 )
+                    buffering = False
+        if currentBBB is None: continue # Outside the books
+        isEndLike = isEndTag or (isEmptyTag and ' eID="' in token)
+        if buffering or currentKey is None: buffer.append( (token, isEndLike) )
+        else: addText( currentKey, token )
+    flushBuffer( currentKey )
+
+    # Now write the module files
+    entryTexts = { key: unicodedata.normalize( 'NFC', ' '.join( ''.join( pieces ).split() ) ) for key,pieces in entries.items() }
+    for testament in (0,1): entryTexts[(testament,1)] = f'<milestone type="x-importer" subType="x-{importerName}"/>'
+    encodedTexts = { key: text.encode( 'utf-8' ) for key,text in entryTexts.items() if text }
+    moduleDriver, indexFormat = ('RawText4','II') if any( len(data) > 0xFFFF for data in encodedTexts.values() ) else ('RawText','IH')
+    os.makedirs( dataFolderpath, exist_ok=True )
+    for testament,filename in ((0,'ot'),(1,'nt')):
+        with open( os.path.join( dataFolderpath, filename ), 'wb' ) as textFile, \
+             open( os.path.join( dataFolderpath, filename+'.vss' ), 'wb' ) as indexFile:
+            offset, positions = 0, {}
+            for index in range( testamentSizes[testament] ):
+                key = (testament, index)
+                if key in links: continue # Done below
+                data = encodedTexts.get( key, b'' )
+                positions[index] = (offset, len(data))
+                textFile.write( data )
+                offset += len(data)
+            for (linkTestament,index),(_targetTestament,targetIndex) in links.items():
+                if linkTestament == testament: positions[index] = positions[targetIndex]
+            indexFile.write( b''.join( struct.pack( indexFormat, *positions[index] ) for index in range( testamentSizes[testament] ) ) )
+    return moduleDriver, counts
+# end of writeSwordRawTextModule
 
 
 def testSwB( SwFolderpath, SwModuleName=None ) -> SwordBible:

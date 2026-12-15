@@ -14,12 +14,12 @@
 
 """
 Module reading and loading MySword Bible files.
-These can be downloaded from: http://www.theword.net/index.php?downloads.modules
+The format is documented at https://mysword.info/modules-format
 
-A MySword Bible module file has one verse per SQLite3 table row (KJV versification)
-    OT (.ot file) has 23145 lines
-    NT (.nt file) has 7957 lines
-    Bible (.ont file) has 31102 lines.
+A MySword Bible module (.bbl.mybible) is an SQLite3 database with
+    a Details table (one row with the title, abbreviation, OT and NT flags, etc.), and
+    a Bible table with one row per verse (Book number 1-66, Chapter, Verse, Scripture) in the KJV versification.
+The Scripture text uses the same tags as theWord modules (see Formats/theWordBible.py).
 
 Some basic HTML-style tags are recognised: <u></u>, <i></i>, <b></b>, <s></s>, <br>, <p>, <sup></sup>, <sub></sub>
 
@@ -39,10 +39,10 @@ e.g.,
     And God calleth to the expanse `Heavens;' and there is an evening, and there is a morning--day second.<CM>
 """
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-15' # by RJH
 SHORT_PROGRAM_NAME = "MySwordBible"
 PROGRAM_NAME = "MySword Bible format handler"
-PROGRAM_VERSION = '0.36'
+PROGRAM_VERSION = '0.37'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -50,6 +50,7 @@ DEBUGGING_THIS_MODULE = False
 
 import logging
 import os
+import re
 from pathlib import Path
 import sqlite3
 import multiprocessing
@@ -226,15 +227,10 @@ class MySwordBible( Bible ):
         elif not self.sourceFilename.upper().endswith( BIBLE_FILENAME_ENDINGS_TO_ACCEPT[0] ):
             logging.critical( f"{self.sourceFilename} doesn't appear to be a MySword Bible file" )
 
-        connection = sqlite3.connect( self.sourceFilepath )
-        connection.row_factory = sqlite3.Row # Enable row names
-        self.cursor = connection.cursor()
-
         # First get the settings
         if self.suppliedMetadata is None: self.suppliedMetadata = {}
         self.suppliedMetadata['MySword'] = {}
-        self.cursor.execute( 'select * from Details' )
-        row = self.cursor.fetchone()
+        row = self._queryRows( 'select * from Details', rowFactory=sqlite3.Row )[0]
         for key in row.keys():
             self.suppliedMetadata['MySword'][key] = row[key]
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, self.suppliedMetadata['MySword'] ); assert False, "We want to stop here"
@@ -249,108 +245,75 @@ class MySwordBible( Bible ):
     # end of MySwordBible.preload
 
 
+    def _queryRows( self, sql:str, parameters:tuple=(), rowFactory=None ) -> list:
+        """
+        Open the database read-only, run the query, and close it again.
+        """
+        connection = sqlite3.connect( f'{Path(self.sourceFilepath).resolve().as_uri()}?mode=ro', uri=True )
+        try:
+            if rowFactory is not None: connection.row_factory = rowFactory
+            return connection.execute( sql, parameters ).fetchall()
+        finally: connection.close()
+    # end of MySwordBible._queryRows
+
+
+    def _makeBook( self, BBB:BookCode, rows ) -> BibleBook|None:
+        """
+        Make a book from the given (Chapter, Verse, Scripture) database rows (in order).
+
+        Returns None if there was no text.
+        """
+        thisBook = BibleBook( self, BBB )
+        thisBook.objectNameString = 'MySword Bible Book object'
+        thisBook.objectTypeString = 'MySword'
+        ourGlobals = { 'haveParagraph':False }
+        haveLines = False
+        for C, V, line in rows:
+            if not isinstance( line, str ):
+                if 'encryption' in self.suppliedMetadata['MySword'] or 'compressed' in self.suppliedMetadata['MySword']:
+                    logging.critical( f"MySwordBible: Unable to read encrypted or compressed verse lines in {self.sourceFilename}" )
+                    return None
+                try: line = line.decode( 'utf-8' )
+                except (AttributeError, UnicodeDecodeError):
+                    logging.critical( f"MySwordBible: Unable to decode verse line at {BBB} {C}:{V} {line!r}" )
+                    continue
+            try: C, V = int(C), int(V)
+            except (TypeError, ValueError):
+                logging.error( f"MySwordBible: Ignored {BBB} {C}:{V} with a bad chapter or verse number" )
+                continue
+            line = line.strip( '\r\n' )
+            if '\r' in line or '\n' in line: # (in the middle)
+                line = line.replace( '\r\n', ' ' ).replace( '\r', ' ' ).replace( '\n', ' ' )
+            if not line.strip(): continue
+            haveLines = True
+            handleRTFLine( self.name, BBB, C, V, line, thisBook, ourGlobals )
+        return thisBook if haveLines else None
+    # end of MySwordBible._makeBook
+
+
     def load( self ) -> None:
         """
         Load all the books out of the SQLite3 database.
         """
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
-            fnPrint( DEBUGGING_THIS_MODULE, "load()…" )
-        assert self.preloadDone
+        fnPrint( DEBUGGING_THIS_MODULE, "load()…" )
+        if not self.preloadDone: self.preload()
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Loading {self.sourceFilepath}…" )
 
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Loading {self.sourceFilepath}…" )
+        rows = self._queryRows( 'select Book, Chapter, Verse, Scripture from Bible order by Book, Chapter, Verse' )
+        bookRows = {}
+        for bookNumber, C, V, line in rows:
+            try: bookNumber = int(bookNumber)
+            except (TypeError, ValueError): bookNumber = None
+            BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( bookNumber ) if bookNumber and 1 <= bookNumber <= 66 else None
+            if BBB is None:
+                logging.warning( f"MySwordBible.load: Ignored {self.sourceFilename} verse with unknown book number {bookNumber!r}" )
+                continue
+            bookRows.setdefault( BBB, [] ).append( (C, V, line) )
+        for BBB, theseRows in bookRows.items():
+            thisBook = self._makeBook( BBB, theseRows )
+            if thisBook is not None: self.stashBook( thisBook )
+            elif 'encryption' in self.suppliedMetadata['MySword'] or 'compressed' in self.suppliedMetadata['MySword']: break
 
-
-        if self.suppliedMetadata['MySword']['OT'] and self.suppliedMetadata['MySword']['NT']:
-            testament, BBB = 'BOTH', 'GEN'
-            booksExpected, textLineCountExpected = 66, 31102
-        elif self.suppliedMetadata['MySword']['OT']:
-            testament, BBB = 'OT', 'GEN'
-            booksExpected, textLineCountExpected = 39, 23145
-        elif self.suppliedMetadata['MySword']['NT']:
-            testament, BBB = 'NT', 'MAT'
-            booksExpected, textLineCountExpected = 27, 7957
-
-        # Create the first book
-        thisBook = BibleBook( self, BBB )
-        thisBook.objectNameString = 'MySword Bible Book object'
-        thisBook.objectTypeString = 'MySword'
-
-        verseList = self.BibleOrganisationalSystem.getNumVersesList( BBB )
-        numC, numV = len(verseList), verseList[0]
-        nBBB = bos_books_codes_py.get_reference_number( BBB )
-        C = V = 1
-
-        bookCount = 0
-        ourGlobals = {}
-        continued = ourGlobals['haveParagraph'] = False
-        haveLines = False
-        while True:
-            self.cursor.execute('select Scripture from Bible where Book=? and Chapter=? and Verse=?', (nBBB,C,V) )
-            try:
-                row = self.cursor.fetchone()
-                line = row[0]
-            except TypeError: # This reference is missing (row is None)
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "something wrong at", BBB, C, V )
-                #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, row )
-                line = None
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, nBBB, BBB, C, V, 'MySw file line is "' + line + '"' )
-            if line is None: logging.warning( f"MySwordBible.load: Have missing verse line at {BBB} {C}:{V}" )
-            else: # line is not None
-                if not isinstance( line, str ):
-                    if 'encryption' in self.suppliedMetadata['MySword']:
-                        logging.critical( f"MySwordBible.load: Unable to decrypt verse line at {BBB} {C}:{V} {line!r}" )
-                        break
-                    else:
-                        logging.critical( f"MySwordBible.load: Unable to decode verse line at {BBB} {C}:{V} {line!r} {self.suppliedMetadata['MySword']}" )
-                elif not line: logging.warning( f"MySwordBible.load: Found blank verse line at {BBB} {C}:{V}" )
-                else:
-                    haveLines = True
-
-                    # Some modules end lines with \r\n or have it in the middle!
-                    #   (We just ignore these for now)
-                    while line and line[-1] in '\r\n': line = line[:-1]
-                    if '\r' in line or '\n' in line: # (in the middle)
-                        logging.warning( f"MySwordBible.load: Found CR or LF characters in verse line at {BBB} {C}:{V}" )
-                    line = line.replace( '\r\n', ' ' ).replace( '\r', ' ' ).replace( '\n', ' ' )
-
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "MySword.load", BBB, C, V, repr(line) )
-            handleRTFLine( self.name, BBB, C, V, line, thisBook, ourGlobals )
-            V += 1
-            if V > numV:
-                C += 1
-                if C > numC: # Save this book now
-                    if haveLines:
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
-                            vPrint( 'Verbose', DEBUGGING_THIS_MODULE, "  MySword saving", BBB, bookCount+1 )
-                        self.stashBook( thisBook )
-                    #else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Not saving", BBB )
-                    bookCount += 1 # Not the number saved but the number we attempted to process
-                    if bookCount >= booksExpected: break
-                    BBB = self.BibleOrganisationalSystem.getNextBookCode( BBB )
-                    # Create the next book
-                    thisBook = BibleBook( self, BBB )
-                    thisBook.objectNameString = 'MySword Bible Book object'
-                    thisBook.objectTypeString = 'MySword'
-                    haveLines = False
-
-                    verseList = self.BibleOrganisationalSystem.getNumVersesList( BBB )
-                    numC, numV = len(verseList), verseList[0]
-                    nBBB = bos_books_codes_py.get_reference_number( BBB )
-                    C = V = 1
-                    #thisBook.addLine( 'c', str(C) )
-                else: # next chapter only
-                    #thisBook.addLine( 'c', str(C) )
-                    numV = verseList[C-1]
-                    V = 1
-
-            if ourGlobals['haveParagraph']:
-                thisBook.addLine( 'p', '' )
-                ourGlobals['haveParagraph'] = False
-
-        self.cursor.close()
-        del self.cursor
         self.applySuppliedMetadata( 'MySword' ) # Copy some to self.settingsDict
         self.doPostLoadProcessing()
     # end of MySwordBible.load
@@ -360,301 +323,167 @@ class MySwordBible( Bible ):
         """
         Load the requested book out of the SQLite3 database.
         """
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
-            fnPrint( DEBUGGING_THIS_MODULE, f"loadBook( {BBB} )" )
-        assert self.preloadDone
+        fnPrint( DEBUGGING_THIS_MODULE, f"loadBook( {BBB} )" )
+        if not self.preloadDone: self.preload()
 
         if BBB in self.books:
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
-                dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  {BBB} is already loaded -- returning" )
+            dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  {BBB} is already loaded -- returning" )
             return # Already loaded
         if BBB in self.triedLoadingBook:
             logging.warning( f"We had already tried loading MySwordBible {BBB} for {self.name}" )
             return # We've already attempted to load this book
         self.triedLoadingBook[BBB] = True
         self.bookNeedsReloading[BBB] = False
-        if BibleOrgSysGlobals.verbosityLevel > 2 or BibleOrgSysGlobals.debugFlag: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"MySwordBible: Loading {BBB} from {self.sourceFilepath}…" )
-
-        #if self.suppliedMetadata['MySword']['OT'] and self.suppliedMetadata['MySword']['NT']:
-            #testament, BBB = 'BOTH', 'GEN'
-            #booksExpected, textLineCountExpected = 1, 31102
-        #elif self.suppliedMetadata['MySword']['OT']:
-            #testament, BBB = 'OT', 'GEN'
-            #booksExpected, textLineCountExpected = 1, 23145
-        #elif self.suppliedMetadata['MySword']['NT']:
-            #testament, BBB = 'NT', 'MAT'
-            #booksExpected, textLineCountExpected = 1, 7957
-
-
-        # Create the first book
-        thisBook = BibleBook( self, BBB )
-        thisBook.objectNameString = 'MySword Bible Book object'
-        thisBook.objectTypeString = 'MySword'
-
-        verseList = self.BibleOrganisationalSystem.getNumVersesList( BBB )
-        numC, numV = len(verseList), verseList[0]
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"MySwordBible: Loading {BBB} from {self.sourceFilepath}…" )
         nBBB = bos_books_codes_py.get_reference_number( BBB )
-        C = V = 1
-
-        #bookCount = 0
-        ourGlobals = {}
-        continued = ourGlobals['haveParagraph'] = False
-        haveLines = False
-        while True:
-            self.cursor.execute('select Scripture from Bible where Book=? and Chapter=? and Verse=?', (nBBB,C,V) )
-            try:
-                row = self.cursor.fetchone()
-                line = row[0]
-            except TypeError: # This reference is missing (row is None)
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "something wrong at", BBB, C, V )
-                #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, row )
-                line = None
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, nBBB, BBB, C, V, 'MySw file line is "' + line + '"' )
-            if line is None: logging.warning( f"MySwordBible.load: Have missing verse line at {BBB} {C}:{V}" )
-            else: # line is not None
-                if not isinstance( line, str ):
-                    if 'encryption' in self.suppliedMetadata['MySword']:
-                        logging.critical( f"MySwordBible.load: Unable to decrypt verse line at {BBB} {C}:{V} {line!r}" )
-                        break
-                    else:
-                        logging.critical( f"MySwordBible.load: Unable to decode verse line at {BBB} {C}:{V} {line!r} {self.suppliedMetadata['MySword']}" )
-                elif not line: logging.warning( f"MySwordBible.load: Found blank verse line at {BBB} {C}:{V}" )
-                else:
-                    haveLines = True
-
-                    # Some modules end lines with \r\n or have it in the middle!
-                    #   (We just ignore these for now)
-                    while line and line[-1] in '\r\n': line = line[:-1]
-                    if '\r' in line or '\n' in line: # (in the middle)
-                        logging.warning( f"MySwordBible.load: Found CR or LF characters in verse line at {BBB} {C}:{V}" )
-                    line = line.replace( '\r\n', ' ' ).replace( '\r', ' ' ).replace( '\n', ' ' )
-
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "MySword.load", BBB, C, V, repr(line) )
-            handleRTFLine( self.name, BBB, C, V, line, thisBook, ourGlobals )
-            V += 1
-            if V > numV:
-                C += 1
-                if C <= numC: # next chapter only
-                    #thisBook.addLine( 'c', str(C) )
-                    numV = verseList[C-1]
-                    V = 1
-                else: # Save this book now
-                    if haveLines:
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                            vPrint( 'Info', DEBUGGING_THIS_MODULE, "  MySword saving", BBB )
-                        self.stashBook( thisBook )
-                    #else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Not saving", BBB )
-                    break
-
-            if ourGlobals['haveParagraph']:
-                thisBook.addLine( 'p', '' )
-                ourGlobals['haveParagraph'] = False
+        rows = self._queryRows( 'select Chapter, Verse, Scripture from Bible where Book=? order by Chapter, Verse', (nBBB,) )
+        thisBook = self._makeBook( BBB, rows )
+        if thisBook is not None: self.stashBook( thisBook )
     # end of MySwordBible.loadBook
 # end of MySwordBible class
 
 
+
+MYSWORD_DETAILS_COLUMNS = ( # Column name, SQL type -- as found in real MySword Bible modules
+    ('Title','NVARCHAR(255)'), ('Abbreviation','NVARCHAR(50)'), ('Description','TEXT'), ('Comments','TEXT'),
+    ('Version','TEXT'), ('VersionDate','DATETIME'), ('PublishDate','DATETIME'), ('Publisher','TEXT'),
+    ('Author','TEXT'), ('Creator','TEXT'), ('Source','TEXT'), ('Language','NVARCHAR(3)'),
+    ('RightToLeft','BOOL'), ('OT','BOOL'), ('NT','BOOL'), ('Strong','BOOL'), ('CustomCSS','TEXT'), )
 
 def createMySwordModule( self, outputFolder, controlDict ) -> bool:
     """
     Create a SQLite3 database module for the program MySword.
 
     self here is a Bible object with _processedLines
+
+    The verse lines are the same as for theWord (see Formats/theWordBible.py)
+        and use the KJV versification, but only verses with text are stored.
+    A gzipped copy of the module is also made.
     """
-    import tarfile
-    from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, BOS_NESTING_MARKERS
-    from BibleOrgSys.Formats.theWordBible import theWordOTBookLines, theWordNTBookLines, theWordBookLines, theWordHandleIntroduction, theWordComposeVerseLine
+    import gzip, shutil
+    from BibleOrgSys.Formats.theWordBible import theWordOTBookLines, theWordNTBookLines, theWordBookLines, \
+                                        composeTheWordBook, makeTheWordBookNameMap
 
     def writeMSBook( sqlObject, BBB:BookCode, ourGlobals ) -> None:
         """
         Writes a book to the MySword sqlObject file.
         """
-        nonlocal lineCount
-        bkData = self.books[BBB] if BBB in self.books else None
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, bkData._processedLines )
-        verseList = BOS.getNumVersesList( BBB )
+        nonlocal rowCount, haveStrongs
         nBBB = bos_books_codes_py.get_reference_number( BBB )
-        numC, numV = len(verseList), verseList[0]
-
-        ourGlobals['line'], ourGlobals['lastLine'] = '', None
-        ourGlobals['pi1'] = ourGlobals['pi2'] = ourGlobals['pi3'] = ourGlobals['pi4'] = ourGlobals['pi5'] = ourGlobals['pi6'] = ourGlobals['pi7'] = False
-        if bkData:
-            # Write book headings (stuff before chapter 1)
-            ourGlobals['line'] = theWordHandleIntroduction( BBB, bkData, ourGlobals )
-
-            # Write the verses
-            C = V = 1
-            ourGlobals['lastLine'] = ourGlobals['lastBCV'] = None
-            while True:
-                verseData = None
-                if bkData:
-                    try:
-                        result = bkData.getContextVerseData( (BBB,str(C),str(V),) )
-                        verseData, context = result
-                    except KeyError: # Missing verses
-                        logging.warning( f"BibleWriter.createMySwordModule: missing source verse at {BBB} {C}:{V}" )
-                    # Handle some common versification anomalies
-                    if (BBB,C,V) == ('JN3',1,14): # Add text for v15 if it exists
-                        try:
-                            result15 = bkData.getContextVerseData( ('JN3','1','15',) )
-                            verseData15, context15 = result15
-                            verseData.extend( verseData15 )
-                        except KeyError: pass #  just ignore it
-                    elif (BBB,C,V) == ('REV',12,17): # Add text for v15 if it exists
-                        try:
-                            result18 = bkData.getContextVerseData( ('REV','12','18',) )
-                            verseData18, context18 = result18
-                            verseData.extend( verseData18 )
-                        except KeyError: pass #  just ignore it
-                    composedLine = ''
-                    if verseData: composedLine = theWordComposeVerseLine( BBB, C, V, verseData, ourGlobals )
-                    # Stay one line behind (because paragraph indicators get appended to the previous line)
-                    if ourGlobals['lastBCV'] is not None \
-                    and ourGlobals['lastLine']: # don't bother writing blank (unfinished?) verses
-                        sqlObject.execute( 'INSERT INTO "Bible" VALUES(?,?,?,?)', \
-                            (ourGlobals['lastBCV'][0],ourGlobals['lastBCV'][1],ourGlobals['lastBCV'][2],ourGlobals['lastLine']) )
-                        lineCount += 1
-                    ourGlobals['lastLine'] = composedLine
-                ourGlobals['lastBCV'] = (nBBB,C,V)
-                V += 1
-                if V > numV:
-                    C += 1
-                    if C > numC:
-                        break
-                    else: # next chapter only
-                        numV = verseList[C-1]
-                        V = 1
-            #assert not ourGlobals['line'] and not ourGlobals['lastLine'] #  We should have written everything
-
-        # Write the last line of the file
-        if ourGlobals['lastLine']: # don't bother writing blank (unfinished?) verses
-            sqlObject.execute( 'INSERT INTO "Bible" VALUES(?,?,?,?)', \
-                (ourGlobals['lastBCV'][0],ourGlobals['lastBCV'][1],ourGlobals['lastBCV'][2],ourGlobals['lastLine']) )
-            lineCount += 1
+        for C, V, composedLine in composeTheWordBook( self, BBB, BOS, ourGlobals ):
+            if composedLine: # Don't bother writing blank verses
+                sqlObject.execute( 'INSERT INTO "Bible" VALUES(?,?,?,?)', (nBBB,C,V,composedLine) )
+                rowCount += 1
+                if not haveStrongs and ('<WH' in composedLine or '<WG' in composedLine): haveStrongs = True
     # end of createMySwordModule.writeMSBook
 
 
     # Set-up their Bible reference system
     BOS = BibleOrganisationalSystem( 'GENERIC-KJV-66-ENG' )
-    #BRL = BibleReferenceList( BOS, BibleObject=None )
 
-    # Try to figure out if it's an OT/NT or what (allow for up to 4 extra books like FRT,GLS, etc.)
-    if len(self) <= (39+4) and self.containsAnyOT39Books() and not self.containsAnyNT27Books():
-        testament, startBBB, endBBB = 'OT', 'GEN', 'MAL'
-        booksExpected, textLineCountExpected, checkTotals = 39, 23145, theWordOTBookLines
-    elif len(self) <= (27+4) and self.containsAnyNT27Books() and not self.containsAnyOT39Books():
-        testament, startBBB, endBBB = 'NT', 'MAT', 'REV'
-        booksExpected, textLineCountExpected, checkTotals = 27, 7957, theWordNTBookLines
+    # Try to figure out if it's an OT/NT or what (allow for up to 6 extra books like FRT,GLS, etc.)
+    if len(self) <= (39+6) and self.containsAnyOT39Books() and not self.containsAnyNT27Books():
+        testament, startBBB, endBBB, checkTotals = 'OT', 'GEN', 'MAL', theWordOTBookLines
+    elif len(self) <= (27+6) and self.containsAnyNT27Books() and not self.containsAnyOT39Books():
+        testament, startBBB, endBBB, checkTotals = 'NT', 'MAT', 'REV', theWordNTBookLines
     else: # assume it's an entire Bible
-        testament, startBBB, endBBB = 'BOTH', 'GEN', 'REV'
-        booksExpected, textLineCountExpected, checkTotals = 66, 31102, theWordBookLines
+        testament, startBBB, endBBB, checkTotals = 'BOTH', 'GEN', 'REV', theWordBookLines
     extension = '.bbl.mybible'
 
-    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-        vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Exporting to MySword format…" )
+    vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Exporting to MySword format…" )
     mySettings = {}
     mySettings['unhandledMarkers'] = set()
+    mySettings['bookNameMap'] = makeTheWordBookNameMap( self ) # For cross-references
     handledBooks = []
 
+    # Choose a filename -- the original one if we're re-exporting a MySword module
+    sourceStem = ''
+    if self.sourceFilename:
+        sourceStem = self.sourceFilename[:-len(extension)] if self.sourceFilename.lower().endswith( extension ) \
+                        else os.path.splitext( self.sourceFilename )[0]
     if 'MySwordOutputFilename' in controlDict: filename = controlDict['MySwordOutputFilename']
-    elif self.sourceFilename: filename = self.sourceFilename
-    elif self.shortName: filename = self.shortName
+    elif sourceStem and self.sourceFilename.lower().endswith( extension ): filename = sourceStem
     elif self.abbreviation: filename = self.abbreviation
+    elif self.shortName: filename = self.shortName
     elif self.name: filename = self.name
+    elif sourceStem: filename = sourceStem
     else: filename = 'export'
     if not filename.endswith( extension ): filename += extension # Make sure that we have the right file extension
-    filepath = os.path.join( outputFolder, BibleOrgSysGlobals.makeSafeFilename( filename ) )
+    filename = BibleOrgSysGlobals.makeSafeFilename( filename )
+    filepath = os.path.join( outputFolder, filename )
     if os.path.exists( filepath ): os.remove( filepath )
-    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-        vPrint( 'Info', DEBUGGING_THIS_MODULE, '  createMySwordModule: ' + f"Writing {filepath!r}…" )
-    conn = sqlite3.connect( filepath )
-    cursor = conn.cursor()
+    vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  createMySwordModule: Writing {filepath!r}…" )
 
-    # First write the settings Details table
-    exeStr = 'CREATE TABLE Details(Description NVARCHAR(255), Abbreviation NVARCHAR(50), Comments TEXT, Version TEXT, VersionDate DATETIME, PublishDate DATETIME, RightToLeft BOOL, OT BOOL, NT BOOL, Strong BOOL' # incomplete
-    customCSS = self.getSetting( 'CustomCSS' )
-    if customCSS: exeStr += ', CustomCSS TEXT'
-    exeStr += ')'
-    cursor.execute( exeStr )
-
-    values = []
-
-    description = self.getSetting( 'Description' )
-    if not description: description = self.getSetting( 'description' )
-    if not description: description = self.getAName()
-    values.append( description )
-
-    if self.abbreviation: abbreviation = self.abbreviation
-    else: abbreviation = self.getSetting( 'WorkAbbreviation' )
-    if not abbreviation: abbreviation = self.getAName()[:3].upper()
-    values.append( abbreviation )
-
-    comments = self.getSetting( 'Comments' )
-    values.append( comments )
-
-    version = self.getSetting( 'Version' )
-    values.append( version )
-
-    versionDate = self.getSetting( 'VersionDate' )
-    values.append( versionDate )
-
-    publishDate = self.getSetting( 'PublishDate' )
-    values.append( publishDate )
-
+    # Work out the module details
+    def getText( *values ) -> str|None:
+        """ Return the first non-blank string (on one line), else None. """
+        for value in values:
+            if value and isinstance( value, str ):
+                value = ' '.join( value.split() )
+                if value == self.sourceFilename: value = sourceStem # Rather than, e.g., 'eng-web_usfx.xml'
+                if value: return value
+        return None
+    title = getText( self.getSetting('Title'), self.getSetting('FullName'), self.name, self.shortName, self.abbreviation, sourceStem, self.getAName() )
+    abbreviation = getText( self.abbreviation, self.getSetting('Abbreviation'), self.getSetting('WorkAbbreviation'), self.shortName, sourceStem, self.getAName() )
+    language = getText( self.getSetting('Language'), self.getSetting('ISOLanguageCode') )
+    if language and not re.fullmatch( r'[A-Za-z]{2,3}', language ): language = None
     rightToLeft = self.getSetting( 'RightToLeft' )
-    values.append( rightToLeft )
+    details = {
+        'Title': title,
+        'Abbreviation': abbreviation,
+        'Description': getText( self.getSetting('Description'), self.getSetting('description'), title ),
+        'Comments': getText( self.getSetting('Comments') ),
+        'Version': getText( self.getSetting('Version') ),
+        'VersionDate': getText( self.getSetting('VersionDate') ),
+        'PublishDate': getText( self.getSetting('PublishDate') ),
+        'Publisher': getText( self.getSetting('Publisher') ),
+        'Author': getText( self.getSetting('Author') ),
+        'Creator': getText( self.getSetting('Creator') ),
+        'Source': getText( self.getSetting('Source') ),
+        'Language': language,
+        'RightToLeft': bool( rightToLeft and str(rightToLeft).lower() not in ('0','false','no','f','n') ),
+        'OT': testament in ('OT','BOTH'),
+        'NT': testament in ('NT','BOTH'),
+        'Strong': False, # Updated below
+        'CustomCSS': getText( self.getSetting('CustomCSS') ),
+        }
 
-    values.append( True if testament=='OT' or testament=='BOTH' else False )
-    values.append( True if testament=='NT' or testament=='BOTH' else False )
-
-    Strong = self.getSetting( 'Strong' )
-    values.append( Strong if Strong else False )
-
-    if customCSS: values.append( customCSS )
-
-    exeStr = 'INSERT INTO "Details" VALUES(' + '?,'*(len(values)-1) + '?)'
-    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, exeStr, values )
-    cursor.execute( exeStr, values )
-    #if BibleOrgSysGlobals.debugFlag: cursor.execute( exeStr, values )
-    #else: # Not debugging
-        #try: cursor.execute( exeStr, values )
-        #except sqlite3.InterfaceError:
-            #logging.critical( f"SQLite3 Interface error executing {exeStr} with {values}" )
-
-    # Now create and fill the Bible table
+    connection = sqlite3.connect( filepath )
+    cursor = connection.cursor()
+    cursor.execute( f"CREATE TABLE Details({', '.join( f'{name} {sqlType}' for name,sqlType in MYSWORD_DETAILS_COLUMNS )})" )
+    cursor.execute( f"INSERT INTO Details VALUES({','.join( '?' * len(MYSWORD_DETAILS_COLUMNS) )})",
+                        [details[name] for name,_sqlType in MYSWORD_DETAILS_COLUMNS] )
     cursor.execute( 'CREATE TABLE Bible(Book INT, Chapter INT, Verse INT, Scripture TEXT, Primary Key(Book,Chapter,Verse))' )
-    conn.commit() # save (commit) the changes
-    BBB, lineCount = startBBB, 0
+
+    BBB, rowCount, haveStrongs = startBBB, 0, False
     while True: # Write each Bible book in the KJV order
         writeMSBook( cursor, BBB, mySettings )
-        conn.commit() # save (commit) the changes
         handledBooks.append( BBB )
         if BBB == endBBB: break
         BBB = BOS.getNextBookCode( BBB )
-    conn.commit() # save (commit) the changes
+    if haveStrongs: cursor.execute( 'UPDATE Details SET Strong=?', (True,) )
+    connection.commit() # save (commit) the changes
     cursor.close()
+    connection.close()
 
+    if mySettings.get( 'missingVerseCount' ):
+        logging.info( f"createMySwordModule: {mySettings['missingVerseCount']:,} verses had no text" )
+    if mySettings.get( 'extraVerseCount' ):
+        logging.info( f"createMySwordModule: {mySettings['extraVerseCount']:,} extra verses were appended to the previous verse" )
+    if mySettings.get( 'xrefsAsFootnotes' ):
+        logging.info( f"createMySwordModule: {mySettings['xrefsAsFootnotes']:,} cross-references couldn't be converted so were kept as footnotes" )
     if mySettings['unhandledMarkers']:
-        logging.warning( f"BibleWriter.createMySwordModule: Unhandled markers were {mySettings['unhandledMarkers']}" )
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled createMySwordModule markers were {mySettings['unhandledMarkers']}" )
-    unhandledBooks = []
-    for BBB in self.getBookList():
-        if BBB not in handledBooks: unhandledBooks.append( BBB )
+        logging.warning( f"createMySwordModule: Unhandled markers were {sorted(mySettings['unhandledMarkers'])}" )
+    unhandledBooks = [BBB for BBB in self.getBookList() if BBB not in handledBooks]
     if unhandledBooks:
-        logging.warning( f"createMySwordModule: Unhandled books were {unhandledBooks}" )
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled createMySwordModule books were {unhandledBooks}" )
+        logging.warning( f"createMySwordModule: MySword modules can't hold these books: {unhandledBooks}" )
 
-    # Now create the gzipped file
-    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Compressing {filename} MySword file…" )
-    tar = tarfile.open( filepath+'.gz', 'w:gz' )
-    tar.add( filepath )
-    tar.close()
+    # Now create a gzipped version
+    vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Compressing {filename} MySword file…" )
+    with open( filepath, 'rb' ) as sourceFile, gzip.open( filepath+'.gz', 'wb' ) as gzipFile:
+        shutil.copyfileobj( sourceFile, gzipFile )
 
-    if BibleOrgSysGlobals.verbosityLevel > 0 and BibleOrgSysGlobals.maxProcesses > 1:
-        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.createMySwordModule finished successfully." )
+    vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  createMySwordModule wrote {rowCount:,} verses." )
     return True
 # end of createMySwordModule
 

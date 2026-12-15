@@ -71,6 +71,7 @@ TODO: Move most of these exports out of this 11,000 line file into their own pla
 CHANGELOG:
     2022-06-05 Prevent unnecessary warning display for Zefania character styles
     2022-07-29 Added BOMs to some file writes
+    2026-12-15 Moved the OSIS, Sword RawText and (rewritten) Zefania export code into their Formats modules
 """
 from typing import Any
 import sys
@@ -114,9 +115,11 @@ PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
 
+# toODF timeouts (Linux) for each book, in case LibreOffice locks up:
+#   at least the minimum, but longer for longer books
+ODF_TIMEOUT_MINIMUM_SECONDS = 200
+ODF_TIMEOUT_LINES_PER_SECOND = 50 # BSB PSA ran at ~270 lines/s (LibreOffice 26.2, Dec 2026)
 
-OSISNameSpace = 'http://www.bibletechnologies.net/2003/OSIS/namespace' # NOTE: not a working URL but doesn't matter
-OSISSchemaLocation = 'http://www.bibletechnologies.net/osisCore.2.1.1.xsd' # NOTE: not a working URL but doesn't matter
 
 
 logger = logging.getLogger( SHORT_PROGRAM_NAME )
@@ -124,6 +127,21 @@ logger = logging.getLogger( SHORT_PROGRAM_NAME )
 
 
 defaultControlFolderpath = Path( 'ControlFiles/' ) # Relative to the current working directory
+def getSourceMarker( entry ) -> str:
+    """
+    Returns the marker to write in a USFM or ESFM export.
+
+    This is the processed marker, except if the source had a numbered level above what USFM3 allows (e.g., ili3)
+        which was processed as the highest valid level (e.g., ili2) but kept as the original marker
+        (i.e., if not loaded in mission critical mode).
+    """
+    marker, originalMarker = entry.getMarker(), entry.getOriginalMarker()
+    if originalMarker != marker and BibleOrgSysGlobals.getValidNewlineMarkerLevel( originalMarker ) == marker:
+        return originalMarker
+    return marker
+# end of BibleWriter.getSourceMarker
+
+
 def setDefaultControlFolderpath( newFolderName:Path ) -> None:
     """
     Set the global default folder for control files.
@@ -139,7 +157,7 @@ def setDefaultControlFolderpath( newFolderName:Path ) -> None:
 
 # The following are used by both toHTML5 and toBibleDoor
 ipHTMLClassDict = {'ip':'introductionParagraph', 'ipi':'introductionParagraphIndented',
-                    'ipq':'introductionQuoteParagraph', 'ipr':'introductionRightAlignedParagraph',
+                    'ipq':'introductionQuoteParagraph', 'ipr':'introductionRightAlignedParagraph', 'ipc':'introductionCenteredParagraph',
                     'im':'introductionFlushLeftParagraph', 'imi':'introductionIndentedFlushLeftParagraph',
                     'imq':'introductionFlushLeftQuoteParagraph',
                     'iq1':'introductionPoetryParagraph1','iq2':'introductionPoetryParagraph2','iq3':'introductionPoetryParagraph3','iq4':'introductionPoetryParagraph4',
@@ -148,14 +166,14 @@ pqHTMLClassDict = {'p':'proseParagraph', 'm':'flushLeftParagraph',
                     'pmo':'embeddedOpeningParagraph', 'pm':'embeddedParagraph', 'pmc':'embeddedClosingParagraph',
                     'pmr':'embeddedRefrainParagraph',
                     'pi1':'indentedProseParagraph1','pi2':'indentedProseParagraph2','pi3':'indentedProseParagraph3','pi4':'indentedProseParagraph4',
-                    'mi':'indentedFlushLeftParagraph', 'cls':'closureParagraph',
+                    'mi':'indentedFlushLeftParagraph','mi2':'indentedFlushLeftParagraph2','mi3':'indentedFlushLeftParagraph3', 'cls':'closureParagraph',
                     'pc':'centeredProseParagraph', 'pr':'rightAlignedProseParagraph',
                     'ph1':'hangingProseParagraph1','ph2':'hangingProseParagraph2','ph3':'hangingProseParagraph3','ph4':'hangingProseParagraph4',
+                    'po':'openingParagraph', 'lit':'liturgicalParagraph',
 
                     'q1':'poetryParagraph1','q2':'poetryParagraph2','q3':'poetryParagraph3','q4':'poetryParagraph4',
-                    'qr':'rightAlignedPoetryParagraph', 'qc':'centeredPoetryParagraph',
+                    'qr':'rightAlignedPoetryParagraph', 'qc':'centeredPoetryParagraph', 'qd':'poetryNoteParagraph',
                     'qm1':'embeddedPoetryParagraph1','qm2':'embeddedPoetryParagraph2','qm3':'embeddedPoetryParagraph3','qm4':'embeddedPoetryParagraph4', }
-
 
 
 def killLibreOfficeServiceManager() -> None:
@@ -741,8 +759,9 @@ class BibleWriter( InternalBible ):
                     elif pseudoMarker in ('f','x',): inField = pseudoMarker # Remember these so we can close them later
                     elif pseudoMarker in ('fr','fq','ft','xo',): bookUSFM += ' ' # These go on the same line just separated by spaces and don't get closed
                     elif bookUSFM: bookUSFM += '\n' # paragraph markers go on a new line
-                    if not fullText: bookUSFM += f'\\{pseudoMarker}'
-                    else: bookUSFM += f'\\{pseudoMarker} {adjValue}'
+                    outputMarker = getSourceMarker( processedBibleEntry ) # e.g., ili3 that was processed as ili2
+                    if not fullText: bookUSFM += f'\\{outputMarker}'
+                    else: bookUSFM += f'\\{outputMarker} {adjValue}'
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, pseudoMarker, bookUSFM[-200:] )
 
             # Adjust the bookUSFM output
@@ -936,8 +955,9 @@ class BibleWriter( InternalBible ):
                     elif pseudoMarker in ('f','x',): inField = pseudoMarker # Remember these so we can close them later
                     elif pseudoMarker in ('fr','fq','ft','xo',): bookUSFM += ' ' # These go on the same line just separated by spaces and don't get closed
                     elif bookUSFM: bookUSFM += '\n' # paragraph markers go on a new line
-                    if not fullText: bookUSFM += f'\\{pseudoMarker}'
-                    else: bookUSFM += f'\\{pseudoMarker} {adjValue}'
+                    outputMarker = getSourceMarker( processedBibleEntry ) # e.g., ili3 that was processed as ili2
+                    if not fullText: bookUSFM += f'\\{outputMarker}'
+                    else: bookUSFM += f'\\{outputMarker} {adjValue}'
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, pseudoMarker, bookUSFM[-200:] )
 
             # Adjust the bookUSFM output
@@ -1062,7 +1082,7 @@ class BibleWriter( InternalBible ):
                             logger.info( f"Updating {BBB} ESFM rem line from {value!r} to v0.5" )
                         ESFMLine = f'\\rem ESFM v0.5 {BBB}'
                     else:
-                        if '¬' in pseudoMarker and pseudoMarker[1:] not in ('ms','ms1','ms2','ms3','ms4'): # We don't indent for them
+                        if '¬' in pseudoMarker:
                             if indentLevel > 0:
                                 indentLevel -= 1
                             else:
@@ -1124,8 +1144,9 @@ class BibleWriter( InternalBible ):
                             elif pseudoMarker in ('f','x',): inField = pseudoMarker # Remember these so we can close them later
                             elif pseudoMarker in ('fr','fq','ft','xo',): ESFMLine += ' ' # These go on the same line just separated by spaces and don't get closed
                             #elif ESFMLine: ESFMLine += '\n' # paragraph markers go on a new line
-                            if not value: ESFMLine += f'\\{pseudoMarker}'
-                            else: ESFMLine += f'\\{pseudoMarker} {adjValue}'
+                            outputMarker = getSourceMarker( processedBibleEntry ) # e.g., ili3 that was processed as ili2
+                            if not value: ESFMLine += f'\\{outputMarker}'
+                            else: ESFMLine += f'\\{outputMarker} {adjValue}'
 
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, pseudoMarker, repr(ESFMLine) )
                     #if BBB=='GEN' and j > 20: assert False, "We want to stop here"
@@ -2531,8 +2552,8 @@ class BibleWriter( InternalBible ):
                     if text or extras: writerObject.writeLineOpenClose( 'p', BibleWriter.__formatHTMLVerseText( BBB, C, V, text, extras, ourGlobals ), ('class','descriptiveTitle'), noTextCheck=haveExtraFormatting )
                 elif marker == 'sp': # speaker
                     if text: writerObject.writeLineOpenClose( 'p', text, ('class','speaker') )
-                elif marker in ('p','m','pmo','pm','pmc','pmr','pi1','pi2','pi3','pi4','mi','cls','pc','pr','ph1','ph2','ph3','ph4',) \
-                or marker in ('q1','q2','q3','q4','qr','qc','qm1','qm2','qm3','qm4',):
+                elif marker in ('p','po','m','pmo','pm','pmc','pmr','pi1','pi2','pi3','pi4','mi','mi2','mi3','cls','pc','pr','ph1','ph2','ph3','ph4','lit',) \
+                or marker in ('q1','q2','q3','q4','qr','qc','qd','qm1','qm2','qm3','qm4',):
                     if haveOpenListItem: writerObject.writeLineClose( 'span' ); haveOpenListItem = False
                     if haveOpenList:
                         for lx in ('4','3','2','1',): # Close any open lists
@@ -3674,8 +3695,8 @@ class BibleWriter( InternalBible ):
                 elif marker == 'sp': # speaker
                     thisHTML = f'<p class="speaker">{text}</p>'
 
-                elif marker in ('p','m','pmo','pm','pmc','pmr','pi1','pi2','pi3','pi4','mi','cls','pc','pr','ph1','ph2','ph3','ph4',) \
-                or marker in ('q1','q2','q3','q4','qr','qc','qm1','qm2','qm3','qm4',):
+                elif marker in ('p','po','m','pmo','pm','pmc','pmr','pi1','pi2','pi3','pi4','mi','mi2','mi3','cls','pc','pr','ph1','ph2','ph3','ph4','lit',) \
+                or marker in ('q1','q2','q3','q4','qr','qc','qd','qm1','qm2','qm3','qm4',):
                     for lx in ('4','3','2','1'): # Close any open lists
                         if listOpen and lx in listOpen and listOpen[lx]: thisHTML += '</p>'; del listOpen[lx]
                     if vOpen: lastHTML += '</span>'; vOpen = False
@@ -5114,8 +5135,12 @@ class BibleWriter( InternalBible ):
 
         If a schema is given (either a path or URL), the XML output file(s) is validated.
 
+        See createOSISXMLFile in Formats/OSISXMLBible.py for the details.
+
         TODO: We're not consistent about handling errors: sometimes we use assert, sometime raise (both of which abort the program), and sometimes log errors or warnings.
         """
+        from BibleOrgSys.Formats.OSISXMLBible import createOSISXMLFile
+
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Running BibleWriter:toOSISXML…" )
         if self.doExtraChecking: assert self.books
@@ -5133,732 +5158,7 @@ class BibleWriter( InternalBible ):
             xsdFilepath = 'ExternalSchemas/osisCore.2.1.1.xsd'
             if os.path.exists( xsdFilepath ): validationSchema = xsdFilepath
 
-        # Set-up our Bible reference system
-        #if BibleOrgSysGlobals.debugFlag: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "BibleWriter:toOSISXML publicationCode =", controlDict['PublicationCode'] )
-        if 'PublicationCode' not in controlDict or controlDict['PublicationCode'] == 'GENERIC':
-            BOS = self.genericBOS
-            BRL = self.genericBRL
-        else:
-            BOS = BibleOrganisationalSystem( controlDict['PublicationCode'] )
-            BRL = BibleReferenceList( BOS, BibleObject=None )
-
-        booksNamesSystemName = BOS.getOrganisationalSystemValue( 'booksNamesSystem' )
-        if booksNamesSystemName and booksNamesSystemName!='None' and booksNamesSystemName!='Unknown': # default (if we know the book names system)
-            getBookNameFunction = BOS.getBookName
-            getBookAbbreviationFunction = BOS.getBookAbbreviation
-        else: # else use our local functions from our deduced book names
-            getBookNameFunction = self.getAssumedBookName # from BibleOrgSys.Formats.USFMBible (which gets it from BibleOrgSys.Formats.USFMBibleBook)
-            getBookAbbreviationFunction = bos_books_codes_py.bos_to_osis_book_code
-
-        ignoredMarkers, unhandledMarkers, unhandledBooks = set(), set(), []
-
-        # Let's write a Sword locale while we're at it — might be useful if we make a Sword module from this OSIS file
-        try: xlg = controlDict['xmlLanguage']
-        except KeyError: xlg = 'eng'
-        try: ln = controlDict['LanguageName']
-        except KeyError: ln = 'eng'
-        self._writeSwordLocale( xlg, ln, BOS, getBookNameFunction, os.path.join( outputFolderpath, 'SwLocale-utf8.conf' ) )
-        #dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Writing Sword locale file {SwLocFilepath}…" )
-        #with open( SwLocFilepath, 'wt', encoding='utf-8' ) as SwLocFile:
-            #SwLocFile.write( f"[Meta]\nName={controlDict['xmlLanguage']}\n" )
-            #SwLocFile.write( f"Description={controlDict['LanguageName']}\n" )
-            #SwLocFile.write( 'Encoding=UTF-8\n\n[Text]\n' )
-            #for BBB in BOS.getBookList():
-                #if BBB in self.books:
-                    #SwLocFile.write( f'{bos_books_codes_py.get_english_name_nr(BBB)}={getBookNameFunction(BBB)}\n' ) # Write the first English book name and the language book name
-            #SwLocFile.write( '\n[Book Abbrevs]\n' )
-            #for BBB in BOS.getBookList():
-                #if BBB in self.books:
-                    #SwLocFile.write( f'{bos_books_codes_py.get_english_name_nr(BBB).upper()}={bos_books_codes_py.bos_to_sword_book_code(BBB)}\n' ) # Write the UPPER CASE language book name and the Sword abbreviation
-
-        def writeHeader( writerObject ) -> None:
-            """
-            Writes the OSIS header to the OSIS XML writerObject.
-            """
-            writerObject.writeLineOpen( 'header' )
-            try: ow = controlDict['osisWork']
-            except KeyError: ow = 'Bible'
-            writerObject.writeLineOpen( 'work', ('osisWork', ow) )
-            try: tit = controlDict['Title']
-            except KeyError: tit = 'Bible'
-            writerObject.writeLineOpenClose( 'title', tit )
-            writerObject.writeLineOpenClose( 'creator', "BibleWriter.py", ('role',"encoder") )
-            writerObject.writeLineOpenClose( 'type',  "Bible", ('type',"OSIS") )
-            try: idr = controlDict['Identifier']
-            except KeyError: idr = 'XXX'
-            writerObject.writeLineOpenClose( 'identifier', idr, ('type',"OSIS") )
-            writerObject.writeLineOpenClose( 'scope', "dunno" )
-            writerObject.writeLineOpenClose( 'refSystem', "Bible" )
-            writerObject.writeLineClose( 'work' )
-            # Snowfall software write two work entries ???
-            writerObject.writeLineOpen( 'work', ('osisWork',"bible" ) )
-            writerObject.writeLineOpenClose( 'creator', "BibleWriter.py", ('role',"encoder") )
-            writerObject.writeLineOpenClose( 'type',  "Bible", ('type',"OSIS") )
-            writerObject.writeLineOpenClose( 'refSystem', "Bible" )
-            writerObject.writeLineClose( 'work' )
-            writerObject.writeLineClose( 'header' )
-        # end of toOSISXML.writeHeader
-
-        toOSISGlobals = { "verseRef":'', "XRefNum":0, "FootnoteNum":0, "lastRef":'', "OneChapterOSISBookCodes":bos_books_codes_py.get_osis_single_chapter_books_list() } # These are our global variables
-
-
-        def writeOSISBook( writerObject, BBB:BookCode, bkData ) -> None:
-            """
-            Writes a book to the OSIS XML writerObject.
-            """
-
-            def checkOSISText( textToCheck, checkLeftovers:bool=True ):
-                """
-                Handle some general backslash codes and warn about any others still unprocessed.
-                """
-
-                def checkOSISTextHelper( marker, helpText ):
-                    """ Adjust the text to make the number of start and close markers equal. """
-                    count1, count2 = helpText.count('\\'+marker+' '), helpText.count('\\'+marker+'*') # count open and close markers
-                    while count1 < count2:
-                        helpText = '\\'+marker+' ' + helpText
-                        count1, count2 = helpText.count('\\'+marker+' '), helpText.count('\\'+marker+'*') # count open and close markers again
-                    while count1 > count2:
-                        helpText += '\\'+marker+'*'
-                        count1, count2 = helpText.count('\\'+marker+' '), helpText.count('\\'+marker+'*') # count open and close markers again
-                    if self.doExtraChecking: assert count1 == count2
-                    return helpText
-                # end of checkOSISTextHelper
-
-                adjText = textToCheck
-                if '<<' in adjText or '>>' in adjText:
-                    logger.warning( f"toOSIS: Unexpected double angle brackets in {toOSISGlobals['verseRef']}: {marker!r} field is {textToCheck!r}" )
-                    adjText = adjText.replace('<<','“' ).replace('>>','”' )
-                if '\\bk ' in adjText: adjText = checkOSISTextHelper('bk',adjText).replace('\\bk ','<reference type="x-bookName">').replace('\\bk*','</reference>')
-                if '\\ior ' in adjText: adjText = checkOSISTextHelper('ior',adjText).replace('\\ior ','<reference>').replace('\\ior*','</reference>')
-                if '\\add ' in adjText: adjText = checkOSISTextHelper('add',adjText).replace('\\add ','<transChange type="added">').replace('\\add*','</transChange>')
-                if '\\nd ' in adjText: adjText = checkOSISTextHelper('nd',adjText).replace('\\nd ','<divineName>').replace('\\nd*','</divineName>')
-                if '\\wj ' in adjText: adjText = checkOSISTextHelper('wj',adjText).replace('\\wj ','<q who="Jesus" marker="">').replace('\\wj*','</q>')
-                if '\\sig ' in adjText: adjText = checkOSISTextHelper('sig',adjText).replace('\\sig ','<signed>').replace('\\sig*','</signed>')
-                if '\\it ' in adjText: adjText = checkOSISTextHelper('it',adjText).replace('\\it ','<hi type="italic">').replace('\\it*','</hi>')
-                if '\\bd ' in adjText: adjText = checkOSISTextHelper('bd',adjText).replace('\\bd ','<hi type="bold">').replace('\\bd*','</hi>')
-                if '\\em ' in adjText: adjText = checkOSISTextHelper('em',adjText).replace('\\em ','<hi type="bold">').replace('\\em*','</hi>')
-                if '\\sc ' in adjText: adjText = checkOSISTextHelper('sc',adjText).replace('\\sc ','<hi type="SMALLCAPS">').replace('\\sc*','</hi>') # XXXXXX temp …
-                if '\\fig ' in adjText: # Figure is not used in Sword modules so we'll remove it from the OSIS (for now at least)
-                    ix1 = adjText.find( '\\fig ' )
-                    ix2 = adjText.find( '\\fig*' )
-                    if ix2 == -1: logger.error( f"toOSIS: Missing fig end marker for OSIS in {toOSISGlobals['verseRef']}: {marker!r} field is {textToCheck!r}" )
-                    else:
-                        if self.doExtraChecking: assert ix2 > ix1
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"was {adjText!r}" )
-                        adjText = adjText[:ix1] + adjText[ix2+5:] # Remove the \\fig..\\fig* field
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"now {adjText!r}" )
-                        logger.warning( f"toOSIS: Figure reference removed for OSIS generation in {toOSISGlobals['verseRef']}: {marker!r} field" )
-                if checkLeftovers and '\\' in adjText:
-                    logger.error( f"toOSIS: We still have some unprocessed backslashes for OSIS in {toOSISGlobals['verseRef']}: {marker!r} field is {textToCheck!r}" )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toOSIS: We still have some unprocessed backslashes for OSIS in {toOSISGlobals['verseRef']}: {marker!r} field is {textToCheck!r}" )
-                    adjText = adjText.replace('\\','ENCODING ERROR HERE ' )
-                return adjText
-            # end of toOSISXML.checkOSISText
-
-            def processXRefsAndFootnotes( verse, extras:InternalBibleExtraList, offset=0 ):
-                """
-                Convert cross-references and footnotes and return the adjusted verse text.
-                """
-
-                def processXRef( USFMxref ) -> str:
-                    """
-                    Return the OSIS code for the processed cross-reference (xref).
-
-                    NOTE: The parameter here already has the /x and /x* removed.
-
-                    \\x - \\xo 2:2: \\xt Lib 19:9-10; Diy 24:19.\\xt*\\x* (Backslashes are shown doubled here)
-                        gives
-                    <note type="crossReference" n="1">2:2: <reference>Lib 19:9-10; Diy 24:19.</reference></note> (Crosswire — invalid OSIS — which then needs to be converted)
-                    <note type="crossReference" osisRef="Ruth.2.2" osisID="Ruth.2.2!crossreference.1" n="-"><reference type="source" osisRef="Ruth.2.2">2:2: </reference><reference osisRef="-">Lib 19:9-10</reference>; <reference osisRef="Ruth.Diy.24!:19">Diy 24:19</reference>.</note> (Snowfall)
-                    \\x - \\xo 3:5: a \\xt Rum 11:1; \\xo b \\xt Him 23:6; 26:5.\\xt*\\x* is more complex still.
-                    """
-                    #nonlocal BBB
-                    toOSISGlobals["XRefNum"] += 1
-                    OSISxref = '<note type="crossReference" osisRef="{}" osisID="{}!crossreference.{}">'.format( toOSISGlobals['verseRef'], toOSISGlobals['verseRef'], toOSISGlobals["XRefNum"] )
-                    for j,token in enumerate(USFMxref.split('\\')):
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toOSIS:processXRef", j, "'"+token+"'", "from", '"'+USFMxref+'"' )
-                        lcToken = token.lower()
-                        if j==0: # The first token (but the x has already been removed)
-                            rest = token.strip()
-                            if rest != '+':
-                                logger.warning( f"toOSIS1: We got something else here other than plus (probably need to do something with it): {chapterRef} {token!r} from {text!r}" )
-                        elif lcToken.startswith('xo '): # xref reference follows
-                            adjToken = token[3:].strip()
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toOSIS:processXRef(xo)", j, "'"+token+"'", "'"+adjToken+"'", "from", '"'+USFMxref+'"' )
-                            if j==1:
-                                if len(adjToken)>2 and adjToken[-2]==' ' and adjToken[-1]=='a':
-                                    suffixLetter = adjToken[-1]
-                                    adjToken = adjToken[:-2] # Remove any suffix (occurs when a cross-reference has multiple (a and b) parts
-                                if adjToken.endswith(':'): adjToken = adjToken[:-1] # Remove any final colon (this is a language dependent hack)
-                                adjToken = getBookAbbreviationFunction(BBB) + ' ' + adjToken # Prepend a book abbreviation for the anchor (will be processed to an OSIS reference later)
-                                selfReference = adjToken
-                            else: # j > 1 — this xo field may possibly only contain a letter suffix
-                                if len(adjToken)==1 and adjToken in ('b','c','d','e','f','g','h',):
-                                    adjToken = selfReference
-                                else: # Could be another complete reference
-                                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"<<< Programming error here in toOSIS:processXRef for {verseNumberString!r} at {USFMxref} {BBB}:{currentChapterNumberString}"  )
-                                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  '"+lcToken+"'", len(adjToken), "'"+adjToken+"'" )
-                                    if len(adjToken)>2 and adjToken[-2]==' ' and adjToken[-1]=='a':
-                                        suffixLetter = adjToken[-1]
-                                        adjToken = adjToken[:-2] # Remove any suffix (occurs when a cross-reference has multiple (a and b) parts
-                                    if adjToken.endswith(':'): adjToken = adjToken[:-1] # Remove any final colon (this is a language dependent hack)
-                                    adjToken = getBookAbbreviationFunction(BBB) + ' ' + adjToken # Prepend a book abbreviation for the anchor (will be processed to an OSIS reference later)
-                                    selfReference = adjToken
-                            osisRef = BRL.parseToOSIS( adjToken, toOSISGlobals['verseRef'] )
-                            if osisRef is not None:
-                                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  osisRef = {osisRef}" )
-                                OSISxref += f'<reference type="source" osisRef="{osisRef}">{token[3:]}</reference>'
-                                if not BRL.containsReference( BBB, currentChapterNumberString, verseNumberString ):
-                                    logger.error( f"toOSIS: Cross-reference at {BBB} {currentChapterNumberString}:{verseNumberString} seems to contain the wrong self-reference anchor {token[3:].rstrip()!r}" )
-                        elif lcToken.startswith('xt '): # xref text follows
-                            xrefText = token[3:]
-                            finalPunct = ''
-                            while xrefText[-1] in ' ,;.': finalPunct = xrefText[-1] + finalPunct; xrefText = xrefText[:-1]
-                            #adjString = xrefText[:-6] if xrefText.endswith( ' (LXX)' ) else xrefText # Sorry, this is a crude hack to avoid unnecessary error messages
-                            osisRef = BRL.parseToOSIS( xrefText, toOSISGlobals['verseRef'] )
-                            if osisRef is not None:
-                                OSISxref += f'<reference type="source" osisRef="{osisRef}">{xrefText+finalPunct}</reference>'
-                        elif lcToken.startswith('x '): # another whole xref entry follows
-                            rest = token[2:].strip()
-                            if rest != '+':
-                                logger.warning( f"toOSIS2: We got something else here other than plus (probably need to do something with it): {chapterRef} {token!r} from {text!r}" )
-                        elif lcToken in ('xo*','xt*','x*',):
-                            pass # We're being lazy here and not checking closing markers properly
-                        else:
-                            logger.critical( f"toOSIS: Unprocessed {token!r} token in {toOSISGlobals['verseRef']} xref {USFMxref!r}" )
-                    OSISxref += '</note>'
-                    return OSISxref
-                # end of toOSISXML.processXRef
-
-                def processFootnote( USFMfootnote ):
-                    """
-                    Return the OSIS code for the processed footnote.
-
-                    NOTE: The parameter here already has the /f and /f* removed.
-
-                    \\f + \\fr 1:20 \\ft Su ka kaluwasan te Nawumi ‘keupianan,’ piru ka kaluwasan te Mara ‘masakit se geyinawa.’\\f* (Backslashes are shown doubled here)
-                        gives
-                    <note n="1">1:20 Su ka kaluwasan te Nawumi ‘keupianan,’ piru ka kaluwasan te Mara ‘masakit se geyinawa.’</note> (Crosswire)
-                    <note osisRef="Ruth.1.20" osisID="Ruth.1.20!footnote.1" n="+"><reference type="source" osisRef="Ruth.1.20">1:20 </reference>Su ka kaluwasan te Nawumi ‘keupianan,’ piru ka kaluwasan te Mara ‘masakit se geyinawa.’</note> (Snowfall)
-                    """
-                    toOSISGlobals["FootnoteNum"] += 1
-                    OSISfootnote = '<note osisRef="{}" osisID="{}!footnote.{}">'.format( toOSISGlobals['verseRef'], toOSISGlobals['verseRef'], toOSISGlobals["FootnoteNum"] )
-                    for j,token in enumerate(USFMfootnote.split('\\')):
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "processFootnote", j, token, USFMfootnote )
-                        lcToken = token.lower()
-                        if j==0: continue # ignore the + for now
-                        elif lcToken.startswith('fr '): # footnote reference follows
-                            adjToken = token[3:].strip()
-                            if adjToken.endswith(':'): adjToken = adjToken[:-1] # Remove any final colon (this is a language dependent hack)
-                            adjToken = getBookAbbreviationFunction(BBB) + ' ' + adjToken # Prepend a book abbreviation for the anchor (will be processed to an OSIS reference later)
-                            osisRef = BRL.parseToOSIS( adjToken, toOSISGlobals['verseRef'] ) # Note that this may return None
-                            if osisRef is not None:
-                                OSISfootnote += f'<reference type="source" osisRef="{osisRef}">{token[3:]}</reference>'
-                                if not BRL.containsReference( BBB, currentChapterNumberString, verseNumberString ):
-                                    logger.error( f"toOSIS: Footnote at {BBB} {currentChapterNumberString}:{verseNumberString} seems to contain the wrong self-reference anchor {token[3:].rstrip()!r}" )
-                        elif lcToken.startswith('ft ') or lcToken.startswith('fr* '): # footnote text follows
-                            OSISfootnote += token[3:]
-                        elif lcToken.startswith('fq ') or token.startswith('fqa '): # footnote quote follows — NOTE: We also assume here that the next marker closes the fq field
-                            OSISfootnote += f'<catchWord>{token[3:]}</catchWord>' # Note that the trailing space goes in the catchword here — seems messy
-                        elif lcToken in ('fr*','fr* ','ft*','ft* ','fq*','fq* ','fqa*','fqa* ',):
-                            pass # We're being lazy here and not checking closing markers properly
-                        else:
-                            logger.critical( f"toOSIS: Unprocessed {token!r} token in {toOSISGlobals['verseRef']} footnote {USFMfootnote!r}" )
-                    OSISfootnote += '</note>'
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, '', OSISfootnote )
-                    #if currentChapterNumberString=='5' and verseNumberString=='29': assert False, "We want to stop here"
-                    return OSISfootnote
-                # end of toOSISXML.processFootnote
-
-                if extras:
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, '\n', chapterRef )
-                    if self.doExtraChecking: assert offset >= 0
-                    for extra in extras: # do any footnotes and cross-references
-                        extraType, extraIndex, extraText, cleanExtraText = extra
-                        adjIndex = extraIndex - offset
-                        lenV = len( verse )
-                        if adjIndex > lenV: # This can happen if we have verse/space/notes at end (and the space was deleted after the note was separated off)
-                            logger.warning( f"toOSIS: Space before note at end of verse in {toOSISGlobals['verseRef']} has been lost" )
-                            # No need to adjust adjIndex because the code below still works
-                        elif adjIndex<0 or adjIndex>lenV: # The extras don't appear to fit correctly inside the verse
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toOSIS: Extras don't fit inside verse at {toOSISGlobals['verseRef']}: eI={extraIndex} o={offset} len={len(verse)} aI={adjIndex}" )
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  Verse={verse!r}" )
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  Extras={extras!r}" )
-                        #assert 0 <= adjIndex <= len(verse)
-                        adjText = checkOSISText( extraText, checkLeftovers=False ) # do any general character formatting on the notes
-                        #if adjText!=extraText: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"processXRefsAndFootnotes: {extraType}@{extraIndex}-{offset}={adjIndex} {extraText!r} now {adjText!r}" )
-                        if extraType == 'fn':
-                            extra = processFootnote( adjText )
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fn got", extra )
-                        elif extraType == 'xr':
-                            extra = processXRef( adjText )
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "xr got", extra )
-                        elif extraType == 'fig':
-                            logger.critical( "OSISXML figure not handled yet" )
-                            extra = '' # temp
-                            #extra = processFigure( extraText )
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fig got", extra )
-                        elif extraType == 'str':
-                            extra = '' # temp
-                        elif extraType == 'sem':
-                            extra = '' # temp
-                        elif extraType == 'vp':
-                            extra = f"\\vp {extraText}\\vp*" # Will be handled later
-                        elif extraType == 'ww':
-                            extra = '' # temp
-                        else:
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toOSISXML.handleNotes: Unexpected {extraType=}" )
-                            extra = f"--UNKNOWN {extraType} EXTRA--"
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "was", verse )
-                        verse = verse[:adjIndex] + str(extra) + verse[adjIndex:]
-                        offset -= len( extra )
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "now", verse )
-                return verse
-            # end of toOSISXML.processXRefsAndFootnotes
-
-            def writeVerseStart( writerObject, BBB:BookCode, chapterRef, verseNumberText ) -> None:
-                """
-                Processes and writes a verse milestone to the OSIS XML writerObject.
-                    <verse sID="Gen.1.31" osisID="Gen.1.31"/>
-                    Ne nakita te Manama ka langun ne innimu rin wey natelesan amana sikandin. Ne nasagkup e wey napawe, ne seeye ka igkeen-em ne aldew.
-                    <verse eID="Gen.1.31"/>
-
-                Has to handle joined verses, e.g.,
-                    <verse sID="Esth.9.16" osisID="Esth.9.16 Esth.9.17"/>text<verse eID="Esth.9.16"/> (Crosswire)
-                    <verse sID="Esth.9.16-Esth.9.17" osisID="Esth.9.16 Esth.9.17" n="16-17"/>text<verse eID="Esth.9.16-Esth.9.17"/> (Snowfall)
-                """
-                nonlocal haveOpenVsID
-                if haveOpenVsID != False: # Close the previous verse
-                    writerObject.writeLineOpenSelfclose( 'verse', ('eID',haveOpenVsID) )
-                #verseNumberString = text.split()[0] # Get the first token which is the first number
-                #offset = len(verseNumberString) + 1 # Add one for the following space
-                ##while offset<len(text): # Remove any additional leading spaces (this can easily happen if verse initial xrefs are followed by an extra space)
-                ##    if text[offset]==' ': offset += 1
-                ##    else: break
-                #verseText = text[offset:] # Get the rest of the string which is the verse text
-                if '-' in verseNumberString:
-                    bits = verseNumberString.split('-')
-                    if len(bits)!=2 or not bits[0].isdigit() or not bits[1].isdigit(): logger.critical( f"toOSIS: {self.abbreviation} doesn't handle verse number of form {chapterRef!r} yet for {verseNumberString}" )
-                    toOSISGlobals['verseRef']  = chapterRef + '.' + bits[0]
-                    verseRef2 = chapterRef + '.' + bits[1]
-                    sID    = toOSISGlobals['verseRef'] + '-' + verseRef2
-                    osisID = toOSISGlobals['verseRef'] + ' ' + verseRef2
-                elif ',' in verseNumberString:
-                    bits = verseNumberString.split(',')
-                    if len(bits)<2 or not bits[0].isdigit() or not bits[1].isdigit(): logger.critical( f"toOSIS: {self.abbreviation} doesn't handle verse number of form {chapterRef!r} yet for {verseNumberString}" )
-                    sID = toOSISGlobals['verseRef'] = chapterRef + '.' + bits[0]
-                    osisID = ''
-                    for bit in bits: # Separate the OSIS ids by spaces
-                        osisID += ' ' if osisID else ''
-                        osisID += chapterRef + '.' + bit
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Hey comma verses {sID!r} {osisID!r}" )
-                elif verseNumberString.isdigit():
-                    sID = osisID = toOSISGlobals['verseRef'] = chapterRef + '.' + verseNumberString
-                else:
-                    logger.critical( f"toOSIS: {self.abbreviation} doesn't handle verse number of form {chapterRef!r} yet for {verseNumberString}" )
-                    tempID = toOSISGlobals['verseRef'] = chapterRef + '.' + verseNumberString # Try it anyway
-                    sID = osisID = tempID.replace('<','').replace('>','').replace('"','') # But remove anything that'll cause a big XML problem later
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"here SID={sID!r} osisID={osisID!r}" )
-                writerObject.writeLineOpenSelfclose( 'verse', [('sID',sID), ('osisID',osisID)] ); haveOpenVsID = sID
-                #adjText = processXRefsAndFootnotes( verseText, extras, offset )
-                #writerObject.writeLineText( checkOSISText(adjText), noTextCheck=True )
-                ##writerObject.writeLineOpenSelfclose( 'verse', ('eID',sID) )
-            # end of toOSISXML.writeVerseStart
-
-            def closeAnyOpenMajorSection() -> None:
-                """ Close a <div> if it's open. """
-                nonlocal haveOpenMajorSection
-                if haveOpenMajorSection:
-                    writerObject.writeLineClose( 'div' )
-                    haveOpenMajorSection = False
-            # end of toOSISXML.closeAnyOpenMajorSection
-
-            def closeAnyOpenSection() -> None:
-                """ Close a <div> if it's open. """
-                nonlocal haveOpenL, haveOpenLG, haveOpenParagraph, haveOpenSubsection
-                nonlocal haveOpenSection
-                if haveOpenL:
-                    logger.error( f"toOSIS: closeAnyOpenSection: Why was L open at {toOSISGlobals['verseRef']}?" )
-                    writerObject.writeLineClose( 'l' )
-                    haveOpenL = False
-                if haveOpenLG:
-                    logger.error( f"toOSIS: closeAnyOpenSection: Why was LG open at {toOSISGlobals['verseRef']}?" )
-                    writerObject.writeLineClose( 'lg' )
-                    haveOpenLG = False
-                if haveOpenParagraph:
-                    logger.error( f"toOSIS: closeAnyOpenSection: Why was paragraph open at {toOSISGlobals['verseRef']}?" )
-                    writerObject.writeLineClose( 'p' )
-                    haveOpenParagraph = False
-                if haveOpenSubsection:
-                    logger.error( f"toOSIS: closeAnyOpenSection: Why was subsection open at {toOSISGlobals['verseRef']}?" )
-                    writerObject.writeLineClose( 'div' )
-                    haveOpenSubsection = False
-                if haveOpenSection:
-                    writerObject.writeLineClose( 'div' )
-                    haveOpenSection = False
-            # end of toOSISXML.closeAnyOpenSection
-
-            def closeAnyOpenSubsection() -> None:
-                """ Close a <div> if it's open. """
-                nonlocal haveOpenSubsection
-                if haveOpenSubsection:
-                    writerObject.writeLineClose( 'div' )
-                    haveOpenSubsection = False
-            # end of toOSISXML.closeAnyOpenSubsection
-
-            def closeAnyOpenParagraph() -> None:
-                """ Close a <p> if it's open. """
-                nonlocal haveOpenParagraph
-                if haveOpenParagraph:
-                    writerObject.writeLineClose( 'p' )
-                    haveOpenParagraph = False
-            # end of toOSISXML.closeAnyOpenParagraph
-
-            def closeAnyOpenLG() -> None:
-                """ Close a <lg> if it's open. """
-                nonlocal haveOpenLG
-                if haveOpenLG:
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "closeAnyOpenLG", toOSISGlobals['verseRef'] )
-                    writerObject.writeLineClose( 'lg' )
-                    haveOpenLG = False
-            # end of toOSISXML.closeAnyOpenLG
-
-            def closeAnyOpenL() -> None:
-                """ Close a <l> if it's open. """
-                nonlocal haveOpenL
-                if haveOpenL:
-                    writerObject.writeLineClose( 'l' )
-                    haveOpenL = False
-            # end of toOSISXML.closeAnyOpenL
-
-
-            # Main code for toOSISXML.writeOSISBook
-            bookRef = bos_books_codes_py.bos_to_osis_book_code( BBB ) # OSIS book name
-            if not bookRef:
-                logger.error( f"toOSIS: Can't write {BBB} OSIS book because no OSIS code available" )
-                unhandledBooks.append( BBB )
-                return
-            chapterRef = bookRef + '.0' # Not used by OSIS
-            toOSISGlobals['verseRef'] = chapterRef + '.0' # Not used by OSIS
-            writerObject.writeLineOpen( 'div', [('type',"book"), ('osisID',bookRef)] )
-            haveOpenIntro = haveOpenOutline = haveOpenMajorSection = haveOpenSection = haveOpenSubsection = False
-            needChapterEID = haveOpenParagraph = haveOpenVsID = haveOpenLG = haveOpenL = haveOpenList = False
-            lastMarker = unprocessedMarker = ''
-            gotVP = None
-            C, V = '-1', '-1' # So first/id line starts at -1:0
-            for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
-                marker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
-                if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=':
-                    continue # Just ignore added markers — not needed here
-                if marker in USFM_PRECHAPTER_MARKERS:
-                    if self.doExtraChecking:
-                        assert C=='-1' or marker=='rem' or marker.startswith('mte')
-                    V = str( int(V) + 1 )
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.toOSIS: {BBB} {C}:{V} {marker}={repr(text)}{" + extras" if extras else ""}' )
-
-                if haveOpenList and marker not in ('li1','li2','li3','li4', 'ili1','ili2'):
-                    writerObject.writeLineClose( 'list' )
-                    haveOpenList = False
-
-                if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie',):
-                    ignoredMarkers.add( marker )
-                    continue # Just ignore these lines
-                elif marker in ('mt1','mt2','mt3','mt4', 'mte1','mte2','mte3','mte4',):
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text), [('type','main'),('level',marker[-1]),('canonical',"false")] )
-                elif marker in ('is1','is2','is3','is4', 'imt1','imt2','imt3','imt4', 'imte1','imte2','imte3','imte4', ):
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, marker, "'"+text+"'" )
-                    if not haveOpenIntro:
-                        writerObject.writeLineOpen( 'div', [('type',"introduction"),('canonical',"false")] )
-                        haveOpenIntro = True
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text),('level',marker[-1]) ) # Introduction heading
-                    logger.error( f"toOSIS: {toOSISGlobals['verseRef']} Have a blank {marker} field—ignoring it" )
-                elif marker=='ip':
-                    if not haveOpenIntro: # Shouldn't happen but we'll try our best
-                        logger.error( f"toOSIS: {toOSISGlobals['verseRef']} Have an ip not in an introduction section—ignoring it" )
-                        writerObject.writeLineOpen( 'div', [('type',"introduction"),('canonical',"false")] )
-                        haveOpenIntro = True
-                    closeAnyOpenParagraph()
-                    writerObject.writeLineOpenText( 'p', checkOSISText(text), noTextCheck=True ) # Sometimes there's text
-                    haveOpenParagraph = True
-                elif marker=='iot':
-                    if not haveOpenIntro: # Shouldn't happen but we'll try our best
-                        logger.error( f"toOSIS: {toOSISGlobals['verseRef']} Have an iot not in an introduction section" )
-                        writerObject.writeLineOpen( 'div', [('type',"introduction"),('canonical',"false")] )
-                        haveOpenIntro = True
-                    if haveOpenSection or haveOpenOutline: logger.error( f"toOSIS: Not handled yet iot in {BBB} hOS={haveOpenSection} hOO={haveOpenOutline}" )
-                    closeAnyOpenParagraph()
-                    writerObject.writeLineOpen( 'div', ('type',"outline") )
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text) )
-                    writerObject.writeLineOpen( 'list' )
-                    haveOpenOutline = True
-                elif marker in ('io1','io2','io3','io4',):
-                    if not haveOpenIntro: # Shouldn't happen but we'll try our best
-                        logger.error( f"toOSIS: {toOSISGlobals['verseRef']} Have an {marker} not in an introduction section" )
-                        writerObject.writeLineOpen( 'div', [('type',"introduction"),('canonical',"false")] )
-                        haveOpenIntro = True
-                    if not haveOpenOutline: # Shouldn't happen but we'll try our best
-                        logger.warning( f"toOSIS: {toOSISGlobals['verseRef']} Have an {marker} not in an outline section" )
-                        closeAnyOpenParagraph()
-                        writerObject.writeLineOpen( 'div', ('type',"outline") )
-                        writerObject.writeLineOpen( 'list' )
-                        haveOpenOutline = True
-                    if text: writerObject.writeLineOpenClose( 'item', checkOSISText(text), noTextCheck='\\' in text )
-
-                elif marker=='c':
-                    if haveOpenVsID != False: # Close the previous verse
-                        writerObject.writeLineOpenSelfclose( 'verse', ('eID',haveOpenVsID) )
-                        haveOpenVsID = False
-                    if haveOpenOutline:
-                        if text!='1' and not text.startswith('1 '): logger.error( f"toOSIS: {toOSISGlobals['verseRef']} This should normally be chapter 1 to close the introduction (got {text!r})" )
-                        writerObject.writeLineClose( 'list' )
-                        writerObject.writeLineClose( 'div' )
-                        haveOpenOutline = False
-                    if haveOpenIntro:
-                        if text!='1' and not text.startswith('1 '): logger.error( f"toOSIS: {toOSISGlobals['verseRef']} This should normally be chapter 1 to close the introduction (got {text!r})" )
-                        closeAnyOpenParagraph()
-                        writerObject.writeLineClose( 'div' )
-                        haveOpenIntro = False
-                    closeAnyOpenLG()
-                    if needChapterEID:
-                        writerObject.writeLineOpenSelfclose( 'chapter', ('eID',chapterRef) ) # This is an end milestone marker
-                    C, V = text, '0'
-                    currentChapterNumberString, verseNumberString = text, '0'
-                    if not currentChapterNumberString.isdigit(): logger.critical( f"toOSIS: Can't handle non-digit {text!r} chapter number yet" )
-                    chapterRef = bookRef + '.' + checkOSISText(currentChapterNumberString)
-                    writerObject.writeLineOpenSelfclose( 'chapter', [('sID',chapterRef), ('osisID',chapterRef)] ) # This is a milestone marker
-                    needChapterEID = True
-                elif marker=='c~':
-                    adjText = processXRefsAndFootnotes( text, extras, 0 )
-                    writerObject.writeLineText( checkOSISText(adjText), noTextCheck=True )
-                elif marker == 'c#': # Chapter number added for printing
-                    ignoredMarkers.add( marker ) # Just ignore it completely
-                elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
-                    gotVP = text # Just remember it for now
-                elif marker=='v':
-                    if gotVP: # this is the verse number to be published
-                        text = gotVP
-                        gotVP = None
-                    verseNumberString = text
-                    if not haveOpenL: closeAnyOpenLG()
-                    V = text
-                    writeVerseStart( writerObject, BBB, chapterRef, verseNumberString )
-                    closeAnyOpenL()
-
-                elif marker in ('ms1','ms2','ms3','ms4',):
-                    if haveOpenParagraph:
-                        closeAnyOpenLG()
-                        closeAnyOpenParagraph()
-                    closeAnyOpenSubsection()
-                    closeAnyOpenSection()
-                    closeAnyOpenMajorSection()
-                    writerObject.writeLineOpen( 'div', ('type',"majorSection") )
-                    haveOpenMajorSection = True
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text) ) # Section heading
-                    else:
-                        logger.info( f"toOSIS: {toOSISGlobals['verseRef']} Blank ms1 section heading encountered" )
-                elif marker=='mr':
-                    # Should only follow a ms1 I think
-                    if haveOpenParagraph or haveOpenSection or not haveOpenMajorSection: logger.error( f"toOSIS: Didn't expect major reference 'mr' marker after {toOSISGlobals['verseRef']}" )
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text), ('type',"scope") )
-                elif marker == 'd':
-                    #if BibleOrgSysGlobals.debugFlag:
-                        #pass
-                    flag = '\\' in text or extras # Set this flag if the text already contains XML formatting
-                    adjustedText = processXRefsAndFootnotes( text, extras )
-                    if adjustedText:
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, repr(adjustedText) )
-                        if self.doExtraChecking: assert BBB in ('PSA','PS2',)
-                        writerObject.writeLineOpenClose( 'title', checkOSISText(adjustedText), [('canonical','true'),('type','psalm')], noTextCheck=flag )
-                elif marker in ('s1','s2','s3','s4',):
-                    if haveOpenParagraph:
-                        closeAnyOpenLG()
-                        closeAnyOpenParagraph()
-                    closeAnyOpenSubsection()
-                    closeAnyOpenSection()
-                    writerObject.writeLineOpen( 'div', ('type', "section") )
-                    haveOpenSection = True
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{BBB} {currentChapterNumberString}:{verseNumberString}" )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{marker} = {text!r}" )
-                    flag = '\\' in text or extras # Set this flag if the text already contains XML formatting
-                    adjustedText = processXRefsAndFootnotes( text, extras )
-                    if adjustedText:
-                        writerObject.writeLineOpenClose( 'title', checkOSISText(adjustedText), noTextCheck=flag ) # Section heading
-                elif marker=='r':
-                    # Should only follow a s1 I think
-                    if haveOpenParagraph or not haveOpenSection: logger.error( f"toOSIS: Didn't expect reference 'r' marker after {toOSISGlobals['verseRef']}" )
-                    if text: writerObject.writeLineOpenClose( 'title', checkOSISText(text), ('type',"parallel") ) # Section cross-reference
-                elif marker=='sr':
-                    # Should only follow a s1 I think
-                    if haveOpenParagraph or not haveOpenSection: logger.error( f"toOSIS: Didn't expect reference 'sr' marker after {toOSISGlobals['verseRef']}" )
-                    if text:
-                        writerObject.writeLineOpen( 'title', ('type','scope') )
-                        writerObject.writeLineOpenClose( 'reference', checkOSISText(text) )
-                        writerObject.writeLineClose( 'title' )
-                elif marker == 'sp':
-                    if text: writerObject.writeLineOpenClose( 'speaker', checkOSISText(text) )
-                elif marker == 'p':
-                    closeAnyOpenLG()
-                    closeAnyOpenParagraph()
-                    if not haveOpenSection:
-                        writerObject.writeLineOpen( 'div', ('type', "section") )
-                        haveOpenSection = True
-                    adjustedText = processXRefsAndFootnotes( text, extras )
-                    writerObject.writeLineOpenText( 'p', checkOSISText(adjustedText), noTextCheck=True ) # Sometimes there's text
-                    haveOpenParagraph = True
-                elif marker in ('li1','li2','li3','li4', 'ili1','ili2'):
-                    if not haveOpenList:
-                        writerObject.writeLineOpen( 'list' )
-                        haveOpenList = True
-                    adjustedText = processXRefsAndFootnotes( text, extras, 0 )
-                    writerObject.writeLineOpenClose( 'item', checkOSISText(adjustedText), ('type','x-indent-'+marker[-1]), noTextCheck=True )
-                elif marker in ('v~','XXXp~',):
-                    adjText = processXRefsAndFootnotes( text, extras, 0 )
-                    writerObject.writeLineText( checkOSISText(adjText), noTextCheck=True )
-                elif marker in ('q1','q2','q3','q4',):
-                    qLevel = marker[1] # The digit
-                    closeAnyOpenL()
-                    if not haveOpenLG:
-                        writerObject.writeLineOpen( 'lg' )
-                        haveOpenLG = True
-                    if text:
-                        adjustedText = processXRefsAndFootnotes( text, extras )
-                        writerObject.writeLineOpenClose( 'l', checkOSISText(adjustedText), ('level',qLevel), noTextCheck=True )
-                    else: # No text — this q1 applies to the next marker
-                        writerObject.writeLineOpen( 'l', ('level',qLevel) )
-                        haveOpenL = True
-                elif marker=='m': # Margin/Flush-left paragraph
-                    closeAnyOpenL()
-                    closeAnyOpenLG()
-                    if text: writerObject.writeLineText( checkOSISText(text), noTextCheck=True )
-                elif marker in ('b','ib'): # Blank line
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'b', BBB, C, V )
-                    if self.doExtraChecking: assert not text and not extras
-                    # Doesn't seem that OSIS has a way to encode this presentation element
-                    writerObject.writeNewLine() # We'll do this for now
-                elif marker=='nb': # No-break
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'nb', BBB, C, V ); assert False, "We want to stop here"
-                    if self.doExtraChecking: assert not text and not extras
-                    ignoredMarkers.add( marker )
-                else:
-                    if text:
-                        logger.critical( f"toOSIS: {self.abbreviation} lost text in {marker} field in {BBB} {C}:{V} {text!r}" )
-                        #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                    if extras:
-                        logger.critical( f"toOSIS: {self.abbreviation} lost extras in {marker} field in {BBB} {C}:{V}" )
-                        #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                    unhandledMarkers.add( marker )
-                if marker not in ('v','v~','p','XXXp~','q1','q2','q3','q4','s1','s2','s3','s4','d',) and extras:
-                    logger.critical( f"toOSIS: Programming note: Didn't handle {extras!r} extras: {marker}" )
-                lastMarker = marker
-
-            # At the end of everything
-            if haveOpenVsID != False: # Close the last verse
-                writerObject.writeLineOpenSelfclose( 'verse', ('eID',haveOpenVsID) )
-                haveOpenVsID = False
-            closeAnyOpenLG() # A file can easily end with a q1 field
-            if haveOpenIntro or haveOpenOutline or haveOpenLG or haveOpenL or unprocessedMarker:
-                logger.error( f"toOSIS: a {haveOpenIntro} {haveOpenOutline} {haveOpenLG} {haveOpenL} {unprocessedMarker}" )
-                logger.error( f"toOSIS: b {BBB} {currentChapterNumberString}:{verseNumberString}" )
-                logger.error( f"toOSIS: c {marker} = {text!r}" )
-                logger.error( "toOSIS: d These shouldn't be open here" )
-            if needChapterEID:
-                writerObject.writeLineOpenSelfclose( 'chapter', ('eID',chapterRef) ) # This is an end milestone marker
-            if haveOpenParagraph:
-                closeAnyOpenLG()
-                closeAnyOpenParagraph()
-            closeAnyOpenSection()
-            closeAnyOpenMajorSection()
-            writerObject.writeLineClose( 'div' ) # Close book division
-            writerObject.writeNewLine()
-        # end of toOSISXML.writeOSISBook
-
-
-        # Start of main toOSIS code
-        if 'osisFiles' not in controlDict or controlDict['osisFiles']=='byBook': # Write an individual XML file for each book
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Exporting individually to OSIS XML format…" )
-            validationResults = ( 0, '', '', ) # xmllint result code, program output, error output
-            for BBB,bookData in self.books.items(): # Process each Bible book
-                try: fn = controlDict['osisOutputFilename'].replace( '_Bible', f"_Book-{BBB}" )
-                except KeyError: fn = f'Book-{BBB}.osis'
-                xw = MLWriter( BibleOrgSysGlobals.makeSafeFilename( fn ), outputFolderpath )
-                xw.setHumanReadable( 'All' ) # Can be set to 'All', 'Header', or 'None' — one output file went from None/Header=4.7MB to All=5.7MB
-                xw.start()
-                xw.writeLineOpen( 'osis', [('xmlns',OSISNameSpace), ('xmlns:xsi',"http://www.w3.org/2001/XMLSchema-instance"), ('xsi:schemaLocation',OSISNameSpace+' '+OSISSchemaLocation)] )
-                try: xlg = controlDict['xmlLanguage']
-                except KeyError: xlg = 'eng'
-                try: oIDw = controlDict['osisIDWork'].replace( ' ', '_' ).replace( '(', '' ).replace( ')', '' ).replace( "'", '' )
-                except KeyError: oIDw = 'Bible'
-                xw.writeLineOpen( 'osisText', [('osisRefWork','Bible' ), ('xml:lang',xlg), ('osisIDWork',oIDw)] )
-                xw.setSectionName( 'Header' )
-                writeHeader( xw )
-                xw.setSectionName( 'Main' )
-                writeOSISBook( xw, BBB, bookData )
-                xw.writeLineClose( 'osisText' )
-                xw.writeLineClose( 'osis' )
-                xw.close()
-                if validationSchema:
-                    bookResults = xw.validate( validationSchema ) # Returns a 3-tuple: intCode, logString, errorLogString
-                    if bookResults[0] > validationResults[0]: validationResults = ( bookResults[0], validationResults[1], validationResults[2], )
-                    if bookResults[1]: validationResults = ( validationResults[0], validationResults[1] + bookResults[1], validationResults[2], )
-                    if bookResults[2]: validationResults = ( validationResults[0], validationResults[1], validationResults[2] + bookResults[2], )
-            if validationSchema:
-                if validationResults[0] > 0:
-                    with open( os.path.join( outputFolderpath, 'ValidationErrors.txt' ), 'wt', encoding='utf-8' ) as veFile:
-                        if validationResults[1]: veFile.write( validationResults[1] + '\n\n\n' ) # Normally empty
-                        if validationResults[2]: veFile.write( validationResults[2] )
-        elif controlDict['osisFiles']=='byBible': # write all the books into a single file
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Exporting to OSIS XML format…" )
-            filename = BibleOrgSysGlobals.makeSafeFilename( controlDict['osisOutputFilename'] )
-            xw = MLWriter( filename, outputFolderpath )
-            xw.setHumanReadable( 'All' ) # Can be set to 'All', 'Header', or 'None' — one output file went from None/Header=4.7MB to All=5.7MB
-            xw.start()
-            xw.writeLineOpen( 'osis', [('xmlns',OSISNameSpace), ('xmlns:xsi',"http://www.w3.org/2001/XMLSchema-instance"), ('xsi:schemaLocation',OSISNameSpace+' '+OSISSchemaLocation)] )
-            xw.writeLineOpen( 'osisText', [('osisRefWork',"Bible" ), ('xml:lang',controlDict['xmlLanguage']), ('osisIDWork',controlDict['osisIDWork'])] )
-            xw.setSectionName( 'Header' )
-            writeHeader( xw )
-            xw.setSectionName( 'Main' )
-            for BBB,bookData in self.books.items(): # Process each Bible book
-                writeOSISBook( xw, BBB, bookData )
-            xw.writeLineClose( 'osisText' )
-            xw.writeLineClose( 'osis' )
-            xw.close()
-            # Now create a zipped version
-            filepath = os.path.join( outputFolderpath, filename )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Zipping {filename} OSIS file…" )
-            zf = zipfile.ZipFile( filepath+'.zip', 'w', compression=zipfile.ZIP_DEFLATED )
-            zf.write( filepath, filename )
-            zf.close()
-            if validationSchema: validationResults = xw.validate( validationSchema ) # Returns a 3-tuple: intCode, logString, errorLogString
-        else:
-            logger.critical( f"Unrecognized toOSIS control \"osisFiles\" = {controlDict['osisFiles']!r}" )
-
-        if ignoredMarkers:
-            logger.info( f"toOSISXML: Ignored markers were {ignoredMarkers}" )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"ERROR: Ignored toOSISXML markers were {ignoredMarkers}" )
-        if unhandledMarkers:
-            logger.error( f"toOSISXML: Unhandled markers were {unhandledMarkers}" )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-                vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"ERROR: Unhandled toOSISXML markers were {unhandledMarkers}" )
-        if unhandledBooks:
-            logger.warning( f"toOSISXML: Unhandled books were {unhandledBooks}" )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-                vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled toOSISXML books were {unhandledBooks}" )
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-            vPrint( 'Info', DEBUGGING_THIS_MODULE, "Need to find and look at an example where a new chapter isn't a new <p> to see how chapter eIDs should be handled there" )
-        if BibleOrgSysGlobals.maxProcesses > 1:
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toOSISXML finished successfully." )
-        if validationSchema: return validationResults
-        return True
+        return createOSISXMLFile( self, outputFolderpath, controlDict, validationSchema )
     # end of BibleWriter.toOSISXML
 
 
@@ -5866,12 +5166,14 @@ class BibleWriter( InternalBible ):
     def toZefaniaXML( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None ) -> tuple|bool:
         """
         Using settings from the given control file,
-            converts the USFM information to a UTF-8 Zefania XML file.
+            converts the USFM information to a UTF-8 Zefania XML (2005) file.
 
-        This format is roughly documented at http://de.wikipedia.org/wiki/Zefania_XML
-            and at http://www.bgfdb.de/zefaniaxml/bml/
-            but more fields can be discovered by looking at downloaded files.
+        See createZefaniaXMLFile in Formats/ZefaniaXMLBible.py for the details.
+
+        Returns the validation result 3-tuple (intCode, logString, errorLogString) if there's a validationSchema, else True.
         """
+        from BibleOrgSys.Formats.ZefaniaXMLBible import createZefaniaXMLFile
+
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Running BibleWriter:toZefaniaXML…" )
         if self.doExtraChecking: assert self.books
@@ -5886,491 +5188,10 @@ class BibleWriter( InternalBible ):
                 logger.warning( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
         self.__adjustControlDict( controlDict )
         if not validationSchema: # We'll use our copy
-            xsdFilepath = 'ExternalSchemas/zef2014.xsd'
+            xsdFilepath = 'ExternalSchemas/zef2005.xsd'
             if os.path.exists( xsdFilepath ): validationSchema = xsdFilepath
 
-        # Set-up our Bible reference system
-        #if BibleOrgSysGlobals.debugFlag: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "BibleWriter:toOSISXML publicationCode =", controlDict['PublicationCode'] )
-        if 'PublicationCode' not in controlDict or controlDict['PublicationCode'] == 'GENERIC':
-            BOS = self.genericBOS
-            BRL = self.genericBRL
-        else:
-            BOS = BibleOrganisationalSystem( controlDict['PublicationCode'] )
-            BRL = BibleReferenceList( BOS, BibleObject=None )
-
-        booksNamesSystemName = BOS.getOrganisationalSystemValue( 'booksNamesSystem' )
-        if booksNamesSystemName and booksNamesSystemName!='None' and booksNamesSystemName!='Unknown': # default (if we know the book names system)
-            getBookNameFunction = BOS.getBookName
-            getBookAbbreviationFunction = BOS.getBookAbbreviation
-        else: # else use our local functions from our deduced book names
-            getBookNameFunction = self.getAssumedBookName # from BibleOrgSys.Formats.USFMBible (which gets it from BibleOrgSys.Formats.USFMBibleBook)
-            getBookAbbreviationFunction = bos_books_codes_py.bos_to_osis_book_code
-
-        ignoredMarkers, unhandledMarkers, unhandledBooks = set(), set(), []
-
-        def writeHeader( writerObject ) -> None:
-            """
-            Writes the Zefania header to the Zefania XML writerObject.
-            """
-            writerObject.writeLineOpen( 'INFORMATION' )
-            if 'ZefaniaTitle' in controlDict and controlDict['ZefaniaTitle']: writerObject.writeLineOpenClose( 'title' , controlDict['ZefaniaTitle'] )
-            if 'ZefaniaSubject' in controlDict and controlDict['ZefaniaSubject']: writerObject.writeLineOpenClose( 'subject', controlDict['ZefaniaSubject'] )
-            if 'ZefaniaDescription' in controlDict and controlDict['ZefaniaDescription']: writerObject.writeLineOpenClose( 'description', controlDict['ZefaniaDescription'] )
-            if 'ZefaniaPublisher' in controlDict and controlDict['ZefaniaPublisher']: writerObject.writeLineOpenClose( 'publisher', controlDict['ZefaniaPublisher'] )
-            if 'ZefaniaContributors' in controlDict and controlDict['ZefaniaContributors']: writerObject.writeLineOpenClose( 'contributors', controlDict['ZefaniaContributors'] )
-            if 'ZefaniaIdentifier' in controlDict and controlDict['ZefaniaIdentifier']: writerObject.writeLineOpenClose( 'identifier', controlDict['ZefaniaIdentifier'] )
-            if 'ZefaniaSource' in controlDict and controlDict['ZefaniaSource']: writerObject.writeLineOpenClose( 'identifier', controlDict['ZefaniaSource'] )
-            if 'ZefaniaCoverage' in controlDict and controlDict['ZefaniaCoverage']: writerObject.writeLineOpenClose( 'coverage', controlDict['ZefaniaCoverage'] )
-            writerObject.writeLineOpenClose( 'format', 'Zefania XML Bible Markup Language' )
-            writerObject.writeLineOpenClose( 'date', datetime.now().date().isoformat() )
-            writerObject.writeLineOpenClose( 'creator', 'BibleWriter.py' )
-            writerObject.writeLineOpenClose( 'type', 'bible text' )
-            if 'ZefaniaLanguage' in controlDict and controlDict['ZefaniaLanguage']: writerObject.writeLineOpenClose( 'language', controlDict['ZefaniaLanguage'] )
-            if 'ZefaniaRights' in controlDict and controlDict['ZefaniaRights']: writerObject.writeLineOpenClose( 'rights', controlDict['ZefaniaRights'] )
-            writerObject.writeLineClose( 'INFORMATION' )
-        # end of toZefaniaXML.writeHeader
-
-        toZefGlobals = { 'verseRef':'', 'XRefNum':0, 'FootnoteNum':0, 'lastRef':'', 'OneChapterOSISBookCodes':bos_books_codes_py.get_osis_single_chapter_books_list() } # These are our global variables
-
-        def writeZefBook( writerObject, BBB:BookCode, bkData ) -> None:
-            """
-            Writes a book to the Zefania XML writerObject.
-            """
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'BIBLEBOOK', [('bnumber',bos_books_codes_py.get_reference_number(BBB)), ('bname',bos_books_codes_py.get_english_name_nr(BBB)), ('bsname',bos_books_codes_py.bos_to_osis_book_code(BBB))] )
-            OSISAbbrev = bos_books_codes_py.bos_to_osis_book_code( BBB )
-            if not OSISAbbrev:
-                logger.error( f"toZefania: Can't write {BBB} Zefania book because no OSIS code available" )
-                unhandledBooks.append( BBB )
-                return
-
-            def handleVerseNumber( BBB:BookCode, C:str, V:str, givenText ):
-                """
-                Given verse text, return two strings to be used later.
-                """
-                endVerseNumberString = None
-                if givenText.isdigit():
-                    verseNumberString = givenText
-                else:
-                    verseNumberString  = givenText.replace('<','').replace('>','').replace('"','') # Used below but remove anything that'll cause a big XML problem later
-                    for bridgeChar in ('-', '–', '—'): # hyphen, endash, emdash
-                        ix = verseNumberString.find( bridgeChar )
-                        if ix != -1:
-                            value = verseNumberString[:ix] # Remove verse bridges
-                            vEnd = verseNumberString[ix+1:]
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, repr(value), repr(vEnd) )
-                            try: vBridgeStartInt = int( value )
-                            except ValueError: # Not an integer
-                                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toZefaniaXML1: bridge doesn't seem to be integers in {BBB} {verseNumberString!r}" )
-                                vBridgeStartInt = value
-                            try: vBridgeEndInt = int( vEnd )
-                            except ValueError: # Not an integer
-                                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toZefaniaXML1: bridge doesn't seem to be integers in {BBB} {verseNumberString!r}" )
-                                vBridgeEndInt = vEnd
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f' Z-VB {BBB} {C}:{V} {vBridgeStartInt!r} {vBridgeEndInt!r}' )
-                            return vBridgeStartInt, vBridgeEndInt
-                return verseNumberString, endVerseNumberString
-            # end of toZefaniaXML.handleVerseNumber
-
-            def checkZefaniaText( textToCheck, checkLeftovers:bool=True ):
-                """
-                Handle some general backslash codes and warn about any others still unprocessed.
-                """
-
-                def checkZefaniaTextHelper( marker, helpText ):
-                    """
-                    Adjust the text to make the number of start and close markers equal.
-                    """
-                    count1, count2 = helpText.count('\\'+marker+' '), helpText.count('\\'+marker+'*') # count open and close markers
-                    while count1 < count2:
-                        helpText = '\\'+marker+' ' + helpText
-                        count1, count2 = helpText.count('\\'+marker+' '), helpText.count('\\'+marker+'*') # count open and close markers again
-                    while count1 > count2:
-                        helpText += '\\'+marker+'*'
-                        count1, count2 = helpText.count('\\'+marker+' '), helpText.count('\\'+marker+'*') # count open and close markers again
-                    if self.doExtraChecking:
-                        assert count1 == count2
-                    return helpText
-                # end of checkZefaniaTextHelper
-
-                # Main code for checkZefaniaText
-                adjText = textToCheck
-                if '<<' in adjText or '>>' in adjText:
-                    logger.warning( f"toZefania: Unexpected double angle brackets in {toZefGlobals['verseRef']}: {marker!r} field is {textToCheck!r}" )
-                    adjText = adjText.replace('<<','“' ).replace('>>','”' )
-                #if '\\bk ' in adjText: adjText = checkZefaniaTextHelper('bk',adjText).replace('\\bk ','<reference type="x-bookName">').replace('\\bk*','</reference>')
-                #if '\\ior ' in adjText: adjText = checkZefaniaTextHelper('ior',adjText).replace('\\ior ','<reference>').replace('\\ior*','</reference>')
-                if '\\add ' in adjText: adjText = checkZefaniaTextHelper('add',adjText).replace('\\add ','<STYLE fs="italic">').replace('\\add*','</STYLE>') # ???
-                if '\\nd ' in adjText: adjText = checkZefaniaTextHelper('nd',adjText).replace('\\nd ','<STYLE fs="divineName">').replace('\\nd*','</STYLE>')
-                if '\\wj ' in adjText: adjText = checkZefaniaTextHelper('wj',adjText).replace('\\wj ','<STYLE fs="illuminated">').replace('\\wj*','</STYLE>') # Try this (not sure what it means)
-                if '\\sig ' in adjText: adjText = checkZefaniaTextHelper('sig',adjText).replace('\\sig ','<STYLE fs="italic">').replace('\\sig*','</STYLE>') # ???
-                if '\\it ' in adjText: adjText = checkZefaniaTextHelper('it',adjText).replace('\\it ','<STYLE fs="italic">').replace('\\it*','</STYLE>')
-                if '\\bd ' in adjText: adjText = checkZefaniaTextHelper('bd',adjText).replace('\\bd ','<STYLE fs="bold">').replace('\\bd*','</STYLE>')
-                if '\\em ' in adjText: adjText = checkZefaniaTextHelper('em',adjText).replace('\\em ','<STYLE fs="bold">').replace('\\em*','</STYLE>') # ???
-                if '\\sc ' in adjText: adjText = checkZefaniaTextHelper('sc',adjText).replace('\\sc ','<STYLE fs="small-caps">').replace('\\sc*','</STYLE>')
-                if '\\fig ' in adjText: # Figure is not used in Sword modules so we'll remove it from the Zefania (for now at least)
-                    ix1 = adjText.find( '\\fig ' )
-                    ix2 = adjText.find( '\\fig*' )
-                    if ix2 == -1: logger.error( f"toZefania: Missing fig end marker for Zefania in {toZefGlobals['verseRef']}: {marker!r} field is {textToCheck!r}" )
-                    else:
-                        if self.doExtraChecking: assert ix2 > ix1
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"was {adjText!r}" )
-                        adjText = adjText[:ix1] + adjText[ix2+5:] # Remove the \\fig..\\fig* field
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"now {adjText!r}" )
-                        logger.warning( f"toZefania: Figure reference removed for Zefania generation in {toZefGlobals['verseRef']}: {marker!r} field" )
-                if checkLeftovers and '\\' in adjText:
-                    logger.error( f"toZefania: We still have some unprocessed backslashes for Zefania in {toZefGlobals['verseRef']}: {marker!r} field is {textToCheck!r}" )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toZefania: We still have some unprocessed backslashes for Zefania in {toZefGlobals['verseRef']}: {marker!r} field is {textToCheck!r}" )
-                    adjText = adjText.replace('\\','ENCODING ERROR HERE ' )
-                return adjText
-            # end of toZefaniaXML.checkZefaniaText
-
-            #def convertInternals( BBB:str, C:str, V:str, givenText ):
-                #"""
-                #Do formatting of character styles and footnotes/cross-references, etc.
-
-                #Returns the adjusted text.
-                #"""
-                #newText = givenText
-                #newText = newText.replace( '\\nd ', '<STYLE fs="divineName">' ).replace( '\\nd*', '</STYLE>' )
-                #newText = newText.replace( '\\bd ', '<STYLE fs="bold">' ).replace( '\\bd*', '</STYLE>' )
-                #newText = newText.replace( '\\it ', '<STYLE fs="italic">' ).replace( '\\it*', '</STYLE>' )
-                #newText = newText.replace( '\\sc ', '<STYLE fs="small-caps">' ).replace( '\\sc*', '</STYLE>' )
-                #return newText
-            ## end of toZefaniaXML.convertInternals
-
-            def processZefXRefsAndFootnotes( verse, extras:InternalBibleExtraList, offset=0 ):
-                """
-                Convert cross-references and footnotes and return the adjusted verse text.
-                """
-
-                def processXRef( USFMxref ):
-                    """
-                    Return the OSIS code for the processed cross-reference (xref).
-
-                    NOTE: The parameter here already has the /x and /x* removed.
-
-                    \\x - \\xo 2:2: \\xt Lib 19:9-10; Diy 24:19.\\xt*\\x* (Backslashes are shown doubled here)
-                        gives
-                    <note type="crossReference" n="1">2:2: <reference>Lib 19:9-10; Diy 24:19.</reference></note> (Crosswire — invalid OSIS — which then needs to be converted)
-                    <note type="crossReference" osisRef="Ruth.2.2" osisID="Ruth.2.2!crossreference.1" n="-"><reference type="source" osisRef="Ruth.2.2">2:2: </reference><reference osisRef="-">Lib 19:9-10</reference>; <reference osisRef="Ruth.Diy.24!:19">Diy 24:19</reference>.</note> (Snowfall)
-                    \\x - \\xo 3:5: a \\xt Rum 11:1; \\xo b \\xt Him 23:6; 26:5.\\xt*\\x* is more complex still.
-                    """
-                    toZefGlobals["XRefNum"] += 1
-                    ZefXref = '' #'<XREF>'
-                    for j,token in enumerate(USFMxref.split('\\')):
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "\ntoZefania:processXRef", j, "'"+token+"'", "from", '"'+USFMxref+'"' )
-                        lcToken = token.lower()
-                        if j==0: # The first token (but the x has already been removed)
-                            rest = token.strip()
-                            if rest != '+':
-                                logger.warning( f"toZefania1: We got something else here other than plus (probably need to do something with it): {BBB} {C}:{V} {rest!r} from {token!r} from {text!r}" )
-                        elif lcToken.startswith('xo '): # xref reference follows
-                            adjToken = token[3:].strip()
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toZefania:processXRef(xo)", j, "'"+token+"'", "'"+adjToken+"'", "from", '"'+USFMxref+'"' )
-                            if j==1:
-                                if len(adjToken)>2 and adjToken[-2]==' ' and adjToken[-1]=='a':
-                                    suffixLetter = adjToken[-1]
-                                    adjToken = adjToken[:-2] # Remove any suffix (occurs when a cross-reference has multiple (a and b) parts
-                                if adjToken.endswith(':'): adjToken = adjToken[:-1] # Remove any final colon (this is a language dependent hack)
-                                adjToken = getBookAbbreviationFunction(BBB) + ' ' + adjToken # Prepend a book abbreviation for the anchor (will be processed to an OSIS reference later)
-                                selfReference = adjToken
-                            else: # j > 1 — this xo field may possibly only contain a letter suffix
-                                if len(adjToken)==1 and adjToken in ('b','c','d','e','f','g','h',):
-                                    adjToken = selfReference
-                                else: # Could be another complete reference
-                                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"<<< Programming error here in toZefaniaXML:processXRef for {verseNumberString!r} at {USFMxref} {BBB}:{currentChapterNumberString}"  )
-                                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  '"+lcToken+"'", len(adjToken), "'"+adjToken+"'" )
-                                    if len(adjToken)>2 and adjToken[-2]==' ' and adjToken[-1]=='a':
-                                        suffixLetter = adjToken[-1]
-                                        adjToken = adjToken[:-2] # Remove any suffix (occurs when a cross-reference has multiple (a and b) parts
-                                    if adjToken.endswith(':'): adjToken = adjToken[:-1] # Remove any final colon (this is a language dependent hack)
-                                    adjToken = getBookAbbreviationFunction(BBB) + ' ' + adjToken # Prepend a book abbreviation for the anchor (will be processed to an OSIS reference later)
-                                    selfReference = adjToken
-                            osisRef = BRL.parseToOSIS( adjToken, toZefGlobals['verseRef'] )
-                            if osisRef is not None:
-                                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  osisRef = {osisRef}" )
-                                if not ZefXref: ZefXref = '<XREF '
-                                ZefXref += f'vref="{V}">'
-# Temp disabled
-#                                if not BRL.containsReference( BBB, currentChapterNumberString, verseNumberString ):
-#                                    logger.error( f"toZefania: Cross-reference at {BBB} {currentChapterNumberString}:{verseNumberString} seems to contain the wrong self-reference anchor {token[3:].rstrip()!r}" )
-                        elif lcToken.startswith('xt '): # xref text follows
-                            xrefText = token[3:]
-                            finalPunct = ''
-                            while xrefText[-1] in ' ,;.': finalPunct = xrefText[-1] + finalPunct; xrefText = xrefText[:-1]
-                            #adjString = xrefText[:-6] if xrefText.endswith( ' (LXX)' ) else xrefText # Sorry, this is a crude hack to avoid unnecessary error messages
-                            #osisRef = BRL.parseToOSIS( xrefText, toZefGlobals['verseRef'] )
-                            if not ZefXref: ZefXref = '<XREF>'
-                            ZefXref += xrefText
-                        elif lcToken.startswith('x '): # another whole xref entry follows
-                            rest = token[2:].strip()
-                            if rest != '+':
-                                logger.warning( f"toZefania2: We got something else here other than plus (probably need to do something with it): {BBB} {C}:{V} {rest!r} from {token!r} from {text!r}" )
-                        elif lcToken in ('xo*','xt*','x*',):
-                            pass # We're being lazy here and not checking closing markers properly
-                        else:
-                            logger.critical( f"toZefania: Unprocessed {token!r} token in {toZefGlobals['verseRef']} xref {USFMxref!r}" )
-                    ZefXref += '</XREF>'
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f' ZefXref gave {ZefXref!r} from {USFMxref!r}' )
-                    if self.doExtraChecking:
-                        assert '<XREF' in ZefXref
-                    return ZefXref
-                # end of toZefaniaXML.processXRef
-
-                def processFootnote( USFMfootnote ):
-                    """
-                    Return the OSIS code for the processed footnote.
-
-                    NOTE: The parameter here already has the /f and /f* removed.
-
-                    \\f + \\fr 1:20 \\ft Su ka kaluwasan te Nawumi ‘keupianan,’ piru ka kaluwasan te Mara ‘masakit se geyinawa.’\\f* (Backslashes are shown doubled here)
-                        gives
-                    <note n="1">1:20 Su ka kaluwasan te Nawumi ‘keupianan,’ piru ka kaluwasan te Mara ‘masakit se geyinawa.’</note> (Crosswire)
-                    <note osisRef="Ruth.1.20" osisID="Ruth.1.20!footnote.1" n="+"><reference type="source" osisRef="Ruth.1.20">1:20 </reference>Su ka kaluwasan te Nawumi ‘keupianan,’ piru ka kaluwasan te Mara ‘masakit se geyinawa.’</note> (Snowfall)
-                    """
-                    toZefGlobals["FootnoteNum"] += 1
-                    ZefFootnote = '' #<NOTE osisRef="{}" osisID="{}!footnote.{}">'.format( toZefGlobals['verseRef'], toZefGlobals['verseRef'], toZefGlobals["FootnoteNum"] )
-                    for j,token in enumerate(USFMfootnote.split('\\')):
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "processFootnote", j, token, USFMfootnote )
-                        lcToken = token.lower()
-                        if j==0: continue # ignore the + for now
-                        elif lcToken.startswith('fr '): # footnote reference follows
-                            adjToken = token[3:].strip()
-                            if adjToken.endswith(':'): adjToken = adjToken[:-1] # Remove any final colon (this is a language dependent hack)
-                            adjToken = getBookAbbreviationFunction(BBB) + ' ' + adjToken # Prepend a book abbreviation for the anchor (will be processed to an OSIS reference later)
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  adjToken", repr(adjToken) )
-                            osisRef = BRL.parseToOSIS( adjToken, toZefGlobals['verseRef'] ) # Note that this may return None
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  osisRef", repr(osisRef) )
-                            if osisRef is None: # something's wrong, but do our best
-                                if not ZefFootnote: ZefFootnote = '<NOTE>'
-                                ZefFootnote += adjToken
-                            else:
-                                if not ZefFootnote: ZefFootnote = '<NOTE '
-                                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, repr(osisRef), repr(token[3:]) )
-                                ZefFootnote += 'ref="{}">'.format( osisRef.replace('.',',') )
-# Temp disabled
-#                                if not BRL.containsReference( BBB, currentChapterNumberString, verseNumberString ):
-#                                    logger.error( f"toZefania: Footnote at {BBB} {currentChapterNumberString}:{verseNumberString} seems to contain the wrong self-reference anchor {token[3:].rstrip()!r}" )
-                        elif lcToken.startswith('ft ') or lcToken.startswith('fr* '): # footnote text follows
-                            if not ZefFootnote: ZefFootnote = '<NOTE>'
-                            ZefFootnote += token[3:]
-                        elif lcToken.startswith('fq ') or token.startswith('fqa '): # footnote quote follows — NOTE: We also assume here that the next marker closes the fq field
-                            if not ZefFootnote: ZefFootnote = '<NOTE>'
-                            ZefFootnote += f'<STYLE fs="italic">{token[3:]}</STYLE>' # Note that the trailing space goes in the catchword here — seems messy
-                        elif lcToken.startswith('fk '): # footnote keyword(s) follows — NOTE: We also assume here that the next marker closes the fq field
-                            if not ZefFootnote: ZefFootnote = '<NOTE>'
-                            ZefFootnote += f'<STYLE fs="bold">{token[3:]}</STYLE>' # Note that the trailing space goes in the catchword here — seems messy
-                        elif lcToken in ('fr*','fr* ', 'ft*','ft* ', 'fq*','fq* ', 'fqa*','fqa* ', 'fk*','fk* ',):
-                            pass # We're being lazy here and not checking closing markers properly
-                        else:
-                            logger.error( f"toZefania: Unprocessed {token!r} token in {toZefGlobals['verseRef']} footnote {USFMfootnote!r}" )
-                            ZefFootnote += token # put it in (including the markers)
-                    ZefFootnote += '</NOTE>'
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, ' ZefFootnote', repr(ZefFootnote) )
-                    #if currentChapterNumberString=='5' and verseNumberString=='29': assert False, "We want to stop here"
-                    if self.doExtraChecking:
-                        assert '<NOTE' in ZefFootnote
-                    return ZefFootnote
-                # end of toZefaniaXML.processFootnote
-
-                # Main code for toZefaniaXML.processZefXRefsAndFootnotes
-                if extras:
-                    if self.doExtraChecking: assert offset >= 0
-                    for extra in extras: # do any footnotes and cross-references
-                        extraType, extraIndex, extraText, cleanExtraText = extra
-                        adjIndex = extraIndex - offset
-                        lenV = len( verse )
-                        if adjIndex > lenV: # This can happen if we have verse/space/notes at end (and the space was deleted after the note was separated off)
-                            logger.warning( f"toZefania: Space before note at end of verse in {toZefGlobals['verseRef']} has been lost" )
-                            # No need to adjust adjIndex because the code below still works
-                        elif adjIndex<0 or adjIndex>lenV: # The extras don't appear to fit correctly inside the verse
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toZefania: Extras don't fit inside verse at {toZefGlobals['verseRef']}: eI={extraIndex} o={offset} len={len(verse)} aI={adjIndex}" )
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  Verse={verse!r}" )
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  Extras={extras!r}" )
-                        #assert 0 <= adjIndex <= len(verse)
-                        adjText = checkZefaniaText( extraText, checkLeftovers=False ) # do any general character formatting on the notes
-                        #if adjText!=extraText: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"processZefXRefsAndFootnotes: {extraType}@{extraIndex}-{offset}={adjIndex} {extraText!r} now {adjText!r}" )
-                        if extraType == 'fn':
-                            extra = processFootnote( adjText )
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fn got", extra )
-                        elif extraType == 'xr':
-                            extra = processXRef( adjText )
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "xr got", extra )
-                        elif extraType == 'fig':
-                            logger.critical( "OSISXML figure not handled yet" )
-                            extra = '' # temp
-                            #extra = processFigure( extraText )
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fig got", extra )
-                        elif extraType == 'str':
-                            extra = '' # temp
-                        elif extraType == 'sem':
-                            extra = '' # temp
-                        elif extraType == 'vp':
-                            extra = f"\\vp {extraText}\\vp*" # Will be handled later
-                        elif extraType == 'ww':
-                            extra = '' # temp
-                        else:
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toZefaniaXML.handleNotes: Unexpected {extraType=}" )
-                            extra = f"--UNKNOWN {extraType} EXTRA--"
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "was", verse )
-                        verse = verse[:adjIndex] + str(extra) + verse[adjIndex:]
-                        offset -= len( extra )
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "now", verse )
-                return verse
-            # end of toZefaniaXML.processZefXRefsAndFootnotes
-
-
-            # Main code for toZefaniaXML.writeZefBook
-            writerObject.writeLineOpen( 'BIBLEBOOK', [('bnumber',bos_books_codes_py.get_reference_number(BBB)), ('bname',bos_books_codes_py.get_english_name_nr(BBB)), ('bsname',OSISAbbrev)] )
-            haveOpenChapter, gotVP = False, None
-            C, V = '-1', '-1' # So first/id line starts at -1:0
-            for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
-                haveNotesFlag = False
-                marker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
-                #if marker in ('id', 'ide', 'h', 'toc1','toc2','toc3', ): pass # Just ignore these metadata markers
-                if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=':
-                    continue # Just ignore added markers — not needed here
-                if marker in USFM_PRECHAPTER_MARKERS:
-                    if self.doExtraChecking:
-                        assert C=='-1' or marker=='rem' or marker.startswith('mte')
-                    V = str( int(V) + 1 )
-
-                if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie',): # Just ignore these lines
-                    ignoredMarkers.add( marker )
-                elif marker == 'c':
-                    C, V = text, '0'
-                    toZefGlobals['verseRef'] = f'{BBB},{C},{V}'
-                    if haveOpenChapter:
-                        writerObject.writeLineClose ( 'CHAPTER' )
-                    writerObject.writeLineOpen ( 'CHAPTER', ('cnumber',text) )
-                    haveOpenChapter = True
-                elif marker == 'c#': # These are the markers that we can safely ignore for this export
-                    ignoredMarkers.add( marker )
-                elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
-                    gotVP = text # Just remember it for now
-                elif marker == 'v':
-                    V = text
-                    toZefGlobals['verseRef'] = f'{BBB},{C},{V}'
-                    if gotVP: # this is the verse number to be published
-                        text = gotVP
-                        gotVP = None
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Text {text!r}" )
-                    if not text: logger.warning( "toZefania: Missing text for v" ); continue
-                    verseNumberString, endVerseNumberString = handleVerseNumber( BBB, C, V, text )
-                    #writerObject.writeLineOpenClose ( 'VERS', verseText, ('vnumber',verseNumberString) )
-
-                elif marker in ('mt1','mt2','mt3','mt4', 'mte1','mte2','mte3','mte4', 'ms1','ms2','ms3','ms4',) \
-                or marker in USFM_ALL_INTRODUCTION_MARKERS \
-                or marker in ('s1','s2','s3','s4', 'r','sr','mr', 'd','sp','cd', 'cl','lit', ):
-                    ignoredMarkers.add( marker )
-                elif marker in USFM_BIBLE_PARAGRAPH_MARKERS:
-                    if self.doExtraChecking: assert not text and not extras
-                    ignoredMarkers.add( marker )
-                elif marker in ('b', 'nb', 'ib', ):
-                    if self.doExtraChecking: assert not text and not extras
-                    ignoredMarkers.add( marker )
-                elif marker == 'v~':
-                    if self.doExtraChecking: assert text or extras
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Text {text!r}" )
-                    if not text: # this is an empty (untranslated) verse
-                         #logger.warning( "toZefania: Missing text for v~" )
-                        text = '- - -' # but we'll put in a filler
-                        haveEmbeddedStylesFlag = False
-                    else:
-                        text = processZefXRefsAndFootnotes( text, extras )
-                        text = checkZefaniaText( text, checkLeftovers=self.doExtraChecking )
-                        #if self.doExtraChecking:
-                            #if '\\' in text: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toZefaniaX: {BBB} {C}:{V} {text!r}" )
-                            #assert '\\' not in text
-                        haveEmbeddedStylesFlag = '<NOTE' in text or '<XREF' in text or '<STYLE' in text
-                    writerObject.writeLineOpenClose ( 'VERS', text,
-                            ('vnumber',verseNumberString) if endVerseNumberString is None else [('vnumber',verseNumberString),('enumber',endVerseNumberString)],
-                            noTextCheck=haveEmbeddedStylesFlag )
-                elif marker == 'XXXp~':
-                    if self.doExtraChecking: assert text or extras
-                    text = processZefXRefsAndFootnotes( text, extras )
-                    text = checkZefaniaText( text, checkLeftovers=self.doExtraChecking )
-                    #if self.doExtraChecking:
-                        #if '\\' in text: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toZefaniaY: {BBB} {C}:{V} {text!r}" )
-                        #assert '\\' not in text
-                    if text:
-                        haveEmbeddedStylesFlag = '<NOTE' in text or '<XREF' in text or '<STYLE' in text
-                        writerObject.writeLineOpenClose ( 'VERS', text, noTextCheck=haveEmbeddedStylesFlag )
-                else:
-                    if text:
-                        logger.error( f"toZefania: {self.abbreviation} lost text in {marker} field in {BBB} {C}:{V} {text!r}" )
-                        #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                    if extras:
-                        logger.error( f"toZefania: {self.abbreviation} lost extras in {marker} field in {BBB} {C}:{V}" )
-                        #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                    unhandledMarkers.add( marker )
-                if extras and marker not in ('v~','XXXp~',) and marker not in ignoredMarkers:
-                    logger.critical( f"toZefania: extras not handled for {marker} at {BBB} {C}:{V}" )
-            if haveOpenChapter:
-                writerObject.writeLineClose( 'CHAPTER' )
-            writerObject.writeLineClose( 'BIBLEBOOK' )
-        # end of toZefaniaXML.writeZefBook
-
-        # Set-up our Bible reference system
-        if 'PublicationCode' not in controlDict or controlDict['PublicationCode'] == 'GENERIC':
-            BOS = self.genericBOS
-            BRL = self.genericBRL
-        else:
-            BOS = BibleOrganisationalSystem( controlDict['PublicationCode'] )
-            BRL = BibleReferenceList( BOS, BibleObject=None )
-
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-            vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Exporting to Zefania format…" )
-        try: zOFn = controlDict['ZefaniaOutputFilename']
-        except KeyError: zOFn = 'Bible.zef'
-        filename = BibleOrgSysGlobals.makeSafeFilename( zOFn )
-        xw = MLWriter( filename, outputFolderpath )
-        xw.setHumanReadable()
-        xw.start()
-# TODO: Some modules have <XMLBIBLE xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="zef2005.xsd" version="2.0.1.18" status='v' revision="1" type="x-bible" biblename="KJV+">
-        try: zBN = controlDict['ZefaniaBibleName']
-        except KeyError: zBN = 'ExportedBible'
-        xw.writeLineOpen( 'XMLBIBLE', [('xmlns:xsi',"http://www.w3.org/2001/XMLSchema-instance"), ('type','x-bible' ), ('biblename',zBN) ] )
-        if True: #if controlDict['ZefaniaFiles']=="byBible":
-            writeHeader( xw )
-            for BBB,bookData in self.books.items():
-                writeZefBook( xw, BBB, bookData )
-        xw.writeLineClose( 'XMLBIBLE' )
-        xw.close()
-
-        if ignoredMarkers:
-            logger.info( f"toZefania: Ignored markers were {ignoredMarkers}" )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Ignored toZefania markers were {ignoredMarkers}" )
-        if unhandledMarkers:
-            logger.warning( f"toZefania: Unhandled markers were {unhandledMarkers}" )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-                vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled toZefania markers were {unhandledMarkers}" )
-        if unhandledBooks:
-            logger.warning( f"toZefania: Unhandled books were {unhandledBooks}" )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-                vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled toZefania books were {unhandledBooks}" )
-
-        # Now create a zipped version
-        filepath = os.path.join( outputFolderpath, filename )
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Zipping {filename} Zefania file…" )
-        zf = zipfile.ZipFile( filepath+'.zip', 'w', compression=zipfile.ZIP_DEFLATED )
-        zf.write( filepath, filename )
-        zf.close()
-
-        if validationSchema: validationResult = xw.validate( validationSchema ) # Returns a 3-tuple: intCode, logString, errorLogString
-        if BibleOrgSysGlobals.maxProcesses > 1:
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toZefaniaXML finished successfully." )
-        if validationSchema: return validationResult # Returns a 3-tuple: intCode, logString, errorLogString
-        return True
+        return createZefaniaXMLFile( self, outputFolderpath, controlDict, validationSchema )
     # end of BibleWriter.toZefaniaXML
 
 
@@ -6400,176 +5221,8 @@ class BibleWriter( InternalBible ):
             xsdFilepath = 'ExternalSchemas/haggai_20130620.xsd'
             if os.path.exists( xsdFilepath ): validationSchema = xsdFilepath
 
-        ignoredMarkers, unhandledMarkers, unhandledBooks = set(), set(), []
-
-        def writeHeader( writerObject ) -> None:
-            """
-            Writes the Haggai header to the Haggai XML writerObject.
-            """
-            writerObject.writeLineOpen( 'INFORMATION' )
-            if 'HaggaiTitle' in controlDict and controlDict['HaggaiTitle']: writerObject.writeLineOpenClose( 'title' , controlDict['HaggaiTitle'] )
-            if 'HaggaiSubject' in controlDict and controlDict['HaggaiSubject']: writerObject.writeLineOpenClose( 'subject', controlDict['HaggaiSubject'] )
-            if 'HaggaiDescription' in controlDict and controlDict['HaggaiDescription']: writerObject.writeLineOpenClose( 'description', controlDict['HaggaiDescription'] )
-            if 'HaggaiPublisher' in controlDict and controlDict['HaggaiPublisher']: writerObject.writeLineOpenClose( 'publisher', controlDict['HaggaiPublisher'] )
-            if 'HaggaiContributors' in controlDict and controlDict['HaggaiContributors']: writerObject.writeLineOpenClose( 'contributors', controlDict['HaggaiContributors'] )
-            if 'HaggaiIdentifier' in controlDict and controlDict['HaggaiIdentifier']: writerObject.writeLineOpenClose( 'identifier', controlDict['HaggaiIdentifier'] )
-            if 'HaggaiSource' in controlDict and controlDict['HaggaiSource']: writerObject.writeLineOpenClose( 'identifier', controlDict['HaggaiSource'] )
-            if 'HaggaiCoverage' in controlDict and controlDict['HaggaiCoverage']: writerObject.writeLineOpenClose( 'coverage', controlDict['HaggaiCoverage'] )
-            writerObject.writeLineOpenClose( 'format', 'Haggai XML Bible Markup Language' )
-            writerObject.writeLineOpenClose( 'date', datetime.now().date().isoformat() )
-            writerObject.writeLineOpenClose( 'creator', 'BibleWriter.py' )
-            writerObject.writeLineOpenClose( 'type', 'bible text' )
-            if 'HaggaiLanguage' in controlDict and controlDict['HaggaiLanguage']: writerObject.writeLineOpenClose( 'language', controlDict['HaggaiLanguage'] )
-            if 'HaggaiRights' in controlDict and controlDict['HaggaiRights']: writerObject.writeLineOpenClose( 'rights', controlDict['HaggaiRights'] )
-            writerObject.writeLineClose( 'INFORMATION' )
-        # end of toHaggaiXML.writeHeader
-
-        def writeHagBook( writerObject, BBB:BookCode, bkData ) -> None:
-            """
-            Writes a book to the Haggai XML writerObject.
-            """
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'BIBLEBOOK', [('bnumber',bos_books_codes_py.get_reference_number(BBB)), ('bname',bos_books_codes_py.get_english_name_nr(BBB)), ('bsname',bos_books_codes_py.bos_to_osis_book_code(BBB))] )
-            OSISAbbrev = bos_books_codes_py.bos_to_osis_book_code( BBB )
-            if not OSISAbbrev:
-                logger.error( f"toHaggai: Can't write {BBB} Haggai book because no OSIS code available" )
-                unhandledBooks.append( BBB )
-                return
-            writerObject.writeLineOpen( 'BIBLEBOOK', [('bnumber',bos_books_codes_py.get_reference_number(BBB)), ('bname',bos_books_codes_py.get_english_name_nr(BBB)), ('bsname',OSISAbbrev)] )
-            haveOpenChapter = haveOpenParagraph = False
-            gotVP = None
-            C, V = '-1', '-1' # So first/id line starts at -1:0
-            for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
-                marker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
-                #if marker in ('id', 'ide', 'h', 'toc1','toc2','toc3', ): pass # Just ignore these metadata markers
-                if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=':
-                    continue # Just ignore added markers — not needed here
-                if marker in USFM_PRECHAPTER_MARKERS:
-                    if self.doExtraChecking:
-                        assert C=='-1' or marker=='rem' or marker.startswith('mte')
-                    V = str( int(V) + 1 )
-
-                if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie',): # Just ignore these lines
-                    ignoredMarkers.add( marker )
-                elif marker == 'c':
-                    C, V = text, '0'
-                    if haveOpenParagraph:
-                        writerObject.writeLineClose ( 'PARAGRAPH' ); haveOpenParagraph = False
-                    if haveOpenChapter:
-                        writerObject.writeLineClose ( 'CHAPTER' )
-                    writerObject.writeLineOpen ( 'CHAPTER', ('cnumber',text) )
-                    haveOpenChapter = True
-                elif marker in ('c#',): # These are the markers that we can safely ignore for this export
-                    ignoredMarkers.add( marker )
-                elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
-                    gotVP = text # Just remember it for now
-                elif marker == 'v':
-                    V = text
-                    if gotVP: # this is the verse number to be published
-                        text = gotVP
-                        gotVP = None
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Text {text!r}" )
-                    if not text: logger.warning( "toHaggaiXML: Missing text for v" ); continue
-                    verseNumberString = text.replace('<','').replace('>','').replace('"','') # Used below but remove anything that'll cause a big XML problem later
-                    #writerObject.writeLineOpenClose ( 'VERS', verseText, ('vnumber',verseNumberString) )
-
-                elif marker in ('p', 'pi1','pi2','pi3','pi4', ):
-                    if haveOpenParagraph:
-                        writerObject.writeLineClose ( 'PARAGRAPH' )
-                    writerObject.writeLineOpen ( 'PARAGRAPH' )
-                    haveOpenParagraph = True
-                elif marker in ('mt1','mt2','mt3','mt4', 'mte1','mte2','mte3','mte4', 'ms1','ms2','ms3','ms4', ) \
-                or marker in USFM_ALL_INTRODUCTION_MARKERS \
-                or marker in ('s1','s2','s3','s4', 'r','sr','mr', 'd','sp','cd', 'cl','lit', ):
-                    ignoredMarkers.add( marker )
-                elif marker in USFM_BIBLE_PARAGRAPH_MARKERS:
-                    if self.doExtraChecking: assert not text and not extras
-                    ignoredMarkers.add( marker )
-                elif marker in ('b', 'nb', 'ib', ):
-                    if self.doExtraChecking: assert not text and not extras
-                    ignoredMarkers.add( marker )
-                elif marker == 'v~':
-                    if self.doExtraChecking: assert text or extras
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Text {text!r}" )
-                    if not text: logger.warning( "toHaggaiXML: Missing text for v~" ); continue
-                    # TODO: We haven't stripped out character fields from within the verse — not sure how Haggai handles them yet
-                    if not text: # this is an empty (untranslated) verse
-                        text = '- - -' # but we'll put in a filler
-                    writerObject.writeLineOpenClose ( 'VERSE', text, ('vnumber',verseNumberString) )
-                elif marker == 'XXXp~':
-                    if self.doExtraChecking: assert text or extras
-                    # TODO: We haven't stripped out character fields from within the verse — not sure how Haggai handles them yet
-                    if text: writerObject.writeLineOpenClose ( 'VERSE', text )
-                else:
-                    if text:
-                        logger.error( f"toHaggai: {self.abbreviation} lost text in {marker} field in {BBB} {C}:{V} {text!r}" )
-                        #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                    if extras:
-                        logger.error( f"toHaggai: {self.abbreviation} lost extras in {marker} field in {BBB} {C}:{V}" )
-                        #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                    unhandledMarkers.add( marker )
-                if extras and marker not in ('v~','XXXp~',) and marker not in ignoredMarkers:
-                    logger.critical( f"toHaggai: extras not handled for {marker} at {BBB} {C}:{V}" )
-            if haveOpenParagraph:
-                writerObject.writeLineClose ( 'PARAGRAPH' )
-            if haveOpenChapter:
-                writerObject.writeLineClose( 'CHAPTER' )
-            writerObject.writeLineClose( 'BIBLEBOOK' )
-        # end of toHaggaiXML.writeHagBook
-
-        # Set-up our Bible reference system
-        if 'PublicationCode' not in controlDict or controlDict['PublicationCode'] == 'GENERIC':
-            BOS = self.genericBOS
-            BRL = self.genericBRL
-        else:
-            BOS = BibleOrganisationalSystem( controlDict['PublicationCode'] )
-            BRL = BibleReferenceList( BOS, BibleObject=None )
-
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-            vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Exporting to Haggai format…" )
-        try: hOFn = controlDict['HaggaiOutputFilename']
-        except KeyError: hOFn = 'Bible.hag'
-        filename = BibleOrgSysGlobals.makeSafeFilename( hOFn )
-        xw = MLWriter( filename, outputFolderpath )
-        xw.setHumanReadable()
-        xw.start()
-# TODO: Some modules have <XMLBIBLE xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="zef2005.xsd" version="2.0.1.18" status='v' revision="1" type="x-bible" biblename="KJV+">
-        try: hBN = controlDict['HaggaiBibleName']
-        except KeyError: hBN = 'ExportedBible'
-        xw.writeLineOpen( 'XMLBible', [('xmlns:xsi',"http://www.w3.org/2001/XMLSchema-instance"), ('type',"x-bible" ), ('biblename',hBN) ] )
-        if True: #if controlDict['HaggaiFiles']=='byBible':
-            writeHeader( xw )
-            for BBB,bookData in self.books.items():
-                writeHagBook( xw, BBB, bookData )
-        xw.writeLineClose( 'XMLBible' )
-        xw.close()
-
-        if ignoredMarkers:
-            logger.info( f"toHaggai: Ignored markers were {ignoredMarkers}" )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Ignored toHaggai markers were {ignoredMarkers}" )
-        if unhandledMarkers:
-            logger.warning( f"toHaggai: Unhandled markers were {unhandledMarkers}" )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-                vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled toHaggai markers were {unhandledMarkers}" )
-        if unhandledBooks:
-            logger.warning( f"toHaggai: Unhandled books were {unhandledBooks}" )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-                vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled toHaggai books were {unhandledBooks}" )
-
-        # Now create a zipped version
-        filepath = os.path.join( outputFolderpath, filename )
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Zipping {filename} Haggai file…" )
-        zf = zipfile.ZipFile( filepath+'.zip', 'w', compression=zipfile.ZIP_DEFLATED )
-        zf.write( filepath, filename )
-        zf.close()
-
-        if validationSchema: validationResult = xw.validate( validationSchema ) # Returns a 3-tuple: intCode, logString, errorLogString
-        if BibleOrgSysGlobals.maxProcesses > 1:
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toHaggaiXML finished successfully." )
-        if validationSchema: return validationResult # Returns a 3-tuple: intCode, logString, errorLogString
-        return True
+        from BibleOrgSys.Formats.HaggaiXMLBible import createHaggaiXMLFile
+        return createHaggaiXMLFile( self, outputFolderpath, controlDict, validationSchema )
     # end of BibleWriter.toHaggaiXML
 
 
@@ -6579,8 +5232,8 @@ class BibleWriter( InternalBible ):
         Using settings from the given control file,
             converts the USFM information to a UTF-8 OpenSong XML file.
 
-        This format is roughly documented at http://de.wikipedia.org/wiki/OpenSong_XML
-            but more fields can be discovered by looking at downloaded files.
+        This format is documented at http://www.opensong.org/home/file-formats
+            (and the export is done by createOpenSongXML in Formats/OpenSongXMLBible.py).
         """
         from BibleOrgSys.Formats.OpenSongXMLBible import createOpenSongXML
 
@@ -6606,8 +5259,15 @@ class BibleWriter( InternalBible ):
     def toSwordModule( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None ) -> tuple|bool:
         """
         Using settings from the given control file,
-            converts the USFM information to a UTF-8 OSIS-XML-based Sword module.
+            converts the Bible to a UTF-8 OSIS-XML-based (uncompressed) Sword module with the KJV versification.
+
+        The module text is made by toOSISXML (so it's the same OSIS as that export)
+            and then split into Sword's verse entries like CrossWire's osis2mod program does.
+
+        If a schema is given, the intermediate OSIS XML is validated (as in toOSISXML),
+            and the validation results are returned.
         """
+        import tempfile
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Running BibleWriter:toSwordModule…" )
         if self.doExtraChecking: assert self.books
@@ -6622,39 +5282,16 @@ class BibleWriter( InternalBible ):
                 logger.warning( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
         self.__adjustControlDict( controlDict )
 
-        import struct
-        if self.doExtraChecking: assert struct.calcsize("IH") == 6 # Six-byte format
-
-        # Set-up our Bible reference system
+        # Set-up our Bible reference system (for the book names in the Sword locale)
         if 'PublicationCode' not in controlDict or controlDict['PublicationCode'] == 'GENERIC':
             BOS = self.genericBOS
-            BRL = self.genericBRL
         else:
             BOS = BibleOrganisationalSystem( controlDict['PublicationCode'] )
-            BRL = BibleReferenceList( BOS, BibleObject=None )
-
         booksNamesSystemName = BOS.getOrganisationalSystemValue( 'booksNamesSystem' )
         if booksNamesSystemName and booksNamesSystemName!='None' and booksNamesSystemName!='Unknown': # default (if we know the book names system)
             getBookNameFunction = BOS.getBookName
-            getBookAbbreviationFunction = BOS.getBookAbbreviation
         else: # else use our local functions from our deduced book names
             getBookNameFunction = self.getAssumedBookName # from BibleOrgSys.Formats.USFMBible (which gets it from BibleOrgSys.Formats.USFMBibleBook)
-            getBookAbbreviationFunction = bos_books_codes_py.bos_to_osis_book_code
-
-        if 0:
-            bookAbbrevDict, bookNameDict, bookAbbrevNameDict = {}, {}, {}
-            for BBB in bos_books_codes_py.get_all_bos_book_codes(): # Pre-process the language booknames
-                if BBB in controlDict and controlDict[BBB]:
-                    bits = controlDict[BBB].split(',')
-                    if len(bits)!=2: logger.error( f"toSwordModule: Unrecognized language book abbreviation and name for {BBB}: {controlDict[BBB]!r}" )
-                    bookAbbrev = bits[0].strip().replace('"','') # Remove outside whitespace then the double quote marks
-                    bookName = bits[1].strip().replace('"','') # Remove outside whitespace then the double quote marks
-                    bookAbbrevDict[bookAbbrev], bookNameDict[bookName], bookAbbrevNameDict[BBB] = BBB, BBB, (bookAbbrev,bookName,)
-                    if ' ' in bookAbbrev: bookAbbrevDict[bookAbbrev.replace(' ','',1)] = BBB # Duplicate entries without the first space (presumably between a number and a name like 1 Kings)
-                    if ' ' in bookName: bookNameDict[bookName.replace(' ','',1)] = BBB # Duplicate entries without the first space
-
-        ignoredMarkers, unhandledMarkers, unhandledBooks = set(), set(), []
-
 
         # Let's write a Sword locale while we're at it
         try: xL = controlDict['xmlLanguage']
@@ -6662,674 +5299,55 @@ class BibleWriter( InternalBible ):
         try: lN = controlDict['LanguageName']
         except KeyError: lN = 'eng'
         self._writeSwordLocale( xL, lN, BOS, getBookNameFunction, os.path.join( outputFolderpath, 'SwLocale-utf8.conf' ) )
-        #SwLocFilepath = os.path.join( outputFolderpath, 'SwLocale-utf8.conf" )
-        #dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Writing Sword locale file {SwLocFilepath}…" )
-        #with open( SwLocFilepath, 'wt', encoding='utf-8' ) as SwLocFile:
-            #SwLocFile.write( f"[Meta]\nName={controlDict['xmlLanguage']}\n" )
-            #SwLocFile.write( f"Description={controlDict['LanguageName']}\n" )
-            #SwLocFile.write( 'Encoding=UTF-8\n\n[Text]\n' )
-            #for BBB in BOS.getBookList():
-                #if BBB in self.books:
-                    #SwLocFile.write( f'{bos_books_codes_py.get_english_name_nr(BBB)}={getBookNameFunction(BBB)}\n' ) # Write the first English book name and the vernacular book name
-            #SwLocFile.write( '\n[Book Abbrevs]\n' )
-            #for BBB in BOS.getBookList():
-                #if BBB in self.books:
-                    #SwLocFile.write( f'{bos_books_codes_py.get_english_name_nr(BBB).upper()}={bos_books_codes_py.bos_to_sword_book_code(BBB)}\n' ) # Write the UPPER CASE language book name and the Sword abbreviation
 
-        # Make our other folders if necessary
+        # The module name is used for the conf file, the conf section, and the data folder (which must all match)
+        moduleName = re.sub( r'[^A-Za-z0-9_]+', '_', self.projectName or '' ).strip( '_' ).lower() or 'bible'
         modsdFolder = os.path.join( outputFolderpath, 'mods.d' )
-        if not os.access( modsdFolder, os.F_OK ): os.mkdir( modsdFolder ) # Make the empty folder if there wasn't already one there
-        modulesFolder = os.path.join( outputFolderpath, 'modules' )
-        if not os.access( modulesFolder, os.F_OK ): os.mkdir( modulesFolder ) # Make the empty folder if there wasn't already one there
-        textsFolder = os.path.join( modulesFolder, 'texts' )
-        if not os.access( textsFolder, os.F_OK ): os.mkdir( textsFolder ) # Make the empty folder if there wasn't already one there
-        rawTextFolder = os.path.join( textsFolder, 'rawtext' )
-        if not os.access( rawTextFolder, os.F_OK ): os.mkdir( rawTextFolder ) # Make the empty folder if there wasn't already one there
-        try: oW = controlDict['osisWork'].lower()
-        except KeyError: oW = 'Bible'
-        lgFolder = os.path.join( rawTextFolder, BibleOrgSysGlobals.makeSafeFilename( oW ) )
-        if not os.access( lgFolder, os.F_OK ): os.mkdir( lgFolder ) # Make the empty folder if there wasn't already one there
+        os.makedirs( modsdFolder, exist_ok=True )
+        dataFolder = os.path.join( outputFolderpath, 'modules', 'texts', 'rawtext', moduleName )
 
-        toSwordGlobals = { 'currentID':0, "idStack":[], "verseRef":'', "XRefNum":0, "FootnoteNum":0, "lastRef":'', 'offset':0, 'length':0, "OneChapterOSISBookCodes":bos_books_codes_py.get_osis_single_chapter_books_list() } # These are our global variables
-
-
-        def makeConfFile( modsdFolder, compressedFlag ) -> None:
-            """ Make a conf file for the Sword modules. """
-            emailAddress = contactName = "Unknown"
-            adjustedProjectName = self.projectName.lower().replace( ' ', '_' )
-
-            # Read the default conf file
-            try:
-                with open( os.path.join( defaultControlFolderpath, 'SwordProject.conf' ) ) as myFile: confText = myFile.read()
-            except FileNotFoundError:
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "dCF", defaultControlFolderpath )
-                logger.critical( "toSwordModule: Unable to read sample conf file SwordProject.conf" )
-                confText = ''
-            # Do common text replacements
-            # Unfortunately, we can only really make wild guesses without more detailed metadata
-            # Of course, version should be the TEXT version not the PROGRAM version
-            confText = confText.replace( '__ADJUSTED_PROJECT_NAME__', adjustedProjectName ).replace( '__PROJECT_NAME__', self.projectName ) \
-                                .replace( '__EMAIL__', emailAddress ) \
-                                .replace( '__NAME__', contactName ).replace( '__VERSION__', PROGRAM_VERSION )
-            confText = confText.replace('rawtext','ztext').replace('RawText','zText') if compressedFlag \
-                                else confText.replace('CompressType=ZIP\n','')
-
-            # Do known language replacements
-            pnUpper = self.projectName.upper()
-            if "INDONESIA" in pnUpper:
-                confText = confText.replace( '__LANGUAGE__', 'id' )
-
-            # Do replacements from metadata
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  Given Project name is", projectName )
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  Given Email is", emailAddress )
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  Given Name is", projectName )
-            #if 'FullName' in self.settingsDict:
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  SSF Full name (unused) is", self.settingsDict['FullName'] )
-            name = self.getSetting( 'Name' )
-            if name:
-            #if 'Name' in self.settingsDict:
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  SSF Name is", self.settingsDict['Name'] )
-                confText = confText.replace( '__ABBREVIATION__', name )
-            language = self.getSetting( 'Language' )
-            if language:
-            #if 'Language' in self.settingsDict:
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  SSF Language is", self.settingsDict['Language'] )
-                confText = confText.replace( '__LANGUAGE__', language )
-            #if 'productName' in self.settingsDict:
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  SSF Product name (unused) is", self.settingsDict['productName'] )
-            #if 'LanguageIsoCode' in self.settingsDict:
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  SSF Language Iso Code (unused) is", self.settingsDict['LanguageIsoCode'] )
-
-            # Do exasperated replacements if there's any unknown fields left (coz we have no better info)
-            confText = confText.replace( '__ABBREVIATION__', 'NONE' )
-            confText = confText.replace( '__LANGUAGE__', 'UNKNOWN' )
-
-            # Write the new file
-            confFilename = BibleOrgSysGlobals.makeSafeFilename( adjustedProjectName + '.conf' )
-            confFilepath = os.path.join( modsdFolder, confFilename )
-            with open( confFilepath, 'wt', encoding='utf-8' ) as myFile:
-                myFile.write( confText )
-        # end of makeConfFile
-
-
-        def writeIndexEntry( writerObject, indexFile ) -> None:
-            """ Writes a newline to the main file and an entry to the index file. """
-            writerObject.writeNewLine()
-            indexFile.write( struct.pack( "IH", toSwordGlobals['offset'], toSwordGlobals['length'] ) )
-            toSwordGlobals['offset'] = writerObject.getFilePosition() # Get the new offset
-            toSwordGlobals['length'] = 0 # Reset
-        # end of toSwordModule.writeIndexEntry
-
-        def writeSwordBook( writerObject, ix, BBB:BookCode, bkData ) -> None:
-            """ Writes a Bible book to the output files. """
-
-            def checkSwordText( textToCheck ):
-                """Handle some general backslash codes and warn about any others still unprocessed."""
-
-                def checkSwordTextHelper( marker, helpText ):
-                    """ Adjust the text to make the number of start and close markers equal. """
-                    count1, count2 = helpText.count('\\'+marker+' '), helpText.count('\\'+marker+'*') # count open and close markers
-                    while count1 < count2:
-                        helpText = '\\'+marker+' ' + helpText
-                        count1, count2 = helpText.count('\\'+marker+' '), helpText.count('\\'+marker+'*') # count open and close markers again
-                    while count1 > count2:
-                        helpText += '\\'+marker+'*'
-                        count1, count2 = helpText.count('\\'+marker+' '), helpText.count('\\'+marker+'*') # count open and close markers again
-                    if self.doExtraChecking: assert count1 == count2
-                    return helpText
-                # end of toSwordModule.checkSwordTextHelper
-
-                adjText = textToCheck
-                if '<<' in adjText or '>>' in adjText:
-                    logger.warning( f"toSwordModule: Unexpected double angle brackets in {toSwordGlobals['verseRef']}: {marker!r} field is {textToCheck!r}" )
-                    adjText = adjText.replace('<<','“' ).replace('>>','”' )
-                if '\\bk ' in adjText: adjText = checkSwordTextHelper('bk',adjText).replace('\\bk ','<reference type="x-bookName">').replace('\\bk*','</reference>')
-                if '\\ior ' in adjText: adjText = checkSwordTextHelper('ior',adjText).replace('\\ior ','<reference>').replace('\\ior*','</reference>')
-                if '\\add ' in adjText: adjText = checkSwordTextHelper('add',adjText).replace('\\add ','<i>').replace('\\add*','</i>') # temp XXXXXX …
-                if '\\nd ' in adjText: adjText = checkSwordTextHelper('nd',adjText).replace('\\nd ','<divineName>').replace('\\nd*','</divineName>')
-                if '\\wj ' in adjText: adjText = checkSwordTextHelper('wj',adjText).replace('\\wj ','<hi type="bold">').replace('\\wj*','</hi>') # XXXXXX temp …
-                if '\\sig ' in adjText: adjText = checkSwordTextHelper('sig',adjText).replace('\\sig ','<b>').replace('\\sig*','</b>') # temp…… XXXXXXX
-                if '\\it ' in adjText: adjText = checkSwordTextHelper('it',adjText).replace('\\it ','<hi type="italic">').replace('\\it*','</hi>')
-                if '\\bd ' in adjText: adjText = checkSwordTextHelper('bd',adjText).replace('\\bd ','<hi type="bold">').replace('\\bd*','</hi>')
-                if '\\em ' in adjText: adjText = checkSwordTextHelper('em',adjText).replace('\\em ','<hi type="bold">').replace('\\em*','</hi>')
-                if '\\sc ' in adjText: adjText = checkSwordTextHelper('sc',adjText).replace('\\sc ','<hi type="SMALLCAPS">').replace('\\sc*','</hi>') # XXXXXX temp …
-                if '\\' in adjText:
-                    logger.error( f"toSwordModule: We still have some unprocessed backslashes for Sword in {toSwordGlobals['verseRef']}: {marker!r} field is {textToCheck!r}" )
-                    adjText = adjText.replace('\\','ENCODING ERROR HERE ' )
-                return adjText
-            # end of toSwordModule.checkSwordText
-
-            def processXRefsAndFootnotes( verse, extras ):
-                """
-                Convert cross-references and footnotes and return the adjusted verse text.
-                """
-
-                def processXRef( USFMxref ) -> str:
-                    """
-                    Return the OSIS code for the processed cross-reference (xref).
-
-                    NOTE: The parameter here already has the /x and /x* removed.
-
-                    \\x - \\xo 2:2: \\xt Lib 19:9-10; Diy 24:19.\\xt*\\x* (Backslashes are shown doubled here)
-                        gives
-                    <note type="crossReference" n="1">2:2: <reference>Lib 19:9-10; Diy 24:19.</reference></note> (Crosswire — invalid OSIS — which then needs to be converted)
-                    <note type="crossReference" osisRef="Ruth.2.2" osisID="Ruth.2.2!crossreference.1" n="-"><reference type="source" osisRef="Ruth.2.2">2:2: </reference><reference osisRef="-">Lib 19:9-10</reference>; <reference osisRef="Ruth.Diy.24!:19">Diy 24:19</reference>.</note> (Snowfall)
-                    \\x - \\xo 3:5: a \\xt Rum 11:1; \\xo b \\xt Him 23:6; 26:5.\\xt*\\x* is more complex still.
-                    """
-                    nonlocal BBB
-                    toSwordGlobals["XRefNum"] += 1
-                    OSISxref = '<note type="crossReference" osisRef="{}" osisID="{}!crossreference.{}">'.format(toSwordGlobals['verseRef'],toSwordGlobals['verseRef'],toSwordGlobals["XRefNum"])
-                    for j,token in enumerate(USFMxref.split('\\')):
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "processXRef", j, "'"+token+"'", "from", '"'+USFMxref+'"' )
-                        if j==0: # The first token (but the x has already been removed)
-                            rest = token.strip()
-                            if rest != '+':
-                                logger.warning( f"toSwordModule1: We got something else here other than plus (probably need to do something with it): {chapterRef} {token!r} from {text!r}" )
-                        elif token.startswith('xo '): # xref reference follows
-                            adjToken = token[3:].strip()
-                            if adjToken.endswith(' a'): adjToken = adjToken[:-2] # Remove any 'a' suffix (occurs when a cross-reference has multiple (a and b) parts
-                            if adjToken.endswith(':'): adjToken = adjToken[:-1] # Remove any final colon (this is a language dependent hack)
-                            adjToken = getBookAbbreviationFunction(BBB) + ' ' + adjToken # Prepend the vernacular book abbreviation
-                            osisRef = BRL.parseToOSIS( adjToken )
-                            if osisRef is not None:
-                                OSISxref += f'<reference type="source" osisRef="{osisRef}">{token[3:]}</reference>'
-                                if not BRL.containsReference( BBB, currentChapterNumberString, verseNumberString ):
-                                    logger.error( f"toSwordModule: Cross-reference at {BBB} {currentChapterNumberString}:{verseNumberString} seems to contain the wrong self-reference {token!r}" )
-                        elif token.startswith('xt '): # xref text follows
-                            xrefText = token[3:]
-                            finalPunct = ''
-                            while xrefText[-1] in ' ,;.': finalPunct = xrefText[-1] + finalPunct; xrefText = xrefText[:-1]
-                            #adjString = xrefText[:-6] if xrefText.endswith( ' (LXX)' ) else xrefText # Sorry, this is a crude hack to avoid unnecessary error messages
-                            osisRef = BRL.parseToOSIS( xrefText )
-                            if osisRef is not None:
-                                OSISxref += f'<reference type="source" osisRef="{osisRef}">{xrefText+finalPunct}</reference>'
-                        elif token.startswith('x '): # another whole xref entry follows
-                            rest = token[2:].strip()
-                            if rest != '+':
-                                logger.warning( f"toSwordModule2: We got something else here other than plus (probably need to do something with it): {chapterRef} {token!r} from {text!r}" )
-                        elif token in ('xt*', 'x*'):
-                            pass # We're being lazy here and not checking closing markers properly
-                        else:
-                            logger.critical( f"toSwordModule: Unprocessed {token!r} token in {toSwordGlobals['verseRef']} xref {USFMxref!r}" )
-                    OSISxref += '</note>'
-                    return OSISxref
-                # end of toSwordModule.processXRef
-
-                def processFootnote( USFMfootnote ):
-                    """
-                    Return the OSIS code for the processed footnote.
-
-                    NOTE: The parameter here already has the /f and /f* removed.
-
-                    \\f + \\fr 1:20 \\ft Su ka kaluwasan te Nawumi ‘keupianan,’ piru ka kaluwasan te Mara ‘masakit se geyinawa.’\\f* (Backslashes are shown doubled here)
-                        gives
-                    <note n="1">1:20 Su ka kaluwasan te Nawumi ‘keupianan,’ piru ka kaluwasan te Mara ‘masakit se geyinawa.’</note> (Crosswire)
-                    <note osisRef="Ruth.1.20" osisID="Ruth.1.20!footnote.1" n="+"><reference type="source" osisRef="Ruth.1.20">1:20 </reference>Su ka kaluwasan te Nawumi ‘keupianan,’ piru ka kaluwasan te Mara ‘masakit se geyinawa.’</note> (Snowfall)
-                    """
-                    toSwordGlobals["FootnoteNum"] += 1
-                    OSISfootnote = '<note osisRef="{}" osisID="{}!footnote.{}">'.format(toSwordGlobals['verseRef'],toSwordGlobals['verseRef'],toSwordGlobals["FootnoteNum"])
-                    for j,token in enumerate(USFMfootnote.split('\\')):
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "processFootnote", j, token, USFMfootnote )
-                        if j==0: continue # ignore the + for now
-                        elif token.startswith('fr '): # footnote reference follows
-                            adjToken = token[3:].strip()
-                            if adjToken.endswith(':'): adjToken = adjToken[:-1] # Remove any final colon (this is a language dependent hack)
-                            adjToken = getBookAbbreviationFunction(BBB) + ' ' + adjToken # Prepend the vernacular book abbreviation
-                            osisRef = BRL.parseToOSIS( adjToken )
-                            if osisRef is not None:
-                                OSISfootnote += f'<reference osisRef="{osisRef}" type="source">{token[3:]}</reference>'
-                                if not BRL.containsReference( BBB, currentChapterNumberString, verseNumberString ):
-                                    logger.error( f"toSwordModule: Footnote at {BBB} {currentChapterNumberString}:{verseNumberString} seems to contain the wrong self-reference {token!r}" )
-                        elif token.startswith('ft '): # footnote text follows
-                            OSISfootnote += token[3:]
-                        elif token.startswith('fq ') or token.startswith('fqa '): # footnote quote follows — NOTE: We also assume here that the next marker closes the fq field
-                            OSISfootnote += f'<catchWord>{token[3:]}</catchWord>' # Note that the trailing space goes in the catchword here — seems messy
-                        elif token in ('ft*','ft* ','fq*','fq* ','fqa*','fqa* '):
-                            pass # We're being lazy here and not checking closing markers properly
-                        else:
-                            logger.critical( f"toSwordModule: Unprocessed {token!r} token in {toSwordGlobals['verseRef']} footnote {USFMfootnote!r}" )
-                    OSISfootnote += '</note>'
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, '', OSISfootnote )
-                    return OSISfootnote
-                # end of toSwordModule.processFootnote
-
-                while '\\x ' in verse and '\\x*' in verse: # process cross-references (xrefs)
-                    ix1 = verse.index('\\x ')
-                    ix2 = verse.find('\\x* ') # Note the extra space here at the end
-                    if ix2 == -1: # Didn't find it so must be no space after the asterisk
-                        ix2 = verse.index('\\x*')
-                        ix2b = ix2 + 3 # Where the xref ends
-                        logger.warning( f"toSwordModule: No space after xref entry in {toSwordGlobals['verseRef']}" )
-                    else: ix2b = ix2 + 4
-                    xref = verse[ix1+3:ix2]
-                    osisXRef = processXRef( xref )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, osisXRef )
-                    verse = verse[:ix1] + osisXRef + verse[ix2b:]
-                while '\\f ' in verse and '\\f*' in verse: # process footnotes
-                    ix1 = verse.index('\\f ')
-                    ix2 = verse.find('\\f*')
-#                    ix2 = verse.find('\\f* ') # Note the extra space here at the end — doesn't always work if there's two footnotes within one verse!!!
-#                    if ix2 == -1: # Didn't find it so must be no space after the asterisk
-#                        ix2 = verse.index('\\f*')
-#                        ix2b = ix2 + 3 # Where the footnote ends
-#                        #logger.warning( f"toSwordModule: No space after footnote entry in {toSwordGlobals['verseRef']}"
-#                    else: ix2b = ix2 + 4
-                    footnote = verse[ix1+3:ix2]
-                    osisFootnote = processFootnote( footnote )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, osisFootnote )
-                    verse = verse[:ix1] + osisFootnote + verse[ix2+3:]
-#                    verse = verse[:ix1] + osisFootnote + verse[ix2b:]
-                return verse
-            # end of toSwordModule.processXRefsAndFootnotes
-
-
-            def writeVerseStart( writerObject, BBB:BookCode, chapterRef, verseNumberString ) -> None:
-                """
-                Processes and writes a verse to the OSIS XML writerObject.
-                    <verse sID="Gen.1.31" osisID="Gen.1.31"/>
-                    Ne nakita te Manama ka langun ne innimu rin wey natelesan amana sikandin. Ne nasagkup e wey napawe, ne seeye ka igkeen-em ne aldew.
-                    <verse eID="Gen.1.31"/>
-
-                Has to handle joined verses, e.g.,
-                    <verse sID="Esth.9.16" osisID="Esth.9.16 Esth.9.17"/>text<verse eID="Esth.9.16"/> (Crosswire)
-                    <verse sID="Esth.9.16-Esth.9.17" osisID="Esth.9.16 Esth.9.17" n="16-17"/>text<verse eID="Esth.9.16-Esth.9.17"/> (Snowfall)
-                """
-                nonlocal haveOpenVsID
-                osisID = sID = toSwordGlobals['verseRef'] # default
-                if haveOpenVsID != False: # Close the previous verse
-                    writerObject.writeLineOpenSelfclose( 'verse', ('eID',haveOpenVsID) )
-                #verseNumberString = text.split()[0] # Get the first token which is the first number
-                #verseText = text[len(verseNumberString)+1:].lstrip() # Get the rest of the string which is the verse text
-                if '-' in verseNumberString:
-                    bits = verseNumberString.split('-')
-                    if len(bits)!=2 or not bits[0].isdigit() or not bits[1].isdigit():
-                        logger.critical( f"toSwordModule: {self.abbreviation} doesn't handle verse number of form {chapterRef!r} yet for {verseNumberString}" )
-                    toSwordGlobals['verseRef']  = chapterRef + '.' + bits[0]
-                    verseRef2 = chapterRef + '.' + bits[1]
-                    sID    = toSwordGlobals['verseRef'] + '-' + verseRef2
-                    osisID = toSwordGlobals['verseRef'] + ' ' + verseRef2
-                elif ',' in verseNumberString:
-                    bits = verseNumberString.split(',')
-                    if len(bits)<2 or not bits[0].isdigit() or not bits[1].isdigit():
-                        logger.critical( f"toSwordModule: {self.abbreviation} doesn't handle verse number of form {chapterRef!r} yet for {verseNumberString}" )
-                    sID = toSwordGlobals['verseRef'] = chapterRef + '.' + bits[0]
-                    osisID = ''
-                    for bit in bits: # Separate the OSIS ids by spaces
-                        osisID += ' ' if osisID else ''
-                        osisID += chapterRef + '.' + bit
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Hey comma verses {sID!r} {osisID!r}" )
-                elif verseNumberString.isdigit():
-                    sID = osisID = toSwordGlobals['verseRef'] = chapterRef + '.' + verseNumberString
-                else:
-                    logger.critical( f"toSwordModule: {self.abbreviation} doesn't handle verse number of form {chapterRef!r} yet for {verseNumberString}" )
-                writerObject.writeLineOpenSelfclose( 'verse', [('sID',sID), ('osisID',osisID)] ); haveOpenVsID = sID
-                #adjText = processXRefsAndFootnotes( verseText, extras )
-                #writerObject.writeLineText( checkSwordText(adjText), noTextCheck=True )
-                ##writerObject.writeLineOpenSelfclose( 'verse', ('eID',sID) )
-                #writeIndexEntry( writerObject, indexFile )
-            # end of toSwordModule.writeVerseStart
-
-            def closeAnyOpenMajorSection() -> None:
-                """ Close a <div> if it's open. """
-                nonlocal haveOpenMajorSection
-                if haveOpenMajorSection:
-                    writerObject.writeLineClose( 'div' )
-                    haveOpenMajorSection = False
-            # end of toSwordModule.closeAnyOpenMajorSection
-
-            def closeAnyOpenSection() -> None:
-                """ Close a <div> if it's open. """
-                nonlocal haveOpenSection
-                if haveOpenSection:
-                    writerObject.writeLineClose( 'div' )
-                    haveOpenSection = False
-            # end of toSwordModule.closeAnyOpenSection
-
-            def closeAnyOpenSubsection() -> None:
-                """ Close a <div> if it's open. """
-                nonlocal haveOpenSubsection
-                if haveOpenSubsection:
-                    writerObject.writeLineClose( 'div' )
-                    haveOpenSubsection = False
-            # end of toSwordModule.closeAnyOpenSubsection
-
-            def closeAnyOpenParagraph() -> None:
-                """ Close a <p> if it's open. """
-                nonlocal haveOpenParagraph
-                if haveOpenParagraph:
-                    writerObject.writeLineOpenSelfclose( 'div', [('eID',toSwordGlobals['idStack'].pop()), ('type',"paragraph")] )
-                    haveOpenParagraph = False
-            # end of toSwordModule.closeAnyOpenParagraph
-
-            def closeAnyOpenLG() -> None:
-                """ Close a <lg> if it's open. """
-                nonlocal haveOpenLG
-                if haveOpenLG:
-                    writerObject.writeLineClose( 'lg' )
-                    haveOpenLG = False
-            # end of toSwordModule.closeAnyOpenLG
-
-            def closeAnyOpenL() -> None:
-                """ Close a <l> if it's open. """
-                nonlocal haveOpenL
-                if haveOpenL:
-                    writerObject.writeLineClose( 'l' )
-                    haveOpenL = False
-            # end of toSwordModule.closeAnyOpenL
-
-            def getNextID() -> str:
-                """ Returns the next sID sequence code. """
-                toSwordGlobals['currentID'] += 1
-                return f"gen{toSwordGlobals['currentID']}"
-            # end of toSwordModule.getNextID
-
-            def getSID() -> tuple[str,str]:
-                """ Returns a tuple containing ('sID', getNextID() ). """
-                ID = getNextID()
-                toSwordGlobals['idStack'].append( ID )
-                return ('sID', ID )
-            # end of toSwordModule.getSID
-
-
-            # Main code for toSwordModule.writeSwordBook
-            bookRef = bos_books_codes_py.bos_to_osis_book_code( BBB ) # OSIS book name
-            writerObject.writeLineOpen( 'div', [('osisID',bookRef), getSID(), ('type',"book")] )
-            haveOpenIntro = haveOpenOutline = haveOpenMajorSection = haveOpenSection = haveOpenSubsection = False
-            needChapterEID = haveOpenParagraph = haveOpenVsID = haveOpenLG = haveOpenL = haveOpenList = False
-            lastMarker = unprocessedMarker = ''
-            gotVP = None
-            C, V = '-1', '-1' # So first/id line starts at -1:0
-            chapterRef = bookRef + '.0'
-            for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
-                marker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
-                if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=':
-                    continue # Just ignore added markers — not needed here
-                if marker in USFM_PRECHAPTER_MARKERS:
-                    if self.doExtraChecking:
-                        assert C=='-1' or marker=='rem' or marker.startswith('mte')
-                    V = str( int(V) + 1 )
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, marker, text )
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, " ", haveOpenIntro, haveOpenOutline, haveOpenMajorSection, haveOpenSection, haveOpenSubsection, needChapterEID, haveOpenParagraph, haveOpenVsID, haveOpenLG, haveOpenL )
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, toSwordGlobals['idStack'] )
-
-                if haveOpenList and marker not in ('li1','li2','li3','li4', 'ili1','ili2'):
-                    writerObject.writeLineClose( 'list' )
-                    haveOpenList = False
-
-                if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie',): # Just ignore these lines
-                    ignoredMarkers.add( marker )
-                elif marker in ('mt1','mt2','mt3','mt4', 'mte1','mte2','mte3','mte4',):
-                    if text: writerObject.writeLineOpenClose( 'title', checkSwordText(text), ('canonical',"false") )
-                elif marker in ('is1','is2','is3','is4', 'imt1','imt2','imt3','imt4', 'imte1','imte2','imte3','imte4', ):
-                    if haveOpenIntro: # already — assume it's a second one
-                        closeAnyOpenParagraph()
-                        writerObject.writeLineOpenSelfclose( 'div', [('eID',toSwordGlobals['idStack'].pop()), ('type',"introduction")] )
-                        haveOpenIntro = False
-                    writerObject.writeLineOpen( 'div', [getSID(), ('type',"introduction")] )
-                    if text: writerObject.writeLineOpenClose( 'title', checkSwordText(text), ('level',marker[-1]) ) # Introduction heading
-                    else:
-                        logger.error( f"toSwordModule: {toSwordGlobals['verseRef']} Have a blank {marker} field—ignoring it" )
-                    haveOpenIntro = True
-                    chapterRef = bookRef + '.0' # Not used by Sword
-                    toSwordGlobals['verseRef'] = chapterRef + '.0' # Not used by Sword
-                elif marker=='ip':
-                    if not haveOpenIntro: # Shouldn't happen but we'll try our best
-                        logger.error( f"toSwordModule: {toSwordGlobals['verseRef']} Have an ip not in an introduction section—opening an intro section" )
-                        writerObject.writeLineOpen( 'div', ('type',"introduction") )
-                        haveOpenIntro = True
-                    closeAnyOpenParagraph()
-                    writerObject.writeLineOpenSelfclose( 'div', [getSID(), ('type',"paragraph")] )
-                    writerObject.writeLineText( checkSwordText(text), noTextCheck=True ) # Sometimes there's text
-                    haveOpenParagraph = True
-                elif marker=='iot':
-                    if not haveOpenIntro: # Shouldn't happen but we'll try our best
-                        logger.error( f"toSwordModule: {toSwordGlobals['verseRef']} Have a iot not in an introduction section—opening an intro section" )
-                        writerObject.writeLineOpen( 'div', ('type',"introduction") )
-                        haveOpenIntro = True
-                    if haveOpenOutline:
-                        writerObject.writeLineClose( 'list' )
-                        writerObject.writeLineOpenSelfclose( 'div', [('eID',toSwordGlobals['idStack'].pop()), ('type',"outline")] )
-                        haveOpenOutline = False
-                    if haveOpenSection:
-                        logger.error( f"toSwordModule: {toSwordGlobals['verseRef']} Not handled yet iot" )
-                    closeAnyOpenParagraph()
-                    writerObject.writeLineOpenSelfclose( 'div', [getSID(), ('type',"outline")] )
-                    if text: writerObject.writeLineOpenClose( 'title', checkSwordText(text) )
-                    writerObject.writeLineOpen( 'list' )
-                    haveOpenOutline = True
-                elif marker in ('io1','io2','io3','io4',):
-                    #if haveOpenIntro:
-                    #    closeAnyOpenParagraph()
-                    #    writerObject.writeLineOpenSelfclose( 'div', [('eID',toSwordGlobals['idStack'].pop()), ('type',"introduction")] )
-                    #    haveOpenIntro = False
-                    if not haveOpenIntro: # Shouldn't happen but we'll try our best
-                        logger.error( f"toSwordModule: {toSwordGlobals['verseRef']} Have an {marker} not in an introduction section—opening an intro section" )
-                        writerObject.writeLineOpen( 'div', ('type',"introduction") )
-                        haveOpenIntro = True
-                    if not haveOpenOutline: # Shouldn't happen but we'll try our best
-                        logger.warning( f"toSwordModule: {toSwordGlobals['verseRef']} Have an {marker} not in an outline section—opening an outline section" )
-                        closeAnyOpenParagraph()
-                        writerObject.writeLineOpenSelfclose( 'div', [getSID(), ('type',"outline")] )
-                        writerObject.writeLineOpen( 'list' )
-                        haveOpenOutline = True
-                    if text: writerObject.writeLineOpenClose( 'item', checkSwordText(text), noTextCheck='\\' in text )
-
-                elif marker=='c':
-                    if haveOpenOutline:
-                        if text!='1' and not text.startswith('1 '):
-                            logger.error( f"toSwordModule: {toSwordGlobals['verseRef']} This should normally be chapter 1 to close the introduction (got {text!r})" )
-                        writerObject.writeLineClose( 'list' )
-                        writerObject.writeLineOpenSelfclose( 'div', [('eID',toSwordGlobals['idStack'].pop()), ('type',"outline")] )
-                        haveOpenOutline = False
-                    if haveOpenIntro:
-                        if text!='1' and not text.startswith('1 '):
-                            logger.error( f"toSwordModule: {toSwordGlobals['verseRef']} This should normally be chapter 1 to close the introduction (got {text!r})" )
-                        closeAnyOpenParagraph()
-                        writerObject.writeLineOpenSelfclose( 'div', [('eID',toSwordGlobals['idStack'].pop()), ('type',"introduction")] )
-                        haveOpenIntro = False
-                    closeAnyOpenLG()
-                    if needChapterEID:
-                        writerObject.writeLineOpenSelfclose( 'chapter', ('eID',chapterRef) ) # This is an end milestone marker
-                    writeIndexEntry( writerObject, ix )
-                    C, V = text, '0'
-                    currentChapterNumberString, verseNumberString = text, '0'
-                    if not currentChapterNumberString.isdigit():
-                        logger.critical( f"toSwordModule: Can't handle non-digit {text!r} chapter number yet" )
-                    chapterRef = bookRef + '.' + checkSwordText(currentChapterNumberString)
-                    writerObject.writeLineOpenSelfclose( 'chapter', [('osisID',chapterRef), ('sID',chapterRef)] ) # This is a milestone marker
-                    needChapterEID = True
-                    writeIndexEntry( writerObject, ix )
-                elif marker == 'c#': # Chapter number added for printing
-                    ignoredMarkers.add( marker ) # Just ignore it completely
-                elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
-                    gotVP = text # Just remember it for now
-                elif marker=='v':
-                    if gotVP: # this is the verse number to be published
-                        text = gotVP
-                        gotVP = None
-                    #if not chapterNumberString: # Some single chapter books don't have an explicit c marker
-                    #    if self.doExtraChecking: assert bos_books_codes_py.is_single_chapter_book( BBB )
-                    verseNumberString = text
-                    if not haveOpenL: closeAnyOpenLG()
-                    V = text
-                    writeVerseStart( writerObject, BBB, chapterRef, verseNumberString )
-                    #closeAnyOpenL()
-
-                elif marker in ('ms1','ms2','ms3','ms4',):
-                    if haveOpenParagraph:
-                        closeAnyOpenLG()
-                        closeAnyOpenParagraph()
-                    closeAnyOpenSubsection()
-                    closeAnyOpenSection()
-                    closeAnyOpenMajorSection()
-                    writerObject.writeLineOpen( 'div', ('type',"majorSection") )
-                    haveOpenMajorSection = True
-                    if text: writerObject.writeLineOpenClose( 'title', checkSwordText(text) ) # Major section heading
-                    else:
-                        logger.info( f"toSwordModule: {toSwordGlobals['verseRef']} Blank ms1 section heading encountered" )
-                elif marker=='mr':
-                    # Should only follow a ms1 I think
-                    if haveOpenParagraph or haveOpenSection or not haveOpenMajorSection: logger.error( f"toSwordModule: Didn't expect major reference 'mr' marker after {toSwordGlobals['verseRef']}" )
-                    if text: writerObject.writeLineOpenClose( 'title', checkSwordText(text), ('type',"scope") )
-                elif marker == 'd':
-                    #if BibleOrgSysGlobals.debugFlag:
-                        #pass
-                    flag = '\\' in text or extras # Set this flag if the text already contains XML formatting
-                    adjustedText = processXRefsAndFootnotes( text, extras )
-                    if adjustedText:
-                        if self.doExtraChecking: assert BBB in ('PSA','PS2',)
-                        writerObject.writeLineOpenClose( 'title', checkSwordText(adjustedText), [('canonical','true'),('type','psalm')], noTextCheck=flag )
-                elif marker in ('s1','s2','s3','s4'):
-                    if haveOpenParagraph:
-                        closeAnyOpenLG()
-                        closeAnyOpenParagraph()
-                    closeAnyOpenSubsection()
-                    closeAnyOpenSection()
-                    writerObject.writeLineOpen( 'div', [getSID(), ('type',"section")] )
-                    haveOpenSection = True
-                    flag = False # Set this flag if the text already contains XML formatting
-                    for format in ('\\nd ','\\bd ', '\\sc ', ):
-                        if format in text: flag = True; break
-                    if extras: flag = True
-                    adjustedText = processXRefsAndFootnotes( text, extras )
-                    if text: writerObject.writeLineOpenClose( 'title', checkSwordText(adjustedText), noTextCheck=flag ) # Section heading
-                elif marker=='r':
-                    # Should only follow a s1 I think
-                    if haveOpenParagraph or not haveOpenSection: logger.error( f"toSwordModule: Didn't expect reference 'r' marker after {toSwordGlobals['verseRef']}" )
-                    if text: writerObject.writeLineOpenClose( 'title', checkSwordText(text), ('type',"parallel") ) # Section cross-reference
-                elif marker=='sr':
-                    # Should only follow a s1 I think
-                    if haveOpenParagraph or not haveOpenSection: logger.error( f"toSwordModule: Didn't expect reference 'sr' marker after {toSwordGlobals['verseRef']}" )
-                    if text:
-                        writerObject.writeLineOpen( 'title', ('type','scope') )
-                        writerObject.writeLineOpenClose( 'reference', checkSwordText(text) )
-                        writerObject.writeLineClose( 'title' )
-                elif marker == 'sp':
-                    if text: writerObject.writeLineOpenClose( 'speaker', checkSwordText(text) )
-                elif marker=='p':
-                    closeAnyOpenLG()
-                    closeAnyOpenParagraph()
-                    if not haveOpenSection:
-                        writerObject.writeLineOpenSelfclose( 'div', [getSID(), ('type',"section")] )
-                        haveOpenSection = True
-                    adjustedText = processXRefsAndFootnotes( text, extras )
-                    writerObject.writeLineOpenSelfclose( 'div', [getSID(), ('type',"paragraph")] )
-                    writerObject.writeLineText( checkSwordText(adjustedText), noTextCheck=True ) # Sometimes there's text
-                    haveOpenParagraph = True
-                elif marker in ('li1','li2','li3','li4', 'ili1','ili2'):
-                    if not haveOpenList:
-                        writerObject.writeLineOpen( 'list' )
-                        haveOpenList = True
-                    adjustedText = processXRefsAndFootnotes( text, extras )
-                    writerObject.writeLineOpenClose( 'item', checkSwordText(adjustedText), ('type','x-indent-'+marker[-1]), noTextCheck=True )
-                elif marker in ('v~','XXXp~',):
-                    #if not haveOpenL: closeAnyOpenLG()
-                    #writeVerseStart( writerObject, ix, BBB, chapterRef, text )
-                    adjText = processXRefsAndFootnotes( text, extras )
-                    writerObject.writeLineText( checkSwordText(adjText), noTextCheck=True )
-                    #writerObject.writeLineOpenSelfclose( 'verse', ('eID',sID) )
-                    writeIndexEntry( writerObject, ix )
-                    closeAnyOpenL()
-                elif marker in ('q1','q2','q3','q4',):
-                    qLevel = marker[1]
-                    if not haveOpenLG:
-                        writerObject.writeLineOpen( 'lg' )
-                        haveOpenLG = True
-                    if text:
-                        adjustedText = processXRefsAndFootnotes( text, extras )
-                        writerObject.writeLineOpenClose( 'l', checkSwordText(adjustedText), ('level',qLevel), noTextCheck=True )
-                    else: # No text — this q1 applies to the next marker
-                        writerObject.writeLineOpen( 'l', ('level',qLevel) )
-                        haveOpenL = True
-                elif marker=='m': # Margin/Flush-left paragraph
-                    closeAnyOpenL()
-                    closeAnyOpenLG()
-                    if text: writerObject.writeLineText( checkSwordText(text) )
-                elif marker in ('b','ib'): # Blank line
-                    if self.doExtraChecking: assert not text and not extras
-                    # Doesn't seem that OSIS has a way to encode this presentation element
-                    writerObject.writeNewLine() # We'll do this for now
-                elif marker=='nb': # No-break
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'nb', BBB, C, V ); assert False, "We want to stop here"
-                    if self.doExtraChecking: assert not text and not extras
-                    ignoredMarkers.add( marker )
-                else:
-                    if text:
-                        logger.critical( f"toSwordModule: {self.abbreviation} lost text in {marker} field in {BBB} {C}:{V} {text!r}" )
-                        #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                    if extras:
-                        logger.critical( f"toSwordModule: {self.abbreviation} lost extras in {marker} field in {BBB} {C}:{V}" )
-                        #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                    unhandledMarkers.add( marker )
-                if extras and marker not in ('v~','XXXp~','s1','s2','s3','s4', 'd', ): logger.critical( f"toSwordModule: extras not handled for {marker} at {BBB} {C}:{V}" )
-                lastMarker = marker
-            if haveOpenIntro or haveOpenOutline or haveOpenLG or haveOpenL or unprocessedMarker:
-                logger.error( f"toSwordModule: a {haveOpenIntro} {haveOpenOutline} {haveOpenLG} {haveOpenL} {unprocessedMarker}" )
-                logger.error( f"toSwordModule: b {BBB} {currentChapterNumberString}:{verseNumberString}" )
-                logger.error( f"toSwordModule: c {marker} = {text!r}" )
-                logger.error( "toSwordModule: d These shouldn't be open here" )
-            if needChapterEID:
-                writerObject.writeLineOpenSelfclose( 'chapter', ('eID',chapterRef) ) # This is an end milestone marker
-            if haveOpenParagraph:
-                closeAnyOpenLG()
-                closeAnyOpenParagraph()
-            closeAnyOpenSection()
-            closeAnyOpenMajorSection()
-            writerObject.writeLineClose( 'div' ) # Close book division
-            writerObject.writeNewLine()
-        # end of toSwordModule.writeSwordBook
-
-        # An uncompressed Sword module consists of a .conf file
-        #   plus ot and nt XML files with binary indexes ot.vss and nt.vss (containing 6-byte chunks = 4-byte offset, 2-byte length)
+        # Make the OSIS text (using a temporary file)
+        OSISControlDict = { **controlDict, 'osisFiles':'byBible', 'osisOutputFilename':'SwordModuleSource.osis.xml', 'osisZipFile':'No' }
+        with tempfile.TemporaryDirectory() as tempFolder:
+            OSISResult = self.toOSISXML( outputFolderpath=Path(tempFolder), controlDict=OSISControlDict, validationSchema=validationSchema )
+            with open( os.path.join( tempFolder, OSISControlDict['osisOutputFilename'] ), 'rt', encoding='utf-8' ) as OSISFile:
+                OSISText = OSISFile.read()
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-            vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Exporting to Sword modified-OSIS XML format…" )
-        xwOT = MLWriter( 'ot', lgFolder )
-        xwNT = MLWriter( 'nt', lgFolder )
-        xwOT.setHumanReadable( 'NLSpace', indentSize=5 ) # Can be set to 'All', 'Header', or 'None'
-        xwNT.setHumanReadable( 'NLSpace', indentSize=5 ) # Can be set to 'All', 'Header', or 'None'
-        xwOT.start( noAutoXML=True ); xwNT.start( noAutoXML=True )
-        toSwordGlobals['length'] = xwOT.writeLineOpenSelfclose( 'milestone', [('type',"x-importer"), ('subtype',"x-BibleWriter.py"), ('n',f"${PROGRAM_VERSION} $")] )
-        toSwordGlobals['length'] = xwNT.writeLineOpenSelfclose( 'milestone', [('type',"x-importer"), ('subtype',"x-BibleWriter.py"), ('n',f"${PROGRAM_VERSION} $")] )
-        xwOT.setSectionName( 'Main' ); xwNT.setSectionName( 'Main' )
-        with open( os.path.join( lgFolder, 'ot.vss' ), 'wb' ) as ixOT, \
-             open( os.path.join( lgFolder, 'nt.vss' ), 'wb' ) as ixNT:
-            ixOT.write( struct.pack( "IH", 0, 0 ) ) # Write the first dummy entry
-            ixNT.write( struct.pack( "IH", 0, 0 ) ) # Write the first dummy entry
-            writeIndexEntry( xwOT, ixOT ) # Write the second entry pointing to the opening milestone
-            writeIndexEntry( xwNT, ixNT ) # Write the second entry pointing to the opening milestone
-            for BBB,bookData in self.books.items(): # Process each Bible book
-                if bos_books_codes_py.is_old_testament_nr( BBB ):
-                    xw = xwOT; ix = ixOT
-                elif bos_books_codes_py.is_new_testament_nr( BBB ):
-                    xw = xwNT; ix = ixNT
-                else:
-                    logger.error( f"toSwordModule: Sword module writer doesn't know how to encode {BBB} book or appendix" )
-                    unhandledBooks.append( BBB )
-                    continue
-                writeSwordBook( xw, ix, BBB, bookData )
-        xwOT.close(); xwNT.close()
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Exporting to Sword RawText module…" )
+        from BibleOrgSys.Formats.SwordBible import writeSwordRawTextModule
+        moduleDriver, counts = writeSwordRawTextModule( OSISText, Path(dataFolder), 'BibleWriter' )
+        if counts['appendedVerses']:
+            logger.warning( f"toSwordModule: Appended {counts['appendedVerses']} verses which aren't in the KJV versification to the previous verse" )
+        if counts['skippedBooks']:
+            logger.warning( f"toSwordModule: Skipped {counts['skippedBooks']} books which aren't in the KJV versification" )
 
-        if ignoredMarkers:
-            logger.info( f"toSwordModule: Ignored markers were {ignoredMarkers}" )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"ERROR: Ignored toSwordModule markers were {ignoredMarkers}" )
-        if unhandledMarkers:
-            logger.error( f"toSwordModule: Unhandled markers were {unhandledMarkers}" )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-                vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"ERROR: Unhandled toSwordModule markers were {unhandledMarkers}" )
-        if unhandledBooks:
-            logger.warning( f"toSwordModule: Unhandled books were {unhandledBooks}" )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-                vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled toSwordModule books were {unhandledBooks}" )
-        makeConfFile( modsdFolder, compressedFlag=False ) # Create the conf (settings) file
-        if validationSchema:
-            OTresults= xwOT.validate( validationSchema ) # Returns a 3-tuple: intCode, logString, errorLogString
-            NTresults= xwNT.validate( validationSchema ) # Returns a 3-tuple: intCode, logString, errorLogString
-            return OTresults and NTresults
+        # Make the conf (settings) file
+        try:
+            with open( os.path.join( defaultControlFolderpath, 'SwordProject.conf' ), 'rt', encoding='utf-8' ) as confFile: confText = confFile.read()
+        except FileNotFoundError:
+            logger.warning( "toSwordModule: Unable to read sample conf file SwordProject.conf so using a minimal one" )
+            confText = '[__ADJUSTED_PROJECT_NAME__]\nDataPath=./modules/texts/rawtext/__ADJUSTED_PROJECT_NAME__/\nDescription=__PROJECT_NAME__ Scriptures\n' \
+                        'ModDrv=RawText\nBlockType=BOOK\nGlobalOptionFilter=OSISFootnotes\nDirection=LtoR\nSourceType=OSIS\nEncoding=UTF-8\n' \
+                        'Abbreviation=__ABBREVIATION__\nVersion=__VERSION__\nCategory=Biblical Texts\nLang=__LANGUAGE__\nTextSource=Assembled by __NAME__\n'
+        confText = confText.replace( '__ADJUSTED_PROJECT_NAME__', moduleName ).replace( '__PROJECT_NAME__', self.projectName or moduleName ) \
+                            .replace( '__EMAIL__', 'Unknown' ).replace( '__NAME__', 'Unknown' ).replace( '__VERSION__', PROGRAM_VERSION ) \
+                            .replace( '__ABBREVIATION__', self.getSetting( 'Name' ) or 'NONE' ) \
+                            .replace( '__LANGUAGE__', self.getSetting( 'Language' ) or ('id' if 'INDONESIA' in (self.projectName or '').upper() else 'UNKNOWN') )
+        confText = re.sub( r'^CompressType=.*\n', '', confText, flags=re.MULTILINE ) # We don't compress the module
+        confText = re.sub( r'^ModDrv=.*$', f'ModDrv={moduleDriver}', confText, flags=re.MULTILINE )
+        extraConfLines = [ 'Versification=KJV' ] if 'Versification=' not in confText else []
+        for optionFilter,wanted in ( ('OSISHeadings',True), ('OSISScripref','type="crossReference"' in OSISText),
+                                     ('OSISRedLetterWords','who="Jesus"' in OSISText), ('OSISStrongs','lemma="strong:' in OSISText),
+                                     ('OSISLemma','lemma="lemma:' in OSISText), ('OSISGlosses',' gloss="' in OSISText), ):
+            if wanted and f'GlobalOptionFilter={optionFilter}\n' not in confText: extraConfLines.append( f'GlobalOptionFilter={optionFilter}' )
+        if extraConfLines: confText = confText.rstrip( '\n' ) + '\n' + '\n'.join( extraConfLines ) + '\n'
+        with open( os.path.join( modsdFolder, f'{moduleName}.conf' ), 'wt', encoding='utf-8' ) as confFile:
+            confFile.write( confText )
+
         if BibleOrgSysGlobals.maxProcesses > 1:
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toSwordModule finished successfully." )
+        if validationSchema: return OSISResult
         return True
     #end of BibleWriter.toSwordModule
 
@@ -7370,7 +5388,7 @@ class BibleWriter( InternalBible ):
         Using settings from the given control file,
             converts the USFM information to a UTF-8 MySword file.
 
-        This format is roughly documented at http://www.theword.net/index.php?article.tools&l=english
+        This format is documented at https://mysword.info/modules-format
         """
         from BibleOrgSys.Formats.MySwordBible import createMySwordModule
 
@@ -8281,15 +6299,15 @@ class BibleWriter( InternalBible ):
                     #textBuffer += '\n' + ' '*numSpaces + cleanText # Roughly centred
                     if lastMarker not in ('s1','s2','s3','s4',): textBuffer += '\n' # Section headings already have one at the end
                     textBuffer += 'RrR' + ' '*((maxLineCharacters+1-len(cleanText))//2) + cleanText + '\n' # Roughly centred
-                elif marker in ('p', 'pi1','pi2','pi3','pi4', 'q1','q2','q3','q4', 'm','mi','im','imi', 'ph1','ph2','ph3','ph4','pc',
+                elif marker in ('p', 'pi1','pi2','pi3','pi4', 'q1','q2','q3','q4', 'm','mi','mi2','mi3','im','imi', 'ph1','ph2','ph3','ph4','pc',
                                 'li1','li2','li3','li4', 'ip','ipi', 'ili1','ili2' 'iex',):
                     # Just put it on a new line
                     textBuffer += '\n'
-                    if marker not in ('m','mi','im','imi','ph1','ph2','ph3','ph4',): textBuffer += '  ' # Non-break spaces won't be lost later
+                    if marker not in ('m','mi','mi2','mi3','im','imi','ph1','ph2','ph3','ph4',): textBuffer += '  ' # Non-break spaces won't be lost later
                     if marker in ('li1','li2','li3','li4', 'ili1','ili2'): textBuffer += '• '
                     if marker in ('ipi','pi1','q1','ph1','mi','imi','li1','ili1',): textBuffer += '_I1_'
-                    elif marker in ('pi2','q2','ph2','li2','ili2',): textBuffer += '_I2_'
-                    elif marker in ('pi3','q3','ph3','li3'): textBuffer += '_I3_'
+                    elif marker in ('pi2','q2','ph2','mi2','li2','ili2',): textBuffer += '_I2_'
+                    elif marker in ('pi3','q3','ph3','mi3','li3'): textBuffer += '_I3_'
                     elif marker in ('pi4','q4','ph4','li4'): textBuffer += '_I4_'
                     #if marker == 'q2': textBuffer += ' '
                     #elif marker == 'q3': textBuffer += '  '
@@ -8438,6 +6456,10 @@ class BibleWriter( InternalBible ):
                 #   BibleWriter.NoConnectException: Connector : couldn't connect to socket (Success)
             sleep( 1 ) # Wait a second to get sure that LibreOffice has time to start up
         # end of startLibreOfficeServiceManager
+
+        # NOTE: 'Standard' is the programmatic (API) name of the default character style
+        #   (the UI name 'Default Style' was rejected with IllegalArgumentException by LibreOffice 26.2)
+        DEFAULT_ODF_CHARACTER_STYLE_NAME = 'Standard'
 
         restartLOSMForEachBook = True # Restart LibreOffice ServiceManager for each book
         #   We restart for each book coz sometimes it seems to lock-up and then lots of books don't get created
@@ -9397,6 +7419,35 @@ class BibleWriter( InternalBible ):
         # end of toODF.insertFormattedODFText
 
 
+        # createODFBook saves the document at each chapter mark, so if LibreOffice locks up (or crashes)
+        #   we're left with a partial (but loadable) file -- this records how far it got
+        odfBookProgress = {}
+
+        def keepPartialODFFile( BBB:BookCode ) -> None:
+            """
+            Called after createODFBook failed or timed out.
+
+            If a partial ODF file was saved, rename it to make it clear that it's incomplete,
+                and remove any LibreOffice lock file.
+            """
+            filepath = odfBookProgress.get( 'filepath' )
+            if not filepath or odfBookProgress.get( 'finished' ): return
+            folderpath, filename = os.path.split( filepath )
+            lockFilepath = os.path.join( folderpath, f'.~lock.{filename}#' )
+            if os.path.exists( lockFilepath ):
+                try: os.remove( lockFilepath )
+                except OSError as err: logger.error( f"toODF: Couldn't remove {lockFilepath}: {err}" )
+            savedThroughC = odfBookProgress.get( 'savedThroughC' )
+            if savedThroughC is None or not os.path.exists( filepath ): return # Nothing was saved by this run
+            partialFilepath = f'{filepath[:-4]}.PARTIAL.odt' if filepath.endswith( '.odt' ) else f'{filepath}.PARTIAL'
+            try:
+                os.replace( filepath, partialFilepath )
+                logger.warning( f"toODF: Kept partial {BBB} file (introduction only)" if savedThroughC=='-1' \
+                    else f"toODF: Kept partial {BBB} file (up to the end of chapter {savedThroughC}) as {os.path.basename(partialFilepath)}" )
+            except OSError as err: logger.error( f"toODF: Couldn't rename partial {BBB} file {filepath}: {err}" )
+        # end of toODF.keepPartialODFFile
+
+
         def createODFBook( bookNum, BBB:BookCode, bookObject ) -> bool:
             """
             Returns a True/False result
@@ -9410,6 +7461,7 @@ class BibleWriter( InternalBible ):
             # Create the blank document
             filename = f"{bookNum:02}-{BBB}_BOS-BibleWriter.odt"
             filepath = os.path.join( os.getcwd(), outputFolderpath, BibleOrgSysGlobals.makeSafeFilename( filename ) )
+            odfBookProgress.clear(); odfBookProgress['filepath'] = filepath
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
                 vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"Creating {filename!r}…" )
             document = frameDesktop.loadComponentFromURL( sourceURL, "_blank", 0, () )
@@ -9417,6 +7469,10 @@ class BibleWriter( InternalBible ):
             except AttributeError: # no Text? = no blank/outline ODF text available
                 logger.critical( f"toODF: Cannot access blank ODF document for {BBB}" )
                 return False # can't do anything here
+            # Without these, LibreOffice gets slower and slower as the document grows,
+            #   and locks up on big books, e.g., BSB Psalms (LibreOffice 26.2, Dec 2026)
+            document.lockControllers() # Don't update any views while we insert text
+            document.UndoManager.lock() # Don't keep undo information for every insertion
             initialTextCursor = documentText.createTextCursor()
             textCursor = initialTextCursor
 
@@ -9473,6 +7529,7 @@ class BibleWriter( InternalBible ):
                     ignoredMarkers.add( marker )
                 elif marker == 'c':
                     document.storeAsURL( f'file://{filepath}', () ) # Save a copy of the file at each chapter mark
+                    odfBookProgress['savedThroughC'] = C # The previous chapter ('-1' means only the introduction)
                     if C == '-1' and runningHeaderField:
                         runningHeaderField.setPropertyValue( 'Content', headerField )
                     C, V = adjText, '0'
@@ -9539,14 +7596,14 @@ class BibleWriter( InternalBible ):
 
                 elif marker in titleODFStyleDict:
                     styleName = titleODFStyleDict[marker]
-                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, 'Default Style' )
+                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
                 elif marker in ('ms1','ms2','ms3','ms4',):
                     styleName = f'Major Section Heading {marker[-1]}'
                     insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, 'Major Section Heading' )
                     inTextParagraph = False
                 elif marker in ipODFStyleDict:
                     styleName = ipODFStyleDict[marker]
-                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, 'Default Style' )
+                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
                 elif marker in ('s1','s2','s3','s4', 'is1','is2','is3','is4', 'qa'):
                     if adjText or extras: #OEB has blank s fields
                         if marker=='qa': styleName == 'Acrostic Heading'
@@ -9559,25 +7616,25 @@ class BibleWriter( InternalBible ):
                     if marker == 'r': styleName = 'Section CrossReference'
                     elif marker == 'sr': styleName = 'Section Reference Range'
                     elif marker == 'mr': styleName = 'Major Section Reference Range'
-                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, 'Default Style' )
+                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
                     inTextParagraph = False
                 elif marker in miscODFStyleDict: # things like d, sp, cl that have text
                     styleName = miscODFStyleDict[marker]
-                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, 'Default Style' )
+                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
                     inTextParagraph = False
                 elif marker in pqODFStyleDict: # things like p, q1 that don't have text
                     startingNewParagraphFlag = True
                     styleName = pqODFStyleDict[marker]
-                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, 'Default Style' )
+                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
                     inTextParagraph = True
                 elif marker in ('li1','li2','li3','li4', 'ili1','ili2'):
                     styleName = "Introduction " if marker[0]=='i' else ""
                     styleName += f"List Item {marker[-1]}"
-                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, 'Default Style' )
+                    insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
                 elif marker in ('v~','XXXp~',):
                     if self.doExtraChecking: assert inTextParagraph
                     if adjText or extras:
-                        insertFormattedODFText( BBB, C, V, adjText, extras, document, textCursor, 'Default Style' )
+                        insertFormattedODFText( BBB, C, V, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
                     startingNewParagraphFlag = False
                 elif marker in ( 'b', 'ib', ):
                     if self.doExtraChecking: assert not adjText and not extras
@@ -9599,7 +7656,10 @@ class BibleWriter( InternalBible ):
                 lastMarker = marker
 
             # Save the created document
+            document.UndoManager.unlock()
+            document.unlockControllers()
             document.storeAsURL( f'file://{filepath}', () )
+            odfBookProgress['finished'] = True
             document.dispose() # Close the document (even though it might be a headless server anyway)
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
                 vPrint( 'Never', DEBUGGING_THIS_MODULE, f"Finished {BBB}" )
@@ -9642,6 +7702,7 @@ class BibleWriter( InternalBible ):
                             f'BibleWriter.toODF: Unexpected {err} with {BBB}: {traceback.format_exc()})' )
                     logger.error( f"toODF: Oops, creating {BBB} failed with {err}!" )
                     killLibreOfficeServiceManager()
+                    keepPartialODFFile( BBB )
                     break
             else: # *nix system hopefully
                 if 0: # Signal doesn't time out when LOSM locks up :-(
@@ -9664,12 +7725,21 @@ class BibleWriter( InternalBible ):
                             vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.toODF {BBB} Timeout error:", sys.exc_info()[0], err)
                         logger.critical( f"BibleWriter.toODF: Oops, {BBB} timed out. Aborting!" )
                         killLibreOfficeServiceManager() # Shut down the locked-up  process
+                        keepPartialODFFile( BBB )
                         if not restartLOSMForEachBook: break # No real point in continuing with locked-up system
                 else: # try something else # NOTE: Linux-only code!!!
-                    # NOTE: This shell script must be findable in the current working directory
-                    timeoutFilepath = './BOS_LOSM_Timeout.sh'
-                    if os.path.exists( timeoutFilepath ):
-                        proc = subprocess.Popen( [timeoutFilepath] ) # Does a 150s timeout then kills
+                    # NOTE: This shell script is looked for in the current working directory,
+                    #   then in the BibleOrgSys folder (above this module's folder)
+                    timeoutFilepath = None
+                    for possibleTimeoutFilepath in ( Path( 'BOS_LOSM_Timeout.sh' ).resolve(),
+                                                     Path( __file__ ).resolve().parent.parent.joinpath( 'BOS_LOSM_Timeout.sh' ) ):
+                        if possibleTimeoutFilepath.is_file() and os.access( possibleTimeoutFilepath, os.X_OK ):
+                            timeoutFilepath = possibleTimeoutFilepath; break
+                    else:
+                        logger.warning( "toODF: Can't find BOS_LOSM_Timeout.sh so there's no timeout if LibreOffice locks up" )
+                    if timeoutFilepath:
+                        timeoutSeconds = max( ODF_TIMEOUT_MINIMUM_SECONDS, len(bookObject._processedLines) // ODF_TIMEOUT_LINES_PER_SECOND )
+                        proc = subprocess.Popen( [str(timeoutFilepath), str(timeoutSeconds)] ) # Waits for the timeout then kills
                         try:
                             if createODFBook( j, BBB, bookObject ):
                                 createCount += 1
@@ -9679,9 +7749,10 @@ class BibleWriter( InternalBible ):
                             raise KeyboardInterrupt
                         except Exception as err: # BibleWriter.DisposedException (where does BibleWriter.com.sun.star.lang.DisposedException come from???)
                             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.toODF {BBB} Timeout error:", sys.exc_info()[0], err)
-                            logger.critical( f"BibleWriter.toODF: Oops, {BBB} timed out. Aborting!" )
+                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.toODF {BBB} error: {type(err).__name__} {err}" )
+                            logger.critical( f"BibleWriter.toODF: Oops, {BBB} failed (or timed out) with {type(err).__name__} {err}. Aborting!" )
                             killLibreOfficeServiceManager() # Shut down the locked-up  process
+                            keepPartialODFFile( BBB )
                             if not restartLOSMForEachBook: break # No real point in continuing with locked-up system
                     else:
                         if createODFBook( j, BBB, bookObject ):
@@ -10129,7 +8200,7 @@ class BibleWriter( InternalBible ):
         USFXOutputFolder = os.path.join( givenOutputFolderName, 'BOS_USFX_' + ('Reexport/' if self.objectTypeString=='USFX' else 'Export/' ) )
         OSISOutputFolder = os.path.join( givenOutputFolderName, 'BOS_OSIS_' + ('Reexport/' if self.objectTypeString=='OSIS' else 'Export/' ) )
         zefOutputFolder = os.path.join( givenOutputFolderName, 'BOS_Zefania_' + ('Reexport/' if self.objectTypeString=='Zefania' else 'Export/' ) )
-        hagOutputFolder = os.path.join( givenOutputFolderName, 'BOS_Haggai_' + ('Reexport/' if self.objectTypeString=='Haggia' else 'Export/' ) )
+        hagOutputFolder = os.path.join( givenOutputFolderName, 'BOS_Haggai_' + ('Reexport/' if self.objectTypeString=='Haggai' else 'Export/' ) )
         OSOutputFolder = os.path.join( givenOutputFolderName, 'BOS_OpenSong_' + ('Reexport/' if self.objectTypeString=='OpenSong' else 'Export/' ) )
         swOutputFolder = os.path.join( givenOutputFolderName, 'BOS_Sword_' + ('Reexport/' if self.objectTypeString in ('Sword','CrosswireSword') else 'Export/' ) )
         tWOutputFolder = os.path.join( givenOutputFolderName, 'BOS_theWord_' + ('Reexport/' if self.objectTypeString=='theWord' else 'Export/' ) )

@@ -44,7 +44,7 @@ use crate::rkyv_with::{BoxStrAsString, MarkerAsString, U32AsUsize};
 pub struct InternalBibleExtra {
     extra_type: ExtraType,
     #[rkyv(with = U32AsUsize)]
-    index: u32, // Index into the adjusted text of the (single-line) entry
+    index: u32, // Character (not UTF-8 byte) index into the adjusted text of the (single-line) entry
     #[rkyv(with = BoxStrAsString)]
     note_text: Box<str>,
     #[rkyv(with = BoxStrAsString)]
@@ -124,9 +124,17 @@ impl InternalBibleExtra {
     }
 
     /// Get the index into the adjusted text.
+    ///
+    /// This counts characters (not UTF-8 bytes).
     #[inline]
     pub fn index(&self) -> usize {
         self.index as usize
+    }
+
+    /// Change the index into the adjusted text (used when upgrading old saved files).
+    #[inline]
+    pub(crate) fn set_index(&mut self, index: usize) {
+        self.index = Self::index_to_u32(index);
     }
 
     /// Get the full note text with USFM markers.
@@ -459,6 +467,26 @@ impl InternalBibleEntry {
         self.extras.as_ref().is_some_and(|e| !e.is_empty())
     }
 
+    /// Convert the extras indexes from UTF-8 byte offsets to character offsets.
+    ///
+    /// Before BOS saved-file version 5, the indexes were (wrongly) saved as byte offsets
+    ///     into the adjusted text, so this is used to upgrade those older files when they're loaded.
+    pub(crate) fn convert_extras_byte_indexes_to_char_indexes(&mut self) {
+        let Some(extras) = self.extras.as_mut() else { return };
+        let text: &str = self.adjusted_text.as_deref().unwrap_or(&self.original_text);
+        for extra in extras.iter_mut() {
+            let byte_index = extra.index();
+            let new_index = if byte_index >= text.len() {
+                text.chars().count() + (byte_index - text.len())
+            } else {
+                let mut boundary = byte_index;
+                while !text.is_char_boundary(boundary) { boundary -= 1; }
+                text[..boundary].chars().count()
+            };
+            extra.set_index(new_index);
+        }
+    }
+
     // // --- Mutators ---
 
     // /// Set the clean text.
@@ -508,6 +536,22 @@ mod tests {
         // These are stored in their hundreds of thousands, so we don't want them to grow accidentally
         assert_eq!(std::mem::size_of::<InternalBibleEntry>(), 72);
         assert_eq!(std::mem::size_of::<InternalBibleExtra>(), 40);
+    }
+
+    #[test]
+    fn test_convert_extras_byte_indexes_to_char_indexes() {
+        // Saved files before v5 had byte offsets: ¶ is 2 bytes and “ is 3 bytes
+        let adjusted_text = "¶ He said, “Behold, I come.";
+        let mut extras = InternalBibleExtraList::new();
+        extras.push(InternalBibleExtra::new_unchecked(ExtraType::Footnote, 0, r"\fr 1:1 \ft Start", "Start"));
+        extras.push(InternalBibleExtra::new_unchecked(ExtraType::Footnote, "¶ He said, “Behold,".len(), r"\fr 1:1 \ft Middle", "Middle"));
+        extras.push(InternalBibleExtra::new_unchecked(ExtraType::CrossRef, adjusted_text.len(), r"\xo 1:1 \xt End", "End"));
+        let mut entry = InternalBibleEntry::new_unchecked(
+            "v~", "v~", adjusted_text, adjusted_text, Some(extras), adjusted_text,
+        );
+        entry.convert_extras_byte_indexes_to_char_indexes();
+        let indexes: Vec<usize> = entry.extras().unwrap().iter().map(|e| e.index()).collect();
+        assert_eq!(indexes, vec![0, 19, 27]);
     }
 
     #[test]

@@ -458,6 +458,8 @@ class ESFMBibleBook( BibleBook ):
                 logging.critical( f"After {self.BBB} {C}:{V} \\{marker} {original_text!r}" )
                 if DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
                 continue
+            marker = BibleOrgSysGlobals.fixInvalidMarkerLevel( marker, f"{self.workName} {self.BBB} {C}:{V}", loadErrors ) # e.g., ili3 (or ili2 if mission critical)
+            marker, original_text = BibleOrgSysGlobals.fixMissingChapterVerseSpace( marker, original_text, f"{self.workName} {self.BBB} {C}:{V}", loadErrors ) # e.g., \v24
 
             # Keep track of where we are for more helpful error messages
             if marker=='c' and original_text: C, V = original_text.split()[0], '0'
@@ -474,7 +476,7 @@ class ESFMBibleBook( BibleBook ):
             #     text = original_text
             # else:
             #     text = oldESFMPreprocessing( self.BBB, C, V, marker, original_text ) # Convert ESFM encoding to pseudo-USFM
-            if usfm_markers_py.is_newline_marker( marker ):
+            if BibleOrgSysGlobals.isNewlineMarker( marker ): # Also accepts e.g., ili3
                 if lastMarker: doAddLine( lastMarker, lastText )
                 lastMarker, lastText = marker, text
             elif usfm_markers_py.is_internal_marker( marker ) \
@@ -511,6 +513,12 @@ class ESFMBibleBook( BibleBook ):
                     loadErrors.append( f"{self.BBB} {C}:{V} Found '\\{marker}' unknown marker at beginning of line (with no text)" )
                     logging.error( f"Found '\\{marker}' unknown marker after {self.BBB} {C}:{V} at beginning of line (with no text)" )
                 self.addPriorityError( 100, C, V, f"Found \\{marker} unknown marker on new line in file" )
+                if not BibleOrgSysGlobals.missionCriticalFlag: # Keep the unknown marker line unchanged (unless it's clearly an error)
+                    BibleOrgSysGlobals.checkUnknownNewlineMarker( marker, f"{self.workName} {self.BBB} {C}:{V}" )
+                    if lastMarker: doAddLine( lastMarker, lastText )
+                    lastMarker, lastText = marker, text
+                    continue
+                # In mission-critical mode, we try to fix it (which changes the data) or else drop it
                 for tryMarker in sortedNLMarkers: # Try to do something intelligent here -- it might be just a missing space
                     if marker.startswith( tryMarker ): # Let's try changing it
                         if lastMarker: doAddLine( lastMarker, lastText )
@@ -518,7 +526,9 @@ class ESFMBibleBook( BibleBook ):
                         loadErrors.append( f"{self.BBB} {C}:{V} Changed '\\{marker}' unknown marker to {text!r} at beginning of line: {tryMarker}" )
                         logging.warning( f"Changed '\\{marker}' unknown marker to {text!r} after {tryMarker} {self.BBB}:{C} at beginning of line: {V}" )
                         break
-                # Otherwise, don't bother processing this line -- it'll just cause more problems later on
+                else: # No newline marker matched the start of this unknown marker, so drop this line -- it'll just cause more problems later on
+                    loadErrors.append( f"{self.BBB} {C}:{V} Dropped bad ESFM line with {marker=} {text=}" )
+                    logging.critical( f"Dropped bad '{self.workName}' ESFM line at {self.BBB} {C}:{V} with {marker=} {text=}" )
         if lastMarker: doAddLine( lastMarker, lastText ) # Process the final line
 
         if not originalBook.lines: # There were no lines!!!

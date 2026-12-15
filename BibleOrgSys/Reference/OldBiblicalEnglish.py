@@ -288,7 +288,7 @@ ENGLISH_WORD_MAP = ( # Place longer words first,
     (('(deare',), '(dear'),
     (('(doinge',), '(doing'),
     (('(ether',), '(either'),
-    (('(euery',), '(every'), (('(euer',), '(ever'),
+    (('(euery',), '(every'), (('(euer',), '(ever'), (('(eue ',), '(even '), # Cvdl Dan 4:13
     (('(gaue',), '(gave'),
     (('(haue',), '(have'),
     (('(hauynge',), '(having'),

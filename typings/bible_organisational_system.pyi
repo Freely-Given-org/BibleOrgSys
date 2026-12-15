@@ -3,6 +3,7 @@
 import typing as t
 
 __all__ = [
+    "getBOSNestingMarkers",
     "exportToText",
     "exportToHtml5",
     "getSmallLeadingInt",
@@ -10,6 +11,7 @@ __all__ = [
     "set_rust_verbosity",
     "set_rust_debug",
     "set_rust_strict_checking",
+    "set_rust_mission_critical",
     "processLines",
     "processBible",
     "parseOsis",
@@ -68,6 +70,9 @@ __all__ = [
 ]
 
 # Module: bible_organisational_system
+def getBOSNestingMarkers() -> list[str]:
+    """Get the markers that are nested (and so get '¬' end markers) when a Bible is loaded."""
+
 def exportToText(books_dict: dict, output_path_str: str, column_width: int) -> set:
     """Python-accessible wrapper for `export_to_text`."""
 
@@ -87,6 +92,9 @@ def set_rust_debug(value: bool) -> None:
     ...
 
 def set_rust_strict_checking(value: bool) -> None:
+    ...
+
+def set_rust_mission_critical(value: bool) -> None:
     ...
 
 def processLines(raw_lines: list[tuple[str, str]], bos_book_code: str, work_name: str, options: ProcessLinesOptions) -> InternalBibleEntryList:

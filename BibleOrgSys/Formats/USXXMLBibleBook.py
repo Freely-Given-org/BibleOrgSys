@@ -23,6 +23,7 @@ CHANGELOG:
 """
 import logging
 import os
+import re
 from pathlib import Path
 import sys
 from xml.etree.ElementTree import ElementTree, ParseError
@@ -36,13 +37,19 @@ import usfm_markers_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-25' # by RJH
+LAST_MODIFIED_DATE = '2026-12-15' # by RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleBookHandler"
 PROGRAM_NAME = "USX XML Bible book handler"
 PROGRAM_VERSION = '0.31'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
+
+
+# USX 3.1 verse sid and para vid attributes, e.g., 'MRK 1:1', 'MRK1:1-2', 'MRK 1:1,3' (maybe with RTL marks)
+USX_VERSE_ID_RE = re.compile( r'(?P<BBB>[A-Z1-4]{3}) ?(?P<C>[^:\s]+):(?P<V>\S+)' )
+# Char attributes that we save in the USFM3 |attrib="value" form
+USX_CHAR_ATTRIBUTES = ('lemma','strong','srcloc','gloss','key','link-href','link-title','link-id',)
 
 
 sortedNLMarkers = None
@@ -175,11 +182,16 @@ class USXXMLBibleBook( BibleBook ):
                     elif attrib=='pubnumber': pubNumber = value # TODO: not used anywhere!
                     elif attrib=='sid':
                         verseStartId = value
-                        assert verseStartId[:3] in filename
-                        assert verseStartId[3] == ' '
-                        colonIx = verseStartId.index( ':' )
-                        assert verseStartId[4:colonIx] == C
-                        assert verseStartId[colonIx+1:] == V
+                        sidMatch = USX_VERSE_ID_RE.fullmatch( verseStartId )
+                        if not sidMatch:
+                            logging.warning( f"KR58 Unexpected sid attribute ({value}) in {verseNumberLocation}" )
+                        else:
+                            if 'number' not in verseNumberElement.attrib: # e.g., NRSV Tobit only has pubnumber
+                                logging.warning( f"KR57 Missing number attribute (so using sid {value}) in {verseNumberLocation}" )
+                                V = sidMatch['V'].replace( '\u200f', '' )
+                            if (sidMatch['C'], sidMatch['V'].replace('\u200f','')) != (C, V):
+                                logging.warning( f"KR59 sid attribute ({value}) doesn't match {C}:{V} in {verseNumberLocation}" )
+                                if BibleOrgSysGlobals.strictCheckingFlag: assert False, f"sid {value} doesn't match {C}:{V}"
                     else:
                         logging.error( f"KR60 Unprocessed {attrib} attribute ({value}) in {verseNumberLocation}" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
@@ -215,19 +227,23 @@ class USXXMLBibleBook( BibleBook ):
 
             # Process the attributes first
             charStyle = charClosed = None
+            charAttributes = [] # e.g., lemma, strong, gloss, key (USFM3 |attrib="value" form)
             for attrib,value in charElement.items():
                 if attrib=='style':
                     charStyle = value # This is basically the USFM character marker name
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  charStyle", charStyle )
                     assert not usfm_markers_py.is_newline_marker( charStyle )
-                elif attrib == 'closed':
-                    assert value == 'false'
-                    charClosed = False
+                elif attrib == 'closed': # 'true' or 'false'
+                    assert value in ('true','false'), f"{value=}"
+                    charClosed = value == 'true'
+                elif attrib in USX_CHAR_ATTRIBUTES:
+                    charAttributes.append( f'{attrib}="{value}"' )
                 else:
                     logging.error( f"QU52 Unprocessed {attrib} attribute ({value}) in {location}" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-            charLine = f"\\{charStyle} {'' if BibleOrgSysGlobals.isBlank( charElement.text) else charElement.text}"
-            assert '\n' not in charLine
+            charText = '' if BibleOrgSysGlobals.isBlank( charElement.text) else charElement.text
+            if '\n' in charText: charText = re.sub( r'\s*\n\s*', ' ', charText ) # e.g., pretty-printed USX
+            charLine = f"\\{charStyle} {charText}"
 
             # Now process the subelements -- chars are one of the few multiply embedded fields in USX
             for subelement in charElement:
@@ -288,6 +304,7 @@ class USXXMLBibleBook( BibleBook ):
                 if BibleOrgSysGlobals.strictCheckingFlag:
                     assert '\n' not in charLine
                     assert '\t' not in charLine
+            if charAttributes: charLine += '|' + ' '.join( charAttributes )
             if charClosed != False: # None or True
                 # assert not charLine.endswith( ' ' )
                 charLine += f'\\{charStyle}*'
@@ -422,6 +439,19 @@ class USXXMLBibleBook( BibleBook ):
         # end of load.loadNoteField
 
 
+        def getMilestoneText( msElement, msLocation:str ) -> str:
+            """
+            Convert a USX milestone element, e.g., <ms style="qt-s" who="Pilate" />
+                into a USFM3 milestone, e.g., \\qt-s |who="Pilate"\\*
+            """
+            BibleOrgSysGlobals.checkXMLNoText( msElement, msLocation )
+            BibleOrgSysGlobals.checkXMLNoSubelements( msElement, msLocation )
+            msStyle = msElement.get( 'style' )
+            msAttributes = ' '.join( f'{attrib}="{value}"' for attrib,value in msElement.items() if attrib != 'style' )
+            return f'\\{msStyle} |{msAttributes}\\*' if msAttributes else f'\\{msStyle}\\*'
+        # end of load.getMilestoneText
+
+
         def loadParagraph( paragraphXML, paragraphlocation ) -> None:
             """
             Load a paragraph from the USX XML.
@@ -438,18 +468,19 @@ class USXXMLBibleBook( BibleBook ):
             paragraphVerseId = None
             for attrib,value in paragraphXML.items():
                 if attrib=='style': paragraphStyle = value # This is basically the USFM marker name
-                elif attrib=='vid':
+                elif attrib=='vid': # The verse that this paragraph continues
                     paragraphVerseId = value
-                    assert paragraphVerseId[:3] in filename
-                    assert paragraphVerseId[3] == ' '
-                    colonIx = paragraphVerseId.index( ':' )
-                    if paragraphStyle and paragraphStyle.startswith(('s', 'ms', 'mt', 'imt', 'is', 'toc')):
+                    vidMatch = USX_VERSE_ID_RE.fullmatch( paragraphVerseId )
+                    if not vidMatch:
+                        logging.warning( f"CH45 Unexpected vid attribute ({value}) in {paragraphlocation}" )
+                    elif paragraphStyle and paragraphStyle.startswith(('s', 'ms', 'mt', 'imt', 'is', 'toc')):
                         # A heading can retain the preceding verse's vid even
                         # after a chapter milestone (e.g. NIV84+ 1CH 26).
                         pass
-                    else:
-                        assert paragraphVerseId[4:colonIx] == C
-                        assert paragraphVerseId[colonIx+1:] == V
+                    elif (vidMatch['C'], vidMatch['V'].replace('\u200f','')) != (C, V):
+                        logging.warning( f"CH47 vid attribute ({value}) doesn't match {C}:{V} in {paragraphlocation}" )
+                        if BibleOrgSysGlobals.strictCheckingFlag: assert False, f"vid {value} doesn't match {C}:{V}"
+                elif attrib=='status' and value=='unknown': pass # The USX exporter already knew it was an unknown marker
                 else:
                     logging.error( f"CH46 Unprocessed {attrib} attribute ({value}) in {paragraphlocation}" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
@@ -528,6 +559,9 @@ class USXXMLBibleBook( BibleBook ):
                     BibleOrgSysGlobals.checkXMLNoAttributes( element, location )
                     BibleOrgSysGlobals.checkXMLNoSubelements( element, location )
                     if not BibleOrgSysGlobals.isBlank( element.tail ): self.appendToLastLine( '//' + element.tail )
+                elif element.tag == 'ms': # milestone, e.g., qt-s, qt-e, ts-s (USX 3)
+                    self.appendToLastLine( getMilestoneText( element, location ) )
+                    if not BibleOrgSysGlobals.isBlank( element.tail ): self.appendToLastLine( element.tail )
                 elif element.tag == 'ref': # In later USX versions
                     BibleOrgSysGlobals.checkXMLNoSubelements( element, location )
                     # Process the attribute first
@@ -602,7 +636,7 @@ class USXXMLBibleBook( BibleBook ):
                 else:
                     logging.error( f"DG84 Unprocessed {attrib} attribute ({value}) in {treeLocation}" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-            if version not in ( None, '2.0','2.5','2.6','3.0' ):
+            if version not in ( None, '2.0','2.5','2.6','3.0', '3.1','3.1.1' ):
                 logging.critical( f"Not sure if we can handle v{version} USX files" )
                 if DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
@@ -642,7 +676,10 @@ class USXXMLBibleBook( BibleBook ):
                     if C == '-1': V = str( int(V) + 1 ) # first/id line will be -1:0
                     BibleOrgSysGlobals.checkXMLNoTail( element, location )
                     USFMMarker = element.attrib['style'] # Get the USFM code for the paragraph style
-                    if usfm_markers_py.is_newline_marker( USFMMarker ):
+                    validMarker = BibleOrgSysGlobals.fixInvalidMarkerLevel( USFMMarker, f"{self.workName} {self.BBB} {C}:{V}", loadErrors ) # e.g., ili3 (or ili2 if mission critical)
+                    if validMarker != USFMMarker: # Also change it in the XML, because loadParagraph() reads the style again
+                        element.attrib['style'] = USFMMarker = validMarker
+                    if BibleOrgSysGlobals.isNewlineMarker( USFMMarker ): # Also accepts e.g., ili3
                         loadParagraph( element, location )
                     elif usfm_markers_py.is_internal_marker( USFMMarker ): # the line begins with an internal USFM Marker -- append it to the previous line
                         text = element.text
@@ -672,9 +709,13 @@ class USXXMLBibleBook( BibleBook ):
                             logging.error( f"Found '\\{USFMMarker}' unknown USFM Marker after {self.BBB} {C}:{V} at beginning of line (with no text)" )
                         self.addPriorityError( 100, C, V, f"Found \\{USFMMarker} unknown USFM Marker on new line in file" )
                         fixed = False
-                        if status == 'unknown': # USX exporter already knew it was a bad marker
-                            pass # Just drop it completely
-                        else:
+                        if not BibleOrgSysGlobals.missionCriticalFlag: # Keep the unknown marker paragraph unchanged (including any verses, etc. inside it) unless it's clearly an error
+                            BibleOrgSysGlobals.checkUnknownNewlineMarker( USFMMarker, f"{self.workName} {self.BBB} {C}:{V}" )
+                            loadParagraph( element, location )
+                            fixed = True
+                        elif status == 'unknown': # USX exporter already knew it was a bad marker
+                            pass # Just drop it completely (in mission-critical mode)
+                        else: # In mission-critical mode, we try to fix it (which changes the data) or else drop it
                             if DEBUGGING_THIS_MODULE:
                                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"USX unknown marker={C!r} text={V!r} status={USFMMarker} @ {text} {status} {self.workName}:{self.BBB}" )
                             for tryMarker in sortedNLMarkers: # Try to do something intelligent here -- it might be just a missing space
@@ -780,6 +821,28 @@ class USXXMLBibleBook( BibleBook ):
                     # A note following a chapter must not turn its address into
                     # e.g. "119\\f" (ESV Psalms).
                     self.appendToLastLine( (' ' if V == '0' else '') + processedNoteField )
+                elif element.tag == 'ms': # milestone between paragraphs (USX 3)
+                    msStyle = element.get( 'style' )
+                    if usfm_markers_py.is_newline_marker( msStyle ): # e.g., ts
+                        self.addLine( msStyle, '' )
+                    else: self.appendToLastLine( getMilestoneText( element, location ) )
+                elif element.tag == 'sidebar': # USX 3 study Bible sidebar, i.e., \esb … \esbe
+                    BibleOrgSysGlobals.checkXMLNoText( element, location )
+                    for attrib,value in element.items():
+                        if attrib not in ('style','category'):
+                            logging.error( f"SB12 Unprocessed {attrib} attribute ({value}) in {location}" )
+                    self.addLine( 'esb', '' )
+                    if element.get( 'category' ): self.appendToLastLine( f"\\cat {element.get( 'category' )}\\cat*" )
+                    for subelement in element:
+                        sublocation = f'{subelement.tag} {location}'
+                        if subelement.tag == 'para':
+                            loadParagraph( subelement, sublocation )
+                        elif subelement.tag == 'note':
+                            self.appendToLastLine( loadNoteField( subelement, sublocation ) )
+                        else:
+                            logging.error( f"SB14 Unprocessed {subelement.tag} element in {sublocation}" )
+                            self.addPriorityError( 1, C, V, f"Unprocessed {subelement.tag} element in sidebar" )
+                    self.addLine( 'esbe', '' )
                 else:
                     logging.error( f"DV60 Unprocessed {element.tag} element after {self.BBB} {C}:{V} in {location}" )
                     self.addPriorityError( 1, C, V, f"Unprocessed {element.tag} element" )

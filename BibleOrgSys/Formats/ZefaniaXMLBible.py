@@ -57,9 +57,15 @@ CHANGELOG:
     2024-06-13 Work on making the class able to be pickled
     2026-04-08 Reduce some verbosity
     2026-05-09 Upgraded to bos_books_codes_py
+    2026-12-15 Moved the (rewritten) Zefania XML export here from BibleWriter
+    2026-12-15 Rewrote the chapter and verse loading (notes, cross-references, styles, breaks, captions and prologues)
 """
 import logging
 import os
+import re
+import zipfile
+from datetime import datetime
+from collections import defaultdict
 from pathlib import Path
 from xml.etree.ElementTree import ElementTree
 
@@ -67,13 +73,19 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Bible import Bible, BibleBook
+from BibleOrgSys.Formats.OSISXMLBible import OSIS_NOTE_ELEMENTS, OSIS_NOTE_WRAPPERS, OSIS_WORD_MARKERS, OSIS_NOTE_MARKER_RE, \
+                                    USFM_CHARACTER_MARKER_RE, USFM_MILESTONE_RE, USFM_TABLE_CELL_RE
+from BibleOrgSys.InputOutput.MLWriter import MLWriter
+from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, InternalBibleExtraList
+from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
+from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-15' # by RJH
 SHORT_PROGRAM_NAME = "ZefaniaBible"
 PROGRAM_NAME = "Zefania XML Bible format handler"
-PROGRAM_VERSION = '0.42'
+PROGRAM_VERSION = '0.50'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -246,6 +258,13 @@ NOTE_TAG = 'NOTE'
 STYLE_TAG = 'STYLE'
 BREAK_TAG = 'BR'
 GR_TAG = 'gr'
+GRAM_TAG = 'GRAM'
+SUP_TAG = 'SUP'
+XREF_TAG = 'XREF'
+REMARK_TAG = 'REMARK'
+PROLOG_TAG = 'PROLOG'
+MEDIA_TAG = 'MEDIA'
+
 class ZefaniaXMLBible( Bible ):
     """
     Class for reading, validating, and converting ZefaniaXMLBible XML.
@@ -490,14 +509,17 @@ class ZefaniaXMLBible( Bible ):
             elif attrib=="bsname":
                 bookShortName = value
             else: logging.error( f"Unprocessed {value!r} attribute ({attrib}) in book element" )
-        if 1 <= int(bookNumber) <= 66:
+        if bookNumber and bookNumber.isdigit() and 1 <= int(bookNumber) <= 66:
             BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( int(bookNumber)
              )
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 5:
                 dPrint( 'Never', DEBUGGING_THIS_MODULE, f"Zefania got '{BBB}' from {bookNumber}" )
-        else:
-            BBB1 = bos_books_codes_py.english_name_to_bos_book_code( bookName )
-            BBB2 = bos_books_codes_py.english_name_to_bos_book_code( bookShortName )
+        if BBB is None and bookShortName: # BibleWriter uses OSIS book codes (which are less ambiguous than the names)
+            try: BBB = bos_books_codes_py.osis_book_code_to_bos_book_code( bookShortName )
+            except Exception: BBB = None
+        if BBB is None:
+            BBB1 = bos_books_codes_py.english_name_to_bos_book_code( bookName ) if bookName else None
+            BBB2 = bos_books_codes_py.english_name_to_bos_book_code( bookShortName ) if bookShortName else None
             if BBB1 == BBB2: BBB = BBB1
             else:
                 if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 2:
@@ -517,12 +539,14 @@ class ZefaniaXMLBible( Bible ):
             thisBook.objectNameString = 'Zefania XML Bible Book object'
             thisBook.objectTypeString = 'Zefania'
             #thisBook.sourceFilepath = self.sourceFilepath
+            isFirstChapter = True
             for element in book:
                 if element.tag == CHAPTER_TAG:
                     sublocation = f"chapter in {BBB}"
                     BibleOrgSysGlobals.checkXMLNoText( element, sublocation, 'j3jd' )
                     BibleOrgSysGlobals.checkXMLNoTail( element, sublocation, 'al1d' )
-                    self.__validateAndExtractChapter( BBB, thisBook, element )
+                    self.__validateAndExtractChapter( BBB, thisBook, element, isFirstChapter )
+                    isFirstChapter = False
                 else: logging.error( f"Expected to find {CHAPTER_TAG!r} but got {element.tag!r}" )
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
                 vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Saving {BBB} into results…" )
@@ -530,63 +554,92 @@ class ZefaniaXMLBible( Bible ):
     # end of ZefaniaXMLBible.__validateAndExtractBook
 
 
-    def __validateAndExtractChapter( self, BBB:BookCode, thisBook, chapter ) -> None:
+    def __validateAndExtractChapter( self, BBB:BookCode, thisBook, chapter, isFirstChapter:bool=False ) -> None:
         """
         Check/validate and extract chapter data from the given XML book record
             finding and saving chapter numbers and
             finding and saving verse elements.
+
+        CAPTION elements become section headings (or \\d in Psalms),
+            PROLOG elements become the book introduction (or a chapter description after the first chapter),
+            and chapter-level REMARK and XREF elements become notes at the end of their verse.
         """
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
             vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"Validating {BBB} XML chapter…" )
 
         # Process the chapter attributes first
-        chapterNumber = numVerses = None
+        chapterNumber = None
         for attrib,value in chapter.items():
             if attrib=="cnumber":
                 chapterNumber = value
             else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in chapter element" )
-        if chapterNumber:
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, 'c', chapterNumber )
-            thisBook.addLine( 'c', chapterNumber )
-        else: logging.error( f"Missing 'n' attribute in chapter element for {BBB}" )
+        if not chapterNumber: logging.error( f"Missing 'cnumber' attribute in chapter element for {BBB}" )
+        location = f"{BBB} {chapterNumber}"
+
+        # Chapter-level notes go at the end of their verse
+        verseNotes:dict[str,list[str]] = defaultdict( list )
+        for element in chapter:
+            if element.tag in (REMARK_TAG, XREF_TAG):
+                vRef = element.get( 'vref' )
+                if vRef: verseNotes[vRef].append( self.__convertNote( BBB, element, f"{element.tag} in {location}:{vRef}" ) )
+                else: logging.warning( f"Ignored {element.tag} without vref in {location}" )
+
+        # A prologue in the first chapter is the book introduction (so it goes before the chapter number)
+        if isFirstChapter:
+            for element in chapter:
+                if element.tag == PROLOG_TAG: self.__addPrologue( BBB, thisBook, element, f"prologue in {location}", 'intro' )
+        if chapterNumber: thisBook.addLine( 'c', chapterNumber )
 
         for element in chapter:
             if element.tag == VERSE_TAG:
-                location = f"verse in {BBB} {chapterNumber}"
-                self.__validateAndExtractVerse( BBB, chapterNumber, thisBook, element )
-            elif element.tag == CAPTION_TAG: # Used in Psalms
-                location = f"caption in {BBB} {chapterNumber}"
-                BibleOrgSysGlobals.checkXMLNoTail( element, location, 'k5k8' )
-                # TODO: Seems we can have xref subelements here !!!
-                BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'd3f5' )
-                # Handle caption attributes
-                vRef = None
+                self.__validateAndExtractVerse( BBB, chapterNumber, thisBook, element, verseNotes )
+            elif element.tag == CAPTION_TAG: # Section headings and Psalm titles
+                sublocation = f"caption in {location}"
+                BibleOrgSysGlobals.checkXMLNoTail( element, sublocation, 'k5k8' )
+                captionType = element.get( 'type' )
                 for attrib,value in element.items():
-                    if attrib == 'vref':
-                        vRef = value
-                        if vRef != '1':
-                            logging.error( f"Expected to find vRef of '1' but got {vRef!r}" )
-                            if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-                    else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in caption element" )
-                if BibleOrgSysGlobals.debugFlag: assert vRef
-                vText = element.text
-                if not vText:
-                    logging.warning( f"{BBB} {chapterNumber}:{vRef} has no text" )
-                if vText: # This is the main text of the caption
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{BBB} {chapterNumber}:{verseNumber} {vText!r}" )
-                    if '\n' in vText:
-                        logging.warning( f"ZefaniaXMLBible.__validateAndExtractChapter: newline in vText {BBB} {chapterNumber} {vText!r}" )
-                        vText = vText.replace( '\n', ' ' )
-                    thisBook.addLine( 'v', '0' + ' ' + vText ) # We save it as verse zero
-            else: logging.error( f"Expected to find {VERSE_TAG!r} but got {element.tag!r}" )
+                    if attrib not in ('vref','type','count','mscope'):
+                        logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in {sublocation}" )
+                captionText = self.__convertMixedContent( BBB, element, sublocation, allowBreaks=False ).strip()
+                if not captionText:
+                    logging.warning( f"Empty {sublocation}" ); continue
+                if captionType in ZEFANIA_CAPTION_TYPE_MARKERS: marker = ZEFANIA_CAPTION_TYPE_MARKERS[captionType]
+                else:
+                    if captionType: logging.warning( f"Unexpected {captionType!r} type in {sublocation}" )
+                    marker = 'd' if BBB in ('PSA','PS2') else 's1'
+                thisBook.addLine( marker, captionText )
+            elif element.tag == PROLOG_TAG:
+                if not isFirstChapter: self.__addPrologue( BBB, thisBook, element, f"prologue in {location}", 'chapter' )
+            elif element.tag in (REMARK_TAG, XREF_TAG): pass # Already handled above
+            elif element.tag == MEDIA_TAG: logging.warning( f"Ignored media element in {location}" )
+            else: logging.error( f"Expected to find {VERSE_TAG!r} but got {element.tag!r} in {location}" )
+        for vRef in verseNotes: logging.warning( f"Lost {len(verseNotes[vRef])} chapter-level notes for missing verse {location}:{vRef}" )
     # end of ZefaniaXMLBible.__validateAndExtractChapter
 
 
-    def __validateAndExtractVerse( self, BBB:BookCode, chapterNumber:SHORT_PROGRAM_NAME, thisBook, verse ) -> None:
+    def __addPrologue( self, BBB:BookCode, thisBook, prologue, location:str, kind:str ) -> None:
         """
-        Check/validate and extract chapter data from the given XML book record
-            finding and saving chapter numbers and
-            finding and saving verse elements.
+        Add the prologue (split into paragraphs at the BR elements) as introduction paragraphs (kind 'intro')
+            or chapter description paragraphs (kind 'chapter').
+        A paragraph that's just bold text is taken as an introduction section heading.
+        """
+        for paragraph in self.__splitAtBreaks( BBB, prologue, location ):
+            paragraph = paragraph.strip()
+            if not paragraph: continue
+            if kind == 'chapter': thisBook.addLine( 'cd', paragraph ); continue
+            headingMatch = re.fullmatch( r'\\bd ((?:(?!\\bd\*).)*)\\bd\*', paragraph )
+            if headingMatch: thisBook.addLine( 'is1', headingMatch.group(1).strip() )
+            else: thisBook.addLine( 'ip', paragraph )
+    # end of ZefaniaXMLBible.__addPrologue
+
+
+    def __validateAndExtractVerse( self, BBB:BookCode, chapterNumber:str, thisBook, verse, verseNotes:dict[str,list[str]] ) -> None:
+        """
+        Check/validate and extract verse data from the given XML verse element (with its mixed content).
+
+        BR elements in the verse start a new paragraph (x-p) or line (x-nl),
+            NOTE elements become footnotes, XREF elements become cross-references,
+            and STYLE, SUP and gr (GRAM) elements become USFM character markers.
         """
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
             vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"Validating {BBB} C{chapterNumber} XML verse…" )
@@ -595,169 +648,685 @@ class ZefaniaXMLBible( Bible ):
         BibleOrgSysGlobals.checkXMLNoTail( verse, location, 'l5ks' )
 
         # Handle verse attributes
-        verseNumber = toVerseNumber = None
+        verseNumber = endVerseNumber = None
         for attrib,value in verse.items():
             if attrib == 'vnumber':
                 verseNumber = value
-            else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in verse element" )
-        if BibleOrgSysGlobals.debugFlag: assert verseNumber
+            elif attrib == 'enumber':
+                endVerseNumber = value
+            elif attrib not in ('aix','pfr','vg','ix'): logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in verse element" )
+        if not verseNumber:
+            logging.error( f"Missing vnumber in {location}" ); return
         location = f"{location}:{verseNumber}" # Get a better location description
-        #thisBook.addLine( 'v', verseNumber )
-        vText = verse.text
-        if vText: vText = vText.strip('\n')
-        #if not vText: # This happens if a verse starts immediately with a style or note
-            #logging.warning( f"{BBB} {chapterNumber}:{verseNumber} has no text" )
 
-        # Handle verse subelements (notes and styled portions)
-        for subelement in verse:
-            if subelement.tag == NOTE_TAG:
-                sublocation = "note in " + location
-                noteType = None
-                for attrib,value in subelement.items():
-                    if attrib == 'type':
-                        noteType = value
-                    else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in style subelement" )
-                if noteType not in ('n-studynote','x-studynote',):
-                    logging.warning( f"Unexpected {noteType} note type in {BBB}" )
-                if BibleOrgSysGlobals.debugFlag: assert noteType
-                nText, nTail = subelement.text, subelement.tail
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "note", BBB, chapterNumber, verseNumber, noteType, repr(nText), repr(nTail) )
-                #thisBook.addLine( 'ST', css ) # XXXXXXXXXXXXXXXXXXXXXXXXXX Losing data here (for now)
-                #thisBook.addLine( 'ST=', nText )
-                if nTail:
-                    if '\n' in nTail:
-                        if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag:
-                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"ZefaniaXMLBible.__validateAndExtractVerse: nTail {BBB} {chapterNumber}:{verseNumber} {nTail!r}" )
-                        nTail = nTail.replace( '\n', ' ' )
-                    thisBook.addLine( 'v~', nTail )
-                for sub2element in subelement:
-                    if sub2element.tag == STYLE_TAG:
-                        sub2location = "style in " + sublocation
-                        BibleOrgSysGlobals.checkXMLNoSubelements( sub2element, sub2location, 'fyt4' )
-                        css = idStyle = None
-                        for attrib,value in sub2element.items():
-                            if attrib == 'css':
-                                css = value
-                            elif attrib == 'id':
-                                idStyle = value
-                            else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in style sub2element" )
-                        if BibleOrgSysGlobals.debugFlag: assert css or idStyle
-                        SFM = None
-                        if css=='font-style:italic' or css=='font-style:italic;': SFM = '\\it'
-                        elif css == "font-style:italic;font-weight:bold": SFM = '\\bdit'
-                        elif css == "color:#FF0000": SFM = '\\em'
-                        elif css == "font-size: x-small; color:#8B8378": SFM = '\\add'
-                        elif css is None and idStyle=='cl:divineName': SFM = '\\nd'
-                        else:
-                            logging.error( f"Ignored1 css is {css!r} idStyle is {idStyle!r}" )
-                            if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                        sText, sTail = sub2element.text.strip('\n'), sub2element.tail
-                        if BibleOrgSysGlobals.debugFlag: assert sText
-                        if SFM: vText += SFM+' ' + sText + SFM+'*'
-                        else: vText += '\\sc ' + '['+css+']' + sText + '\\sc* ' # Use sc for unknown styles
-                        if sTail: vText += sTail.strip('\n')
-                    else: logging.error( f"Expected to find {STYLE_TAG} but got {sublocation!r} in {sub2element.tag}" )
-
-            elif subelement.tag == STYLE_TAG:
-                sublocation = "style in " + location
-                css = idStyle = None
-                for attrib,value in subelement.items():
-                    if attrib == 'css':
-                        css = value
-                    elif attrib == 'id':
-                        idStyle = value
-                    else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in style subelement" )
-                if BibleOrgSysGlobals.debugFlag: assert css or idStyle
-                SFM = None
-                if css=='font-style:italic' or css=='font-style:italic;': SFM = '\\it'
-                elif css == "font-style:italic;font-weight:bold": SFM = '\\bdit'
-                elif css == "color:#FF0000": SFM = '\\em'
-                elif css == "font-size: x-small; color:#8B8378": SFM = '\\add'
-                elif css is None and idStyle=='cl:divineName': SFM = '\\nd'
-                else:
-                    logging.error( f"Ignored2 css is {css!r} idStyle is {idStyle!r}" )
-                    if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-
-                for sub2element in subelement:
-                    if sub2element.tag == GR_TAG:
-                        sub2location = "gr in " + sublocation
-                        BibleOrgSysGlobals.checkXMLNoAttributes( sub2element, sub2location, 'ks12' )
-                        BibleOrgSysGlobals.checkXMLNoSubelements( sub2element, sub2location, 'dl36' )
-                        BibleOrgSysGlobals.checkXMLNoTail( sub2element, sub2location, 'js24' )
-                        grText = sub2element.text.strip('\n') if sub2element.text else ''
-                        logging.error( f"Unfinished to process 'gr' {sublocation!r} sub2element ({grText}) in style subelement" )
-                    else: logging.error( f"Expected to find 'gr' but got {sublocation!r} in {sub2element.tag}" )
-
-                #sText, sTail = subelement.text.strip('\n'), subelement.tail
-                sText = subelement.text.strip('\n') if subelement.text else ''
-                sTail = subelement.tail.strip('\n') if subelement.tail else None
-                if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert sText
-                if SFM: vText += SFM+' ' + sText + SFM+'*'
-                else: vText += '\\sc ' + '['+(css if css else '')+']' + sText + '\\sc* ' # Use sc for unknown styles
-                if sTail: vText += sTail
-
-            elif subelement.tag == BREAK_TAG:
-                sublocation = "line break in " + location
-                BibleOrgSysGlobals.checkXMLNoText( subelement, sublocation, 'c1d4' )
-                BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation, 'g4g8' )
-                art = None
-                for attrib,value in subelement.items():
-                    if attrib == 'art':
-                        art = value
-                    else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in style subelement" )
-                if BibleOrgSysGlobals.debugFlag: assert art == 'x-nl'
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, chapterNumber, verseNumber )
-                #assert vText
-                if vText:
-                    if '\n' in vText:
-                        logging.warning( f"ZefaniaXMLBible.__validateAndExtractVerse_a: newline in vText {BBB} {chapterNumber}:{verseNumber} {vText!r}" )
-                        vText = vText.replace( '\n', ' ' )
-                    thisBook.addLine( 'v', verseNumber + ' ' + vText )
-                    vText = ''
-                breakText = subelement.tail.strip('\n') if subelement.tail else ''
-                if '\n' in breakText:
-                    logging.warning( f"ZefaniaXMLBible.__validateAndExtractVerse: newline in breakText {BBB} {chapterNumber}:{verseNumber} {breakText!r}" )
-                    breakText = breakText.replace( '\n', ' ' )
-                thisBook.addLine( 'm', breakText )
-
-            elif subelement.tag == DIV_TAG:
-                sublocation = "div break in " + location
-                BibleOrgSysGlobals.checkXMLNoText( subelement, sublocation, 'ld46' )
-                BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sublocation, 'kx10' )
-                BibleOrgSysGlobals.checkXMLNoTail( subelement, sublocation, 'las9' )
-                for sub2element in subelement:
-                    if sub2element.tag == 'NOTE':
-                        sub2location = "NOTE in " + sublocation
-                        BibleOrgSysGlobals.checkXMLNoAttributes( sub2element, sub2location, 'lc35' )
-                        BibleOrgSysGlobals.checkXMLNoSubelements( sub2element, sub2location, 'ks27' )
-                        BibleOrgSysGlobals.checkXMLNoTail( sub2element, sub2location, 'ksd1' )
-                        noteText = sub2element.text.strip('\n') if sub2element.text else ''
-                        vText = f'{vText}\\f {noteText}\\f*'
-                    else: logging.error( f"Expected to find 'NOTE' but got {sublocation!r} in {sub2element.tag}" )
-
-            elif subelement.tag == GR_TAG:
-                sublocation = "gr in " + location
-                BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation, 'ls10' ) # It does seem that there can be nested gr elements (the nested ones don't contain words) -- what does it mean
-                grText = subelement.text.strip('\n') if subelement.text else ''
-                grTail = subelement.tail.strip('\n') if subelement.tail else ''
-                grStrongsNumberStr = None
-                for attrib,value in subelement.items():
-                    if attrib == 'str':
-                        grStrongsNumberStr = value
-                    else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in gr subelement" )
-                if grStrongsNumberStr: assert grStrongsNumberStr.isdigit()
-                vText = f'{vText}\\w {grText}|strong="G{grStrongsNumberStr}"\\w*{grTail}'
-                # logging.error( f"Unfinished to process 'gr' {location!r} subelement ({grText}) in style subelement" )
-
-            else: logging.error( f"Expected to find NOTE or STYLE or BREAK or DIV but got {location!r} in {subelement.tag}" )
-
-        if vText: # This is the main text of the verse (follows the verse milestone)
-            if '\n' in vText:
-                logging.warning( f"ZefaniaXMLBible.__validateAndExtractVerse_b: newline in vText {BBB} {chapterNumber}:{verseNumber} {vText!r}" )
-                vText = vText.replace( '\n', ' ' )
-            thisBook.addLine( 'v', verseNumber + ' ' + vText )
+        lines = self.__splitAtBreaks( BBB, verse, location, keepBreakTypes=True )
+        if verseNumber in verseNotes: lines[-1] = (lines[-1][0], lines[-1][1] + ''.join( verseNotes.pop( verseNumber ) ))
+        verseText = f'{verseNumber}-{endVerseNumber}' if endVerseNumber and endVerseNumber != verseNumber else verseNumber
+        for n,(breakType,lineText) in enumerate( lines ):
+            lineText = lineText.strip()
+            if n == 0: thisBook.addLine( 'v', f'{verseText} {lineText}' if lineText else verseText )
+            else: thisBook.addLine( 'p' if breakType == 'x-p' else 'm', lineText )
     # end of ZefaniaXMLBible.__validateAndExtractVerse
+
+
+    def __splitAtBreaks( self, BBB:BookCode, element, location:str, keepBreakTypes:bool=False, nested:bool=False ) -> list:
+        """
+        Convert the mixed content of the element to USFM, starting a new part at each (top-level) BR element.
+
+        Returns a list of strings, or if keepBreakTypes is set, a list of (breakType, text) tuples
+            where the breakType of the first part is None.
+        """
+        parts:list[list] = [[None, cleanZefaniaText( element.text )]]
+        for subelement in element:
+            if subelement.tag == BREAK_TAG:
+                BibleOrgSysGlobals.checkXMLNoText( subelement, f"break in {location}", 'c1d4' )
+                parts.append( [subelement.get( 'art', 'x-nl' ), ''] )
+            else: parts[-1][1] += self.__convertElement( BBB, subelement, location, nested=nested )
+            parts[-1][1] += cleanZefaniaText( subelement.tail )
+        return [tuple(part) for part in parts] if keepBreakTypes else [part[1] for part in parts]
+    # end of ZefaniaXMLBible.__splitAtBreaks
+
+
+    def __convertMixedContent( self, BBB:BookCode, element, location:str, allowBreaks:bool=True, nested:bool=False ) -> str:
+        """
+        Convert the mixed content (text and subelements) of the element to USFM text.
+        """
+        result = cleanZefaniaText( element.text )
+        for subelement in element:
+            if subelement.tag == BREAK_TAG and not allowBreaks: result += ' '
+            else: result += self.__convertElement( BBB, subelement, location, nested )
+            result += cleanZefaniaText( subelement.tail )
+        return result
+    # end of ZefaniaXMLBible.__convertMixedContent
+
+
+    def __convertElement( self, BBB:BookCode, element, location:str, nested:bool ) -> str:
+        """
+        Convert a single subelement (not including its tail) to USFM text.
+
+        nested is set if we're already inside a character marker (so nested markers need a +)
+        """
+        plus = '+' if nested else ''
+        if element.tag == STYLE_TAG or element.tag == 'st':
+            marker = getZefaniaStyleMarker( element.get('css'), element.get('id'), element.get('fs') )
+            if marker is None:
+                logging.warning( f"Unknown style css={element.get('css')!r} id={element.get('id')!r} fs={element.get('fs')!r} in {location}" )
+                return self.__convertMixedContent( BBB, element, location, allowBreaks=False, nested=nested )
+            return f'\\{plus}{marker} {self.__convertMixedContent( BBB, element, location, allowBreaks=False, nested=True )}\\{plus}{marker}*'
+        if element.tag == SUP_TAG:
+            return f'\\{plus}sup {self.__convertMixedContent( BBB, element, location, allowBreaks=False, nested=True )}\\{plus}sup*'
+        if element.tag in (GR_TAG, GRAM_TAG):
+            wordText = self.__convertMixedContent( BBB, element, location, allowBreaks=False, nested=True )
+            strongsNumbers = (element.get('str') or '').split()
+            if not strongsNumbers or not wordText.strip(): return wordText
+            prefix = 'H' if bos_books_codes_py.is_old_testament_nr( BBB ) else 'G'
+            strongs = ','.join( number if number[0] in 'HG' else prefix+number for number in strongsNumbers )
+            return f'\\{plus}w {wordText}|strong="{strongs}"\\{plus}w*'
+        if element.tag in (NOTE_TAG, XREF_TAG, REMARK_TAG):
+            return self.__convertNote( BBB, element, f"{element.tag} in {location}" )
+        if element.tag == DIV_TAG: # Seems to contain notes
+            return ''.join( self.__convertNote( BBB, subelement, f"DIV in {location}" ) if subelement.tag == NOTE_TAG
+                            else self.__convertElement( BBB, subelement, location, nested ) for subelement in element )
+        if element.tag == BREAK_TAG: return ' '
+        if element.tag == MEDIA_TAG:
+            logging.warning( f"Ignored media element in {location}" )
+            return ''
+        logging.error( f"Unexpected {element.tag!r} element in {location} (keeping its text)" )
+        return self.__convertMixedContent( BBB, element, location, allowBreaks=False, nested=nested )
+    # end of ZefaniaXMLBible.__convertElement
+
+
+    def __convertNote( self, BBB:BookCode, element, location:str ) -> str:
+        """
+        Convert a NOTE (or REMARK) element to a USFM footnote, or an XREF element to a USFM cross-reference.
+
+        If an XREF has no text, it's made from its fscope or mscope attribute.
+        """
+        if element.tag == XREF_TAG:
+            xrefText = self.__convertMixedContent( BBB, element, location, allowBreaks=False, nested=True ).strip()
+            if not xrefText: xrefText = (element.get('fscope') or '').strip()
+            if not xrefText and element.get('mscope'): xrefText = zefaniaScopeToText( element.get('mscope') )
+            if not xrefText:
+                logging.warning( f"Empty cross-reference in {location}" ); return ''
+            return f'\\x - \\xt {xrefText}\\x*'
+        noteText = ''.join( (' \\fp ' if breakType else '') + partText for breakType,partText in self.__splitAtBreaks( BBB, element, location, keepBreakTypes=True, nested=True ) ).strip()
+        if not noteText: return ''
+        return f'\\f + \\ft {noteText}\\f*'
+    # end of ZefaniaXMLBible.__convertNote
 # end of ZefaniaXMLBible class
+
+
+ZEFANIA_CAPTION_TYPE_MARKERS = { 'x-h1':'ms1', 'x-h2':'s1', 'x-h3':'s2', 'x-h4':'s3', 'x-h5':'s4', 'x-h6':'s4', }
+# CSS (lowercase, without spaces or a final semicolon) and old fs attribute values to USFM character markers
+ZEFANIA_CSS_MARKERS = {
+    'font-style:italic':'it', 'font-weight:bold':'bd', 'font-style:italic;font-weight:bold':'bdit', 'font-weight:bold;font-style:italic':'bdit',
+    'font-variant:small-caps':'sc', 'color:#ff0000':'wj', 'color:red':'wj', 'font-style:normal;font-weight:normal':'no', 'font-style:normal':'no',
+    'font-size:x-small;color:#8b8378':'add', 'vertical-align:super':'sup',
+    }
+ZEFANIA_FS_MARKERS = { 'italic':'it', 'bold':'bd', 'divineName':'nd', 'small-caps':'sc', 'illuminated':'wj', 'super':'sup',
+                       'added':'add', 'emphasis':'em', 'underline':'em', 'normal':'no', 'speaker':'sp',
+                       'wordsOfJesus':'wj', } # The last one is what BibleWriter uses for Haggai
+
+
+def getZefaniaStyleMarker( css:str|None, idStyle:str|None, fs:str|None ) -> str|None:
+    """
+    Return the USFM character marker (without the backslash) for a Zefania STYLE element, or None if we don't know it.
+    """
+    if idStyle and idStyle.startswith( 'cl:' ):
+        marker = ZEFANIA_FS_MARKERS.get( idStyle[3:] )
+        if marker: return marker
+    if css:
+        marker = ZEFANIA_CSS_MARKERS.get( css.replace( ' ', '' ).lower().rstrip( ';' ) )
+        if marker: return marker
+    if fs: return ZEFANIA_FS_MARKERS.get( fs )
+    return None
+# end of getZefaniaStyleMarker
+
+
+def cleanZefaniaText( text:str|None ) -> str:
+    """
+    Return the text with any newlines (and the indenting after them) replaced by single spaces.
+    """
+    if not text: return ''
+    return re.sub( r'\s*\n\s*', ' ', text ) if '\n' in text else text
+# end of cleanZefaniaText
+
+
+def zefaniaScopeToText( mscope:str ) -> str:
+    """
+    Convert a Zefania TScope string, e.g., '3;19;9-10 5;24;19' into text references, e.g., 'LEV 19:9-10; DEU 24:19'.
+    """
+    references = []
+    for scope in mscope.split():
+        bits = scope.split( ';' )
+        if len(bits) != 3: continue
+        try: BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( int(bits[0]) )
+        except Exception: BBB = bits[0]
+        references.append( f'{BBB} {bits[1]}:{bits[2]}' )
+    return '; '.join( references )
+# end of zefaniaScopeToText
+
+
+# Writing Zefania XML 2005 (see ExternalSchemas/zef2005.xsd)
+ZEFANIA_ITALIC, ZEFANIA_BOLD = 'css="font-style:italic"', 'css="font-weight:bold"'
+# USFM character markers to Zefania STYLE attributes -- other markers just keep their text
+ZEFANIA_STYLE_ATTRIBUTES:dict[str,str] = {
+    'add':ZEFANIA_ITALIC, 'addpn':ZEFANIA_ITALIC, 'it':ZEFANIA_ITALIC, 'em':ZEFANIA_ITALIC, 'sig':ZEFANIA_ITALIC,
+    'tl':ZEFANIA_ITALIC, 'bk':ZEFANIA_ITALIC, 'qt':ZEFANIA_ITALIC,
+    'bd':ZEFANIA_BOLD, 'k':ZEFANIA_BOLD, 'bdit':'css="font-style:italic;font-weight:bold"',
+    'sc':'css="font-variant:small-caps"', 'nd':'id="cl:divineName"', 'wj':'css="color:#FF0000"',
+    'no':'css="font-style:normal;font-weight:normal"',
+    }
+ZEFANIA_NOTE_STYLE_ATTRIBUTES:dict[str,str] = { 'fq':ZEFANIA_ITALIC, 'fqa':ZEFANIA_ITALIC, 'fk':ZEFANIA_BOLD, } # Inside footnotes
+ZEFANIA_SUPERSCRIPT_MARKERS = ('sup','ord','fv','fm',)
+# The Zefania markup that the schema allows inside each element (gr is a substitute for GRAM)
+ZEFANIA_ALLOWED_CHILDREN:dict[str,tuple[str,...]] = {
+    'VERS':('STYLE','SUP','gr'), 'NOTE':('STYLE','SUP','gr'), 'CAPTION':('STYLE','SUP','gr'), 'PROLOG':('STYLE','SUP','gr'),
+    'STYLE':('STYLE','SUP','gr'), 'SUP':('STYLE','gr'), 'gr':('gr','STYLE','SUP'), 'XREF':(),
+    }
+# How each kind of character markup is written (also used for Haggai XML with different values)
+ZEFANIA_MARKUP:dict = {
+    'word':'gr', # The element for \w words with Strong's numbers
+    'superscript':('SUP','<SUP art="x-sup">','</SUP>'),
+    'styles':{ marker:('STYLE',f'<STYLE {attributes}>','</STYLE>') for marker,attributes in ZEFANIA_STYLE_ATTRIBUTES.items() },
+    'allowed':ZEFANIA_ALLOWED_CHILDREN,
+    }
+ZEFANIA_NOTE_MARKERS = set(OSIS_NOTE_ELEMENTS) | set(OSIS_NOTE_WRAPPERS) | {'fr','xo','xt','f','fe','x','ef','ex'}
+ZEFANIA_NOTE_PLACEHOLDER = '' # Marks where a note goes while the character markers are converted
+ZEFANIA_SCOPE_RE = re.compile( r'\d{1,3};\d{1,3};\d{1,3}(?:-\d{1,3})?' ) # TScope in the schema, e.g., 1;2;3-4
+
+
+def escapeXMLText( rawText:str, escapeQuotes:bool=False ) -> str:
+    """
+    XML-escape the text (for element content, or attribute values if escapeQuotes is set).
+    """
+    rawText = rawText.replace('&','&amp;').replace('<','&lt;').replace('>','&gt;')
+    return rawText.replace('"','&quot;') if escapeQuotes else rawText
+# end of escapeXMLText
+
+
+def convertUSFMCharacterMarkersToZefania( text:str, context:str='VERS', markup:dict|None=None ) -> str:
+    """
+    Convert the USFM character markers (including nested \\+ markers) in the (already XML-escaped) text
+        into Zefania STYLE, SUP and gr elements.
+
+    context is the Zefania element that the text will go into, e.g., 'VERS', 'CAPTION', 'NOTE' or 'XREF'.
+        Inside a note, the note markers (e.g., \\fr, \\ft, \\xo, \\xt) are left for the note processing.
+    Markers that Zefania doesn't have an element for (or that aren't allowed where they are)
+        just keep their text.
+    The ZEFANIA_NOTE_PLACEHOLDER character can't be inside an element
+        so any open elements are closed before it and reopened after it.
+    A closing marker without an opening one (e.g., \\wj spanning verses) is opened at the start of the text,
+        and any unclosed markers are closed at the end.
+    USFM attributes (after |) are dropped, except for the Strong's number on word markers.
+
+    markup gives the elements to use (default ZEFANIA_MARKUP).
+    """
+    if '\\' not in text: return text
+    if markup is None: markup = ZEFANIA_MARKUP
+    wordTag = markup['word']
+    if '\\*' in text: text = USFM_MILESTONE_RE.sub( '', text )
+    output:list[str] = []
+    openStack:list[list] = [] # [USFMMarker, ZefaniaTag, openString, closeString, outputIndexOfOpen]
+
+    def getOpenClose( marker:str, parent:str ) -> tuple[str,str,str]:
+        """ Returns the Zefania tag, open string, and close string for the marker when inside the parent element. """
+        if marker in OSIS_WORD_MARKERS: tag, openString, closeString = wordTag, f'<{wordTag}>', f'</{wordTag}>' # The Strong's number is added when it's closed
+        elif marker in ZEFANIA_SUPERSCRIPT_MARKERS: tag, openString, closeString = markup['superscript']
+        elif marker in markup['styles']: tag, openString, closeString = markup['styles'][marker]
+        else: return parent, '', '' # Just keep the text
+        if tag not in markup['allowed'].get( parent, () ): return parent, '', ''
+        return tag, openString, closeString
+
+    def closeEntry( entry:list ) -> None:
+        """ Append the close string, handling any USFM attributes in the element's content. """
+        marker, tag, _openString, closeString, openIndex = entry
+        content = ''.join( output[openIndex+1:] )
+        strongsNumber = None
+        if '|' in content: # USFM attributes, e.g., \w gracious|lemma="grace" strong="H1234"\w*
+            content, attributes = content.rsplit( '|', 1 )
+            del output[openIndex+1:]
+            output.append( content )
+            strongMatch = re.search( r'strong="[HGA]?(\d+)', attributes )
+            if strongMatch: strongsNumber = str( int( strongMatch.group(1) ) )
+        if tag == wordTag and marker in OSIS_WORD_MARKERS and output[openIndex] == f'<{wordTag}>': # Not reopened after a note
+            if strongsNumber: output[openIndex] = f'<{wordTag} str="{strongsNumber}">'
+            else: output[openIndex], closeString = '', '' # No point in an empty gr element
+        output.append( closeString )
+
+    def appendText( textPiece:str ) -> None:
+        """ Append the text, closing and reopening any open elements around notes. """
+        if ZEFANIA_NOTE_PLACEHOLDER not in textPiece or not openStack:
+            output.append( textPiece ); return
+        bits = textPiece.split( ZEFANIA_NOTE_PLACEHOLDER )
+        output.append( bits[0] )
+        for bit in bits[1:]:
+            for entry in reversed( openStack ): output.append( entry[3] )
+            output.append( ZEFANIA_NOTE_PLACEHOLDER )
+            for entry in openStack:
+                entry[4] = len( output )
+                output.append( entry[2] )
+            output.append( bit )
+
+    ix = 0
+    for match in USFM_CHARACTER_MARKER_RE.finditer( text ):
+        appendText( text[ix:match.start()] )
+        ix = match.end()
+        _plus, marker, terminator = match.groups()
+        if context in ('NOTE','XREF') and marker in ZEFANIA_NOTE_MARKERS:
+            output.append( match.group() ) # Leave the note markers for the note processing
+            continue
+        if terminator == '*': # A closing marker
+            for stackIndex in range( len(openStack)-1, -1, -1 ):
+                if openStack[stackIndex][0] == marker: break
+            else: # No matching opening marker so open it at the start of the text
+                _tag, openString, closeString = getOpenClose( marker, context )
+                if not openStack: # Drop any USFM attributes
+                    soFar = ''.join( output )
+                    output[:] = [soFar.rsplit( '|', 1 )[0] if '|' in soFar else soFar]
+                output.insert( 0, openString )
+                for entry in openStack: entry[4] += 1
+                output.append( closeString )
+                continue
+            while len(openStack) > stackIndex: closeEntry( openStack.pop() ) # Also closes anything still open inside it
+        else: # An opening marker
+            tag, openString, closeString = getOpenClose( marker, openStack[-1][1] if openStack else context )
+            openStack.append( [marker, tag, openString, closeString, len(output)] )
+            output.append( openString )
+    appendText( text[ix:] )
+    while openStack: closeEntry( openStack.pop() ) # Close any unclosed markers at the end of the text
+    return ''.join( output )
+# end of convertUSFMCharacterMarkersToZefania
+
+
+def OSISRefToZefaniaScopes( osisRef:str ) -> list[str]:
+    """
+    Convert a (space-separated) OSIS reference list, e.g., 'Lev.19.9-Lev.19.10 Deut.24.19'
+        into Zefania TScope strings (book number;chapter;verse(s)), e.g., ['3;19;9-10', '5;24;19'].
+
+    References that don't fit (e.g., whole chapters or ranges across chapters) are left out.
+    """
+    scopes:list[str] = []
+    for osisItem in osisRef.split():
+        start, _hyphen, end = osisItem.partition( '-' )
+        startBits = start.split( '.' )
+        if len(startBits) != 3: continue
+        try: bookNumber = bos_books_codes_py.get_reference_number( bos_books_codes_py.osis_book_code_to_bos_book_code( startBits[0] ) )
+        except Exception: continue # Not a book that we know
+        verseString = startBits[2]
+        if end:
+            endBits = end.split( '.' )
+            if len(endBits) == 3 and endBits[:2] == startBits[:2]: verseString = f'{verseString}-{endBits[2]}'
+            else: continue
+        scope = f'{bookNumber};{startBits[1]};{verseString}'
+        if ZEFANIA_SCOPE_RE.fullmatch( scope ): scopes.append( scope )
+    return scopes
+# end of OSISRefToZefaniaScopes
+
+
+def createZefaniaXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, validationSchema:str|None=None ) -> tuple|bool:
+    """
+    Write the Bible object (with _processedLines) as a UTF-8 Zefania XML (2005) file (plus a zipped copy)
+        using the settings in the controlDict.
+    Called by BibleWriter.toZefaniaXML (which does the set-up).
+
+    This format is roughly documented at http://de.wikipedia.org/wiki/Zefania_XML
+        and at http://www.bgfdb.de/zefaniaxml/bml/
+        and is defined by ExternalSchemas/zef2005.xsd.
+
+    Each verse becomes one VERS element (with any paragraph and poetry line breaks as BR elements inside it),
+        section headings and Psalm titles become CAPTION elements before the verse that follows them,
+        book introductions become a PROLOG element in the first chapter,
+        footnotes become NOTE elements and cross-references become XREF elements.
+
+    Returns the validation result 3-tuple (intCode, logString, errorLogString) if there's a validationSchema, else True.
+    """
+    # Set-up our Bible reference system
+    if 'PublicationCode' not in controlDict or controlDict['PublicationCode'] == 'GENERIC':
+        BRL = BibleObject.genericBRL
+    else:
+        BRL = BibleReferenceList( BibleOrganisationalSystem( controlDict['PublicationCode'] ), BibleObject=None )
+
+    ignoredMarkers, unhandledMarkers, unhandledBooks = set(), set(), []
+    lostCounts:dict[str,int] = defaultdict( int ) # Things that Zefania can't hold, e.g., figures and footnotes in introductions
+    toZefGlobals = { 'verseRef':'' }
+
+    def writeHeader( writerObject ) -> None:
+        """
+        Writes the Zefania header to the Zefania XML writerObject.
+        """
+        writerObject.writeLineOpen( 'INFORMATION' )
+        for controlName, fieldName in ( ('ZefaniaTitle','title'), ('ZefaniaSubject','subject'), ('ZefaniaDescription','description'),
+                                        ('ZefaniaPublisher','publisher'), ('ZefaniaContributors','contributors'), ('ZefaniaIdentifier','identifier'),
+                                        ('ZefaniaSource','source'), ('ZefaniaCoverage','coverage'), ):
+            if controlDict.get( controlName ): writerObject.writeLineOpenClose( fieldName, escapeXMLText( controlDict[controlName] ) )
+        writerObject.writeLineOpenClose( 'format', 'Zefania XML Bible Markup Language' )
+        writerObject.writeLineOpenClose( 'date', datetime.now().date().isoformat() )
+        writerObject.writeLineOpenClose( 'creator', 'BibleWriter.py' )
+        writerObject.writeLineOpenClose( 'type', 'bible text' )
+        for controlName, fieldName in ( ('ZefaniaLanguage','language'), ('ZefaniaRights','rights'), ):
+            if controlDict.get( controlName ): writerObject.writeLineOpenClose( fieldName, escapeXMLText( controlDict[controlName] ) )
+        writerObject.writeLineClose( 'INFORMATION' )
+    # end of createZefaniaXMLFile.writeHeader
+
+    def processNote( USFMnote:str, noteType:str ) -> str:
+        """
+        Return the Zefania XML for the footnote (noteType 'fn') or cross-reference (noteType 'xr').
+
+        NOTE: The parameter here already has the \\f or \\x and the closing marker removed.
+
+        \\f + \\fr 1:20 \\ft Su ka kaluwasan te Nawumi ‘keupianan,’ piru ka kaluwasan te Mara ‘masakit se geyinawa.’\\f* (Backslashes are shown doubled here)
+            gives
+        <NOTE type="x-studynote">Su ka kaluwasan te Nawumi ‘keupianan,’ piru ka kaluwasan te Mara ‘masakit se geyinawa.’</NOTE>
+        \\x - \\xo 2:2: \\xt Lib 19:9-10; Diy 24:19.\\xt*
+            gives
+        <XREF mscope="3;19;9-10 5;24;19">Lib 19:9-10; Diy 24:19.</XREF>
+
+        The \\fr and \\xo anchors are left out because the note is already inside its verse.
+        XREF elements can't contain any markup so any character formatting is dropped.
+        """
+        context = 'NOTE' if noteType == 'fn' else 'XREF'
+        parts = OSIS_NOTE_MARKER_RE.split( convertUSFMCharacterMarkersToZefania( escapeXMLText( USFMnote ), context ) ) # [caller, plus, marker, star, text, …]
+        _caller, _space, leadingText = parts[0].lstrip().partition( ' ' ) # The note text might follow the caller directly (without \\ft)
+        zefNote:list[str] = [leadingText] if leadingText else []
+        scopes:list[str] = []
+
+        openStack:list[tuple[str,str,bool]] = [] # (USFMMarker, ZefaniaCloseString, isWrapper)
+        def closeTo( stackLength:int ) -> None:
+            while len(openStack) > stackLength: zefNote.append( openStack.pop()[1] )
+
+        for ix in range( 1, len(parts), 4 ):
+            plus, marker, star, noteText = parts[ix:ix+4]
+            if star: # A closing marker -- close it (and anything inside it) if it's open
+                for stackIndex in range( len(openStack)-1, -1, -1 ):
+                    if openStack[stackIndex][0] == marker: closeTo( stackIndex ); break
+                if noteText: zefNote.append( noteText )
+                continue
+            if not plus: # Close the previous note content marker (but not any wrapper marker like \\fdc or \\xot)
+                for stackIndex in range( len(openStack)-1, -1, -1 ):
+                    if openStack[stackIndex][2]: closeTo( stackIndex+1 ); break
+                else: closeTo( 0 )
+            closeString = ''
+            if marker in ('fr','xo'): # The anchor isn't needed
+                openStack.append( (marker, '', False) )
+                continue
+            if marker == 'xt':
+                if '|' in noteText: noteText = noteText.split( '|', 1 )[0] # Drop any USFM attributes, e.g., link-href
+                refText = noteText.strip( ' ,;.' )
+                osisRef = BRL.parseToOSIS( refText, toZefGlobals['verseRef'] ) if refText and '&' not in refText and '<' not in refText else None
+                if osisRef: scopes.extend( OSISRefToZefaniaScopes( osisRef ) )
+            elif noteType == 'fn' and marker in ZEFANIA_NOTE_STYLE_ATTRIBUTES:
+                zefNote.append( f'<STYLE {ZEFANIA_NOTE_STYLE_ATTRIBUTES[marker]}>' ); closeString = '</STYLE>'
+            elif noteType == 'fn' and marker in ZEFANIA_SUPERSCRIPT_MARKERS:
+                zefNote.append( '<SUP art="x-sup">' ); closeString = '</SUP>'
+            elif noteType == 'fn' and marker == 'fp': # Another footnote paragraph
+                zefNote.append( '<BR art="x-p"/>' )
+            elif marker not in OSIS_NOTE_ELEMENTS and marker not in OSIS_NOTE_WRAPPERS: # Keep the text even though we don't know what to do with the marker
+                logging.critical( f"toZefania: Unprocessed {marker!r} marker in {toZefGlobals['verseRef']} {'xref' if noteType=='xr' else 'footnote'} {USFMnote!r}" )
+            openStack.append( (marker, closeString, marker in OSIS_NOTE_WRAPPERS) )
+            zefNote.append( noteText )
+        closeTo( 0 )
+        noteContents = ''.join( zefNote ).strip()
+        if '\\' in noteContents:
+            logging.error( f"toZefania: Removed leftover backslashes from {toZefGlobals['verseRef']} {'xref' if noteType=='xr' else 'footnote'} {USFMnote!r}" )
+            noteContents = noteContents.replace( '\\', '' )
+        if not noteContents: return '' # e.g., an empty cross-reference (only a caller) in the source
+        if noteType == 'fn': return f'<NOTE type="x-studynote">{noteContents}</NOTE>'
+        # NOTE: Each scope ends with a space because the TScope pattern in zef2005.xsd ends with (\s|$)
+        #           and $ isn't an anchor in XML Schema patterns (so it only matches a literal dollar sign)
+        return f'<XREF mscope="{"".join( scope+" " for scope in scopes )}">{noteContents}</XREF>' if scopes else f'<XREF>{noteContents}</XREF>'
+    # end of createZefaniaXMLFile.processNote
+
+    def makeZefaniaText( text:str, extras:InternalBibleExtraList, context:str ) -> tuple[str,list[str]]:
+        """
+        Convert the BOS text (with its footnotes and cross-references) into Zefania XML for the context element,
+            e.g., 'VERS', 'CAPTION' or 'PROLOG'.
+
+        Returns the XML, and a list of any footnotes that aren't allowed in the context element.
+        """
+        pieces:list[str] = []
+        notes:list[str] = []
+        ix = 0
+        for extra in (extras or ()):
+            extraType, extraIndex, extraText, _cleanExtraText = extra
+            if extraType in ('fn','xr'): note = processNote( extraText, extraType )
+            elif extraType == 'fig': lostCounts['figure'] += 1; continue # Zefania has nowhere to put figures
+            elif extraType == 'ww': # The attributes of a \\w word (which is just before the index)
+                word, _bar, attributes = extraText.partition( '|' )
+                strongMatch = re.search( r'strong="[HGA]?(\d+)', attributes )
+                wordStart = extraIndex - len(word)
+                if strongMatch and word and wordStart >= ix and text[wordStart:extraIndex] == word:
+                    pieces.append( escapeXMLText( text[ix:wordStart] ) )
+                    pieces.append( f'<gr str="{int(strongMatch.group(1))}">{escapeXMLText(word)}</gr>' )
+                    ix = extraIndex
+                continue
+            elif extraType in ('vp','str','sem'): continue # Nothing extra needed
+            else:
+                logging.error( f"toZefania: Unexpected {extraType!r} extra at {toZefGlobals['verseRef']}" )
+                continue
+            extraIndex = min( max( extraIndex, ix ), len(text) )
+            pieces.append( escapeXMLText( text[ix:extraIndex] ) )
+            pieces.append( ZEFANIA_NOTE_PLACEHOLDER )
+            notes.append( note )
+            ix = extraIndex
+        pieces.append( escapeXMLText( text[ix:] ) )
+        zefText = convertUSFMCharacterMarkersToZefania( ''.join( pieces ), context )
+        if '\\' in zefText:
+            logging.error( f"toZefania: Removed leftover backslashes from {toZefGlobals['verseRef']} {context} {text!r}" )
+            zefText = zefText.replace( '\\', '' )
+        displacedNotes:list[str] = []
+        if notes:
+            bits = zefText.split( ZEFANIA_NOTE_PLACEHOLDER )
+            if BibleObject.doExtraChecking: assert len(bits) == len(notes) + 1
+            output = [bits[0]]
+            for note, bit in zip( notes, bits[1:] ):
+                if note.startswith( '<NOTE' ) and context != 'VERS': displacedNotes.append( note )
+                else: output.append( note )
+                output.append( bit )
+            zefText = ''.join( output )
+        return zefText, displacedNotes
+    # end of createZefaniaXMLFile.makeZefaniaText
+
+    def writeZefBook( writerObject, BBB:BookCode, bkData ) -> None:
+        """
+        Writes a book to the Zefania XML writerObject.
+        """
+        try: bookNumber = bos_books_codes_py.get_reference_number( BBB )
+        except Exception: bookNumber = None
+        if not bookNumber or not any( entry.getMarker()=='c' for entry in bkData._processedLines ):
+            logging.warning( f"toZefania: Can't write {BBB} Zefania book because it has no {'chapters' if bookNumber else 'book number'}" )
+            unhandledBooks.append( BBB )
+            return
+        OSISAbbrev = bos_books_codes_py.bos_to_osis_book_code( BBB )
+
+        haveOpenChapter, C = False, '-1' # C is -1 for the book introduction
+        prologParts:list[str] = [] # The book introduction (written in the first chapter)
+        pendingCaptions:list[tuple[str,str|None]] = [] # Headings waiting for the following verse
+        pendingPrefix:list[str] = [] # Notes (from headings) or text waiting for the following verse
+        verse:list|None = None # [vnumber:int, enumber:int|None, parts:list[str], pendingBreak:str|None]
+        prologVerseNumber = '' # For any verses in chapter zero
+        lastVerseNumber = 1
+
+        def flushVerse() -> None:
+            nonlocal verse
+            if verse is None: return
+            verseText = ''.join( verse[2] ).strip() or '- - -' # Filler for an empty (untranslated) verse
+            writerObject.writeLineOpenClose( 'VERS', verseText,
+                    [('vnumber',verse[0])] if verse[1] is None else [('vnumber',verse[0]),('enumber',verse[1])] )
+            verse = None
+
+        def writeCaptions( vref:int ) -> None:
+            for captionText, captionType in pendingCaptions:
+                writerObject.writeLineOpenClose( 'CAPTION', captionText, [('vref',vref)] if captionType is None else [('vref',vref),('type',captionType)] )
+            pendingCaptions.clear()
+
+        def markBreak( breakType:str ) -> None:
+            """ Remember a paragraph (x-p) or line (x-nl) break in the verse (only written if more of the verse follows). """
+            if verse is not None and verse[2] and verse[3] != 'x-p': verse[3] = breakType
+
+        def appendToVerse( zefText:str ) -> None:
+            if not zefText: return
+            if verse is None: pendingPrefix.append( zefText ); return # Text before the first verse of the chapter
+            parts = verse[2]
+            if verse[3]: parts.append( f'<BR art="{verse[3]}"/>' ); verse[3] = None
+            elif parts and not parts[-1][-1:].isspace() and not zefText[:1].isspace(): parts.append( ' ' )
+            parts.append( zefText )
+
+        writerObject.writeLineOpen( 'BIBLEBOOK', [('bnumber',bookNumber), ('bname',escapeXMLText(bos_books_codes_py.get_english_name_nr(BBB),escapeQuotes=True))]
+                                                    + ([('bsname',OSISAbbrev)] if OSISAbbrev else []) )
+        for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
+            marker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
+            if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=':
+                continue # Just ignore added markers — not needed here
+            toZefGlobals['verseRef'] = f'{BBB} {C}:{verse[0] if verse else lastVerseNumber}'
+
+            if marker == 'c':
+                if not text.strip().isdigit():
+                    logging.error( f"toZefania: Can't handle chapter number {text!r} in {BBB}" )
+                    unhandledMarkers.add( marker )
+                    continue
+                if not int( text ): # Zefania has no chapter zero so treat it as part of the introduction
+                    if not haveOpenChapter: C = '0'
+                    else: logging.error( f"toZefania: Can't handle chapter zero after chapter {C} in {BBB}" ); unhandledMarkers.add( marker )
+                    continue
+                flushVerse()
+                if haveOpenChapter: writerObject.writeLineClose( 'CHAPTER' )
+                C = str( int( text ) )
+                writerObject.writeLineOpen( 'CHAPTER', ('cnumber',C) )
+                haveOpenChapter = True
+                if prologParts:
+                    writerObject.writeLineOpenClose( 'PROLOG', '<BR art="x-p"/>'.join( prologParts ), ('vref','1') )
+                    prologParts.clear()
+            elif marker == 'v':
+                verseMatch = re.match( r'\s*(\d+)\s*(?:[-–—]\s*(\d+))?', text )
+                if not verseMatch or not int( verseMatch.group(1) ):
+                    logging.error( f"toZefania: Can't handle verse number {text!r} in {BBB} {C}" )
+                    unhandledMarkers.add( marker )
+                    continue
+                vNumber = int( verseMatch.group(1) )
+                eNumber = int( verseMatch.group(2) ) if verseMatch.group(2) and int( verseMatch.group(2) ) > vNumber else None
+                if verse is not None and verse[0] == vNumber: # e.g., verse 3b after 3a so it's still the same VERS
+                    if eNumber: verse[1] = eNumber
+                    continue
+                if C == '0': # Zefania has no chapter zero so keep the verse number in the introduction
+                    prologVerseNumber = f'<SUP art="x-sup">{escapeXMLText(text)}</SUP> '
+                    continue
+                flushVerse()
+                if not haveOpenChapter:
+                    logging.error( f"toZefania: Verse {text!r} in {BBB} before any chapter so starting chapter 1" )
+                    C = '1'
+                    writerObject.writeLineOpen( 'CHAPTER', ('cnumber',C) )
+                    haveOpenChapter = True
+                writeCaptions( vNumber )
+                verse = [vNumber, eNumber, list(pendingPrefix), None]
+                pendingPrefix.clear()
+                lastVerseNumber = vNumber
+            elif marker in ('v~','p~'):
+                zefText, displacedNotes = makeZefaniaText( text, extras, 'PROLOG' if C in ('-1','0') else 'VERS' )
+                if C in ('-1','0'): # In chapter zero
+                    if displacedNotes: lostCounts['introduction footnote'] += len( displacedNotes )
+                    if zefText: prologParts.append( prologVerseNumber + zefText ); prologVerseNumber = ''
+                else: appendToVerse( zefText )
+            elif marker == 'c~': # Text after the chapter number, e.g., \\ca 53\\ca*
+                remainingText = re.sub( r'\\c[ap] .*?\\c[ap]\*', '', text ).strip()
+                if remainingText:
+                    logging.error( f"toZefania: {BibleObject.abbreviation} lost text after chapter number in {BBB} {C} {remainingText!r}" )
+                    unhandledMarkers.add( marker )
+                else: ignoredMarkers.add( marker )
+
+            elif marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('c#','cl','cp','ca','va','vp#','pb','ie','ib','rem','iex',) \
+            or marker.startswith( ('mt','imte','toc','sd') ):
+                ignoredMarkers.add( marker ) # Zefania has nowhere to put these (and some are in the book attributes)
+            elif marker[0] == 'i': # The book introduction
+                zefText, displacedNotes = makeZefaniaText( text, extras, 'PROLOG' )
+                if displacedNotes: lostCounts['introduction footnote'] += len( displacedNotes )
+                if zefText: prologParts.append( f'<STYLE {ZEFANIA_BOLD}>{zefText}</STYLE>' if marker.startswith( ('imt','is','iot') ) else zefText )
+            elif re.fullmatch( r'(ms|s)\d?|mr|sr|r|d|sp|qa|cd', marker ): # Headings
+                zefText, displacedNotes = makeZefaniaText( text, extras, 'CAPTION' )
+                pendingPrefix.extend( displacedNotes ) # Put any footnotes at the start of the following verse
+                if zefText:
+                    captionType = 'x-h1' if marker.startswith('ms') else f'x-h{min(int(marker[1:] or 1)+1,6)}' if marker[0]=='s' and marker not in ('sr','sp') else None
+                    if C in ('-1','0'): prologParts.append( f'<STYLE {ZEFANIA_BOLD}>{zefText}</STYLE>' )
+                    else: pendingCaptions.append( (zefText, captionType) )
+            elif marker in USFM_BIBLE_PARAGRAPH_MARKERS or marker in ('b','nb','tr') or marker.startswith( ('z','q','li','pi','ph','mi') ):
+                if marker != 'nb':
+                    markBreak( 'x-nl' if marker[0]=='q' or marker.startswith( ('li','ph','tr') ) else 'x-p' )
+                if text or extras: # Some paragraphs contain text, e.g., \\qd, \\lit, table rows, or unknown \\z markers
+                    if marker == 'tr': text = USFM_TABLE_CELL_RE.sub( lambda cellMatch: ' '*len(cellMatch.group()), text ) # Keep the same length for the notes
+                    zefText, displacedNotes = makeZefaniaText( text, extras, 'PROLOG' if C in ('-1','0') else 'VERS' )
+                    if marker == 'tr': zefText = re.sub( '  +', ' ', zefText ).strip()
+                    if C in ('-1','0'):
+                        if displacedNotes: lostCounts['introduction footnote'] += len( displacedNotes )
+                        if zefText: prologParts.append( zefText )
+                    else: appendToVerse( zefText )
+                    if marker.startswith( 'z' ): unhandledMarkers.add( marker )
+                elif marker.startswith( 'z' ): ignoredMarkers.add( marker )
+            else: # An unknown marker so keep any text as a separate paragraph
+                if text or extras:
+                    markBreak( 'x-p' )
+                    zefText, displacedNotes = makeZefaniaText( text, extras, 'PROLOG' if C in ('-1','0') else 'VERS' )
+                    if C in ('-1','0'):
+                        if displacedNotes: lostCounts['introduction footnote'] += len( displacedNotes )
+                        if zefText: prologParts.append( zefText )
+                    else: appendToVerse( zefText )
+                unhandledMarkers.add( marker )
+        flushVerse()
+        if pendingCaptions: writeCaptions( lastVerseNumber ) # e.g., a heading at the end of the book
+        if pendingPrefix:
+            logging.warning( f"toZefania: Lost {len(pendingPrefix)} notes or text at the end of {BBB}" )
+            lostCounts['note or text at end of book'] += len( pendingPrefix )
+        if haveOpenChapter: writerObject.writeLineClose( 'CHAPTER' )
+        writerObject.writeLineClose( 'BIBLEBOOK' )
+    # end of createZefaniaXMLFile.writeZefBook
+
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Exporting to Zefania format…" )
+    try: zOFn = controlDict['ZefaniaOutputFilename']
+    except KeyError: zOFn = 'Bible.zef'
+    filename = BibleOrgSysGlobals.makeSafeFilename( zOFn )
+    xw = MLWriter( filename, outputFolderpath )
+    xw.setHumanReadable()
+    xw.start()
+    try: zBN = controlDict['ZefaniaBibleName']
+    except KeyError: zBN = 'ExportedBible'
+    xw.writeLineOpen( 'XMLBIBLE', [('xmlns:xsi',"http://www.w3.org/2001/XMLSchema-instance"), ('xsi:noNamespaceSchemaLocation','zef2005.xsd'),
+                                    ('biblename',escapeXMLText(zBN,escapeQuotes=True)), ('type','x-bible') ] )
+    writeHeader( xw )
+    for BBB,bookData in BibleObject.books.items():
+        writeZefBook( xw, BBB, bookData )
+    xw.writeLineClose( 'XMLBIBLE' )
+    xw.close()
+
+    if ignoredMarkers:
+        logging.info( f"toZefania: Ignored markers were {ignoredMarkers}" )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Ignored toZefania markers were {ignoredMarkers}" )
+    if unhandledMarkers:
+        logging.warning( f"toZefania: Unhandled markers were {unhandledMarkers}" )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
+            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled toZefania markers were {unhandledMarkers}" )
+    if unhandledBooks:
+        logging.warning( f"toZefania: Unhandled books were {unhandledBooks}" )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
+            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled toZefania books were {unhandledBooks}" )
+    if lostCounts:
+        logging.warning( f"toZefania: Zefania couldn't hold {dict(lostCounts)}" )
+
+    # Now create a zipped version
+    filepath = os.path.join( outputFolderpath, filename )
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Zipping {filename} Zefania file…" )
+    zf = zipfile.ZipFile( filepath+'.zip', 'w', compression=zipfile.ZIP_DEFLATED )
+    zf.write( filepath, filename )
+    zf.close()
+
+    if validationSchema: validationResult = xw.validate( validationSchema ) # Returns a 3-tuple: intCode, logString, errorLogString
+    if BibleOrgSysGlobals.maxProcesses > 1:
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toZefaniaXML finished successfully." )
+    if validationSchema: return validationResult # Returns a 3-tuple: intCode, logString, errorLogString
+    return True
+# end of createZefaniaXMLFile
 
 
 def briefDemo() -> None:

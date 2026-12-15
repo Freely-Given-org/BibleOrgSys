@@ -51,6 +51,7 @@ DEBUGGING_THIS_MODULE = False
 
 
 TABLE_CELL_MARKER_RE = re.compile( r't[hc][rc]?\d*(-\d+)?$' ) # th, th1, thr2, tc1, tcr3, tcc1, tc1-2, etc.
+NEWLINE_CLOSING_MARKER_RE = re.compile( r'\\([a-z][a-z0-9]*)\*' ) # e.g., \\lit* (which isn't valid USFM)
 
 
 sortedNLMarkers = None
@@ -135,6 +136,12 @@ class USFMBibleBook( BibleBook ):
             elif self.workName == 'T4T':
                 text = text.replace( '<', '◄' ).replace( '>', '►' ) # Not sure why these angle brackets occur occasionally
 
+            if '*' in text: # Remove any invalid closing markers for newLine markers, e.g., '\lit*' (they contain no text, and would otherwise start an empty paragraph)
+                for closingMarker in set( NEWLINE_CLOSING_MARKER_RE.findall( text ) ):
+                    if usfm_markers_py.is_newline_marker( closingMarker ):
+                        loadErrors.append( f"{self.BBB} {C}:{V} Removed invalid '\\{closingMarker}*' closing marker for newLine marker within line in \\{marker}: {text!r}" )
+                        logging.warning( f"Removed invalid '\\{closingMarker}*' closing marker for newLine marker after {marker} {self.workName} {self.BBB} {C}:{V}: {text!r}" )
+                        text = text.replace( f'\\{closingMarker}*', '' )
             if '\\' in text: # Check the markers inside the lines (in case they're newLine markers)
                 ix = 0
                 for insideMarker, iMIndex, nextSignificantChar, fullMarker, characterContext, endIndex, markerField in usfm_markers_py.get_marker_list_from_text( text ):
@@ -509,6 +516,9 @@ class USFMBibleBook( BibleBook ):
         loadErrors:list[str] = []
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "USFMBibleBook.load():", type(originalBook), type(originalBook.lines), len(originalBook.lines), originalBook.lines[0] )
         for marker,text in originalBook.lines: # Always process a line behind in case we have to combine lines
+            if marker:
+                marker = BibleOrgSysGlobals.fixInvalidMarkerLevel( marker, f"{self.workName} {self.BBB} {C}:{V}", loadErrors ) # e.g., ili3 (or ili2 if mission critical)
+                marker, text = BibleOrgSysGlobals.fixMissingChapterVerseSpace( marker, text, f"{self.workName} {self.BBB} {C}:{V}", loadErrors ) # e.g., \v24
             # if self.workName=='SR-GNT' and self.BBB=='MRK' and C=='5' and V=='26': assert False, "We want to stop here"
             if DEBUGGING_THIS_MODULE and gotUWEncoding:
                 dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'''\n'{self.workName}' {self.BBB} USFMBible.load() loop for line {marker}='{text}' for alignment level = {alignmentVariables['level']} (Max so far = {alignmentVariables['maxLevel']})
@@ -618,7 +628,7 @@ class USFMBibleBook( BibleBook ):
             elif marker=='restore': continue # Ignore these lines completely
 
             # Now load the actual Bible book data
-            if usfm_markers_py.is_newline_marker( marker ):
+            if BibleOrgSysGlobals.isNewlineMarker( marker ): # Also accepts e.g., ili3
                 if lastMarker:
                     #  dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Add1")
                     doAddLine( lastMarker, lastText )
@@ -739,6 +749,10 @@ class USFMBibleBook( BibleBook ):
                         loadErrors.append( f"{self.BBB} {C}:{V} Found '\\{marker}' unknown custom marker at beginning of line (with no text)" )
                         logging.warning( f"Found '\\{marker}' unknown custom marker after {self.BBB} {C}:{V} at beginning of line (with no text)" )
                     self.addPriorityError( 80, C, V, f"Found \\{marker} unknown custom marker on new line in file" )
+                    if not BibleOrgSysGlobals.missionCriticalFlag: # Keep the custom marker line unchanged (rather than losing it)
+                        if lastMarker: doAddLine( lastMarker, lastText )
+                        lastMarker, lastText = marker, text
+                        continue
                 else: # it's an unknown marker
                     if text:
                         loadErrors.append( f"{self.BBB} {C}:{V} Found '\\{marker}' unknown marker at beginning of line with text: {text!r}" )
@@ -747,7 +761,12 @@ class USFMBibleBook( BibleBook ):
                         loadErrors.append( f"{self.BBB} {C}:{V} Found '\\{marker}' unknown marker at beginning of line (with no text)" )
                         logging.error( f"Found '\\{marker}' unknown marker after {self.BBB} {C}:{V} at beginning of line (with no text)" )
                     self.addPriorityError( 100, C, V, f"Found \\{marker} unknown marker on new line in file" )
-                    # TODO: Should the following code be disabled by the 'strict' flag????
+                    if not BibleOrgSysGlobals.missionCriticalFlag: # Keep the unknown marker line unchanged (unless it's clearly an error)
+                        BibleOrgSysGlobals.checkUnknownNewlineMarker( marker, f"{self.workName} {self.BBB} {C}:{V}" )
+                        if lastMarker: doAddLine( lastMarker, lastText )
+                        lastMarker, lastText = marker, text
+                        continue
+                    # In mission-critical mode, we try to fix it (which changes the data) or else drop it
                     for tryMarker in sortedNLMarkers: # Try to do something intelligent here -- it might be just a missing space
                         if marker and marker.startswith( tryMarker ): # Let's try changing it
                             if lastMarker:
@@ -764,10 +783,10 @@ class USFMBibleBook( BibleBook ):
                                 loadErrors.append( f"{self.BBB} {C}:{V} Changed '\\{marker}' unknown marker to {tryMarker!r} at beginning of otherwise empty line" )
                                 logging.warning( f"Changed '\\{marker}' unknown marker to {V!r} after {tryMarker} {self.BBB}:{C} at beginning of otherwise empty line" )
                             break
-                    # Otherwise, don't bother processing this line -- it'll just cause more problems later on
+                    else: # No newline marker matched the start of this unknown marker (so we drop this line)
                         loadErrors.append( f"{self.BBB} {C}:{V} Found Bad USFM line with {marker=} {text=}" )
                         logging.critical( f"Bad '{self.workName}' USFM line at {self.BBB} {C}:{V} with {marker=} {text=}" )
-                    self.addPriorityError( 100, C, V, f"Found bad USFM line in file with {marker=} {text=}" )
+                        self.addPriorityError( 100, C, V, f"Found bad USFM line in file with {marker=} {text=}" )
             if (text and '.Καὶ' in text) or (lastText and '.Καὶ' in lastText): assert False, "We want to stop here"
             if marker and not lastMarker:
                 lastMarker, lastText = marker, text

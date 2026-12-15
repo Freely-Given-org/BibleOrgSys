@@ -194,10 +194,13 @@ pub mod regular_nesting {
 /// Bible paragraph markers from USFM.
 pub mod paragraph_markers {
     pub const P: &str = "p";
+    pub const PO: &str = "po";
     pub const PC: &str = "pc";
     pub const PR: &str = "pr";
     pub const M: &str = "m";
-    pub const MI: &str = "mi";
+    pub const MI: &str = "mi"; // Our standard form of mi1 (see usfm_markers::to_standard_marker)
+    pub const MI2: &str = "mi2";
+    pub const MI3: &str = "mi3";
     pub const PM: &str = "pm";
     pub const PMO: &str = "pmo";
     pub const PMC: &str = "pmc";
@@ -206,20 +209,20 @@ pub mod paragraph_markers {
     pub const PI1: &str = "pi1";
     pub const PI2: &str = "pi2";
     pub const PI3: &str = "pi3";
-    pub const PI4: &str = "pi4";
     pub const PH1: &str = "ph1";
     pub const PH2: &str = "ph2";
     pub const PH3: &str = "ph3";
-    pub const PH4: &str = "ph4";
     pub const Q1: &str = "q1";
     pub const Q2: &str = "q2";
     pub const Q3: &str = "q3";
     pub const Q4: &str = "q4";
     pub const QR: &str = "qr";
+    pub const QC: &str = "qc";
+    pub const QD: &str = "qd";
+    pub const LIT: &str = "lit";
     pub const QM1: &str = "qm1";
     pub const QM2: &str = "qm2";
     pub const QM3: &str = "qm3";
-    pub const QM4: &str = "qm4";
     pub const LI1: &str = "li1";
     pub const LI2: &str = "li2";
     pub const LI3: &str = "li3";
@@ -227,10 +230,12 @@ pub mod paragraph_markers {
 
     pub const NB: &str = "nb";
 
-    /// All paragraph markers -- ones that should have the text placed into a p~ XXX v~ field when processed
+    /// All paragraph markers -- ones that contain verse text (so their text is placed into a following v~ field when processed),
+    ///     i.e., the USFM 3.1 body paragraph and poetry markers (except b and qa)
+    ///     plus the main text list items.
     pub const ALL: &[&str] = &[
-        P, PC, PR, M, MI, PM, PMO, PMC, PMR, CLS, PI1, PI2, PI3, PI4, PH1, PH2, PH3, PH4, Q1, Q2, Q3, Q4,
-        QR, QM1, QM2, QM3, QM4, LI1, LI2, LI3, LI4, NB,
+        P, PO, PC, PR, M, MI, MI2, MI3, PM, PMO, PMC, PMR, CLS, PI1, PI2, PI3, PH1, PH2, PH3, LIT,
+        Q1, Q2, Q3, Q4, QR, QC, QD, QM1, QM2, QM3, LI1, LI2, LI3, LI4, NB,
     ];
 
     /// Check if a marker is a paragraph marker.
@@ -243,8 +248,8 @@ pub mod paragraph_markers {
 /// USFM introduction markers.
 pub mod introduction_markers {
     pub const ALL: &[&str] = &[
-        "imt", "imt1", "imt2", "imt3", "imt4", "is", "is1", "is2", "is3", "is4", "ip", "ipi", "im",
-        "imi", "ipq", "imq", "ipr", "iq", "iq1", "iq2", "iq3", "io", "io1", "io2", "io3", "io4",
+        "imt", "imt1", "imt2", "imt3", "imt4", "is", "is1", "is2", "ip", "ipi", "im",
+        "imi", "ipq", "imq", "ipr", "ipc", "iq", "iq1", "iq2", "iq3", "io", "io1", "io2", "io3", "io4",
         "iot", "ior", "ili1", "ili2", "iex", "ib",
     ];
 
@@ -255,9 +260,12 @@ pub mod introduction_markers {
 }
 
 /// USFM heading markers.
+///
+/// These close any open paragraph (and verse if it's ended) but don't contain verse text themselves.
+/// (The USFM 3.1 'qa' acrostic heading is in the poetry category, but it's a heading.)
 pub mod heading_markers {
     pub const ALL: &[&str] = &[
-        "s1", "s2", "s3", "s4", "ms1", "ms2", "ms3", "is1", "is2", "is3", "is4", "qa", "qc",
+        "s1", "s2", "s3", "s4", "ms1", "ms2", "ms3", "is1", "is2", "qa", "d",
     ];
 
     #[inline]
@@ -338,13 +346,40 @@ pub fn base_of_end_marker(end_marker: &str) -> Option<&str> {
     end_marker.strip_prefix('¬')
 }
 
-/// All markers that require nesting (and thus have end markers).
+/// Section heading markers that open a section which is closed with an end marker
+///     (by the nesting code at load time).
+///
+/// They're ranked, i.e., a heading closes any open sections with the same or a lower level
+///     (see crate::nesting::section_rank), so, e.g., an s1 section can contain s2 sections.
+pub mod nested_section_markers {
+    pub const ALL: &[&str] = &["is1", "is2", "ms1", "ms2", "ms3", "s1", "s2", "s3", "s4"];
+
+    #[inline]
+    pub fn is_nested_section(marker: &str) -> bool {
+        ALL.contains(&marker)
+    }
+}
+
+/// All markers that are nested (and thus get end markers when the Bible is loaded),
+///     i.e., all the markers that can occur after the `¬` in an end marker.
+///
+/// This must match what the nesting code actually does.
 pub fn all_nesting_markers() -> Vec<&'static str> {
-    let mut markers = Vec::with_capacity(50);
-    markers.extend_from_slice(regular_nesting::ALL);
-    markers.extend_from_slice(custom_nesting::ALL);
-    markers.extend_from_slice(paragraph_markers::ALL);
-    markers.extend_from_slice(major_section_markers::ALL);
+    let mut markers: Vec<&'static str> = Vec::with_capacity(60);
+    for group in [
+        regular_nesting::ALL,
+        custom_nesting::ALL,
+        paragraph_markers::ALL,
+        main_text_list_markers::ALL,
+        nested_section_markers::ALL,
+    ] {
+        for marker in group {
+            if *marker != custom_nesting::TABLE // Tables aren't nested (yet)
+            && !markers.contains(marker) {
+                markers.push(marker);
+            }
+        }
+    }
     markers
 }
 
@@ -461,7 +496,7 @@ pub fn marker_occurs_in(marker: &str) -> MarkerSection {
         MarkerSection::Introduction
     } else if matches!(raw, "c" | "v" | "cp" | "vp" | "ca" | "va") {
         MarkerSection::Numbering
-    } else if matches!(raw, "q1" | "q2" | "q3" | "q4" | "qr" | "qc" | "qa" | "qm" | "qm1" | "qm2" | "qm3" | "qm4") {
+    } else if matches!(raw, "q1" | "q2" | "q3" | "q4" | "qr" | "qc" | "qa" | "qm" | "qm1" | "qm2" | "qm3") {
         MarkerSection::Poetry
     } else if matches!(raw, "li1" | "li2" | "li3" | "li4") {
         MarkerSection::Text

@@ -91,7 +91,7 @@ pub fn export_to_text(
                     }
                     let padding = (column_width.saturating_sub(text.chars().count())) / 2;
                     content.push_str(&format!("\n{}{}\n", " ".repeat(padding), text));
-                } else if matches!(marker, "mte1" | "mte2" | "mte3" | "mte4" | "imte1" | "imte2" | "imte3" | "imte4") {
+                } else if matches!(marker, "mte1" | "mte2" | "imte1" | "imte2") {
                     if !text_buffer.is_empty() {
                         content.push_str(&text_buffer);
                         text_buffer.clear();
@@ -118,7 +118,7 @@ pub fn export_to_text(
                     content.push_str(&format!("\n{} ", v_num));
                 } else if matches!(
                     marker,
-                    "p" | "pi1" | "pi2" | "pi3" | "pi4" | "s1" | "s2" | "s3" | "s4" | "ms1" | "ms2" | "ms3"
+                    "p" | "pi1" | "pi2" | "pi3" | "s1" | "s2" | "s3" | "s4" | "ms1" | "ms2" | "ms3"
                 ) {
                     local_ignored.insert(marker.to_string());
                 } else if !text.is_empty() {
@@ -495,13 +495,13 @@ fn get_ip_html_class(marker: &str) -> &'static str {
         "ipi" => "introductionParagraphIndented",
         "ipq" => "introductionQuoteParagraph",
         "ipr" => "introductionRightAlignedParagraph",
+        "ipc" => "introductionCenteredParagraph",
         "im" => "introductionFlushLeftParagraph",
         "imi" => "introductionIndentedFlushLeftParagraph",
         "imq" => "introductionFlushLeftQuoteParagraph",
         "iq1" => "introductionPoetryParagraph1",
         "iq2" => "introductionPoetryParagraph2",
         "iq3" => "introductionPoetryParagraph3",
-        "iq4" => "introductionPoetryParagraph4",
         "iex" => "introductionExplanation",
         _ => "introductionParagraph",
     }
@@ -518,25 +518,27 @@ fn get_pq_html_class(marker: &str) -> &'static str {
         "pi1" => "indentedProseParagraph1",
         "pi2" => "indentedProseParagraph2",
         "pi3" => "indentedProseParagraph3",
-        "pi4" => "indentedProseParagraph4",
         "mi" => "indentedFlushLeftParagraph",
+        "mi2" => "indentedFlushLeftParagraph2",
+        "mi3" => "indentedFlushLeftParagraph3",
+        "po" => "openingParagraph",
+        "lit" => "liturgicalParagraph",
         "cls" => "closureParagraph",
         "pc" => "centeredProseParagraph",
         "pr" => "rightAlignedProseParagraph",
         "ph1" => "hangingProseParagraph1",
         "ph2" => "hangingProseParagraph2",
         "ph3" => "hangingProseParagraph3",
-        "ph4" => "hangingProseParagraph4",
         "q1" => "poetryParagraph1",
         "q2" => "poetryParagraph2",
         "q3" => "poetryParagraph3",
         "q4" => "poetryParagraph4",
         "qr" => "rightAlignedPoetryParagraph",
         "qc" => "centeredPoetryParagraph",
+        "qd" => "poetryNoteParagraph",
         "qm1" => "embeddedPoetryParagraph1",
         "qm2" => "embeddedPoetryParagraph2",
         "qm3" => "embeddedPoetryParagraph3",
-        "qm4" => "embeddedPoetryParagraph4",
         _ => "proseParagraph",
     }
 }
@@ -762,7 +764,7 @@ pub fn export_to_html5(
                     if !text.is_empty() {
                         let _ = writer.write_line_open_close("h1", text, Some(&[("class", &class_name)]));
                     }
-                } else if matches!(marker, "is1" | "is2" | "is3" | "is4") {
+                } else if matches!(marker, "is1" | "is2") {
                     if have_open_paragraph {
                         let _ = writer.write_line_close("p");
                         have_open_paragraph = false;
@@ -772,7 +774,7 @@ pub fn export_to_html5(
                         let class_name = format!("introductionSectionHeading{}", marker_char);
                         let _ = writer.write_line_open_close("h3", text, Some(&[("class", &class_name)]));
                     }
-                } else if matches!(marker, "ip" | "ipi" | "ipq" | "ipr" | "im" | "imi" | "imq" | "iq1" | "iq2" | "iq3" | "iq4" | "iex") {
+                } else if matches!(marker, "ip" | "ipi" | "ipq" | "ipr" | "im" | "imi" | "imq" | "iq1" | "iq2" | "iq3" | "iex") {
                     if have_open_paragraph {
                         let _ = writer.write_line_close("p");
                         have_open_paragraph = false;
@@ -808,7 +810,7 @@ pub fn export_to_html5(
                         have_open_paragraph = false;
                     }
                     let _ = writer.write_line_open_close("p", " ", Some(&[("class", "peripheralContent")]));
-                } else if matches!(marker, "mte1" | "mte2" | "mte3" | "mte4" | "imte1" | "imte2" | "imte3" | "imte4") {
+                } else if matches!(marker, "mte1" | "mte2" | "imte1" | "imte2") {
                     if have_open_paragraph {
                         let _ = writer.write_line_close("p");
                         have_open_paragraph = false;
@@ -931,8 +933,8 @@ pub fn export_to_html5(
                     }
                 } else if matches!(
                     marker,
-                    "p" | "m" | "pmo" | "pm" | "pmc" | "pmr" | "pi1" | "pi2" | "pi3" | "pi4" | "mi" | "cls" | "pc" | "pr" | "ph1" | "ph2" | "ph3" | "ph4" |
-                    "q1" | "q2" | "q3" | "q4" | "qr" | "qc" | "qm1" | "qm2" | "qm3" | "qm4"
+                    "p" | "po" | "m" | "pmo" | "pm" | "pmc" | "pmr" | "pi1" | "pi2" | "pi3" | "mi" | "mi2" | "mi3" | "cls" | "pc" | "pr" | "ph1" | "ph2" | "ph3" | "lit" |
+                    "q1" | "q2" | "q3" | "q4" | "qr" | "qc" | "qd" | "qm1" | "qm2" | "qm3"
                 ) {
                     if have_open_list_item {
                         let _ = writer.write_line_close("span");

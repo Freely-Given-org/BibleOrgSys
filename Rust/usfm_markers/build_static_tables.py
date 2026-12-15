@@ -78,7 +78,9 @@ if __name__ == '__main__':
         markerDictEntries[f'"{marker}"'] = f'=>{n},'
         if highest_suffix_val != 'None':
             for i in range(1, int(highest_suffix_val) + 1):
-                markerDictEntries[f'"{marker}{i}"'] = f'=>{n},'
+                # Milestones put the number before the -s/-e, e.g., qt1-s
+                numbered = f"{marker[:-2]}{i}{marker[-2:]}" if marker.endswith(('-s','-e')) else f"{marker}{i}"
+                markerDictEntries[f'"{numbered}"'] = f'=>{n},'
 
     static_rust_structs_str = f'''
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

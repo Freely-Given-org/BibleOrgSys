@@ -3046,7 +3046,7 @@ mod tests {
         assert_eq!(cv2.to_string(), "1:1");
         assert_eq!(entry2.end_cv().to_string(), "1:16");
         assert_eq!(entry2.start_index(), 30); // c
-        assert_eq!(entry2.end_index(), 103); // ¬p
+        assert_eq!(entry2.end_index(), 104); // ¬s4 (before the ¬s1)
         assert_eq!(entry2.reason_marker(), "s1/c");
         assert_eq!(entry2.section_name(), "David learns about Sha'ul's death");
 
@@ -3054,8 +3054,8 @@ mod tests {
         let (cv3, entry3) = section_index.index_data.get_index(3).unwrap();
         assert_eq!(cv3.to_string(), "1:17");
         assert_eq!(entry3.end_cv().to_string(), "1:27");
-        assert_eq!(entry3.start_index(), 104); // v=
-        assert_eq!(entry3.end_index(), 231);
+        assert_eq!(entry3.start_index(), 105); // v=
+        assert_eq!(entry3.end_index(), 233); // ¬c (after ¬s4 ¬s1)
         assert_eq!(entry3.reason_marker(), "s1");
         assert_eq!(entry3.section_name(), "David's song of mourning");
 
@@ -3063,8 +3063,8 @@ mod tests {
         let (cv21, entry21) = section_index.index_data.get_index(21).unwrap();
         assert_eq!(cv21.to_string(), "12:1");
         assert_eq!(entry21.end_cv().to_string(), "12:15a");
-        assert_eq!(entry21.start_index(), 1285);
-        assert_eq!(entry21.end_index(), 1347);
+        assert_eq!(entry21.start_index(), 1304);
+        assert_eq!(entry21.end_index(), 1367); // ¬s1 (after ¬s4)
         assert_eq!(entry21.reason_marker(), "s1/c");
         assert_eq!(entry21.section_name(), "Natan brings rebuke to David");
 
@@ -3072,8 +3072,8 @@ mod tests {
         let (cv22, entry22) = section_index.index_data.get_index(22).unwrap();
         assert_eq!(cv22.to_string(), "12:15b");
         assert_eq!(entry22.end_cv().to_string(), "12:24a");
-        assert_eq!(entry22.start_index(), 1348);
-        assert_eq!(entry22.end_index(), 1393);
+        assert_eq!(entry22.start_index(), 1368);
+        assert_eq!(entry22.end_index(), 1414);
         assert_eq!(entry22.reason_marker(), "s1");
         assert_eq!(entry22.section_name(), "David's son dies");
 
@@ -3678,7 +3678,7 @@ mod tests {
         let (cv44, entry44) = section_index.index_data.get_index(44).unwrap();
         assert_eq!(cv44.to_string(), "42:0");
         assert_eq!(entry44.end_cv().to_string(), "0:0");
-        assert_eq!(entry44.start_index(), 5862);
+        assert_eq!(entry44.start_index(), 5861); // c (now after the ¬ms1 of the previous major section)
         assert_eq!(entry44.end_index(), 5864);
         assert_eq!(entry44.reason_marker(), "c/ms1");
         assert_eq!(entry44.section_name(), "Second collection");

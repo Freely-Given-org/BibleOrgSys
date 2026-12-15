@@ -792,7 +792,7 @@ pub fn do_check_introduction(
 
         let line_location = format!("{} {}:{}", bos_book_code, chapter, verse);
 
-        if matches!(marker, "imt1" | "imt2" | "imt3" | "imt4" | "is1" | "is2" | "is3" | "is4") {
+        if matches!(marker, "imt1" | "imt2" | "imt3" | "imt4" | "is1" | "is2") {
             if clean_text.is_empty() {
                 intro_errors.push(format!("{} Missing heading text for marker {}", line_location, marker));
                 results.add_priority_error(39, bos_book_code, &chapter, &verse, "Missing heading text".to_string());
