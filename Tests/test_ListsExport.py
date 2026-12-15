@@ -1,5 +1,5 @@
 """
-Tests for the lists (word and character counts) output (makeLists in BibleWriter.py).
+Tests for the lists (word and character counts, and headings) output (makeLists in BibleWriter.py).
 
 The word counts come from the discovery results, and the character counts are counted in makeLists.
 """
@@ -75,7 +75,72 @@ class ListsExportTestCase(unittest.TestCase):
         self.assertIn( 'gg 1\n', mainText )
         self.assertNotIn( 'Zz', mainText ) # That's in the footnote
         self.assertIn( 'Zz', self.outputFolder.joinpath( 'TXT', 'All_wordcounts_sorted_by_word.txt' ).read_text( encoding='utf-8' ) )
+
+    def test_missingWordCounts(self) -> None:
+        # Missing word counts in the discovery results are logged, and the result is False if there are none
+        sourceFolder = self.tempFolder.joinpath( 'source' )
+        bible = USFMBible( sourceFolder, givenAbbreviation='TEST' )
+        bible.load()
+        bible.discover()
+        del bible.discoveryResults['ALL']['mainTextWordCounts']
+        with self.assertLogs( 'BibleWriter', level='ERROR' ) as logs:
+            self.assertTrue( bible.makeLists( self.tempFolder.joinpath( 'out2' ) ) )
+        self.assertEqual( len(logs.records), 1 )
+        self.assertIn( "'mainTextWordCounts'", logs.output[0] )
+        for key in ('allWordCounts','allCaseInsensitiveWordCounts','mainTextCaseInsensitiveWordCounts'):
+            del bible.discoveryResults['ALL'][key]
+        with self.assertLogs( 'BibleWriter', level='ERROR' ) as logs:
+            self.assertFalse( bible.makeLists( self.tempFolder.joinpath( 'out3' ) ) )
+        self.assertEqual( len(logs.records), 4 )
 # end of ListsExportTestCase
+
+
+HEADINGS_USFM = '\\id MRK\n\\mt2 The Good News\n\\mt1 Mark\n\\is1 Introduction\n\\ip Some intro.\n' \
+                '\\c 1\n\\ms1 Part One\n\\s1 John the Baptist\n\\r (Mat 3:1-12)\n\\p\n\\v 1 One.\n\\v 2 Two\n' \
+                '\\s1 Split Verse\n\\p Two more.\n\\v 3 Three.\n\\s1\n\\p\n\\v 4 Four.\n\\mte1 End of Mark\n'
+
+
+class HeadingsListsTestCase(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        BibleOrgSysGlobals.setup( 'test_ListsExport', '0.1' )
+        cls.tempFolder = Path( tempfile.mkdtemp() )
+        sourceFolder = cls.tempFolder.joinpath( 'source' )
+        sourceFolder.mkdir()
+        sourceFolder.joinpath( '42MRKTEST.SFM' ).write_text( HEADINGS_USFM, encoding='utf-8' )
+        bible = USFMBible( sourceFolder, givenAbbreviation='TEST' )
+        bible.load()
+        cls.outputFolder = cls.tempFolder.joinpath( 'out' )
+        cls.result = bible.makeLists( cls.outputFolder )
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        shutil.rmtree( cls.tempFolder )
+
+    def readRows( self, typeString:str ) -> list[list[str]]:
+        with open( self.outputFolder.joinpath( 'CSV', f'{typeString}.csv' ), 'rt', encoding='utf-8', newline='' ) as csvFile:
+            rows = list( csv.reader( csvFile ) )
+        self.assertEqual( rows[0], ['Book','Chapter','Verse','Marker','Heading','References'] )
+        return rows[1:]
+
+    def test_files(self) -> None:
+        self.assertTrue( self.result )
+        for typeString in ('Main_headings','Section_headings'):
+            for folder,extension in (('TXT','txt'),('CSV','csv'),('XML','xml'),('HTML','html')):
+                self.assertTrue( self.outputFolder.joinpath( folder, f'{typeString}.{extension}' ).is_file() )
+
+    def test_mainHeadings(self) -> None:
+        self.assertEqual( self.readRows( 'Main_headings' ), [['MRK','','','mt2','The Good News',''], ['MRK','','','mt1','Mark',''],
+                                                             ['MRK','1','4','mte1','End of Mark',''] ] ) # The ending title is after the last verse
+
+    def test_sectionHeadings(self) -> None:
+        self.assertEqual( self.readRows( 'Section_headings' ), [['MRK','','','is1','Introduction',''], # Before chapter one
+                ['MRK','1','1','ms1','Part One',''], ['MRK','1','1','s1','John the Baptist','(Mat 3:1-12)'], # With the parallel reference
+                ['MRK','1','2','s1','Split Verse',''] ] ) # In the middle of verse two (and the blank heading is ignored)
+        self.assertIn( 'MRK 1:1\ts1\tJohn the Baptist\t(Mat 3:1-12)\n',
+                        self.outputFolder.joinpath( 'TXT', 'Section_headings.txt' ).read_text( encoding='utf-8' ) )
+# end of HeadingsListsTestCase
 
 
 if __name__ == '__main__':

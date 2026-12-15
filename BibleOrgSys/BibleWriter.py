@@ -110,7 +110,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-15' # by RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '0.97'
+PROGRAM_VERSION = '0.98'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -346,9 +346,12 @@ class BibleWriter( InternalBible ):
 
     def makeLists( self, outputFolderpath:Path|None=None ) -> bool:
         """
-        Write the pseudo USFM out directly (for debugging, etc.).
-            May write the rawLines 2-tuples to .rSFM files (if _rawLines still exists)
-            Always writes the processed 5-tuples to .pSFM files (from _processedLines).
+        Write lists (as TXT, CSV, XML, and HTML files) of:
+            the main headings (book titles) and section headings (with any section references),
+            the character counts (all text, and main text only), sorted by character and by count,
+            the word counts (from the discovery results) (all text, and main text only, and both case-insensitive),
+                sorted by word and by count.
+        Returns False if the discovery results have no word counts.
         """
         # from BibleOrgSys.Internals import InternalBibleBook
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
@@ -567,17 +570,87 @@ class BibleWriter( InternalBible ):
                     if len(callerAndNote) == 2: # Ignore the caller
                         notesCharacterCounts.update( USFM_MARKER_RE.sub( '', callerAndNote[1] ) )
 
+        def printHeadings( typeString:str, headings:list[list[str]] ) -> None:
+            """
+            Given a description and a list of [BBB, C, V, marker, heading, references] lists (in Bible order),
+                writes them to text, csv, xml, and html files.
+            """
+            import csv
+            title = BibleOrgSysGlobals.makeSafeXML( typeString.replace('_',' ') )
+            filenamePortion = BibleOrgSysGlobals.makeSafeFilename( f'{typeString}.' )
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Writing '{filenamePortion}*'…" )
+            with open( os.path.join( txtOutputFolder, filenamePortion )+'txt', 'wt', encoding='utf-8' ) as txtFile, \
+                 open( os.path.join( csvOutputFolder, filenamePortion )+'csv', 'wt', encoding='utf-8', newline='' ) as csvFile, \
+                 open( os.path.join( xmlOutputFolder, filenamePortion )+'xml', 'wt', encoding='utf-8' ) as xmlFile, \
+                 open( os.path.join( htmlOutputFolder, filenamePortion )+'html', 'wt', encoding='utf-8' ) as htmlFile:
+                if BibleOrgSysGlobals.prependBOMFlag:
+                    txtFile.write( BibleOrgSysGlobals.BOM )
+                csvWriter = csv.writer( csvFile )
+                csvWriter.writerow( ('Book','Chapter','Verse','Marker','Heading','References') )
+                xmlFile.write( '<?xml version="1.0" encoding="utf-8"?>\n<entries>\n' )
+                htmlFile.write( f'<html><header><title>{title}</title></header>\n<body><h1>{title}</h1>\n' )
+                htmlFile.write( '<table><tr><th>Reference</th><th>Marker</th><th>Heading</th><th>References</th></tr>\n' )
+                for BBB, C, V, marker, heading, references in headings:
+                    reference = f'{BBB} {C}:{V}' if C else BBB
+                    txtFile.write( f'{reference}\t{marker}\t{heading}' + (f'\t{references}\n' if references else '\n') )
+                    csvWriter.writerow( (BBB, C, V, marker, heading, references) )
+                    xmlFile.write( f'<entry><book>{BBB}</book><chapter>{C}</chapter><verse>{V}</verse><marker>{marker}</marker>'
+                                   f'<heading>{BibleOrgSysGlobals.makeSafeXML(heading)}</heading>'
+                                   + (f'<references>{BibleOrgSysGlobals.makeSafeXML(references)}</references>' if references else '') + '</entry>\n' )
+                    htmlFile.write( f'<tr><td>{reference}</td><td>{marker}</td><td>{BibleOrgSysGlobals.makeSafeXML(heading)}</td>'
+                                    f'<td>{BibleOrgSysGlobals.makeSafeXML(references)}</td></tr>\n' )
+                xmlFile.write( '</entries>' )
+                htmlFile.write( '</table></body></html>' )
+        # end of printHeadings
+
+
+        # Collect the main headings (book titles, including introduction titles)
+        #   and the section headings (major, normal, and introduction sections) with any following section references,
+        #   along with the chapter and verse that each heading comes before (blank before chapter one)
+        MAIN_HEADING_RE, SECTION_HEADING_RE = re.compile( r'i?mte?\d?$' ), re.compile( r'(ms|s|is)\d?$' )
+        mainHeadings, sectionHeadings = [], []
+        for BBB,bookObject in self.books.items():
+            C = V = ''
+            pendingHeadings = [] # Waiting for the following verse number
+            lastSectionHeading = None # For adding following section references to
+            for entry in bookObject._processedLines:
+                marker, cleanText = entry.getMarker(), entry.getCleanText()
+                if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS: continue # Just ignore added markers
+                if marker == 'c': C, V = (cleanText or '').strip(), '0'
+                elif marker == 'v': V = (cleanText or '').strip()
+                if marker in ('v','v~','p~'): # We've found where the pending headings go
+                    for heading in pendingHeadings: heading[1], heading[2] = C, V
+                    pendingHeadings = []
+                headingText = USFM_MARKER_RE.sub( '', cleanText or '' ).strip()
+                if marker in ('mr','sr','r') and lastSectionHeading is not None:
+                    if headingText:
+                        lastSectionHeading[5] = f'{lastSectionHeading[5]} {headingText}'.strip()
+                    continue
+                lastSectionHeading = None
+                if headingText and (MAIN_HEADING_RE.match( marker ) or SECTION_HEADING_RE.match( marker )):
+                    heading = [BBB, C, V, marker, headingText, '']
+                    if MAIN_HEADING_RE.match( marker ): mainHeadings.append( heading )
+                    else: sectionHeadings.append( heading ); lastSectionHeading = heading
+                    if C and marker not in ('mte','mte1','mte2','imte','imte1','imte2'): # (book) ending titles go after the last verse
+                        pendingHeadings.append( heading )
+        printHeadings( 'Main_headings', mainHeadings )
+        printHeadings( 'Section_headings', sectionHeadings )
+
         # Now sort the lists and write them each twice (sorted by word and sorted by count)
         printCharacterCounts( 'All_charactercounts', mainTextCharacterCounts + notesCharacterCounts )
         printCharacterCounts( 'Main_text_charactercounts', mainTextCharacterCounts )
-        try: printWordCounts( "All_wordcounts", self.discoveryResults['ALL']['allWordCounts'] )
-        except KeyError: pass # Why is there no 'allWordCounts' field ???
-        try: printWordCounts( "Main_text_wordcounts", self.discoveryResults['ALL']['mainTextWordCounts'] )
-        except KeyError: pass # Why is there no 'mainTextWordCounts' field ???
-        try: printWordCounts( "All_wordcounts_case_insensitive", self.discoveryResults['ALL']['allCaseInsensitiveWordCounts'] )
-        except KeyError: pass # Why is there no 'allCaseInsensitiveWordCounts' field ???
-        try: printWordCounts( "Main_text_wordcounts_case_insensitive", self.discoveryResults['ALL']['mainTextCaseInsensitiveWordCounts'] )
-        except KeyError: pass # Why is there no 'mainTextCaseInsensitiveWordCounts' field ???
+        #   The word counts come from the (combined) discovery results
+        missingWordCountKeys = []
+        for typeString,key in ( ('All_wordcounts','allWordCounts'), ('Main_text_wordcounts','mainTextWordCounts'),
+                                ('All_wordcounts_case_insensitive','allCaseInsensitiveWordCounts'),
+                                ('Main_text_wordcounts_case_insensitive','mainTextCaseInsensitiveWordCounts') ):
+            try: wordCounts = self.discoveryResults['ALL'][key]
+            except KeyError:
+                logger.error( f"BibleWriter.makeLists: Discovery results for {self.abbreviation or self.name} have no '{key}' so can't write {typeString} lists" )
+                missingWordCountKeys.append( key )
+            else: printWordCounts( typeString, wordCounts )
+        if len(missingWordCountKeys) == 4: # None of the word lists could be written
+            return False
 
         if BibleOrgSysGlobals.maxProcesses > 1:
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
