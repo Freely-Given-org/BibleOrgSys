@@ -5232,8 +5232,8 @@ class BibleWriter( InternalBible ):
         Using settings from the given control file,
             converts the USFM information to a UTF-8 OpenSong XML file.
 
-        This format is roughly documented at http://de.wikipedia.org/wiki/OpenSong_XML
-            but more fields can be discovered by looking at downloaded files.
+        This format is documented at http://www.opensong.org/home/file-formats
+            (and the export is done by createOpenSongXML in Formats/OpenSongXMLBible.py).
         """
         from BibleOrgSys.Formats.OpenSongXMLBible import createOpenSongXML
 

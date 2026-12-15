@@ -56,7 +56,9 @@ Sample:
 """
 import logging
 import os
+import re
 import zipfile
+from collections import defaultdict
 from pathlib import Path
 from xml.etree.ElementTree import ElementTree
 import bos_books_codes_py
@@ -67,16 +69,15 @@ from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BibleBooksNames import BibleBooksNamesSystems
 from BibleOrgSys.Bible import Bible, BibleBook
-from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, \
-                            USFM_PRECHAPTER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
+from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-15' # by RJH
 SHORT_PROGRAM_NAME = "OpenSongBible"
 PROGRAM_NAME = "OpenSong XML Bible format handler"
-PROGRAM_VERSION = '0.39'
+PROGRAM_VERSION = '0.40'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -87,6 +88,8 @@ EXTENSION_TO_IGNORE = ( 'ASC', 'BAK', 'BAK2', 'BAK3', 'BAK4', 'BBLX', 'BC', 'CCT
                     'JAR', 'LDS', 'LOG', 'MYBIBLE', 'NT','NTX', 'ODT', 'ONT','ONTX', 'OSIS', 'OT','OTX', 'PDB',
                     'SAV', 'SAVE', 'STY', 'SSF', 'TXT', 'USFM', 'USX', 'VRS', 'YET', 'XML', 'ZIP', ) # Must be UPPERCASE and NOT begin with a dot
 BibleBooksNames = None
+
+OPENSONG_LEFTOVER_MARKER_RE = re.compile( r'\\\+?[a-z0-9]+\*? ?' ) # Any USFM markers left in the clean text
 
 
 
@@ -217,108 +220,137 @@ def OpenSongXMLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:
 
 
 
-def createOpenSongXML( BibleObject, outputFolder=None, controlDict=None, validationSchema=None ) -> tuple|bool:
+def createOpenSongXML( BibleObject, outputFolder:Path, controlDict:dict, validationSchema:str|None=None ) -> tuple|bool:
     """
-    Using settings from the given control file,
-        converts the USFM information to a UTF-8 OpenSong XML file.
+    Write the Bible object (with _processedLines) as a UTF-8 OpenSong XML file (plus a zipped copy)
+        using the settings in the controlDict.
+    Called by BibleWriter.toOpenSongXML (which does the set-up).
 
-    This format is roughly documented at http://de.wikipedia.org/wiki/OpenSong_XML
-        but more fields can be discovered by looking at downloaded files.
+    The format is documented at http://www.opensong.org/home/file-formats (see the top of this module):
+        <bible><b n="BookName"><c n="1"><v n="1">Text</v> (or <v n="3" t="4"> for a verse range).
+
+    OpenSong only holds the plain verse text, so headings, introductions, footnotes and cross-references
+        and character formatting are left out.
+    Each verse becomes one v element, with any line or paragraph breaks inside the verse as newlines
+        (as some OpenSong Bibles do for poetry).
+    Book names are the short vernacular names from the Bible (as OpenSong displays them).
+
+    Returns the validation result if there's a validationSchema, else True.
     """
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
         vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Running createOpenSongXML…" )
     if BibleOrgSysGlobals.debugFlag: assert BibleObject.books
 
     ignoredMarkers, unhandledMarkers, unhandledBooks = set(), set(), []
+    lostCounts:dict[str,int] = defaultdict( int ) # Text that OpenSong can't hold, e.g., in chapter zero
 
     def writeOpenSongBook( writerObject, BBB:BookCode, bkData ) -> None:
-        """Writes a book to the OpenSong XML writerObject."""
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'BIBLEBOOK', [('bnumber',bos_books_codes_py.get_reference_number(BBB)), ('bname',bos_books_codes_py.get_english_name_nr(BBB)), ('bsname',bos_books_codes_py.bos_to_osis_book_code(BBB))] )
-        OSISAbbrev = bos_books_codes_py.bos_to_osis_book_code( BBB )
-        if not OSISAbbrev:
-            logging.warning( f"toOpenSong: Can't write {BBB} OpenSong book because no OSIS code available" )
+        """
+        Writes a book to the OpenSong XML writerObject.
+        """
+        if not any( entry.getMarker()=='c' for entry in bkData._processedLines ):
+            logging.warning( f"toOpenSong: Can't write {BBB} OpenSong book because it has no chapters" )
             unhandledBooks.append( BBB )
             return
-        writerObject.writeLineOpen( 'b', ('n',bkData.getAssumedBookNames()[0]) )
-        haveOpenChapter, startedFlag, gotVP, accumulator = False, False, None, ""
-        C, V = '-1', '-1' # So first/id line starts at -1:0
+
+        haveOpenChapter, C = False, '-1' # C is -1 for the book introduction
+        verse:list|None = None # [vnumber:int, endVNumber:int|None, parts:list[str], pendingBreak:bool]
+        pendingPrefix:list[str] = [] # Text in a chapter before its first verse (put at the start of that verse)
+
+        def flushVerse() -> None:
+            nonlocal verse
+            if verse is None: return
+            verseText = ''.join( verse[2] ).strip() or '- - -' # Filler for an empty (untranslated) verse
+            writerObject.writeLineOpenClose( 'v', verseText, [('n',verse[0])] if verse[1] is None else [('n',verse[0]),('t',verse[1])] )
+            verse = None
+
+        def appendToVerse( text:str ) -> None:
+            """ Append the (clean) text to the current verse (with a newline if there was a break before it). """
+            text = OPENSONG_LEFTOVER_MARKER_RE.sub( '', text ).strip() if '\\' in text else text.strip()
+            if not text: return
+            if verse is None:
+                if haveOpenChapter and C != '0': pendingPrefix.append( BibleOrgSysGlobals.makeSafeXML( text ) )
+                else: lostCounts['introduction text'] += 1
+                return
+            parts = verse[2]
+            if parts:
+                parts.append( '\n' if verse[3] else ' ' )
+            verse[3] = False
+            parts.append( BibleOrgSysGlobals.makeSafeXML( text ) )
+
+        def markBreak() -> None:
+            """ Remember a line or paragraph break (only written if more of the verse follows). """
+            if verse is not None and verse[2]: verse[3] = True
+
+        # OpenSong displays the book name so use a short (vernacular) one, e.g., from \\h or \\toc2 rather than \\toc1
+        assumedNames = bkData.getAssumedBookNames()
+        bookName = (bkData.getField( 'h' ) or bkData.getField( 'toc2' ) or (assumedNames[0] if assumedNames else None)
+                    or bos_books_codes_py.get_english_name_nr( BBB ) or BBB).strip()
+        writerObject.writeLineOpen( 'b', ('n',BibleOrgSysGlobals.makeSafeXML( bookName )) )
         for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
-            marker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getCleanText(), processedBibleEntry.getExtras()
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, marker, repr(text) )
-            #if text: assert text[0] != ' '
-            if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS: continue # Just ignore added markers -- not needed here
-            if marker in USFM_PRECHAPTER_MARKERS:
-                if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.strictCheckingFlag:
-                    assert C=='-1' or marker=='rem' or marker.startswith('mte')
-                V = str( int(V) + 1 )
+            marker, text = processedBibleEntry.getMarker(), processedBibleEntry.getCleanText()
+            if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('v=','c#','vp#','c~','cp','ca','va'):
+                continue # Just ignore added markers and alternative/published numbers — not needed here
 
-            if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie',): # Just ignore these lines
-                ignoredMarkers.add( marker )
-            elif marker == 'c':
-                if accumulator:
-                    writerObject.writeLineOpenClose ( 'v', accumulator, ('n',verseNumberString) )
-                    accumulator = ''
-                if haveOpenChapter:
-                    writerObject.writeLineClose ( 'c' )
-                C, V = text, '0'
-                writerObject.writeLineOpen ( 'c', ('n',text) )
+            if marker == 'c':
+                if not text.strip().isdigit():
+                    logging.error( f"toOpenSong: Can't handle chapter number {text!r} in {BBB}" )
+                    unhandledMarkers.add( marker )
+                    continue
+                flushVerse()
+                if not int( text ): # OpenSong has no chapter zero
+                    if not haveOpenChapter: C = '0'
+                    else: logging.error( f"toOpenSong: Can't handle chapter zero after chapter {C} in {BBB}" ); unhandledMarkers.add( marker )
+                    continue
+                if pendingPrefix:
+                    lostCounts['text after the last verse of a chapter'] += len( pendingPrefix ); pendingPrefix.clear()
+                if haveOpenChapter: writerObject.writeLineClose( 'c' )
+                C = str( int( text ) )
+                writerObject.writeLineOpen( 'c', ('n',C) )
                 haveOpenChapter = True
-            elif marker in ('c#',): # These are the markers that we can safely ignore for this export
-                ignoredMarkers.add( marker )
-            elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
-                gotVP = text # Just remember it for now
             elif marker == 'v':
-                V = text
-                if gotVP: # this is the verse number to be published
-                    text = gotVP
-                    gotVP = None
-                startedFlag = True
-                if accumulator:
-                    writerObject.writeLineOpenClose ( 'v', accumulator, ('n',verseNumberString) )
-                    accumulator = ''
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Text {text!r}" )
-                if not text: logging.warning( "createOpenSongXML: Missing text for v" ); continue
-                verseNumberString = text.replace('<','').replace('>','').replace('"','') # Used below but remove anything that'll cause a big XML problem later
-
-            elif marker in ('mt1','mt2','mt3','mt4', 'mte1','mte2','mte3','mte4', 'ms1','ms2','ms3','ms4', ) \
-            or marker in USFM_ALL_INTRODUCTION_MARKERS \
-            or marker in ('s1','s2','s3','s4', 'r','sr','mr', 'd','sp','cd', 'cl','lit', ):
-                ignoredMarkers.add( marker )
-            elif marker in USFM_BIBLE_PARAGRAPH_MARKERS:
-                if BibleOrgSysGlobals.debugFlag: assert not text and not extras
-                ignoredMarkers.add( marker )
-            elif marker in ('b', 'nb', 'ib', ):
-                if BibleOrgSysGlobals.debugFlag: assert not text and not extras
-                ignoredMarkers.add( marker )
-            elif marker in ('v~', 'XXXp~',):
-                if BibleOrgSysGlobals.debugFlag: assert text or extras
-                if not text: # this is an empty (untranslated) verse
-                    text = '- - -' # but we'll put in a filler
-                if startedFlag: accumulator += (' ' if accumulator else '') + BibleOrgSysGlobals.makeSafeXML( text )
-            else:
+                verseMatch = re.match( r'\s*(\d+)\s*(?:[-–—]\s*(\d+))?', text )
+                if not verseMatch or not int( verseMatch.group(1) ):
+                    logging.error( f"toOpenSong: Can't handle verse number {text!r} in {BBB} {C}" )
+                    unhandledMarkers.add( marker )
+                    continue
+                vNumber = int( verseMatch.group(1) )
+                endVNumber = int( verseMatch.group(2) ) if verseMatch.group(2) and int( verseMatch.group(2) ) > vNumber else None
+                if verse is not None and verse[0] == vNumber: # e.g., verse 3b after 3a so it's still the same verse
+                    if endVNumber: verse[1] = endVNumber
+                    continue
+                flushVerse()
+                if C == '0': # OpenSong has no chapter zero so these verses are lost
+                    lostCounts['chapter zero verse'] += 1
+                    continue
+                if not haveOpenChapter:
+                    logging.error( f"toOpenSong: Verse {text!r} in {BBB} before any chapter so starting chapter 1" )
+                    C = '1'
+                    writerObject.writeLineOpen( 'c', ('n',C) )
+                    haveOpenChapter = True
+                verse = [vNumber, endVNumber, [' '.join( pendingPrefix )] if pendingPrefix else [], False]
+                pendingPrefix.clear()
+            elif marker in ('v~','p~'):
+                if text: appendToVerse( text )
+            elif marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('cl','pb','rem','b','nb','ib','ie',) \
+            or marker[0] == 'i' or marker.startswith( ('mt','toc','sd') ) \
+            or re.fullmatch( r'(ms|s)\d?|mr|sr|r|d|sp|qa|cd|lit', marker ):
+                ignoredMarkers.add( marker ) # OpenSong has nowhere to put titles, headings, introductions, etc.
+            elif marker in USFM_BIBLE_PARAGRAPH_MARKERS or marker == 'tr' or marker.startswith( ('z','q','li','pi','ph','mi') ):
+                markBreak()
+                if text: # Some paragraphs contain text, e.g., \\qd, table rows, or unknown \\z markers
+                    appendToVerse( text )
+                    if marker.startswith( 'z' ): unhandledMarkers.add( marker )
+                elif marker.startswith( 'z' ): ignoredMarkers.add( marker )
+            else: # An unknown marker so keep any text in the verse
                 if text:
-                    logging.warning( f"toOpenSong: lost text in {marker} field in {BBB} {C}:{V} {text!r}" )
-                    #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                if extras:
-                    logging.warning( f"toOpenSong: lost extras in {marker} field in {BBB} {C}:{V}" )
-                    #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
+                    markBreak()
+                    appendToVerse( text )
                 unhandledMarkers.add( marker )
-            if extras and marker not in ('v~','XXXp~',) and marker not in ignoredMarkers:
-                logging.critical( f"toOpenSong: extras not handled for {marker} at {BBB} {C}:{V}" )
-        if accumulator:
-            writerObject.writeLineOpenClose ( 'v', accumulator, ('n',verseNumberString) )
-        if haveOpenChapter:
-            writerObject.writeLineClose ( 'c' )
+        flushVerse()
+        if haveOpenChapter: writerObject.writeLineClose( 'c' )
         writerObject.writeLineClose( 'b' )
     # end of createOpenSongXML.writeOpenSongBook
-
-    # Set-up our Bible reference system
-    if 'PublicationCode' not in controlDict or controlDict['PublicationCode'] == 'GENERIC':
-        BOS = BibleObject.genericBOS
-        BRL = BibleObject.genericBRL
-    else:
-        BOS = BibleOrganisationalSystem( controlDict['PublicationCode'] )
-        BRL = BibleReferenceList( BOS, BibleObject=None )
 
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
         vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Exporting to OpenSong format…" )
@@ -328,16 +360,18 @@ def createOpenSongXML( BibleObject, outputFolder=None, controlDict=None, validat
     xw = MLWriter( filename, outputFolder )
     xw.setHumanReadable()
     xw.start()
-    xw.writeLineOpen( 'Bible' )
+    bibleName = controlDict.get( 'OpenSongBibleName' ) or BibleObject.getAName()
+    if bibleName: xw.writeLineOpen( 'bible', ('n',BibleOrgSysGlobals.makeSafeXML( bibleName )) )
+    else: xw.writeLineOpen( 'bible' )
     for BBB,bookData in BibleObject.books.items():
         writeOpenSongBook( xw, BBB, bookData )
-    xw.writeLineClose( 'Bible' )
+    xw.writeLineClose( 'bible' )
     xw.close()
 
     if ignoredMarkers:
         logging.info( f"createOpenSongXML: Ignored markers were {ignoredMarkers}" )
-    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-        vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Ignored createOpenSongXML markers were {ignoredMarkers}" )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Ignored createOpenSongXML markers were {ignoredMarkers}" )
     if unhandledMarkers:
         logging.warning( f"createOpenSongXML: Unhandled markers were {unhandledMarkers}" )
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
@@ -346,6 +380,8 @@ def createOpenSongXML( BibleObject, outputFolder=None, controlDict=None, validat
         logging.warning( f"createOpenSongXML: Unhandled books were {unhandledBooks}" )
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled createOpenSongXML books were {unhandledBooks}" )
+    if lostCounts:
+        logging.warning( f"createOpenSongXML: OpenSong couldn't hold {dict(lostCounts)}" )
 
     # Now create a zipped version
     filepath = os.path.join( outputFolder, filename )
@@ -415,7 +451,7 @@ class OpenSongXMLBible( Bible ):
         if BibleOrgSysGlobals.debugFlag: assert self.XMLTree # Fail here if we didn't load anything at all
 
         # Find the main (bible) container
-        if self.XMLTree.tag == OpenSongXMLBible.treeTag:
+        if self.XMLTree.tag.lower() == OpenSongXMLBible.treeTag: # Older BibleWriter exports used 'Bible'
             location = "XML file"
             BibleOrgSysGlobals.checkXMLNoText( self.XMLTree, location, '4f6h' )
             BibleOrgSysGlobals.checkXMLNoTail( self.XMLTree, location, '1wk8' )
@@ -429,6 +465,7 @@ class OpenSongXMLBible( Bible ):
                 else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in main element" )
 
             # Find the submain (book) containers
+            self.numBookElements = len( self.XMLTree.findall( OpenSongXMLBible.bookTag ) )
             for element in self.XMLTree:
                 if element.tag == OpenSongXMLBible.bookTag:
                     sublocation = "book in " + location
@@ -468,6 +505,13 @@ class OpenSongXMLBible( Bible ):
                     BibleBooksNames = BibleBooksNamesSystems().loadData()
                 BBB = BibleBooksNames.getBBBFromText( bookName ) # Try non-English booknames
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "bookName", bookName, BBB )
+            if not BBB or BBB in self.books: # OpenSong only has the book names so guess from the book order (if it's a whole Bible or New Testament)
+                bookIndex = list( self.XMLTree ).index( book ) if self.numBookElements == len( self.XMLTree ) else None
+                if self.numBookElements == 66 and bookIndex is not None: BBB = self.genericBOS.getBookList()[bookIndex]
+                elif self.numBookElements == 27 and bookIndex is not None: BBB = self.genericBOS.getBookList()[39+bookIndex]
+                else: BBB = None
+                if BBB in self.books: BBB = None
+                if BBB: logging.warning( f"OpenSong load guessed {BBB} for book name {bookName!r} from the book order" )
             if BBB:
                 if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
                     vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Validating {BBB} {bookName}…" )
@@ -522,6 +566,7 @@ class OpenSongXMLBible( Bible ):
             thisBook.addLine( 'c', chapterNumber )
         else: logging.error( f"Missing 'n' attribute in chapter element for {BBB}" )
 
+        lastVerseNumber = None
         for element in chapter:
             if element.tag == OpenSongXMLBible.verseTag:
                 sublocation = f"verse in {BBB} {chapterNumber}"
@@ -533,32 +578,37 @@ class OpenSongXMLBible( Bible ):
                     elif attrib=="t":
                         toVerseNumber = value
                     else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in verse element" )
-                if BibleOrgSysGlobals.debugFlag: assert verseNumber
-                #thisBook.addLine( 'v', verseNumber )
-                vText = element.text if element.text else ''
+                if not verseNumber:
+                    logging.error( f"Missing verse number in {sublocation}" ); continue
+                if toVerseNumber and toVerseNumber != verseNumber: verseNumber = f'{verseNumber}-{toVerseNumber}'
+                vText = element.text or ''
                 for subelement in element:
                     sub2location = f"{subelement.tag} in {sublocation}"
                     BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sub2location, 'ks03' )
-                    BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sub2location, 'ks05' )
-                    if subelement.tag == 'i':
-                        vText += f'\\it {subelement.text}\\it*{subelement.tail}'
-                    else: logging.error( f"Expected to find 'i' but got {subelement.tag!r}" )
-                vText += element.tail if element.tail else ''
+                    subText = ''.join( subelement.itertext() )
+                    if subelement.tag == 'i': vText += f'\\it {subText}\\it*'
+                    else:
+                        logging.error( f"Expected to find 'i' but got {subelement.tag!r} in {sublocation} (keeping its text)" )
+                        vText += subText
+                    vText += subelement.tail or ''
+                vText = vText.strip()
+                if verseNumber == lastVerseNumber: # Some OpenSong Bibles repeat the verse number for each poetry line
+                    for textBit in vText.split( '\n' ):
+                        if textBit.strip(): thisBook.addLine( 'q1', textBit.strip() )
+                    continue
+                lastVerseNumber = verseNumber
                 if not vText:
                     logging.warning( f"{BBB} {chapterNumber}:{verseNumber} has no text" )
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'vText1', vText )
-                if vText: # This is the main text of the verse (follows the verse milestone)
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{BBB} {chapterNumber}:{verseNumber} {vText!r}" )
-                    if '\n' in vText: # This is how they represent poetry
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "vText", repr(vText), repr(element.text) )
-                        for j, textBit in enumerate( vText.split( '\n' ) ):
-                            if j==0:
-                                thisBook.addLine( 'q1', '' )
-                                thisBook.addLine( 'v', verseNumber + ' ' + textBit )
-                            else: thisBook.addLine( 'q1', textBit )
-                    else: # Just one verse line
-                        thisBook.addLine( 'v', verseNumber + ' ' + vText )
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'vText2', vText )
+                    thisBook.addLine( 'v', verseNumber )
+                elif '\n' in vText: # This is how some OpenSong Bibles represent poetry (or paragraphs)
+                    for j, textBit in enumerate( vText.split( '\n' ) ):
+                        textBit = textBit.strip()
+                        if j==0:
+                            thisBook.addLine( 'q1', '' )
+                            thisBook.addLine( 'v', f'{verseNumber} {textBit}' if textBit else verseNumber )
+                        elif textBit: thisBook.addLine( 'q1', textBit )
+                else: # Just one verse line
+                    thisBook.addLine( 'v', f'{verseNumber} {vText}' )
             else: logging.error( f"Expected to find {OpenSongXMLBible.verseTag!r} but got {element.tag!r}" )
     # end of OpenSongXMLBible.__validateAndExtractChapter
 # end of OpenSongXMLBible class
