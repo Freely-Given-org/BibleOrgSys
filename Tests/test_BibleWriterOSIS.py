@@ -1,5 +1,5 @@
 """
-Tests for the module-level OSIS helper functions in BibleWriter.
+Tests for the module-level OSIS and Sword helper functions (in Formats/OSISXMLBible.py and Formats/SwordBible.py).
 """
 import unittest
 import struct
@@ -7,7 +7,8 @@ import tempfile
 from pathlib import Path
 
 from BibleOrgSys import BibleOrgSysGlobals
-from BibleOrgSys.BibleWriter import convertUSFMCharacterMarkersToOSIS, makeOSISWorkName, writeSwordRawTextModule
+from BibleOrgSys.Formats.OSISXMLBible import convertUSFMCharacterMarkersToOSIS, makeOSISWorkName
+from BibleOrgSys.Formats.SwordBible import writeSwordRawTextModule
 
 
 class OSISHelpersTestCase(unittest.TestCase):
