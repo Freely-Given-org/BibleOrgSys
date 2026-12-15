@@ -162,7 +162,7 @@ dependencies = [
 
 [[package]]
 name = "bos_books_codes"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "compact_str",
  "criterion",
