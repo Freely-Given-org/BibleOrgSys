@@ -1,5 +1,5 @@
 """
-Tests for the lists (word and character counts, and headings) output (makeLists in BibleWriter.py).
+Tests for the lists (word and character counts, headings, and notes) output (makeLists in BibleWriter.py).
 
 The word counts come from the discovery results, and the character counts are counted in makeLists.
 """
@@ -92,11 +92,23 @@ class ListsExportTestCase(unittest.TestCase):
         with self.assertLogs( 'BibleWriter', level='ERROR' ) as logs:
             self.assertFalse( bible.makeLists( self.tempFolder.joinpath( 'out3' ) ) )
         self.assertEqual( len(logs.records), 4 )
+
+    def test_notes(self) -> None:
+        def readRows( typeString:str ) -> list[list[str]]:
+            with open( self.outputFolder.joinpath( 'CSV', f'{typeString}.csv' ), 'rt', encoding='utf-8', newline='' ) as csvFile:
+                return list( csv.reader( csvFile ) )
+        self.assertEqual( readRows( 'Footnotes' ), [['Book','Chapter','Verse','Type','Caller','Origin','Footnote'],
+                                                    ['JHN','1','1','fn','+','1:1','Zz.']] )
+        self.assertEqual( readRows( 'Cross-references' ), [['Book','Chapter','Verse','Caller','Origin','Cross-references'],
+                                                           ['JHN','1','2','-','1:2','Mk 1:1']] )
+        self.assertIn( 'JHN 1:1\tfn\t+\t1:1\tZz.\n', self.outputFolder.joinpath( 'TXT', 'Footnotes.txt' ).read_text( encoding='utf-8' ) )
+        self.assertIn( '<entry><book>JHN</book><chapter>1</chapter><verse>2</verse><caller>-</caller><origin>1:2</origin><crossReferences>Mk 1:1</crossReferences></entry>',
+                        self.outputFolder.joinpath( 'XML', 'Cross-references.xml' ).read_text( encoding='utf-8' ) )
 # end of ListsExportTestCase
 
 
 HEADINGS_USFM = '\\id MRK\n\\mt2 The Good News\n\\mt1 Mark\n\\is1 Introduction\n\\ip Some intro.\n' \
-                '\\c 1\n\\ms1 Part One\n\\s1 John the Baptist\n\\r (Mat 3:1-12)\n\\p\n\\v 1 One.\n\\v 2 Two\n' \
+                '\\c 1\n\\ms1 Part One\n\\s1 John the Baptist\n\\r (Mat 3:1-12)\n\\p\n\\v 1 One.\\f + \\ft Plain note.\\f*\\x - \\xo 1:1: a \\xt Mat 3:1; \\xo b \\xt Luk 3:2.\\x*\\x + \\x*\n\\v 2 Two\n' \
                 '\\s1 Split Verse\n\\p Two more.\n\\v 3 Three.\n\\s1\n\\p\n\\v 4 Four.\n\\mte1 End of Mark\n'
 
 
@@ -118,15 +130,15 @@ class HeadingsListsTestCase(unittest.TestCase):
     def tearDownClass(cls) -> None:
         shutil.rmtree( cls.tempFolder )
 
-    def readRows( self, typeString:str ) -> list[list[str]]:
+    def readRows( self, typeString:str, columnNames:tuple[str,...]=('Book','Chapter','Verse','Marker','Heading','References') ) -> list[list[str]]:
         with open( self.outputFolder.joinpath( 'CSV', f'{typeString}.csv' ), 'rt', encoding='utf-8', newline='' ) as csvFile:
             rows = list( csv.reader( csvFile ) )
-        self.assertEqual( rows[0], ['Book','Chapter','Verse','Marker','Heading','References'] )
+        self.assertEqual( rows[0], list(columnNames) )
         return rows[1:]
 
     def test_files(self) -> None:
         self.assertTrue( self.result )
-        for typeString in ('Main_headings','Section_headings'):
+        for typeString in ('Main_headings','Section_headings','Footnotes','Cross-references'):
             for folder,extension in (('TXT','txt'),('CSV','csv'),('XML','xml'),('HTML','html')):
                 self.assertTrue( self.outputFolder.joinpath( folder, f'{typeString}.{extension}' ).is_file() )
 
@@ -140,6 +152,12 @@ class HeadingsListsTestCase(unittest.TestCase):
                 ['MRK','1','2','s1','Split Verse',''] ] ) # In the middle of verse two (and the blank heading is ignored)
         self.assertIn( 'MRK 1:1\ts1\tJohn the Baptist\t(Mat 3:1-12)\n',
                         self.outputFolder.joinpath( 'TXT', 'Section_headings.txt' ).read_text( encoding='utf-8' ) )
+
+    def test_notes(self) -> None:
+        self.assertEqual( self.readRows( 'Footnotes', ('Book','Chapter','Verse','Type','Caller','Origin','Footnote') ),
+                            [['MRK','1','1','fn','+','','Plain note.']] ) # Without an origin
+        self.assertEqual( self.readRows( 'Cross-references', ('Book','Chapter','Verse','Caller','Origin','Cross-references') ),
+                            [['MRK','1','1','-','1:1: a','Mat 3:1; b Luk 3:2.']] ) # The first origin (as given), and later sub-labels kept (and the empty one is ignored)
 # end of HeadingsListsTestCase
 
 

@@ -110,7 +110,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-15' # by RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '0.98'
+PROGRAM_VERSION = '0.99'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -348,6 +348,7 @@ class BibleWriter( InternalBible ):
         """
         Write lists (as TXT, CSV, XML, and HTML files) of:
             the main headings (book titles) and section headings (with any section references),
+            the footnotes (and endnotes) and cross-references,
             the character counts (all text, and main text only), sorted by character and by count,
             the word counts (from the discovery results) (all text, and main text only, and both case-insensitive),
                 sorted by word and by count.
@@ -570,15 +571,19 @@ class BibleWriter( InternalBible ):
                     if len(callerAndNote) == 2: # Ignore the caller
                         notesCharacterCounts.update( USFM_MARKER_RE.sub( '', callerAndNote[1] ) )
 
-        def printHeadings( typeString:str, headings:list[list[str]] ) -> None:
+        def printTable( typeString:str, columnNames:tuple[str,...], rows:list[list[str]] ) -> None:
             """
-            Given a description and a list of [BBB, C, V, marker, heading, references] lists (in Bible order),
+            Given a description, the column names (starting with Book, Chapter, Verse), and the rows (in Bible order),
                 writes them to text, csv, xml, and html files.
+            The text and html files combine the book, chapter, and verse into one reference column.
             """
             import csv
             title = BibleOrgSysGlobals.makeSafeXML( typeString.replace('_',' ') )
             filenamePortion = BibleOrgSysGlobals.makeSafeFilename( f'{typeString}.' )
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Writing '{filenamePortion}*'…" )
+            assert columnNames[:3] == ('Book','Chapter','Verse')
+            xmlTags = [ (lambda parts: parts[0].lower() + ''.join( part.capitalize() for part in parts[1:] ))( re.split( '[- ]', columnName ) )
+                        for columnName in columnNames] # e.g., Cross-references -> crossReferences
             with open( os.path.join( txtOutputFolder, filenamePortion )+'txt', 'wt', encoding='utf-8' ) as txtFile, \
                  open( os.path.join( csvOutputFolder, filenamePortion )+'csv', 'wt', encoding='utf-8', newline='' ) as csvFile, \
                  open( os.path.join( xmlOutputFolder, filenamePortion )+'xml', 'wt', encoding='utf-8' ) as xmlFile, \
@@ -586,22 +591,21 @@ class BibleWriter( InternalBible ):
                 if BibleOrgSysGlobals.prependBOMFlag:
                     txtFile.write( BibleOrgSysGlobals.BOM )
                 csvWriter = csv.writer( csvFile )
-                csvWriter.writerow( ('Book','Chapter','Verse','Marker','Heading','References') )
+                csvWriter.writerow( columnNames )
                 xmlFile.write( '<?xml version="1.0" encoding="utf-8"?>\n<entries>\n' )
                 htmlFile.write( f'<html><header><title>{title}</title></header>\n<body><h1>{title}</h1>\n' )
-                htmlFile.write( '<table><tr><th>Reference</th><th>Marker</th><th>Heading</th><th>References</th></tr>\n' )
-                for BBB, C, V, marker, heading, references in headings:
+                htmlFile.write( '<table><tr><th>Reference</th>' + ''.join( f'<th>{columnName}</th>' for columnName in columnNames[3:] ) + '</tr>\n' )
+                for row in rows:
+                    BBB, C, V = row[:3]
                     reference = f'{BBB} {C}:{V}' if C else BBB
-                    txtFile.write( f'{reference}\t{marker}\t{heading}' + (f'\t{references}\n' if references else '\n') )
-                    csvWriter.writerow( (BBB, C, V, marker, heading, references) )
-                    xmlFile.write( f'<entry><book>{BBB}</book><chapter>{C}</chapter><verse>{V}</verse><marker>{marker}</marker>'
-                                   f'<heading>{BibleOrgSysGlobals.makeSafeXML(heading)}</heading>'
-                                   + (f'<references>{BibleOrgSysGlobals.makeSafeXML(references)}</references>' if references else '') + '</entry>\n' )
-                    htmlFile.write( f'<tr><td>{reference}</td><td>{marker}</td><td>{BibleOrgSysGlobals.makeSafeXML(heading)}</td>'
-                                    f'<td>{BibleOrgSysGlobals.makeSafeXML(references)}</td></tr>\n' )
+                    txtFile.write( '\t'.join( [reference] + list(row[3:]) ).rstrip( '\t' ) + '\n' )
+                    csvWriter.writerow( row )
+                    xmlFile.write( '<entry>' + ''.join( f'<{xmlTag}>{BibleOrgSysGlobals.makeSafeXML(field)}</{xmlTag}>'
+                                                for n,(xmlTag,field) in enumerate( zip( xmlTags, row ) ) if field or n < 3 ) + '</entry>\n' )
+                    htmlFile.write( f'<tr><td>{reference}</td>' + ''.join( f'<td>{BibleOrgSysGlobals.makeSafeXML(field)}</td>' for field in row[3:] ) + '</tr>\n' )
                 xmlFile.write( '</entries>' )
                 htmlFile.write( '</table></body></html>' )
-        # end of printHeadings
+        # end of printTable
 
 
         # Collect the main headings (book titles, including introduction titles)
@@ -633,8 +637,39 @@ class BibleWriter( InternalBible ):
                     else: sectionHeadings.append( heading ); lastSectionHeading = heading
                     if C and marker not in ('mte','mte1','mte2','imte','imte1','imte2'): # (book) ending titles go after the last verse
                         pendingHeadings.append( heading )
-        printHeadings( 'Main_headings', mainHeadings )
-        printHeadings( 'Section_headings', sectionHeadings )
+        HEADINGS_COLUMN_NAMES = ('Book','Chapter','Verse','Marker','Heading','References')
+        printTable( 'Main_headings', HEADINGS_COLUMN_NAMES, mainHeadings )
+        printTable( 'Section_headings', HEADINGS_COLUMN_NAMES, sectionHeadings )
+
+        # Collect the footnotes (and endnotes) and cross-references
+        #   with their callers and origin references (e.g., from \\fr or \\xo) separated out from the note text
+        ORIGIN_RE = re.compile( r'\\(?:fr|xo) ([^\\]*)' )
+        footnotes, crossReferences = [], []
+        for BBB,bookObject in self.books.items():
+            C = V = ''
+            for entry in bookObject._processedLines:
+                marker = entry.getMarker()
+                if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS: continue # Just ignore added markers
+                if marker == 'c': C, V = (entry.getCleanText() or '').strip(), '0'
+                elif marker == 'v': V = (entry.getCleanText() or '').strip()
+                for extra in entry.getExtras() or ():
+                    extraType = extra.getType()
+                    if extraType not in ('fn','en','xr'): continue
+                    callerAndNote = ( extra.getCleanText() or '' ).split( None, 1 )
+                    caller, noteText = ( callerAndNote[0], callerAndNote[1] if len(callerAndNote)==2 else '' ) \
+                                        if callerAndNote and not callerAndNote[0].startswith( '\\' ) else ( '', ' '.join( callerAndNote ) )
+                    origin = ''
+                    originMatch = ORIGIN_RE.search( extra.getText() or '' )
+                    if originMatch and (originText := originMatch.group( 1 ).strip()):
+                        prefixMatch = re.match( r'\\(?:fr|xo) ', noteText ) # The clean text keeps the first origin marker
+                        if prefixMatch and noteText[prefixMatch.end():].startswith( originText ):
+                            origin, noteText = originText, noteText[prefixMatch.end()+len(originText):]
+                    noteText = ' '.join( USFM_MARKER_RE.sub( ' ', noteText ).split() ) # Any other origins (sub-labels) are kept as text
+                    if noteText:
+                        if extraType == 'xr': crossReferences.append( [BBB, C, V, caller, origin, noteText] )
+                        else: footnotes.append( [BBB, C, V, extraType, caller, origin, noteText] )
+        printTable( 'Footnotes', ('Book','Chapter','Verse','Type','Caller','Origin','Footnote'), footnotes )
+        printTable( 'Cross-references', ('Book','Chapter','Verse','Caller','Origin','Cross-references'), crossReferences )
 
         # Now sort the lists and write them each twice (sorted by word and sorted by count)
         printCharacterCounts( 'All_charactercounts', mainTextCharacterCounts + notesCharacterCounts )
