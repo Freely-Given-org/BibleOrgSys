@@ -5419,7 +5419,7 @@ class BibleWriter( InternalBible ):
         Using settings from the given control file,
             converts the USFM information to a UTF-8 e-Sword file.
 
-        This format is roughly documented at xxx
+        The format is described in Formats/ESwordBible.py (there is no published specification).
         """
         from BibleOrgSys.Formats.ESwordBible import createESwordBibleModule
 
