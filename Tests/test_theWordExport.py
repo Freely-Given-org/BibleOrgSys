@@ -9,7 +9,8 @@ from pathlib import Path
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.Formats.theWordBible import theWordBible, theWordXrefTags, makeTheWordBookNameMap, \
-                    theWordAdjustLine, _appendTheWordBreak, theWordOTBookLines, theWordOTTotalLines, theWordNTTotalLines
+                    theWordAdjustLine, _appendTheWordBreak, theWordOTBookLines, theWordOTTotalLines, theWordNTTotalLines, \
+                    THEWORD_XREFS_RE, _convertTheWordXrefs, THEWORD_WORD_TAGS_RE, _convertTheWordWordTags
 from BibleOrgSys.Formats.USFMBible import USFMBible
 from Tests.test_ZefaniaXMLExport import SAMPLE_USFM
 
@@ -22,6 +23,7 @@ SAMPLE_THEWORD_LINES = [
     '<sup>(3-4)</sup> Judah became the father of Perez &amp; Zerah.',
     '',
     '<PI>A poetry line<CI><PI2>and another one.<CL>',
+    'βιβλος<WG976><WTN-NSF> γενεσεως,<WG1078>', # Strong's numbers and morphology after the words
     ]
 SAMPLE_THEWORD_INFO = ['title=Sample Bible', 'short.title=SMPL', 'about=First line\\', 'second line', 'lang=en']
 
@@ -63,6 +65,12 @@ class theWordHelpersTestCase(unittest.TestCase):
         self.assertEqual( theWordAdjustLine( 'GEN', '1', '1', 'Empty\\x +\\x* xref' ), 'Empty xref' )
         self.assertEqual( theWordAdjustLine( 'GEN', '1', '1', 'the \\nd Lord\\nd* \\sup th\\sup*' ), 'the <font size=-1>Lord</font> <sup>th</sup>' )
         self.assertEqual( theWordAdjustLine( 'GEN', '1', '1', 'an \\xyz unknown\\xyz* marker' ), 'an unknown marker' ) # Keep the text
+
+    def test_readerConversions(self) -> None:
+        self.assertEqual( THEWORD_XREFS_RE.sub( _convertTheWordXrefs, 'a<RX 1.2.3-4:5><RX 19.1.2-ff> b<RX 40.1.2b-4> c<RX43.1.1>' ),
+                            'a\\x - \\xt Gen 2:3-4:5; Ps 1:2ff\\x* b\\x - \\xt Matt 1:2b-4\\x* c\\x - \\xt John 1:1\\x*' )
+        self.assertEqual( THEWORD_WORD_TAGS_RE.sub( _convertTheWordWordTags, 'βιβλος<WG976><WTN-NSF> αβρααμ,<WG11> up' ),
+                            '\\w βιβλος|strong="G976" x-morph="N-NSF"\\w* \\w αβρααμ|strong="G11"\\w*, up' )
 
 
 class theWordExportTestCase(unittest.TestCase):
@@ -118,6 +126,7 @@ class theWordExportTestCase(unittest.TestCase):
         self.assertEqual( [entry[0] for entry in entries].count( 'v' ), 5 ) # No empty verses
         extras = [(extra.getType(), extra.getText()) for entry in bible.books['PSA']._processedLines for extra in (entry.getExtras() or [])]
         self.assertIn( ('xr', '- \\xt Ps 119:1-2; Gen 1:1'), extras )
+        self.assertIn( ('ww', 'rise|strong="H3320"'), extras ) # The Strong's number comes back
 
 
 class theWordReaderTestCase(unittest.TestCase):
@@ -146,8 +155,11 @@ class theWordReaderTestCase(unittest.TestCase):
             ('v','1'), ('v~','The book of the \\add genealogy\\add* of Jesus Christ.'),
             ('p',''), ('v','2'), ('v~','Abraham became the father of Isaac.'),
             ('v','3-4'), ('v~','Judah became the father of Perez & Zerah.'),
-            ('q1',''), ('v','5'), ('v~','A poetry line'), ('q2',''), ('v~','and another one.')] )
+            ('q1',''), ('v','5'), ('v~','A poetry line'), ('q2',''), ('v~','and another one.'),
+            ('m',''), ('v','6'), ('v~','βιβλος γενεσεως,')] )
         extras = [(extra.getType(), extra.getText()) for entry in self.bible.books['MAT']._processedLines for extra in (entry.getExtras() or [])]
+        self.assertIn( ('ww', 'βιβλος|strong="G976" x-morph="N-NSF"'), extras )
+        self.assertIn( ('ww', 'γενεσεως|strong="G1078"'), extras )
         self.assertIn( ('xr', '- \\xt Gen 21:3; Gen 25:26-28'), extras )
         self.assertIn( ('fn', '\\ft Or, \\it birth\\it*.'), extras )
 

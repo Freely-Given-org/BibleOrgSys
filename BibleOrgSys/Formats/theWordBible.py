@@ -631,10 +631,29 @@ def resettheWordMargins( ourGlobals, setKey=None ) -> None:
 
 
 THEWORD_HEADING_MARKERS = ('mt1','mt2','mt3','mt4','ms1','ms2','ms3','s1','s2','s3','s4','r','d','sr','mr',)
-THEWORD_XREFS_RE = re.compile( r'(?:<RX ?\d{1,2}\.\d{1,3}\.\d{1,3}(?:[+.-]\d{1,3})?>)+' )
-THEWORD_XREF_RE = re.compile( r'<RX ?(\d{1,2})\.(\d{1,3})\.(\d{1,3})(?:[+.-](\d{1,3}))?>' )
+THEWORD_XREFS_RE = re.compile( r'(?:<RX ?\d{1,2}\.\d{1,3}\.\d{1,3}[a-z]?(?:[+.-](?:\d{1,3}:)?(?:\d{1,3}[a-z]?|ff))?>)+' )
+THEWORD_XREF_RE = re.compile( r'<RX ?(\d{1,2})\.(\d{1,3})\.(\d{1,3}[a-z]?)(?:[+.-](?:(\d{1,3}):)?(\d{1,3}[a-z]?|ff))?>' ) # e.g., <RX 1.2.3>, <RX 1.2.3-4>, <RX 1.2.3-4:5>, <RX 1.2.3-ff>
 THEWORD_VERSE_BRIDGE_START_RE = re.compile( r'\s*<sup>\((\d{1,3})[-–](\d{1,3})\)</sup>\s*' )
 THEWORD_EXTRA_VERSE_RE = re.compile( r'\s*<sup>\((\d{1,3}(?:[-–]\d{1,3})?)\)</sup>\s*' )
+
+THEWORD_WORD_TAGS_RE = re.compile( r'([^\s<>]+)((?:<W[GHT][^>]*>)+)' )
+
+def _convertTheWordWordTags( match ) -> str:
+    """
+    Convert a word followed by theWord Strong's number and/or morphology tags, e.g., βιβλος<WG976><WTN-NSF>,
+        into a USFM word field, e.g., \\w βιβλος|strong="G976" x-morph="N-NSF"\\w*
+    """
+    word, tags = match.group(1), match.group(2)
+    strongs = [f'{prefix}{number}' for prefix, number in re.findall( r'<W([GH])(\d+[a-z]?)>', tags )]
+    morphs = re.findall( r'<WT([^>\s]+)[^>]*>', tags )
+    attributes = []
+    if strongs: attributes.append( f'strong="{",".join(strongs)}"' )
+    if morphs: attributes.append( f'x-morph="{",".join(morphs)}"' )
+    if not attributes: return word
+    word, punctuation = re.match( r'(.*?\w)(\W*)$', word ).groups() if re.search( r'\w', word ) else (word, '')
+    return f"\\w {word}|{' '.join(attributes)}\\w*{punctuation}"
+# end of _convertTheWordWordTags
+
 
 def _convertTheWordXrefs( match ) -> str:
     """
@@ -642,11 +661,11 @@ def _convertTheWordXrefs( match ) -> str:
         into a USFM cross-reference, e.g., \\x - \\xt Ps 90:2; John 1:1-3\\x*
     """
     refs = []
-    for bookNumber, C, V, V2 in THEWORD_XREF_RE.findall( match.group(0) ):
+    for bookNumber, C, V, C2, V2 in THEWORD_XREF_RE.findall( match.group(0) ):
         BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( int(bookNumber) )
         if not BBB or BBB == 'UNK': continue
         bookName = bos_books_codes_py.get_sbl_abbreviation( BBB ) or BBB
-        refs.append( f'{bookName} {C}:{V}-{V2}' if V2 else f'{bookName} {C}:{V}' )
+        refs.append( f'{bookName} {C}:{V}' + ('ff' if V2=='ff' else f'-{C2}:{V2}' if C2 else f'-{V2}' if V2 else '') )
     return f"\\x - \\xt {'; '.join(refs)}\\x*" if refs else ''
 # end of _convertTheWordXrefs
 
@@ -812,7 +831,8 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "line1", repr(originalLine), '\n', repr(line) )
     line = re.sub( '<RF q=(.)>', r'\\f \1 \\ft ', line )
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "line2", repr(originalLine), '\n', repr(line) )
-    line = re.sub( '<WH(\\d{1,4})>', '', line )
+    if '<W' in line: line = THEWORD_WORD_TAGS_RE.sub( _convertTheWordWordTags, line ) # Strong's numbers and morphology
+    line = re.sub( '<W[GHT][^>]*>', '', line ) # Any left (not after a word)
     line = line.replace( '<wh>','' )
     if '<WH' in line or '<wh' in line:
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
@@ -827,9 +847,10 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
     # Simple HTML tags (with no semantic info)
     line = line.replace('<b>','\\bd ').replace('</b>','\\bd*')
     line = line.replace('<i>','\\it ').replace('</i>','\\it*')
+    line = line.replace('<em>','\\em ').replace('</em>','\\em*')
     line = line.replace('<u>','\\ul ').replace('</u>','\\ul*') # Not USFM
     line = line.replace( ' <BR> ', '\\NL*\\m ' ).replace( '<BR> ', '\\NL*\\m ' ).replace( '<BR>', '\\NL*\\m ' )
-    line = line.replace( ' <br> ', '\\NL*\\m ' ).replace( '<br> ', '\\NL*\\m ' ).replace( '<br>', '\\NL*\\m ' )
+    line = re.sub( r' ?<br ?/?> ?', '\\\\NL*\\\\m ', line )
     line = line.replace('<sup>','\\ord ').replace('</sup>','\\ord*') # Not proper USFM meaning
     line = re.sub('<font size=-1>(.+?)</font>', r'\\sc \1\\sc*', line ) # This causes nested markers in aleppo
     line = re.sub('<font size=\\+1>(.+?)</font>', r'\\em \1\\em*', line )
@@ -840,7 +861,7 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
 
     # Handle the paragraph at the end of the previous line
     if myGlobals['haveParagraph']: # from the end of the previous line
-        bookObject.addLine( 'p', '' )
+        bookObject.addLine( 'm' if myGlobals['haveParagraph']=='CL' else 'p', '' ) # <CL> is just a new line
         myGlobals['haveParagraph'] = False
 
     # Adjust paragraph formatting at the end of lines
@@ -886,6 +907,7 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
     line = line.replace( '<PF0>','\\NL*\\p ')
     line = line.replace( '<PF1><PI1>','\\NL*\\q1 ' )
     line = line.replace( '<PI2>', '\\NL*\\q2 ' )
+    line = re.sub( r'<PF([0-7])>(?:<PI([0-7])>)?', lambda match: f'\\NL*\\q{min(4,int(match.group(2)) if match.group(2) else int(match.group(1))+1) or 1} ', line ) # Other first-line indents, e.g., <PF1> after <PF0> for poetry
     line = line.replace( '<CI>', '\\NL*\\m ' )
 
     line = line.replace( '<K>','').replace('<k>','')
@@ -897,8 +919,9 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
     # Check what's left at the end
     if ('<' in line or '>' in line) and myName not in ('ckjv-sc','ckjv-tc',):
         # NOTE: some modules can use these as speech marks so they might be part of the text!
-        if '<WT' not in line and '<WG' not in line and '<WH' not in line:
-            # Don't yet handle lines like this: βιβλος<WG976><WTN-NSF> γενεσεως<WG1078><WTN-GSF> ιησου<WG2424><WTN-GSM> χριστου<WG5547><WTN-GSM> υιου<WG5207><WTN-GSM> δαυιδ<WG1138><WTN-PRI> υιου<WG5207><WTN-GSM> αβρααμ<WG11><WTN-PRI>
+        if '<W' in originalLine: # Interlinear modules use other tags too (e.g., <wt>, <VN>) which we don't yet handle
+            line = re.sub( '<(.+?)>', '', line )
+        else:
             logging.error( f"{myName} original line: {repr(originalLine)}" )
             logging.error( f"theWordBible.load: Doesn't handle {BBB} {C}:{V} formatted line yet: {repr(line)}" )
             if 1: # Unhandled stuff -- not done properly yet……
@@ -973,7 +996,7 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
                 if not writtenV:
                     bookObject.addLine( 'v', f'{vText} {leftovers+segment}' )
                     writtenV = True
-                else:
+                elif (leftovers+segment).strip(): # Don't add blank text
                     bookObject.addLine( 'v~', leftovers+segment )
                 leftovers = ''
                 #if myGlobals['haveParagraph']:
@@ -1207,6 +1230,7 @@ def _appendTheWordBreak( line:str, breakTag:str ) -> str:
         without doubling up breaks (a new paragraph is stronger than a new line).
     """
     line = line.rstrip()
+    if line.endswith( '<Ts>' ) and breakTag != '<CI>': return line # The heading already ends the paragraph
     for existingTag in ('<CM>','<CL>','<CI>'):
         if line.endswith( existingTag ):
             if existingTag == '<CM>' or breakTag != '<CM>': return line # Already have a break
@@ -1305,6 +1329,75 @@ def theWordComposeVerseLine( BBB:BookCode, C:str, V:str, verseData, ourGlobals )
 
 VERSE_BRIDGE_RE = re.compile( r'(\d+)[a-z]?\s*[-–—,]\s*(\d+)[a-z]?' )
 
+def composeTheWordBook( BibleObject, BBB:BookCode, BOS, ourGlobals ) -> list[tuple[int,int,str]]:
+    """
+    Compose the theWord (or MySword) lines for one book: a (C, V, line) tuple for every verse
+        in the KJV versification (from BOS), with empty lines where there's no text.
+
+    Verse bridges, e.g., 3-4, go in the first verse (with the verse numbers in parenthesis)
+        and the other verses in the bridge are left empty.
+    Text that doesn't fit the KJV versification is kept by appending extra verses
+        (with the verse numbers in parenthesis) to the last verse of the chapter.
+
+    ourGlobals is a dictionary of persistent variables (see theWordComposeVerseLine),
+        and 'missingVerseCount' and 'extraVerseCount' are added up in it.
+    """
+    bkData = BibleObject.books[BBB] if BBB in BibleObject.books else None
+    verseList = BOS.getNumVersesList( BBB )
+    numC = len(verseList)
+
+    def getVerseData( C:int, V:int ):
+        try: return list( bkData.getContextVerseData( (BBB,str(C),str(V),) )[0] )
+        except KeyError: return None
+
+    resettheWordMargins( ourGlobals )
+    ourGlobals['line'] = theWordHandleIntroduction( BBB, bkData, ourGlobals ) if bkData else '' # Book headings (stuff before chapter 1)
+    bookLines, bookMissingVerses, unusedChapters = [], [], []
+    lastTextIndex = None # Paragraph indicators get appended to the last line with text
+    for C in range( 1, numC+1 ):
+        numV = verseList[C-1]
+        coveredUpTo = 0 # For verse bridges
+        for V in range( 1, numV+1 ):
+            composedLine = ''
+            if bkData is not None and V > coveredUpTo:
+                verseData = getVerseData( C, V )
+                if verseData is None: bookMissingVerses.append( f'{C}:{V}' )
+                else:
+                    for entry in verseData: # See if it's a verse bridge, e.g., 3-4
+                        if entry.getMarker() == 'v':
+                            match = VERSE_BRIDGE_RE.fullmatch( entry.getCleanText() or '' )
+                            if match: coveredUpTo = max( coveredUpTo, int(match.group(2)) )
+                            break
+                    if V == numV: # Append any extra verses (for a different versification)
+                        extraV = max( V, coveredUpTo ) + 1
+                        while (moreData := getVerseData( C, extraV )) is not None:
+                            verseData.extend( moreData )
+                            ourGlobals['extraVerseCount'] = ourGlobals.get( 'extraVerseCount', 0 ) + 1
+                            for entry in moreData:
+                                if entry.getMarker() == 'v':
+                                    match = VERSE_BRIDGE_RE.fullmatch( entry.getCleanText() or '' )
+                                    if match: extraV = int(match.group(2))
+                                    break
+                            extraV += 1
+                    ourGlobals['lastLine'] = bookLines[lastTextIndex][2] if lastTextIndex is not None else None
+                    composedLine = theWordComposeVerseLine( BBB, C, V, verseData, ourGlobals )
+                    if lastTextIndex is not None: # It might have had a paragraph indicator appended
+                        bookLines[lastTextIndex] = (*bookLines[lastTextIndex][:2], ourGlobals['lastLine'])
+            assert '\n' not in composedLine # This would mess everything up
+            bookLines.append( (C, V, composedLine) )
+            if composedLine: lastTextIndex = len(bookLines) - 1
+    if bkData is not None:
+        extraC = numC + 1
+        while getVerseData( extraC, 1 ) is not None: unusedChapters.append( extraC ); extraC += 1
+    if bookMissingVerses and len(bookMissingVerses) < sum(verseList):
+        ourGlobals['missingVerseCount'] = ourGlobals.get( 'missingVerseCount', 0 ) + len(bookMissingVerses)
+        logging.info( f"composeTheWordBook: {BBB} had no text for {len(bookMissingVerses)} verse(s): {bookMissingVerses[:10]}{'…' if len(bookMissingVerses)>10 else ''}" )
+    if unusedChapters:
+        logging.warning( f"composeTheWordBook: {BBB} chapter(s) {unusedChapters} don't fit the KJV versification and weren't exported" )
+    return bookLines
+# end of composeTheWordBook
+
+
 def createTheWordModule( self, outputFolder, controlDict ) -> bool:
     """
     Create a module for the program theWord.
@@ -1321,62 +1414,12 @@ def createTheWordModule( self, outputFolder, controlDict ) -> bool:
 
     def writetWBook( writerObject, BBB:BookCode, ourGlobals ) -> None:
         """
-        Writes a book to the theWord writerObject file.
+        Writes a book to the theWord writerObject file (one line per KJV verse).
         """
-        nonlocal lineCount, missingVerseCount, extraVerseCount
-        bkData = self.books[BBB] if BBB in self.books else None
-        verseList = BOS.getNumVersesList( BBB )
-        numC = len(verseList)
-
-        def getVerseData( C:int, V:int ):
-            try: return list( bkData.getContextVerseData( (BBB,str(C),str(V),) )[0] )
-            except KeyError: return None
-
-        resettheWordMargins( ourGlobals )
-        ourGlobals['line'] = theWordHandleIntroduction( BBB, bkData, ourGlobals ) if bkData else '' # Book headings (stuff before chapter 1)
-        ourGlobals['lastLine'] = None
-        bookMissingVerses, unusedChapters = [], []
-        for C in range( 1, numC+1 ):
-            numV = verseList[C-1]
-            coveredUpTo = 0 # For verse bridges
-            for V in range( 1, numV+1 ):
-                composedLine = ''
-                if bkData is not None and V > coveredUpTo:
-                    verseData = getVerseData( C, V )
-                    if verseData is None: bookMissingVerses.append( f'{C}:{V}' )
-                    else:
-                        for entry in verseData: # See if it's a verse bridge, e.g., 3-4
-                            if entry.getMarker() == 'v':
-                                match = VERSE_BRIDGE_RE.fullmatch( entry.getCleanText() or '' )
-                                if match: coveredUpTo = max( coveredUpTo, int(match.group(2)) )
-                                break
-                        if V == numV: # Append any extra verses (for a different versification)
-                            extraV = max( V, coveredUpTo ) + 1
-                            while (moreData := getVerseData( C, extraV )) is not None:
-                                verseData.extend( moreData ); extraVerseCount += 1
-                                for entry in moreData:
-                                    if entry.getMarker() == 'v':
-                                        match = VERSE_BRIDGE_RE.fullmatch( entry.getCleanText() or '' )
-                                        if match: extraV = int(match.group(2))
-                                        break
-                                extraV += 1
-                        composedLine = theWordComposeVerseLine( BBB, C, V, verseData, ourGlobals )
-                assert '\n' not in composedLine # This would mess everything up
-                if ourGlobals['lastLine'] is not None: # Stay one line behind (because paragraph indicators get appended to the previous line)
-                    writerObject.write( ourGlobals['lastLine'] + '\n' )
-                    lineCount += 1
-                ourGlobals['lastLine'] = composedLine
-        if bkData is not None:
-            extraC = numC + 1
-            while getVerseData( extraC, 1 ) is not None: unusedChapters.append( extraC ); extraC += 1
-        # Write the last line of the book
-        writerObject.write( ourGlobals['lastLine'] + '\n' )
-        lineCount += 1
-        if bookMissingVerses and len(bookMissingVerses) < sum(verseList):
-            missingVerseCount += len(bookMissingVerses)
-            logging.info( f"createTheWordModule: {BBB} had no text for {len(bookMissingVerses)} verse(s): {bookMissingVerses[:10]}{'…' if len(bookMissingVerses)>10 else ''}" )
-        if unusedChapters:
-            logging.warning( f"createTheWordModule: {BBB} chapter(s) {unusedChapters} don't fit the KJV versification and weren't exported" )
+        nonlocal lineCount
+        for _C, _V, composedLine in composeTheWordBook( self, BBB, BOS, ourGlobals ):
+            writerObject.write( composedLine + '\n' )
+            lineCount += 1
     # end of createTheWordModule.writetWBook
 
 
@@ -1413,7 +1456,7 @@ def createTheWordModule( self, outputFolder, controlDict ) -> bool:
     filename = BibleOrgSysGlobals.makeSafeFilename( filename )
     filepath = os.path.join( outputFolder, filename )
     vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  createTheWordModule: Writing {filepath!r}…" )
-    lineCount = missingVerseCount = extraVerseCount = 0
+    lineCount = 0
     with open( filepath, 'wt', encoding='utf-8', newline='\n' ) as myFile:
         myFile.write( BibleOrgSysGlobals.BOM ) # theWord needs the BOM
         BBB, bookCount, checkCount = startBBB, 0, 0
@@ -1449,10 +1492,10 @@ def createTheWordModule( self, outputFolder, controlDict ) -> bool:
             fieldContents = re.sub( r'\s*[\r\n]+\s*', ' ', fieldContents ).strip() # Must be on one line
             if fieldContents: myFile.write( f'{keyName}={fieldContents}\n' )
 
-    if missingVerseCount:
-        logging.info( f"createTheWordModule: {missingVerseCount:,} verse lines were left blank" )
-    if extraVerseCount:
-        logging.info( f"createTheWordModule: {extraVerseCount:,} extra verses were appended to the previous verse" )
+    if mySettings.get( 'missingVerseCount' ):
+        logging.info( f"createTheWordModule: {mySettings['missingVerseCount']:,} verse lines were left blank" )
+    if mySettings.get( 'extraVerseCount' ):
+        logging.info( f"createTheWordModule: {mySettings['extraVerseCount']:,} extra verses were appended to the previous verse" )
     if mySettings.get( 'xrefsAsFootnotes' ):
         logging.info( f"createTheWordModule: {mySettings['xrefsAsFootnotes']:,} cross-references couldn't be converted so were kept as footnotes" )
     if mySettings['unhandledMarkers']:

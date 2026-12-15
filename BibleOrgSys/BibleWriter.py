@@ -5388,7 +5388,7 @@ class BibleWriter( InternalBible ):
         Using settings from the given control file,
             converts the USFM information to a UTF-8 MySword file.
 
-        This format is roughly documented at http://www.theword.net/index.php?article.tools&l=english
+        This format is documented at https://mysword.info/modules-format
         """
         from BibleOrgSys.Formats.MySwordBible import createMySwordModule
 
