@@ -107,7 +107,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUC
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-15' # by RJH
+LAST_MODIFIED_DATE = '2026-12-16' # by RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
 PROGRAM_VERSION = '0.99'
@@ -2905,6 +2905,31 @@ class BibleWriter( InternalBible ):
         if validationSchema: return validationResult # Returns a 3-tuple: intCode, logString, errorLogString
         return True
     # end of BibleWriter.toHTML5
+
+
+
+    def toEPUB( self, outputFolderpath:Path|None=None, controlDict=None ) -> bool:
+        """
+        Using settings from the given control file,
+            converts the USFM information to an EPUB 3 file for e-readers.
+        """
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
+            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Running BibleWriter:toEPUB…" )
+        if self.doExtraChecking: assert self.books
+
+        if not self.doneSetupGeneric: self.__setupWriter()
+        if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_EPUB_Export/' )
+        if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
+        if not controlDict:
+            controlDict, defaultControlFilename = {}, "To_EPUB_controls.txt"
+            try: ControlFiles.readControlFile( defaultControlFolderpath, defaultControlFilename, controlDict )
+            except FileNotFoundError:
+                logger.warning( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
+        self.__adjustControlDict( controlDict )
+
+        from BibleOrgSys.Formats.EpubBible import createEpubBible
+        return createEpubBible( self, outputFolderpath, controlDict )
+    # end of BibleWriter.toEPUB
 
 
 
@@ -8369,6 +8394,7 @@ class BibleWriter( InternalBible ):
         markdownOutputFolder = os.path.join( givenOutputFolderName, 'BOS_Markdown_Export/' )
         #D43OutputFolder = os.path.join( givenOutputFolderName, 'BOS_Door43_' + ('Reexport/' if self.objectTypeString=='Door43' else 'Export/' ) )
         htmlOutputFolder = os.path.join( givenOutputFolderName, 'BOS_HTML5_Export/' )
+        EPUBOutputFolder = os.path.join( givenOutputFolderName, 'BOS_EPUB_' + ('Reexport/' if self.objectTypeString=='ePub' else 'Export/' ) )
         BDOutputFolder = os.path.join( givenOutputFolderName, 'BOS_BibleDoor_' + 'Export/' )
         EWBOutputFolder = os.path.join( givenOutputFolderName, 'BOS_EasyWorshipBible_' + 'Export/' )
         USX2OutputFolder = os.path.join( givenOutputFolderName, 'BOS_USX2_' + ('Reexport/' if self.objectTypeString=='USX' else 'Export/' ) )
@@ -8436,6 +8462,7 @@ class BibleWriter( InternalBible ):
             markdownExportResult = self.toMarkdown( markdownOutputFolder )
             #D43ExportResult = self.toDoor43( D43OutputFolder )
             htmlExportResult = self.toHTML5( htmlOutputFolder )
+            EPUBExportResult = self.toEPUB( EPUBOutputFolder )
             BDExportResult = self.toBibleDoor( BDOutputFolder )
             EWBExportResult = self.toEasyWorshipBible( EWBOutputFolder )
             if wantUSX2: USX2ExportResult = self.toUSX2XML( USX2OutputFolder )
@@ -8469,7 +8496,7 @@ class BibleWriter( InternalBible ):
                                     self.toBOSBCV, self.toPseudoUSFM,
                                     self.toUSFM2 if wantUSFM2 else None, self.toUSFM3, self.toESFM, self.toText, self.toVPL,
                                     self.toMarkdown, #self.toDoor43,
-                                    self.toHTML5,
+                                    self.toHTML5, self.toEPUB,
                                     self.toBibleDoor, self.toEasyWorshipBible,
                                     self.toUSX2XML if wantUSX2 else None, self.toUSXXML, self.toUSFXXML, self.toOSISXML,
                                     self.toZefaniaXML, self.toHaggaiXML, self.toOpenSongXML,
@@ -8482,7 +8509,7 @@ class BibleWriter( InternalBible ):
                                     USFM2OutputFolder, USFM3OutputFolder, ESFMOutputFolder,
                                     textOutputFolder, VPLOutputFolder,
                                     markdownOutputFolder, #D43OutputFolder,
-                                    htmlOutputFolder, BDOutputFolder, EWBOutputFolder,
+                                    htmlOutputFolder, EPUBOutputFolder, BDOutputFolder, EWBOutputFolder,
                                     USX2OutputFolder, USX3OutputFolder, USFXOutputFolder, OSISOutputFolder,
                                     zefOutputFolder, hagOutputFolder, OSOutputFolder,
                                     swOutputFolder, tWOutputFolder, MySwOutputFolder, ESwOutputFolder, MyBOutputFolder,
@@ -8536,7 +8563,7 @@ class BibleWriter( InternalBible ):
                 pickledBibleOutputResult, listOutputResult, BCVExportResult, pseudoUSFMExportResult,
                 USFM2ExportResult, USFM3ExportResult, ESFMExportResult, textExportResult, VPLExportResult,
                 markdownExportResult, #D43ExportResult,
-                htmlExportResult, BDExportResult, EWBExportResult,
+                htmlExportResult, EPUBExportResult, BDExportResult, EWBExportResult,
                 USX2ExportResult, USX3ExportResult, USFXExportResult, OSISExportResult, ZefExportResult, HagExportResult, OSExportResult,
                 swExportResult, tWExportResult, MySwExportResult, ESwExportResult, MyBExportResult, SwSExportResult,
                 DrExportResult ) = results
@@ -8627,6 +8654,11 @@ class BibleWriter( InternalBible ):
                 htmlExportResult = False
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toHTML5: Unexpected {err}: {traceback.format_exc()})' )
                 logger.error( f"BibleWriter.doAllExports.toHTML5: Oops, failed with {err}!" )
+            try: EPUBExportResult = self.toEPUB( EPUBOutputFolder )
+            except Exception as err:
+                EPUBExportResult = False
+                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toEPUB: Unexpected {err}: {traceback.format_exc()})' )
+                logger.error( f"BibleWriter.doAllExports.toEPUB: Oops, failed with {err}!" )
             try: BDExportResult = self.toBibleDoor( BDOutputFolder )
             except Exception as err:
                 BDExportResult = False
@@ -8732,7 +8764,7 @@ class BibleWriter( InternalBible ):
                 'pseudoUSFMExport':pseudoUSFMExportResult, 'USFM2Export':USFM2ExportResult, 'USFM3Export':USFM3ExportResult, 'ESFMExport':ESFMExportResult,
                 'textExport':textExportResult, 'VPLExport':VPLExportResult,
                 'markdownExport':markdownExportResult, #'D43Export':D43ExportResult,
-                'htmlExport':htmlExportResult,
+                'htmlExport':htmlExportResult, 'EPUBExport':EPUBExportResult,
                 'BibleDoorExport':BDExportResult, 'EasyWorshipBibleExport':EWBExportResult,
                 'USX2Export':USX2ExportResult, 'USX3Export':USX3ExportResult, 'USFXExport':USFXExportResult, 'OSISExport':OSISExportResult,
                 'ZefExport':ZefExportResult, 'HagExport':HagExportResult, 'OSExport':OSExportResult,
