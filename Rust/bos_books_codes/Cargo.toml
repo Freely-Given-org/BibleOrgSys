@@ -9,8 +9,8 @@ description = """
 A library that handles 3-character Bible Books Codes from BibleOrgSys/BOS, as well as several other Bible books codes systems.
 """
 readme = "README.md"
-homepage = "https://github.com/you/bible_org_sys"
-repository = "https://github.com/you/bible_org_sys"
+homepage = "https://Freely-Given.org/Software/BibleOrganisationalSystem/"
+repository = "https://github.com/Freely-Given-org/BibleOrgSys"
 keywords = ["BibleOrgSys", "books", "codes", "USFM", "OSIS"]
 categories = ["command-line-utilities", "text-processing", "data-structures"]
 
