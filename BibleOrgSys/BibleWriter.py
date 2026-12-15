@@ -107,10 +107,10 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUC
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-15' # by RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '0.96'
+PROGRAM_VERSION = '0.97'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -506,7 +506,70 @@ class BibleWriter( InternalBible ):
                             #assert '\\f ' not in extraText and '\\f*' not in extraText and '\\x ' not in extraText and '\\x*' not in extraText # Only the contents of these fields should be in extras
                         #countWords( extraType, cleanExtraText, "notes" )
 
+        def printCharacterCounts( typeString:str, counts:dict[str,int] ) -> None:
+            """
+            Given a description and a dictionary of character counts,
+                sorts them and writes them to text, csv, xml, and html files
+                (once sorted by character, and once sorted by count),
+                showing the Unicode code point and name of each character.
+            """
+            import csv, unicodedata
+            def getDisplay( char:str ) -> str:
+                """ Show a combining mark on a dotted circle, and nothing for spaces and control characters. """
+                if unicodedata.combining( char ): return f'◌{char}'
+                return char if char.isprintable() and not char.isspace() else ''
+            def getName( char:str ) -> str:
+                return unicodedata.name( char, '' ) or f'<{unicodedata.category( char )}>' # e.g., <Cc> for a control character
+            for sortName, sortedChars in ( ('character', sorted( counts )),
+                                           ('count', sorted( counts, key=lambda char: (counts[char],char) )) ):
+                title = BibleOrgSysGlobals.makeSafeXML( f"{typeString.replace('_',' ')} sorted by {sortName}" )
+                filenamePortion = BibleOrgSysGlobals.makeSafeFilename( f'{typeString}_sorted_by_{sortName}.' )
+                vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Writing '{filenamePortion}*'…" )
+                with open( os.path.join( txtOutputFolder, filenamePortion )+'txt', 'wt', encoding='utf-8' ) as txtFile, \
+                     open( os.path.join( csvOutputFolder, filenamePortion )+'csv', 'wt', encoding='utf-8', newline='' ) as csvFile, \
+                     open( os.path.join( xmlOutputFolder, filenamePortion )+'xml', 'wt', encoding='utf-8' ) as xmlFile, \
+                     open( os.path.join( htmlOutputFolder, filenamePortion )+'html', 'wt', encoding='utf-8' ) as htmlFile:
+                    if BibleOrgSysGlobals.prependBOMFlag:
+                        txtFile.write( BibleOrgSysGlobals.BOM )
+                    csvWriter = csv.writer( csvFile )
+                    csvWriter.writerow( ('Character','CodePoint','Name','Count') )
+                    xmlFile.write( '<?xml version="1.0" encoding="utf-8"?>\n<entries>\n' )
+                    htmlFile.write( f'<html><header><title>{title}</title></header>\n<body><h1>{title}</h1>\n' )
+                    htmlFile.write( '<table><tr><th>Character</th><th>Code point</th><th>Name</th><th>Count</th></tr>\n' )
+                    for char in sortedChars:
+                        display, codePoint, name, count = getDisplay( char ), f'U+{ord(char):04X}', getName( char ), counts[char]
+                        txtFile.write( f'{display}\t{codePoint}\t{name}\t{count}\n' )
+                        csvWriter.writerow( (display, codePoint, name, count) )
+                        xmlFile.write( f'<entry><character>{BibleOrgSysGlobals.makeSafeXML(display)}</character><codePoint>{codePoint}</codePoint>'
+                                       f'<name>{BibleOrgSysGlobals.makeSafeXML(name)}</name><count>{count}</count></entry>\n' )
+                        htmlFile.write( f'<tr><td>{BibleOrgSysGlobals.makeSafeXML(display)}</td><td>{codePoint}</td>'
+                                        f'<td>{BibleOrgSysGlobals.makeSafeXML(name)}</td><td>{count}</td></tr>\n' )
+                    xmlFile.write( '</entries>' )
+                    htmlFile.write( '</table></body></html>' )
+        # end of printCharacterCounts
+
+
+        # Count the characters (the word counts come from the discovery results)
+        #   Main text is the same as for the word counts (printed markers and verse text, but not chapter and verse numbers) plus any continuation text (p~)
+        #   and all text also includes the footnotes, endnotes, and cross-references (without their callers).
+        from collections import Counter
+        USFM_MARKER_RE = re.compile( r'\\\+?[a-z][a-z0-9-]*\*?\s?' )
+        mainTextCharacterCounts, notesCharacterCounts = Counter(), Counter()
+        for bookObject in self.books.values():
+            for entry in bookObject._processedLines:
+                marker, cleanText, extras = entry.getMarker(), entry.getCleanText(), entry.getExtras()
+                if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS: continue # Just ignore added markers
+                if cleanText and marker not in ('c','v') and (marker in ('v~','p~') or usfm_markers_py.is_printed( marker )):
+                    mainTextCharacterCounts.update( USFM_MARKER_RE.sub( '', cleanText ) )
+                for extra in extras or ():
+                    if extra.getType() not in ('fn','en','xr'): continue # Not notes, e.g., figures, word attributes, published verse numbers
+                    callerAndNote = ( extra.getCleanText() or '' ).split( None, 1 )
+                    if len(callerAndNote) == 2: # Ignore the caller
+                        notesCharacterCounts.update( USFM_MARKER_RE.sub( '', callerAndNote[1] ) )
+
         # Now sort the lists and write them each twice (sorted by word and sorted by count)
+        printCharacterCounts( 'All_charactercounts', mainTextCharacterCounts + notesCharacterCounts )
+        printCharacterCounts( 'Main_text_charactercounts', mainTextCharacterCounts )
         try: printWordCounts( "All_wordcounts", self.discoveryResults['ALL']['allWordCounts'] )
         except KeyError: pass # Why is there no 'allWordCounts' field ???
         try: printWordCounts( "Main_text_wordcounts", self.discoveryResults['ALL']['mainTextWordCounts'] )

@@ -234,6 +234,10 @@ impl PyAggregateDiscoveryResults {
         dict.set_item("dcCompletedVerseCount", self.inner.dc_completed_verse_count)?;
         dict.set_item("otherCompletedVerseCount", self.inner.other_completed_verse_count)?;
         dict.set_item("wordCount", self.inner.word_count)?;
+        dict.set_item("allWordCounts", self.inner.all_word_counts.clone().into_pyobject(py)?)?;
+        dict.set_item("allCaseInsensitiveWordCounts", self.inner.all_case_insensitive_word_counts.clone().into_pyobject(py)?)?;
+        dict.set_item("mainTextWordCounts", self.inner.main_text_word_counts.clone().into_pyobject(py)?)?;
+        dict.set_item("mainTextCaseInsensitiveWordCounts", self.inner.main_text_case_insensitive_word_counts.clone().into_pyobject(py)?)?;
         dict.set_item("sectionReferencesParenthesisFlag", self.inner.section_references_parenthesis_flag)?;
         dict.set_item("footnotesPeriodFlag", self.inner.footnotes_period_flag)?;
         dict.set_item("crossReferencesPeriodFlag", self.inner.cross_references_period_flag)?;
