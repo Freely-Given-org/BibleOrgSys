@@ -764,7 +764,8 @@ ZEFANIA_CSS_MARKERS = {
     'font-size:x-small;color:#8b8378':'add', 'vertical-align:super':'sup',
     }
 ZEFANIA_FS_MARKERS = { 'italic':'it', 'bold':'bd', 'divineName':'nd', 'small-caps':'sc', 'illuminated':'wj', 'super':'sup',
-                       'added':'add', 'emphasis':'em', 'underline':'em', 'normal':'no', 'speaker':'sp', }
+                       'added':'add', 'emphasis':'em', 'underline':'em', 'normal':'no', 'speaker':'sp',
+                       'wordsOfJesus':'wj', } # The last one is what BibleWriter uses for Haggai
 
 
 def getZefaniaStyleMarker( css:str|None, idStyle:str|None, fs:str|None ) -> str|None:
@@ -823,6 +824,13 @@ ZEFANIA_ALLOWED_CHILDREN:dict[str,tuple[str,...]] = {
     'VERS':('STYLE','SUP','gr'), 'NOTE':('STYLE','SUP','gr'), 'CAPTION':('STYLE','SUP','gr'), 'PROLOG':('STYLE','SUP','gr'),
     'STYLE':('STYLE','SUP','gr'), 'SUP':('STYLE','gr'), 'gr':('gr','STYLE','SUP'), 'XREF':(),
     }
+# How each kind of character markup is written (also used for Haggai XML with different values)
+ZEFANIA_MARKUP:dict = {
+    'word':'gr', # The element for \w words with Strong's numbers
+    'superscript':('SUP','<SUP art="x-sup">','</SUP>'),
+    'styles':{ marker:('STYLE',f'<STYLE {attributes}>','</STYLE>') for marker,attributes in ZEFANIA_STYLE_ATTRIBUTES.items() },
+    'allowed':ZEFANIA_ALLOWED_CHILDREN,
+    }
 ZEFANIA_NOTE_MARKERS = set(OSIS_NOTE_ELEMENTS) | set(OSIS_NOTE_WRAPPERS) | {'fr','xo','xt','f','fe','x','ef','ex'}
 ZEFANIA_NOTE_PLACEHOLDER = '' # Marks where a note goes while the character markers are converted
 ZEFANIA_SCOPE_RE = re.compile( r'\d{1,3};\d{1,3};\d{1,3}(?:-\d{1,3})?' ) # TScope in the schema, e.g., 1;2;3-4
@@ -837,7 +845,7 @@ def escapeXMLText( rawText:str, escapeQuotes:bool=False ) -> str:
 # end of escapeXMLText
 
 
-def convertUSFMCharacterMarkersToZefania( text:str, context:str='VERS' ) -> str:
+def convertUSFMCharacterMarkersToZefania( text:str, context:str='VERS', markup:dict|None=None ) -> str:
     """
     Convert the USFM character markers (including nested \\+ markers) in the (already XML-escaped) text
         into Zefania STYLE, SUP and gr elements.
@@ -851,19 +859,23 @@ def convertUSFMCharacterMarkersToZefania( text:str, context:str='VERS' ) -> str:
     A closing marker without an opening one (e.g., \\wj spanning verses) is opened at the start of the text,
         and any unclosed markers are closed at the end.
     USFM attributes (after |) are dropped, except for the Strong's number on word markers.
+
+    markup gives the elements to use (default ZEFANIA_MARKUP).
     """
     if '\\' not in text: return text
+    if markup is None: markup = ZEFANIA_MARKUP
+    wordTag = markup['word']
     if '\\*' in text: text = USFM_MILESTONE_RE.sub( '', text )
     output:list[str] = []
     openStack:list[list] = [] # [USFMMarker, ZefaniaTag, openString, closeString, outputIndexOfOpen]
 
     def getOpenClose( marker:str, parent:str ) -> tuple[str,str,str]:
         """ Returns the Zefania tag, open string, and close string for the marker when inside the parent element. """
-        if marker in OSIS_WORD_MARKERS: tag, openString, closeString = 'gr', '<gr>', '</gr>' # The Strong's number is added when it's closed
-        elif marker in ZEFANIA_SUPERSCRIPT_MARKERS: tag, openString, closeString = 'SUP', '<SUP art="x-sup">', '</SUP>'
-        elif marker in ZEFANIA_STYLE_ATTRIBUTES: tag, openString, closeString = 'STYLE', f'<STYLE {ZEFANIA_STYLE_ATTRIBUTES[marker]}>', '</STYLE>'
+        if marker in OSIS_WORD_MARKERS: tag, openString, closeString = wordTag, f'<{wordTag}>', f'</{wordTag}>' # The Strong's number is added when it's closed
+        elif marker in ZEFANIA_SUPERSCRIPT_MARKERS: tag, openString, closeString = markup['superscript']
+        elif marker in markup['styles']: tag, openString, closeString = markup['styles'][marker]
         else: return parent, '', '' # Just keep the text
-        if tag not in ZEFANIA_ALLOWED_CHILDREN.get( parent, () ): return parent, '', ''
+        if tag not in markup['allowed'].get( parent, () ): return parent, '', ''
         return tag, openString, closeString
 
     def closeEntry( entry:list ) -> None:
@@ -877,8 +889,8 @@ def convertUSFMCharacterMarkersToZefania( text:str, context:str='VERS' ) -> str:
             output.append( content )
             strongMatch = re.search( r'strong="[HGA]?(\d+)', attributes )
             if strongMatch: strongsNumber = str( int( strongMatch.group(1) ) )
-        if tag == 'gr' and marker in OSIS_WORD_MARKERS and output[openIndex] == '<gr>': # Not reopened after a note
-            if strongsNumber: output[openIndex] = f'<gr str="{strongsNumber}">'
+        if tag == wordTag and marker in OSIS_WORD_MARKERS and output[openIndex] == f'<{wordTag}>': # Not reopened after a note
+            if strongsNumber: output[openIndex] = f'<{wordTag} str="{strongsNumber}">'
             else: output[openIndex], closeString = '', '' # No point in an empty gr element
         output.append( closeString )
 
