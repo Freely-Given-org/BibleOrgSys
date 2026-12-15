@@ -2,9 +2,12 @@
 Tests for the module-level OSIS helper functions in BibleWriter.
 """
 import unittest
+import struct
+import tempfile
+from pathlib import Path
 
 from BibleOrgSys import BibleOrgSysGlobals
-from BibleOrgSys.BibleWriter import convertUSFMCharacterMarkersToOSIS, makeOSISWorkName
+from BibleOrgSys.BibleWriter import convertUSFMCharacterMarkersToOSIS, makeOSISWorkName, writeSwordRawTextModule
 
 
 class OSISHelpersTestCase(unittest.TestCase):
@@ -46,6 +49,59 @@ class OSISHelpersTestCase(unittest.TestCase):
         self.assertEqual( makeOSISWorkName( 'eng-web_usfx.xml' ), 'eng_web_usfx.xml' )
         self.assertEqual( makeOSISWorkName( 'World English Bible (British Edition)' ), 'World_English_Bible_British_Edition' )
         self.assertEqual( makeOSISWorkName( '' ), 'Bible' )
+
+
+
+SAMPLE_OSIS = """<?xml version="1.0" encoding="UTF-8"?>
+<osis><osisText osisIDWork="T" osisRefWork="Bible" xml:lang="en"><header><work osisWork="T"/></header>
+<div type="book" osisID="Gen">
+  <title type="main">Genesis</title>
+  <chapter sID="Gen.1" osisID="Gen.1"/>
+  <div type="section"><title>Creation</title>
+  <p><verse sID="Gen.1.1" osisID="Gen.1.1"/>In the beginning <note osisRef="Gen.1.1" osisID="Gen.1.1!footnote.1">fn</note> God created.<verse eID="Gen.1.1"/>
+  <verse sID="Gen.1.2" osisID="Gen.1.2 Gen.1.3"/>Two and three.<verse eID="Gen.1.2"/></p>
+  <lg><l level="1"><verse sID="Gen.1.32" osisID="Gen.1.32"/>Not in KJV.<verse eID="Gen.1.32"/></l></lg>
+  </div>
+  <chapter eID="Gen.1"/>
+</div>
+<div type="book" osisID="Tob"><chapter sID="Tob.1" osisID="Tob.1"/><p><verse sID="Tob.1.1" osisID="Tob.1.1"/>Tobit.<verse eID="Tob.1.1"/></p><chapter eID="Tob.1"/></div>
+<div type="book" osisID="Matt"><chapter sID="Matt.1" osisID="Matt.1"/><p><verse sID="Matt.1.1" osisID="Matt.1.1"/>Jesus.<verse eID="Matt.1.1"/></p><chapter eID="Matt.1"/></div>
+</osisText></osis>"""
+
+class SwordModuleTestCase(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        BibleOrgSysGlobals.setup( 'test_BibleWriterOSIS', '0.1' )
+
+    def readEntries( self, folderpath:Path, testament:str ) -> list[str]:
+        """ Read all the entries of one testament of a RawText module. """
+        text = folderpath.joinpath( testament ).read_bytes()
+        index = folderpath.joinpath( testament+'.vss' ).read_bytes()
+        return [ text[offset:offset+size].decode( 'utf-8' ) for offset,size in struct.iter_unpack( 'IH', index ) ]
+
+    def test_writeSwordRawTextModule(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            folderpath = Path( folder )
+            moduleDriver, counts = writeSwordRawTextModule( SAMPLE_OSIS, folderpath, 'Test' )
+            self.assertEqual( moduleDriver, 'RawText' )
+            self.assertEqual( counts, {'appendedVerses':1, 'skippedBooks':1, 'linkedVerses':1} )
+            OT, NT = self.readEntries( folderpath, 'ot' ), self.readEntries( folderpath, 'nt' )
+            self.assertEqual( (len(OT), len(NT)), (24115, 8246) ) # The KJV versification
+            self.assertEqual( OT[0], '' )
+            self.assertIn( 'x-importer', OT[1] )
+            self.assertEqual( OT[2], '<div type="book" osisID="Gen" sID="gen1"/> <title type="main">Genesis</title>' ) # Book heading
+            self.assertEqual( OT[3], '<chapter sID="Gen.1" osisID="Gen.1"/>' ) # Chapter heading
+            self.assertEqual( OT[4], '<div type="x-milestone" subType="x-preverse" sID="pv1"/><div type="section" sID="gen2"/><title>Creation</title> '
+                                        '<div type="x-p" sID="gen3"/><div type="x-milestone" subType="x-preverse" eID="pv1"/>'
+                                        'In the beginning <note osisRef="Gen.1.1" osisID="Gen.1.1!footnote.1">fn</note> God created.' )
+            self.assertEqual( OT[5], OT[6] ) # Linked verses
+            self.assertTrue( OT[5].startswith( 'Two and three.' ) )
+            self.assertIn( 'Not in KJV.', OT[5] ) # Gen 1:32 appended to the previous verse
+            self.assertTrue( OT[5].endswith( '<chapter eID="Gen.1"/> <div eID="gen1" type="book"/>' ) )
+            self.assertNotIn( 'Tobit', ''.join( OT + NT ) ) # Not in the versification
+            self.assertEqual( NT[2], '<div type="book" osisID="Matt" sID="gen7"/>' )
+            self.assertIn( 'Jesus.', NT[4] )
 
 
 if __name__ == '__main__':
