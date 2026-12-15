@@ -77,10 +77,10 @@ import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-22' # by RJH
+LAST_MODIFIED_DATE = '2026-12-15' # by RJH
 SHORT_PROGRAM_NAME = "InternalBible"
 PROGRAM_NAME = "Internal Bible handler"
-PROGRAM_VERSION = '0.95'
+PROGRAM_VERSION = '0.96'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -583,7 +583,7 @@ class InternalBible(BibleVersificationMixin):
         if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel>2:
             assert applyMetadataType in ( 'Project','File', 'SSF', 'PTX7','PTX8', 'OSIS', 'uW',
                                          'e-Sword-Bible','e-Sword-Commentary', 'MySword','MyBible',
-                                         'BCV','Online','theWord','Unbound','VerseView','Forge4SS','VPL' )
+                                         'BCV','Online','theWord','Unbound','VerseView','Forge4SS','VPL','EasyWorship' )
 
         if not self.suppliedMetadata: # How/Why can this happen?
             logging.warning( f"No {applyMetadataType} metadata supplied to applySuppliedMetadata() function" )
@@ -596,12 +596,13 @@ class InternalBible(BibleVersificationMixin):
             for key,value in sorted( self.suppliedMetadata[applyMetadataType].items() ):
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  {key} = {value!r}" )
 
-        if applyMetadataType in ( 'File', 'BCV','Online','theWord','Unbound','VerseView','Forge4SS','VPL' ):
+        if applyMetadataType in ( 'File', 'BCV','Online','theWord','Unbound','VerseView','Forge4SS','VPL','EasyWorship' ):
             # These types copy ALL the data across, but through a name-changing dictionary if necessary
             # The dictionary entries map from the left-hand type to the right-hand type
             nameChangeDict = {}
             nameChangeDict['File'] = {} # This is metadata submitted by the user in a separate text file
             nameChangeDict['BCV'] = {}
+            nameChangeDict['EasyWorship'] = {} # Language, Version, WorkName
             nameChangeDict['Online'] = { 'LongName':'FullName' }
             nameChangeDict['theWord'] = { 'description':'FullName', 'short.title':'ShortName' }
             nameChangeDict['Unbound'] = { 'name':'FullName', 'filetype':'Filetype', 'copyright':'Copyright', 'abbreviation':'Abbreviation', 'language':'Language', 'note':'Note', 'columns':'Columns' }

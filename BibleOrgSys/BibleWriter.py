@@ -107,13 +107,15 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUC
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-15' # by RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '0.96'
+PROGRAM_VERSION = '0.99'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
+
+MAX_PSEUDO_USFM_INDENT_LEVEL = 16 # Nested lists can have verses at each level, e.g., chapters c s1 list li1 v list li2 v list li3 v list li4 v (15)
 
 # toODF timeouts (Linux) for each book, in case LibreOffice locks up:
 #   at least the minimum, but longer for longer books
@@ -344,9 +346,13 @@ class BibleWriter( InternalBible ):
 
     def makeLists( self, outputFolderpath:Path|None=None ) -> bool:
         """
-        Write the pseudo USFM out directly (for debugging, etc.).
-            May write the rawLines 2-tuples to .rSFM files (if _rawLines still exists)
-            Always writes the processed 5-tuples to .pSFM files (from _processedLines).
+        Write lists (as TXT, CSV, XML, and HTML files) of:
+            the main headings (book titles) and section headings (with any section references),
+            the footnotes (and endnotes) and cross-references,
+            the character counts (all text, and main text only), sorted by character and by count,
+            the word counts (from the discovery results) (all text, and main text only, and both case-insensitive),
+                sorted by word and by count.
+        Returns False if the discovery results have no word counts.
         """
         # from BibleOrgSys.Internals import InternalBibleBook
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
@@ -504,15 +510,182 @@ class BibleWriter( InternalBible ):
                             #assert '\\f ' not in extraText and '\\f*' not in extraText and '\\x ' not in extraText and '\\x*' not in extraText # Only the contents of these fields should be in extras
                         #countWords( extraType, cleanExtraText, "notes" )
 
+        def printCharacterCounts( typeString:str, counts:dict[str,int] ) -> None:
+            """
+            Given a description and a dictionary of character counts,
+                sorts them and writes them to text, csv, xml, and html files
+                (once sorted by character, and once sorted by count),
+                showing the Unicode code point and name of each character.
+            """
+            import csv, unicodedata
+            def getDisplay( char:str ) -> str:
+                """ Show a combining mark on a dotted circle, and nothing for spaces and control characters. """
+                if unicodedata.combining( char ): return f'◌{char}'
+                return char if char.isprintable() and not char.isspace() else ''
+            def getName( char:str ) -> str:
+                return unicodedata.name( char, '' ) or f'<{unicodedata.category( char )}>' # e.g., <Cc> for a control character
+            for sortName, sortedChars in ( ('character', sorted( counts )),
+                                           ('count', sorted( counts, key=lambda char: (counts[char],char) )) ):
+                title = BibleOrgSysGlobals.makeSafeXML( f"{typeString.replace('_',' ')} sorted by {sortName}" )
+                filenamePortion = BibleOrgSysGlobals.makeSafeFilename( f'{typeString}_sorted_by_{sortName}.' )
+                vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Writing '{filenamePortion}*'…" )
+                with open( os.path.join( txtOutputFolder, filenamePortion )+'txt', 'wt', encoding='utf-8' ) as txtFile, \
+                     open( os.path.join( csvOutputFolder, filenamePortion )+'csv', 'wt', encoding='utf-8', newline='' ) as csvFile, \
+                     open( os.path.join( xmlOutputFolder, filenamePortion )+'xml', 'wt', encoding='utf-8' ) as xmlFile, \
+                     open( os.path.join( htmlOutputFolder, filenamePortion )+'html', 'wt', encoding='utf-8' ) as htmlFile:
+                    if BibleOrgSysGlobals.prependBOMFlag:
+                        txtFile.write( BibleOrgSysGlobals.BOM )
+                    csvWriter = csv.writer( csvFile )
+                    csvWriter.writerow( ('Character','CodePoint','Name','Count') )
+                    xmlFile.write( '<?xml version="1.0" encoding="utf-8"?>\n<entries>\n' )
+                    htmlFile.write( f'<html><header><title>{title}</title></header>\n<body><h1>{title}</h1>\n' )
+                    htmlFile.write( '<table><tr><th>Character</th><th>Code point</th><th>Name</th><th>Count</th></tr>\n' )
+                    for char in sortedChars:
+                        display, codePoint, name, count = getDisplay( char ), f'U+{ord(char):04X}', getName( char ), counts[char]
+                        txtFile.write( f'{display}\t{codePoint}\t{name}\t{count}\n' )
+                        csvWriter.writerow( (display, codePoint, name, count) )
+                        xmlFile.write( f'<entry><character>{BibleOrgSysGlobals.makeSafeXML(display)}</character><codePoint>{codePoint}</codePoint>'
+                                       f'<name>{BibleOrgSysGlobals.makeSafeXML(name)}</name><count>{count}</count></entry>\n' )
+                        htmlFile.write( f'<tr><td>{BibleOrgSysGlobals.makeSafeXML(display)}</td><td>{codePoint}</td>'
+                                        f'<td>{BibleOrgSysGlobals.makeSafeXML(name)}</td><td>{count}</td></tr>\n' )
+                    xmlFile.write( '</entries>' )
+                    htmlFile.write( '</table></body></html>' )
+        # end of printCharacterCounts
+
+
+        # Count the characters (the word counts come from the discovery results)
+        #   Main text is the same as for the word counts (printed markers and verse text, but not chapter and verse numbers) plus any continuation text (p~)
+        #   and all text also includes the footnotes, endnotes, and cross-references (without their callers).
+        from collections import Counter
+        USFM_MARKER_RE = re.compile( r'\\\+?[a-z][a-z0-9-]*\*?\s?' )
+        mainTextCharacterCounts, notesCharacterCounts = Counter(), Counter()
+        for bookObject in self.books.values():
+            for entry in bookObject._processedLines:
+                marker, cleanText, extras = entry.getMarker(), entry.getCleanText(), entry.getExtras()
+                if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS: continue # Just ignore added markers
+                if cleanText and marker not in ('c','v') and (marker in ('v~','p~') or usfm_markers_py.is_printed( marker )):
+                    mainTextCharacterCounts.update( USFM_MARKER_RE.sub( '', cleanText ) )
+                for extra in extras or ():
+                    if extra.getType() not in ('fn','en','xr'): continue # Not notes, e.g., figures, word attributes, published verse numbers
+                    callerAndNote = ( extra.getCleanText() or '' ).split( None, 1 )
+                    if len(callerAndNote) == 2: # Ignore the caller
+                        notesCharacterCounts.update( USFM_MARKER_RE.sub( '', callerAndNote[1] ) )
+
+        def printTable( typeString:str, columnNames:tuple[str,...], rows:list[list[str]] ) -> None:
+            """
+            Given a description, the column names (starting with Book, Chapter, Verse), and the rows (in Bible order),
+                writes them to text, csv, xml, and html files.
+            The text and html files combine the book, chapter, and verse into one reference column.
+            """
+            import csv
+            title = BibleOrgSysGlobals.makeSafeXML( typeString.replace('_',' ') )
+            filenamePortion = BibleOrgSysGlobals.makeSafeFilename( f'{typeString}.' )
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Writing '{filenamePortion}*'…" )
+            assert columnNames[:3] == ('Book','Chapter','Verse')
+            xmlTags = [ (lambda parts: parts[0].lower() + ''.join( part.capitalize() for part in parts[1:] ))( re.split( '[- ]', columnName ) )
+                        for columnName in columnNames] # e.g., Cross-references -> crossReferences
+            with open( os.path.join( txtOutputFolder, filenamePortion )+'txt', 'wt', encoding='utf-8' ) as txtFile, \
+                 open( os.path.join( csvOutputFolder, filenamePortion )+'csv', 'wt', encoding='utf-8', newline='' ) as csvFile, \
+                 open( os.path.join( xmlOutputFolder, filenamePortion )+'xml', 'wt', encoding='utf-8' ) as xmlFile, \
+                 open( os.path.join( htmlOutputFolder, filenamePortion )+'html', 'wt', encoding='utf-8' ) as htmlFile:
+                if BibleOrgSysGlobals.prependBOMFlag:
+                    txtFile.write( BibleOrgSysGlobals.BOM )
+                csvWriter = csv.writer( csvFile )
+                csvWriter.writerow( columnNames )
+                xmlFile.write( '<?xml version="1.0" encoding="utf-8"?>\n<entries>\n' )
+                htmlFile.write( f'<html><header><title>{title}</title></header>\n<body><h1>{title}</h1>\n' )
+                htmlFile.write( '<table><tr><th>Reference</th>' + ''.join( f'<th>{columnName}</th>' for columnName in columnNames[3:] ) + '</tr>\n' )
+                for row in rows:
+                    BBB, C, V = row[:3]
+                    reference = f'{BBB} {C}:{V}' if C else BBB
+                    txtFile.write( '\t'.join( [reference] + list(row[3:]) ).rstrip( '\t' ) + '\n' )
+                    csvWriter.writerow( row )
+                    xmlFile.write( '<entry>' + ''.join( f'<{xmlTag}>{BibleOrgSysGlobals.makeSafeXML(field)}</{xmlTag}>'
+                                                for n,(xmlTag,field) in enumerate( zip( xmlTags, row ) ) if field or n < 3 ) + '</entry>\n' )
+                    htmlFile.write( f'<tr><td>{reference}</td>' + ''.join( f'<td>{BibleOrgSysGlobals.makeSafeXML(field)}</td>' for field in row[3:] ) + '</tr>\n' )
+                xmlFile.write( '</entries>' )
+                htmlFile.write( '</table></body></html>' )
+        # end of printTable
+
+
+        # Collect the main headings (book titles, including introduction titles)
+        #   and the section headings (major, normal, and introduction sections) with any following section references,
+        #   along with the chapter and verse that each heading comes before (blank before chapter one)
+        MAIN_HEADING_RE, SECTION_HEADING_RE = re.compile( r'i?mte?\d?$' ), re.compile( r'(ms|s|is)\d?$' )
+        mainHeadings, sectionHeadings = [], []
+        for BBB,bookObject in self.books.items():
+            C = V = ''
+            pendingHeadings = [] # Waiting for the following verse number
+            lastSectionHeading = None # For adding following section references to
+            for entry in bookObject._processedLines:
+                marker, cleanText = entry.getMarker(), entry.getCleanText()
+                if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS: continue # Just ignore added markers
+                if marker == 'c': C, V = (cleanText or '').strip(), '0'
+                elif marker == 'v': V = (cleanText or '').strip()
+                if marker in ('v','v~','p~'): # We've found where the pending headings go
+                    for heading in pendingHeadings: heading[1], heading[2] = C, V
+                    pendingHeadings = []
+                headingText = USFM_MARKER_RE.sub( '', cleanText or '' ).strip()
+                if marker in ('mr','sr','r') and lastSectionHeading is not None:
+                    if headingText:
+                        lastSectionHeading[5] = f'{lastSectionHeading[5]} {headingText}'.strip()
+                    continue
+                lastSectionHeading = None
+                if headingText and (MAIN_HEADING_RE.match( marker ) or SECTION_HEADING_RE.match( marker )):
+                    heading = [BBB, C, V, marker, headingText, '']
+                    if MAIN_HEADING_RE.match( marker ): mainHeadings.append( heading )
+                    else: sectionHeadings.append( heading ); lastSectionHeading = heading
+                    if C and marker not in ('mte','mte1','mte2','imte','imte1','imte2'): # (book) ending titles go after the last verse
+                        pendingHeadings.append( heading )
+        HEADINGS_COLUMN_NAMES = ('Book','Chapter','Verse','Marker','Heading','References')
+        printTable( 'Main_headings', HEADINGS_COLUMN_NAMES, mainHeadings )
+        printTable( 'Section_headings', HEADINGS_COLUMN_NAMES, sectionHeadings )
+
+        # Collect the footnotes (and endnotes) and cross-references
+        #   with their callers and origin references (e.g., from \\fr or \\xo) separated out from the note text
+        ORIGIN_RE = re.compile( r'\\(?:fr|xo) ([^\\]*)' )
+        footnotes, crossReferences = [], []
+        for BBB,bookObject in self.books.items():
+            C = V = ''
+            for entry in bookObject._processedLines:
+                marker = entry.getMarker()
+                if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS: continue # Just ignore added markers
+                if marker == 'c': C, V = (entry.getCleanText() or '').strip(), '0'
+                elif marker == 'v': V = (entry.getCleanText() or '').strip()
+                for extra in entry.getExtras() or ():
+                    extraType = extra.getType()
+                    if extraType not in ('fn','en','xr'): continue
+                    callerAndNote = ( extra.getCleanText() or '' ).split( None, 1 )
+                    caller, noteText = ( callerAndNote[0], callerAndNote[1] if len(callerAndNote)==2 else '' ) \
+                                        if callerAndNote and not callerAndNote[0].startswith( '\\' ) else ( '', ' '.join( callerAndNote ) )
+                    origin = ''
+                    originMatch = ORIGIN_RE.search( extra.getText() or '' )
+                    if originMatch and (originText := originMatch.group( 1 ).strip()):
+                        prefixMatch = re.match( r'\\(?:fr|xo) ', noteText ) # The clean text keeps the first origin marker
+                        if prefixMatch and noteText[prefixMatch.end():].startswith( originText ):
+                            origin, noteText = originText, noteText[prefixMatch.end()+len(originText):]
+                    noteText = ' '.join( USFM_MARKER_RE.sub( ' ', noteText ).split() ) # Any other origins (sub-labels) are kept as text
+                    if noteText:
+                        if extraType == 'xr': crossReferences.append( [BBB, C, V, caller, origin, noteText] )
+                        else: footnotes.append( [BBB, C, V, extraType, caller, origin, noteText] )
+        printTable( 'Footnotes', ('Book','Chapter','Verse','Type','Caller','Origin','Footnote'), footnotes )
+        printTable( 'Cross-references', ('Book','Chapter','Verse','Caller','Origin','Cross-references'), crossReferences )
+
         # Now sort the lists and write them each twice (sorted by word and sorted by count)
-        try: printWordCounts( "All_wordcounts", self.discoveryResults['ALL']['allWordCounts'] )
-        except KeyError: pass # Why is there no 'allWordCounts' field ???
-        try: printWordCounts( "Main_text_wordcounts", self.discoveryResults['ALL']['mainTextWordCounts'] )
-        except KeyError: pass # Why is there no 'mainTextWordCounts' field ???
-        try: printWordCounts( "All_wordcounts_case_insensitive", self.discoveryResults['ALL']['allCaseInsensitiveWordCounts'] )
-        except KeyError: pass # Why is there no 'allCaseInsensitiveWordCounts' field ???
-        try: printWordCounts( "Main_text_wordcounts_case_insensitive", self.discoveryResults['ALL']['mainTextCaseInsensitiveWordCounts'] )
-        except KeyError: pass # Why is there no 'mainTextCaseInsensitiveWordCounts' field ???
+        printCharacterCounts( 'All_charactercounts', mainTextCharacterCounts + notesCharacterCounts )
+        printCharacterCounts( 'Main_text_charactercounts', mainTextCharacterCounts )
+        #   The word counts come from the (combined) discovery results
+        missingWordCountKeys = []
+        for typeString,key in ( ('All_wordcounts','allWordCounts'), ('Main_text_wordcounts','mainTextWordCounts'),
+                                ('All_wordcounts_case_insensitive','allCaseInsensitiveWordCounts'),
+                                ('Main_text_wordcounts_case_insensitive','mainTextCaseInsensitiveWordCounts') ):
+            try: wordCounts = self.discoveryResults['ALL'][key]
+            except KeyError:
+                logger.error( f"BibleWriter.makeLists: Discovery results for {self.abbreviation or self.name} have no '{key}' so can't write {typeString} lists" )
+                missingWordCountKeys.append( key )
+            else: printWordCounts( typeString, wordCounts )
+        if len(missingWordCountKeys) == 4: # None of the word lists could be written
+            return False
 
         if BibleOrgSysGlobals.maxProcesses > 1:
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
@@ -620,11 +793,10 @@ class BibleWriter( InternalBible ):
                     if marker in BOS_NESTING_MARKERS:
                         indentLevel += 1
                     elif indentLevel and marker[0]=='¬': indentLevel -= 1
-                    if indentLevel > 7:
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
-                            dPrint( 'Quiet', DEBUGGING_THIS_MODULE,
-                                    f"BibleWriter.toPseudoUSFM: {BBB} {C}:{V} indentLevel={indentLevel} marker={marker}" )
-                    if self.doExtraChecking: assert indentLevel <= 7 # Should only be 7: e.g., chapters c s1 p v list li1
+                    # Nested lists add levels, e.g., BSB NUM 1:10 is chapters c s1 list li1 v list li2 (8)
+                    if indentLevel > MAX_PSEUDO_USFM_INDENT_LEVEL:
+                        logging.warning( f"BibleWriter.toPseudoUSFM: {BBB} {C}:{V} unexpectedly deep nesting: indentLevel={indentLevel} marker={marker}" )
+                        if self.doExtraChecking: assert indentLevel <= MAX_PSEUDO_USFM_INDENT_LEVEL
             if self.doExtraChecking: assert indentLevel == 0
 
         # Now create a zipped collection
@@ -5416,9 +5588,10 @@ class BibleWriter( InternalBible ):
     def toESword( self, outputFolderpath:Path|None=None, controlDict=None ) -> bool:
         """
         Using settings from the given control file,
-            converts the USFM information to a UTF-8 e-Sword file.
+            converts the USFM information to a UTF-8 e-Sword Bible module (.bblx),
+            plus a commentary module (.cmtx) with any book introductions, footnotes and cross-references.
 
-        This format is roughly documented at xxx
+        The format is described in Formats/ESwordBible.py (there is no published specification).
         """
         from BibleOrgSys.Formats.ESwordBible import createESwordBibleModule
 
@@ -5438,7 +5611,10 @@ class BibleWriter( InternalBible ):
                 #logger.critical( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
         #self.__adjustControlDict( controlDict )
 
-        return createESwordBibleModule( self, outputFolderpath, controlDict )
+        result = createESwordBibleModule( self, outputFolderpath, controlDict )
+        # e-Sword Bible modules can't contain book introductions, footnotes or cross-references, so put them in a companion commentary module
+        from BibleOrgSys.Formats.ESwordCommentary import createESwordCommentaryModule
+        return createESwordCommentaryModule( self, outputFolderpath, controlDict ) and result
     # end of BibleWriter.toESword
 
 

@@ -977,6 +977,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
             marker, text = verseDataEntry.getMarker(), verseDataEntry.getFullText()
             if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS: continue # Just ignore added markers -- not needed here
             if marker in ('c','c#','cl','cp','rem',): lastMarker = marker; continue  # ignore all of these for this
+            if marker == 'v=': continue # The (non-printed) verse number that a following section heading belongs to
 
             if marker == 'vp#': # This precedes a v field and has the verse number to be printed
                 gotVP = text # Just remember it for now
@@ -1046,7 +1047,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                 assert not text
             elif marker in ( 'b','nb','ib', 'mi', 'pm', 'pmo', ):
                 assert not text
-            elif marker in ( 'q1', 'qm1', ):
+            elif marker in ( 'q1', 'qm1', 'qr', 'qc', 'qd', ): # qr (e.g., Selah) and qc can't be aligned here, so just start a new line
                 assert not text
                 if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
                     ourGlobals['lastLine'] += '<pb/>' # append the new quotation paragraph marker to the previous line
@@ -1079,11 +1080,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, lastMarker )
                 if lastMarker == 'p': composedLine += '<pb/>' # We had a continuation paragraph
                 elif lastMarker == 'm': composedLine += '<br/>' # We had a continuation paragraph
-                elif lastMarker in BibleOrgSysGlobals.USFMParagraphMarkers: pass # Did we need to do anything here???
-                elif lastMarker != 'v':
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, marker, lastMarker, verseData )
-                    composedLine += adjustLine(BBB,C,V, text )
-                    if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here" # This should never happen -- probably a b marker with text
+                # NOTE: Other paragraph markers (e.g., q1) have already been handled above, so we only add the text (once) here
                 composedLine += adjustLine(BBB,C,V, text )
             else:
                 logging.warning( f"toMyBible.composeVerseLine: doesn't handle {marker!r} yet" )
