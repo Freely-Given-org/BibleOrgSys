@@ -25,8 +25,20 @@ Some basic HTML-style tags are recognised: <u></u>, <i></i>, <b></b>, <s></s>, <
 
 Also, custom tags:
     <FI><Fi> for added words
+    <FR><Fr> for words of Jesus
+    <FO><Fo> for Old Testament quotations
     <CL> = new line (usually at the end of lines)
     <CM> = new paragraph (usually at the end of lines)
+    <CI> = new (indented) line, often followed by <PI>, <PI2>, … for the indent level
+    <TS>…<Ts> (or <TS1>, <TS2>, <TS3>) for headings
+    <RF>…<Rf> for footnotes
+    <RX 43.3.16> (book.chapter.verse, also 43.3.16-17) for cross-references
+    <WH1234> and <WG1234> for Strong's numbers (after the word)
+After the verse lines come the module information lines (key=value, with a final \\ to continue on the next line).
+
+When BOS exports a module, verse bridges and extra verses (that don't fit the KJV versification)
+    have their verse numbers in parenthesis at the start, e.g., <sup>(3-4)</sup>,
+    and the following lines in the bridge are left blank.
 
 e.g.,
     In the beginning of God's preparing the heavens and the earth--
@@ -39,6 +51,8 @@ e.g.,
     And God calleth to the expanse `Heavens;' and there is an evening, and there is a morning--day second.<CM>
 """
 import logging
+import html
+import io
 import os
 from pathlib import Path
 import re
@@ -48,16 +62,17 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, BOOKLIST_OT39, BOOKLIST_NT27
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 import usfm_markers_py
+import bos_books_codes_py
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, remove_usfm_character_field, replace_usfm_character_fields
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-15' # by RJH
 SHORT_PROGRAM_NAME = "theWordBible"
 PROGRAM_NAME = "theWord Bible format handler"
-PROGRAM_VERSION = '0.57'
+PROGRAM_VERSION = '0.58'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -329,7 +344,7 @@ def theWordFileCompare( filename1, filename2, folder1=None, folder2=None, printF
 # These next three functions are used both by theWord and MySword exports
 theWordIgnoredIntroMarkers = OFTEN_IGNORED_USFM_HEADER_MARKERS + [
     'imt1','imt2','imt3','imt4', 'imte1','imte2','imte3','imte4', 'is1','is2','is3','is4',
-    'ip','ipi','im','imi','ipq','imq','ipr', 'iq1','iq2','iq3','iq4', 'ib', 'ili1','ili2'
+    'ip','ipi','im','imi','ipq','imq','ipr', 'iq1','iq2','iq3','iq4', 'ib', 'ili1','ili2',
     'iot','io1','io2','io3','io4', 'ir','iex','iqt', 'ie', ]
 
 def theWordHandleIntroduction( BBB:BookCode, bookData, ourGlobals ):
@@ -353,13 +368,13 @@ def theWordHandleIntroduction( BBB:BookCode, bookData, ourGlobals ):
             assert len(verseData) == 1 # in the introductory section (each individual line is a "verse")
         marker, text = verseData[0].getMarker(), verseData[0].getFullText()
         if marker not in theWordIgnoredIntroMarkers and '¬' not in marker and marker not in BOS_CUSTOM_NESTING_MARKERS: # don't need end markers here either
-            if marker in ('mt1','mte1'): composedLine += '<TS1>'+theWordAdjustLine(BBB,intC,intV,text)+'<Ts>'
-            elif marker in ('mt2','mte2'): composedLine += '<TS2>'+theWordAdjustLine(BBB,intC,intV,text)+'<Ts>'
-            elif marker in ('mt3','mte3'): composedLine += '<TS3>'+theWordAdjustLine(BBB,intC,intV,text)+'<Ts>'
-            elif marker in ('mt4','mte4'): composedLine += '<TS3>'+theWordAdjustLine(BBB,intC,intV,text)+'<Ts>'
-            elif marker=='ms1': composedLine += '<TS2>'+theWordAdjustLine(BBB,intC,intV,text)+'<Ts>'
-            elif marker in ('ms2','ms3','ms4'): composedLine += '<TS3>'+theWordAdjustLine(BBB,intC,intV,text)+'<Ts>'
-            elif marker=='mr': composedLine += '<TS3>'+theWordAdjustLine(BBB,intC,intV,text)+'<Ts>'
+            if marker in ('mt1','mte1'): composedLine += '<TS1>'+theWordAdjustLine(BBB,intC,intV,text,ourGlobals)+'<Ts>'
+            elif marker in ('mt2','mte2'): composedLine += '<TS2>'+theWordAdjustLine(BBB,intC,intV,text,ourGlobals)+'<Ts>'
+            elif marker in ('mt3','mte3'): composedLine += '<TS3>'+theWordAdjustLine(BBB,intC,intV,text,ourGlobals)+'<Ts>'
+            elif marker in ('mt4','mte4'): composedLine += '<TS3>'+theWordAdjustLine(BBB,intC,intV,text,ourGlobals)+'<Ts>'
+            elif marker=='ms1': composedLine += '<TS2>'+theWordAdjustLine(BBB,intC,intV,text,ourGlobals)+'<Ts>'
+            elif marker in ('ms2','ms3','ms4'): composedLine += '<TS3>'+theWordAdjustLine(BBB,intC,intV,text,ourGlobals)+'<Ts>'
+            elif marker=='mr': composedLine += '<TS3>'+theWordAdjustLine(BBB,intC,intV,text,ourGlobals)+'<Ts>'
             else:
                 logging.warning( f"theWordHandleIntroduction: doesn't handle {BBB} {marker!r} yet" )
                 if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
@@ -418,73 +433,155 @@ def convertUSFMWordFields( line:str, outputFormat:str ) -> tuple[str,bool]:
 # end of convertUSFMWordFields
 
 
-def theWordAdjustLine( BBB:BookCode, C:str, V:str, originalLine:str ):
+THEWORD_BOOK_NAME_KEY_RE = re.compile( r'[\s.]+' )
+SAME_BOOK_WORDS = ('chap','chapter','ch','cha','chp','cap','v','ver','verse','vv','vs')
+_englishBookNameMap = None
+
+def _bookNameKey( name:str ) -> str:
+    """ Normalise a book name or abbreviation for looking up (lowercase, without spaces or full stops). """
+    return THEWORD_BOOK_NAME_KEY_RE.sub( '', name ).lower()
+
+def makeTheWordBookNameMap( BibleObject=None ) -> dict[str,int]:
+    """
+    Make a dictionary of book names and abbreviations (normalised by _bookNameKey)
+        to theWord book numbers (1 for Genesis through to 66 for Revelation).
+
+    The Bible's own names (toc3, toc2, h, toc1) come first, then the English names and abbreviations.
+
+    theWord cross-references, e.g., <RX 43.3.16>, need these book numbers.
+    """
+    global _englishBookNameMap
+    if _englishBookNameMap is None:
+        _englishBookNameMap = {}
+        for number in range( 1, 66+1 ):
+            BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( number )
+            names = [BBB, bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB ), bos_books_codes_py.bos_to_osis_book_code( BBB ),
+                    bos_books_codes_py.get_short_abbreviation( BBB ), bos_books_codes_py.get_sbl_abbreviation( BBB )] \
+                    + list( bos_books_codes_py.get_english_name_list_nr( BBB ) )
+            for name in names:
+                if name: _englishBookNameMap.setdefault( _bookNameKey( name ), number )
+    if BibleObject is None: return _englishBookNameMap
+
+    bookNameMap = {}
+    for BBB, bookObject in BibleObject.books.items():
+        number = bos_books_codes_py.get_reference_number( BBB ) or 0
+        if not 1 <= number <= 66: continue
+        names = [bookObject.getField( fieldName ) for fieldName in ('toc3','toc2','h','toc1')]
+        try: names += list( bookObject.getAssumedBookNames() or [] )
+        except Exception: pass
+        for name in names:
+            if name and isinstance( name, str ): bookNameMap.setdefault( _bookNameKey( name ), number )
+    for key, number in _englishBookNameMap.items(): bookNameMap.setdefault( key, number )
+    return bookNameMap
+# end of makeTheWordBookNameMap
+
+
+def _findBookNumber( bookName:str, bookNameMap:dict[str,int] ) -> int|None:
+    """ Return the theWord book number for the given name (or a unique start of a known name), else None. """
+    key = _bookNameKey( bookName )
+    if key in bookNameMap: return bookNameMap[key]
+    if len(key) >= 3: # Try a unique match on the start of a known name, e.g., 'Psal' for Psalms
+        numbers = { number for name,number in bookNameMap.items() if name.startswith( key ) }
+        if len(numbers) == 1: return numbers.pop()
+    return None
+# end of _findBookNumber
+
+
+XREF_PART_RE = re.compile( r'(?P<book>(?:[1-4]\.?\s*)?[^\W\d_][^\d]*?)?\s*(?P<c>\d+)\s*(?:[:.]\s*(?P<v>\d+)\s*(?:[-–—]\s*(?P<v2>\d+))?)?\s*[a-z]?\s*\.?' )
+XREF_SEPARATORS_RE = re.compile( r'\s*(?:[;,]|\band\b|&amp;)\s*' )
+
+def theWordXrefTags( refText:str, BBB:BookCode, bookNameMap:dict[str,int] ) -> str|None:
+    """
+    Convert the text of a USFM cross-reference, e.g., 'Ps 90:2; Jes 40:21-22; Heb 1:10; 11:3',
+        into theWord cross-reference tags, e.g., '<RX 19.90.2><RX 23.40.21-22><RX 58.1.10><RX 58.11.3>'.
+
+    A reference without a book name stays in the book of the previous one (or the current book),
+        and a number by itself after a comma is a verse in the previous chapter.
+
+    Returns None if any part can't be understood, so that the caller can keep the text some other way.
+    """
+    bookNumber = bos_books_codes_py.get_reference_number( BBB ) or 0
+    if not 1 <= bookNumber <= 66: bookNumber = None
+    lastC = None
+    tags = []
+    for part in XREF_SEPARATORS_RE.split( refText.strip().rstrip( '.' ) ):
+        if not part: continue
+        match = XREF_PART_RE.fullmatch( part )
+        if not match: return None
+        bookName, C, V, V2 = match.group('book'), match.group('c'), match.group('v'), match.group('v2')
+        if bookName and _bookNameKey( bookName ) not in SAME_BOOK_WORDS:
+            bookNumber = _findBookNumber( bookName, bookNameMap )
+            if bookNumber is None: return None
+        if bookNumber is None: return None
+        if V is None: # Just a number
+            if bookName and _bookNameKey( bookName ) in ('v','ver','verse','vv','vs') and lastC: C, V = lastC, C
+            elif lastC and not bookName: C, V = lastC, C # A verse in the same chapter
+            else: return None # We don't do chapter-only references
+        lastC = C
+        tags.append( f'<RX {bookNumber}.{C}.{V}-{V2}>' if V2 else f'<RX {bookNumber}.{C}.{V}>' )
+    return ''.join( tags ) if tags else None
+# end of theWordXrefTags
+
+
+USFM_XREF_RE = re.compile( r"\\x\s+[^\s\\]+\s*(.*?)\\x\*", re.DOTALL )
+USFM_LEFTOVER_MARKER_RE = re.compile( r'\\\+?[a-z][a-z0-9-]*(?:\*|\s)?' ) # Opening markers take their following space
+
+def theWordAdjustLine( BBB:BookCode, C:str, V:str, originalLine:str, ourGlobals=None ) -> str:
     """
     Handle pseudo-USFM markers within the line (cross-references, footnotes, and character formatting).
 
-    Parameters are the Scripture reference (for error messages)
-        and the line (string) containing the backslash codes.
+    Parameters are the Scripture reference (for error messages and cross-references),
+        the line (string) containing the backslash codes,
+        and optionally the dictionary of persistent variables (which may contain a 'bookNameMap' for cross-references).
 
     Returns a string with the backslash codes replaced by theWord formatting codes.
     """
-    line = originalLine # Keep a copy of the original line for error messages
+    bookNameMap = ourGlobals.get( 'bookNameMap' ) if ourGlobals else None
+    if bookNameMap is None: bookNameMap = makeTheWordBookNameMap()
+
+    # theWord lines are HTML-like, so protect any angle brackets in the text
+    line = originalLine.replace( '<', '&lt;' ).replace( '>', '&gt;' )
     line, _foundStrongs = convertUSFMWordFields( line, 'theWord' ) # USFM 3 \\w fields, e.g., with Strong's numbers
 
-    """Here is a sample of a verse including cross-references:
-        \\v 1 \\x - \\xo 1:1 \\xt Ps 90:2; Jes 40:21-22; Joh 1:1-3; Hand 17:24; Kol 1:16-17; Heb 1:10; 11:3\\x*In die begin het God die hemel en die aarde\\f + \\fr 1:1 \\fk hemel ... aarde: \\ft Sien kaart nr. 13.\\f* geskep.
-        
-    The cross references are: "Ps 90:2; Jes 40:21-22; Joh 1:1-3; Hand 17:24; Kol 1:16-17; Heb 1:10; 11:3"
-    
-    theWord however needs the Bible books to be converted to book numbers, which I can handle. All I really require is that:
-        \\x - \\xo 1:1 \\xt Ps 90:2; Jes 40:21-22; Joh 1:1-3; Hand 17:24; Kol 1:16-17; Heb 1:10; 11:3\\x*
-    Be replaced by:
-        <RX Ps 90:2><RX Jes 40:21-22><RX Joh 1:1-3><RX Hand 17:24><RX Kol 1:16-17><RX Heb 1:10><RX Heb 11:3>"""
-    if '\\x' in line: # Remove cross-references completely (why???)
-        # #line = line.replace('\\x ','<RX>').replace('\\x*','<Rx>')
-        # line = remove_usfm_character_field( 'x', line, closed_flag=True ).lstrip() # Remove superfluous spaces
-        for marker in ( 'xo', ): # simply remove these whole fields if they exist
-            line = remove_usfm_character_field( marker, line, closed_flag=None )
-        for safetyCount in range(1,10):
-            ixStart = line.find( '\\x ' )
-            if ixStart == -1: break # all done
-            ixEnd = line.find( '\\x*', ixStart+3 )
-            ixXT = line.find( '\\xt ', ixStart+3 )
-            if ixEnd == -1 or ixXT == -1 or ixXT > ixEnd:
-                logging.error( f"theWordAdjustLine couldn't convert cross-reference in {BBB} {C}:{V} {originalLine!r}" )
-                line = remove_usfm_character_field( 'x', line, closed_flag=True ).lstrip() # Remove superfluous spaces
-                break
-            xrList = line[ixXT+4:ixEnd].strip().split(';')
-            newList = [f'<RX {entry.strip()}>' for entry in xrList if entry.strip()]
-            line = f"{line[:ixStart]}{''.join(newList)}{line[ixEnd+3:]}" # Reassemble the line
-        else:
-            logging.critical( f"theWordAdjustLine had cross-reference nesting problem with {BBB} {C}:{V} {originalLine!r}" )
-            line = remove_usfm_character_field( 'x', originalLine, closed_flag=True ).lstrip() # Remove superfluous spaces
+    if '\\x ' in line: # Handle cross-references
+        # Here is a sample of a verse including cross-references:
+        #   \\v 1 \\x - \\xo 1:1 \\xt Ps 90:2; Jes 40:21-22; Joh 1:1-3; Heb 1:10; 11:3\\x*In die begin het God die hemel en die aarde geskep.
+        # theWord needs the book names converted to book numbers, i.e.,
+        #   <RX 19.90.2><RX 23.40.21-22><RX 43.1.1-3><RX 58.1.10><RX 58.11.3>
+        # If we can't understand them, we keep the cross-reference text as a footnote so that it's not lost.
+        def convertXref( match ) -> str:
+            content = match.group(1)
+            for marker in ('xo','xq','xk','xop',): # Remove these fields
+                content = remove_usfm_character_field( marker, content, closed_flag=None )
+            refText = USFM_LEFTOVER_MARKER_RE.sub( ' ', content ).strip()
+            if not refText: return ''
+            tags = theWordXrefTags( refText, BBB, bookNameMap )
+            if tags: return tags
+            if ourGlobals is not None: ourGlobals['xrefsAsFootnotes'] = ourGlobals.get( 'xrefsAsFootnotes', 0 ) + 1
+            return f'<RF>{refText}<Rf>'
+        line = USFM_XREF_RE.sub( convertXref, line )
+        if '\\x ' in line:
+            logging.error( f"theWordAdjustLine couldn't convert cross-reference in {BBB} {C}:{V} {originalLine!r}" )
+            line = remove_usfm_character_field( 'x', line, closed_flag=True )
 
     if '\\f' in line: # Handle footnotes
         for marker in ( 'fr', 'fm', ): # simply remove these whole fields
             line = remove_usfm_character_field( marker, line, closed_flag=None )
-        for marker in ( 'fq', 'fqa', 'fl', 'fk', ): # italicise these ones
+        for marker in ( 'fq', 'fqa', 'fl', 'fk', 'fw', ): # italicise these ones
             while f'\\{marker} ' in line:
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, marker, line.count('\\'+marker+' '), line )
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "was", "'"+line+"'" )
                 ix = line.find( f'\\{marker} ' )
-                assert ix != -1
                 ixEnd = line.find( '\\', ix+len(marker)+2 )
                 if ixEnd == -1: # no following marker so assume field stops at the end of the line
-                    line = line.replace( '\\'+marker+' ', '<i>' ) + '</i>'
-                elif line[ixEnd:].startswith( '\\'+marker+'*' ): # replace the end marker also
-                    line = line.replace( '\\'+marker+' ', '<i>' ).replace( '\\'+marker+'*', '</i>' )
+                    line = line.replace( f'\\{marker} ', '<i>', 1 ) + '</i>'
+                elif line[ixEnd:].startswith( f'\\{marker}*' ): # replace the end marker also
+                    line = line.replace( f'\\{marker} ', '<i>', 1 ).replace( f'\\{marker}*', '</i>', 1 )
                 else: # leave the next marker in place
-                    line = line[:ixEnd].replace( '\\'+marker+' ', '<i>' ) + '</i>' + line[ixEnd:]
-        for marker in ( 'ft', ): # simply remove these markers (but leave behind the text field)
-            line = line.replace( '\\'+marker+' ', '' ).replace( '\\'+marker+'*', '' )
-        #for caller in '+*abcdefghijklmnopqrstuvwxyz': line.replace('\\f '+caller+' ','<RF>') # Handle single-character callers
-        line = re.sub( r'(\\f [a-z+*]{1,3} )', '<RF>', line ) # Handle one to three character callers
-        line = line.replace('\\f ','<RF>').replace('\\f*','<Rf>') # Must be after the italicisation
-        #if '\\f' in originalLine:
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "o", originalLine )
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "n", line )
-            #assert False, "We want to stop here"
+                    line = line[:ixEnd].replace( f'\\{marker} ', '<i>', 1 ) + '</i>' + line[ixEnd:]
+        for marker in ( 'ft', 'fv', 'fdc', 'fp', ): # simply remove these markers (but leave behind the text field)
+            line = line.replace( f'\\{marker} ', '' ).replace( f'\\{marker}*', '' )
+        line = re.sub( r'\\f [a-z+*-]{1,3} ', '<RF>', line ) # Handle one to three character callers
+        line = line.replace( '\\f ', '<RF>' ).replace( '\\f*', '<Rf>' ) # Must be after the italicisation
+        line = line.replace( '\\fe ', '<RF>' ).replace( '\\fe*', '<Rf>' )
 
     if '\\' in line: # Handle character formatting fields
         line = remove_usfm_character_field( 'fig', line, closed_flag=True ) # Remove figures
@@ -499,32 +596,19 @@ def theWordAdjustLine( BBB:BookCode, C:str, V:str, originalLine:str ):
             ( ('bd','em','k','w'), '<b>','</b>' ),
             ( ('it','rq','bk','dc','qs','sig','sls','tl',), '<i>','</i>' ),
             ( ('nd','sc',), '<font size=-1>','</font>' ),
-            ( ('pn','ord',), '','' ),
+            ( ('sup',), '<sup>','</sup>' ),
+            ( ('pn','ord','no','png','addpn','qac','ior','iqt','lik','liv','litl','rb','wa','wg','wh','jmp',), '','' ),
             )
         line = replace_usfm_character_fields( replacements, line ) # This function also handles USFM 2.4 nested character markers
-        if '\\nd' not in originalLine and '\\+nd' not in originalLine:
-            line = line.replace('LORD', '<font size=-1>LORD</font>')
-            #line = line.replace('\\nd ','<font size=-1>',).replace('\\nd*','</font>').replace('\\+nd ','<font size=-1>',).replace('\\+nd*','</font>')
-        #else:
-            #line = line.replace('LORD', '<font size=-1>LORD</font>')
-        #line = line.replace('\\add ','<FI>').replace('\\add*','<Fi>').replace('\\+add ','<FI>').replace('\\+add*','<Fi>')
-        #line = line.replace('\\qt ','<FO>').replace('\\qt*','<Fo>').replace('\\+qt ','<FO>').replace('\\+qt*','<Fo>')
-        #line = line.replace('\\wj ','<FR>').replace('\\wj*','<Fr>').replace('\\+wj ','<FR>').replace('\\+wj*','<Fr>')
+    if '\\nd' not in originalLine and '\\+nd' not in originalLine:
+        line = re.sub( r'\bLORD\b', '<font size=-1>LORD</font>', line )
 
-    #if '\\' in line: # Output simple HTML tags (with no semantic info)
-        #line = line.replace('\\bdit ','<b><i>').replace('\\bdit*','</i></b>').replace('\\+bdit ','<b><i>').replace('\\+bdit*','</i></b>')
-        #for marker in ( 'it', 'rq', 'bk', 'dc', 'qs', 'sig', 'sls', 'tl', ): # All these markers are just italicised
-            #line = line.replace('\\'+marker+' ','<i>').replace('\\'+marker+'*','</i>').replace('\\+'+marker+' ','<i>').replace('\\+'+marker+'*','</i>')
-        #for marker in ( 'bd', 'em', 'k', ): # All these markers are just bolded
-            #line = line.replace('\\'+marker+' ','<b>').replace('\\'+marker+'*','</b>').replace('\\+'+marker+' ','<b>').replace('\\+'+marker+'*','</b>')
-        #line = line.replace('\\sc ','<font size=-1>',).replace('\\sc*','</font>').replace('\\+sc ','<font size=-1>',).replace('\\+sc*','</font>')
-
-    # Check what's left at the end
+    # Remove anything that's left (but keep the text)
     if '\\' in line:
-        logging.critical( f"theWordAdjustLine: Doesn't handle formatted line yet: {BBB} {C}:{V} {line!r}" )
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-            vPrint( 'Never', DEBUGGING_THIS_MODULE, f"theWordAdjustLine: Doesn't handle formatted line yet: {BBB} {C}:{V} {line!r}" )
-        if DEBUGGING_THIS_MODULE and BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.strictCheckingFlag: assert False, "We want to stop here"
+        logging.info( f"theWordAdjustLine: Removed unhandled markers from {BBB} {C}:{V} {line!r}" )
+        if ourGlobals is not None:
+            for marker in re.findall( r'\\\+?([a-z][a-z0-9-]*)', line ): ourGlobals['unhandledMarkers'].add( f'{marker} (character)' )
+        line = USFM_LEFTOVER_MARKER_RE.sub( '', line )
     return line
 # end of theWordAdjustLine
 
@@ -546,6 +630,27 @@ def resettheWordMargins( ourGlobals, setKey=None ) -> None:
 # end of resettheWordMargins
 
 
+THEWORD_HEADING_MARKERS = ('mt1','mt2','mt3','mt4','ms1','ms2','ms3','s1','s2','s3','s4','r','d','sr','mr',)
+THEWORD_XREFS_RE = re.compile( r'(?:<RX ?\d{1,2}\.\d{1,3}\.\d{1,3}(?:[+.-]\d{1,3})?>)+' )
+THEWORD_XREF_RE = re.compile( r'<RX ?(\d{1,2})\.(\d{1,3})\.(\d{1,3})(?:[+.-](\d{1,3}))?>' )
+THEWORD_VERSE_BRIDGE_START_RE = re.compile( r'\s*<sup>\((\d{1,3})[-–](\d{1,3})\)</sup>\s*' )
+THEWORD_EXTRA_VERSE_RE = re.compile( r'\s*<sup>\((\d{1,3}(?:[-–]\d{1,3})?)\)</sup>\s*' )
+
+def _convertTheWordXrefs( match ) -> str:
+    """
+    Convert a sequence of theWord cross-reference tags, e.g., <RX 19.90.2><RX 43.1.1-3>,
+        into a USFM cross-reference, e.g., \\x - \\xt Ps 90:2; John 1:1-3\\x*
+    """
+    refs = []
+    for bookNumber, C, V, V2 in THEWORD_XREF_RE.findall( match.group(0) ):
+        BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( int(bookNumber) )
+        if not BBB or BBB == 'UNK': continue
+        bookName = bos_books_codes_py.get_sbl_abbreviation( BBB ) or BBB
+        refs.append( f'{bookName} {C}:{V}-{V2}' if V2 else f'{bookName} {C}:{V}' )
+    return f"\\x - \\xt {'; '.join(refs)}\\x*" if refs else ''
+# end of _convertTheWordXrefs
+
+
 def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObject, myGlobals ) -> None:
     """
     Adjusts the formatting of the line for Bible reference BBB C:V
@@ -565,11 +670,30 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
     line = originalLine
 
     writtenV = False
-    if V==1: appendedCFlag = False
-    if C!=1 and V==1: bookObject.addLine( 'c', str(C) ); appendedCFlag = True
+    def addChapterOne() -> None:
+        """ Chapter one only starts after any book headings (at the first verse that has something). """
+        if C==1 and myGlobals.get( 'chapterAdded' ) != (id(bookObject),1):
+            bookObject.addLine( 'c', '1' )
+            myGlobals['chapterAdded'] = (id(bookObject),1)
 
     if line is None: # We don't have an entry for this C:V
         return
+
+    vText = str(V)
+    bridgeEnd = myGlobals.get( 'bridgeEnd' )
+    if bridgeEnd and bridgeEnd[0]==(BBB,C) and int(V)<=bridgeEnd[1] and not line.strip():
+        return # This (empty) verse line is covered by the previous verse bridge
+    match = THEWORD_VERSE_BRIDGE_START_RE.match( line ) # e.g., <sup>(3-4)</sup> (as written by BOS)
+    if match and match.group(1) == str(V):
+        vText = f'{match.group(1)}-{match.group(2)}'
+        myGlobals['bridgeEnd'] = ((BBB,C), int(match.group(2)))
+        line = line[match.end():]
+    if not line.strip(): return # Nothing for this verse
+    if C!=1 and myGlobals.get( 'chapterAdded' ) != (id(bookObject),C): # Only add chapters that have something in them
+        bookObject.addLine( 'c', str(C) )
+        myGlobals['chapterAdded'] = (id(bookObject),C)
+    if '<sup>(' in line: # Additional verse numbers, e.g., from a different versification (as written by BOS)
+        line = THEWORD_EXTRA_VERSE_RE.sub( r'\\NL*\\v \1 ', line )
 
     if line.startswith( '<CM>' ) and DEBUGGING_THIS_MODULE:
         vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Why does theWord line start with <CM>?", myName, BBB, C, V, repr(originalLine) )
@@ -598,9 +722,7 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
     if line.endswith( ' <CM>\t' ): line = line.replace( ' <CM>\t', '<CM>' ) # asv
     line = re.sub( '<V (\\d{1,3}):(\\d{1,3})>', '', line ) # cpdv for some verses
     line = re.sub( '<V P:(\\d{1,2})>', '', line ) # cpdv for some prologue verses
-    line = re.sub( '<RX (\\d{1,2})\\.(\\d{1,3})\\.(\\d{1,3})>', '', line ) # dutsv
-    #line = re.sub( '<RX (\\d{1,2})\\.(\\d{1,3})\\.(\\d{1,2}) >', '', line ) # fpr1933
-    line = re.sub( '<RX (\\d{1,2})\\.(\\d{1,3})\\.(\\d{1,3})[+-.](\\d{1,3})>', '', line ) # dutsv, fpr1933
+    if '<RX' in line: line = THEWORD_XREFS_RE.sub( _convertTheWordXrefs, line ) # e.g., <RX 43.3.16> in dutsv, fpr1933
     #line = line.replace( '<BOOK THE FIRST> ', '' ) # ebr
     line = line.replace( ' /a>', '' ) # jfa-rc(pt)
     line = line.replace( '?>> A', '? A' ).replace( 'viu>.', 'viu.' ) # romorthodox
@@ -646,6 +768,9 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
         myGlobals['haveParagraph'] = False
     elif line.startswith( '<PI3>' ):
         line = line.replace( '<PI3>', '\\q3 ', 1 )
+        myGlobals['haveParagraph'] = False
+    elif re.match( '<PI[4-7]>', line ):
+        line = f'\\q4 {line[5:]}'
         myGlobals['haveParagraph'] = False
     elif line.startswith( '<CI>' ):
         myGlobals['haveParagraph'] = False
@@ -756,10 +881,12 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
     line = line.replace( '<CM><PF3><PI3>', '\\NL*\\q3 ' )
     #line = line.replace( '<CM><PF4><PI4>', '\\NL*\\q4 ' )
     line = line.replace( '<CM><PF0>', '\\NL*\\m ' )
+    line = re.sub( '(?:<C[MLI]>)?(?<!<PF[0-9]>)<PI([1-7]?)>', lambda match: f'\\NL*\\q{min(4,int(match.group(1) or 1))} ', line ) # Other indents
     line = line.replace( '<CM>', '\\NL*\\p ' )
     line = line.replace( '<PF0>','\\NL*\\p ')
     line = line.replace( '<PF1><PI1>','\\NL*\\q1 ' )
     line = line.replace( '<PI2>', '\\NL*\\q2 ' )
+    line = line.replace( '<CI>', '\\NL*\\m ' )
 
     line = line.replace( '<K>','').replace('<k>','')
     line = line.replace( '<R>','').replace('<r>','')
@@ -779,6 +906,7 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
             if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
 
 
+    if '&' in line: line = html.unescape( line ) # e.g., &lt; &gt; &amp;
     line = line.replace( '\\NL*\\NL*', '\\NL*' ) # Don't need double-ups
     if line.startswith( '\\NL*' ): line = line[4:] # Don't need nl at start of line
     if line.endswith( '\\p \\NL*'): line = line[:-5] # Don't need nl and then space at end of line
@@ -787,22 +915,28 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
     if line.endswith( '\\q3 \\NL*'): line = line[:-5] # Don't need nl and then space at end of line
     if line.endswith( '\\q4 \\NL*'): line = line[:-5] # Don't need nl and then space at end of line
     if line.endswith( '\\NL*' ): line = line[:-4] # Don't need nl at end of line
-    if '\\NL*' in line: # We need to break the original line into different USFM markers
+    if '\\NL*' in line or line.startswith( '\\' ): # We need to break the original line into different USFM markers
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"\nMessing with segments: {BBB} {C}:{V} {line!r}" )
         segments = line.split( '\\NL*' )
-        assert len(segments) >= 2
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, " segments (split by backslash):", segments )
         leftovers = ''
+        afterHeading = False # Text after a heading needs a new paragraph
         for segment in segments:
             if segment and segment[0] == '\\':
                 bits = segment.split( None, 1 )
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, " bits", bits )
                 marker = bits[0][1:]
-                if len(bits) == 1:
+                if marker == 'v' and len(bits) == 2: # An additional verse number
+                    addChapterOne()
+                    if leftovers: bookObject.addLine( 'v~' if writtenV else 'v', leftovers if writtenV else f'{vText} {leftovers}' ); leftovers = ''
+                    bookObject.addLine( 'v', ' '.join( bits[1].split( None, 1 ) ) )
+                    writtenV = True
+                elif len(bits) == 1:
                     #if bits[0] in ('\\p','\\b'):
                     if usfm_markers_py.is_newline_marker( marker ):
-                        if C==1 and V==1 and not appendedCFlag: bookObject.addLine( 'c', str(C) ); appendedCFlag = True
+                        addChapterOne()
                         bookObject.addLine( marker, '' )
+                        afterHeading = False
                     else:
                         logging.error( f"It seems that we had a blank {bits[0]!r} field in {originalLine!r}" )
                         #assert False, "We want to stop here"
@@ -818,15 +952,26 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
                         vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "leftovers", repr(leftovers) )
                         assert marker in ('mt1','mt2','mt3', 's1','s2','s3', 'q1','q2','q3', 'r')
                     if usfm_markers_py.is_newline_marker( marker ):
-                        bookObject.addLine( marker, bits[1] )
+                        if writtenV or marker in THEWORD_HEADING_MARKERS or marker.startswith( 'mt' ):
+                            bookObject.addLine( marker, bits[1] )
+                        else: # The verse starts with a new paragraph (or poetry line)
+                            addChapterOne()
+                            bookObject.addLine( marker, '' )
+                            bookObject.addLine( 'v', f'{vText} {bits[1]}' )
+                            writtenV = True
+                        afterHeading = marker in THEWORD_HEADING_MARKERS
+                        continue
                     elif not writtenV:
-                        bookObject.addLine( 'v', f'{V} {segment}' )
+                        addChapterOne()
+                        if afterHeading: bookObject.addLine( 'p', '' ); afterHeading = False
+                        bookObject.addLine( 'v', f'{vText} {segment}' )
                         writtenV = True
                     else: leftovers += segment
             else: # What is segment is blank (\\NL* at end of line)???
-                if C==1 and V==1 and not appendedCFlag: bookObject.addLine( 'c', str(C) ); appendedCFlag = True
+                addChapterOne()
+                if afterHeading and (leftovers+segment).strip(): bookObject.addLine( 'p', '' ); afterHeading = False
                 if not writtenV:
-                    bookObject.addLine( 'v', f'{V} {leftovers+segment}' )
+                    bookObject.addLine( 'v', f'{vText} {leftovers+segment}' )
                     writtenV = True
                 else:
                     bookObject.addLine( 'v~', leftovers+segment )
@@ -838,8 +983,8 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
         if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert not leftovers
         #assert False, "We want to stop here"
     else: # no newlines in the middle
-        if C==1 and V==1 and not appendedCFlag: bookObject.addLine( 'c', str(C) ); appendedCFlag = True
-        bookObject.addLine( 'v', f'{V} {line}' )
+        addChapterOne()
+        bookObject.addLine( 'v', f'{vText} {line}' )
         #if myGlobals['haveParagraph']:
             #bookObject.addLine( 'p', '' )
             #myGlobals['haveParagraph'] = False
@@ -905,31 +1050,39 @@ class theWordBible( Bible ):
             booksExpected, textLineCountExpected = theWordOTBookCount, theWordOTTotalLines
         elif fileExtensionUpper in ('.NT','.NTX',):
             testament, BBB = 'NT', 'MAT'
-            booksExpected, textLineCountExpected = theWordNTBookCount, theWordOTTotalLines
+            booksExpected, textLineCountExpected = theWordNTBookCount, theWordNTTotalLines
 
-        # Create the first book
-        thisBook = BibleBook( self, BBB )
-        thisBook.objectNameString = 'theWord Bible Book object'
-        thisBook.objectTypeString = 'theWord'
-        consecutiveBlankLineCount, hadText = 0, False
-
-        verseList = BOS.getNumVersesList( BBB )
-        numC, numV = len(verseList), verseList[0]
-        C = V = 1
-
-        lastLine, lineCount, bookCount = '', 0, 0
-        ourGlobals = {}
-        continued = ourGlobals['haveParagraph'] = False
-        encodings = ['utf-8', 'ISO-8859-1', 'ISO-8859-15']
-        encodings.remove( self.encoding ) # Remove the given encoding if included
-        if self.encoding: encodings.insert( 0, self.encoding ) # Put the given encoding back in in the first position
-        for encoding in encodings: # Start by trying the given encoding
+        firstBBB = BBB
+        # theWord modules are UTF-8 (usually with a BOM) or else Windows ANSI
+        with open( self.sourceFilepath, 'rb' ) as myBinaryFile: fileBytes = myBinaryFile.read()
+        encodings = ['utf-8', 'cp1252']
+        if self.encoding and self.encoding.lower() not in ('utf-8','utf8'): encodings.insert( 0, self.encoding ) # Try any given encoding first
+        for encoding in encodings:
+            try: fileText = fileBytes.decode( encoding ); break
+            except (UnicodeDecodeError, LookupError): logging.info( f"theWordBible.load: {self.sourceFilename} isn't {encoding}" )
+        else:
+            encoding = 'utf-8'
+            logging.error( f"theWordBible.load: {self.sourceFilename} has encoding errors" )
+            fileText = fileBytes.decode( encoding, errors='replace' )
+        for encoding in (encoding,): # Just once now (with the encoding that worked)
+            # Create the first book
+            BBB = firstBBB
+            thisBook = BibleBook( self, BBB )
+            thisBook.objectNameString = 'theWord Bible Book object'
+            thisBook.objectTypeString = 'theWord'
+            consecutiveBlankLineCount, hadText = 0, False
+            verseList = BOS.getNumVersesList( BBB )
+            numC, numV = len(verseList), verseList[0]
+            C = V = 1
+            lineCount, bookCount = 0, 0
+            ourGlobals = {}
+            continued = ourGlobals['haveParagraph'] = False
             try:
-                with open( self.sourceFilepath, 'rt', encoding=encoding ) as myFile: # Automatically closes the file when done
+                with io.StringIO( fileText, newline=None ) as myFile: # Universal newlines like a text file
                     for sourceLine in myFile:
                         originalLine = sourceLine
                         lineCount += 1
-                        if lineCount==1 and self.encoding.lower()=='utf-8' and originalLine[0]==BibleOrgSysGlobals.BOM:
+                        if lineCount==1 and originalLine and originalLine[0]==BibleOrgSysGlobals.BOM:
                             logging.info( "      theWordBible.load: Detected Unicode Byte Order Marker (BOM)" )
                             originalLine = originalLine[1:] # Remove the Unicode Byte Order Marker (BOM)
                         if originalLine and originalLine[-1]=='\n': originalLine=originalLine[:-1] # Removing trailing newline character
@@ -960,7 +1113,7 @@ class theWordBible( Bible ):
                                     else: logging.warning( f"theWordBible.load: Didn't save {BBB} because it was blank" )
 
                                     bookCount += 1
-                                    if bookCount >= booksExpected: break
+                                    if bookCount >= booksExpected: continue # Go on to read the module information lines
                                     BBB = BOS.getNextBookCode( BBB )
                                     # Create the next book
                                     thisBook = BibleBook( self, BBB )
@@ -1023,359 +1176,298 @@ class theWordBible( Bible ):
 
 
 
-def theWordComposeVerseLine( BBB:BookCode, C:str, V:str, verseData, ourGlobals ):
+THEWORD_HEADING_FORMATS = { # USFM marker: (start tags, end tags)
+    'mt1':('<TS1>','<Ts>'), 'mte1':('<TS1>','<Ts>'), 'mt2':('<TS2>','<Ts>'), 'mte2':('<TS2>','<Ts>'),
+    'mt3':('<TS3>','<Ts>'), 'mte3':('<TS3>','<Ts>'), 'mt4':('<TS3>','<Ts>'), 'mte4':('<TS3>','<Ts>'),
+    'ms1':('<TS2>','<Ts>'), 'ms2':('<TS3>','<Ts>'), 'ms3':('<TS3>','<Ts>'), 'ms4':('<TS3>','<Ts>'), 'mr':('<TS3>','<Ts>'),
+    's1':('<TS1>','<Ts>'), 's2':('<TS2>','<Ts>'), 's3':('<TS3>','<Ts>'), 's4':('<TS3>','<Ts>'), 'sr':('<TS3>','<Ts>'), 'd':('<TS3>','<Ts>'),
+    'sd1':('<TS3>','<Ts>'), 'sd2':('<TS3>','<Ts>'), 'sd3':('<TS3>','<Ts>'), 'sd4':('<TS3>','<Ts>'),
+    'qa':('<TS3><i>','</i><Ts>'), 'r':('<TS3><i>','</i><Ts>'),
+    }
+THEWORD_PARAGRAPH_FORMATS = { # USFM marker: (break tag, indent tag)
+    'p':('<CM>',''), 'b':('<CM>',''), 'pmo':('<CM>',''), 'po':('<CM>',''), 'lh':('<CM>',''), 'lf':('<CM>',''),
+    'm':('<CL>',''), 'nb':('',''),
+    'pi1':('<CM>','<PI>'), 'pi2':('<CM>','<PI2>'), 'pi3':('<CM>','<PI3>'), 'pi4':('<CM>','<PI4>'),
+    'pmc':('<CM>','<PI3>'), 'pc':('<CM>','<PI5>'), 'pr':('<CM>','<PI6>'), 'pmr':('<CM>','<PI6>'), 'cls':('<CM>','<PI6>'),
+    'mi':('<CM>','<PI7>'), 'pm':('<CM>','<PI7>'),
+    'q1':('<CI>','<PI>'), 'qm1':('<CI>','<PI>'), 'q2':('<CI>','<PI2>'), 'qm2':('<CI>','<PI2>'),
+    'q3':('<CI>','<PI3>'), 'qm3':('<CI>','<PI3>'), 'q4':('<CI>','<PI4>'), 'qm4':('<CI>','<PI4>'),
+    'qr':('<CI>','<PI6>'), 'qc':('<CI>','<PI5>'), 'qd':('<CI>','<PI>'),
+    'li1':('<CI>','<PI>• '), 'li2':('<CI>','<PI2>• '), 'li3':('<CI>','<PI3>• '), 'li4':('<CI>','<PI4>• '),
+    'lim1':('<CI>','<PI>• '), 'lim2':('<CI>','<PI2>• '),
+    'ph1':('<CI>','<PI>'), 'ph2':('<CI>','<PI2>'), 'ph3':('<CI>','<PI3>'),
+    'tr':('<CL>',''),
+    }
+THEWORD_IGNORED_VERSE_MARKERS = ('c','c#','cl','cp','ca','rem','v=','vp#','headers','chapters',)
+USFM_TABLE_CELL_RE = re.compile( r'\\t[hc]r?c?\d+(?:-\d+)?\s?' )
+
+def _appendTheWordBreak( line:str, breakTag:str ) -> str:
+    """
+    Append the break tag (<CM> new paragraph, <CL> new line, or <CI> new indented line) to the line,
+        without doubling up breaks (a new paragraph is stronger than a new line).
+    """
+    line = line.rstrip()
+    for existingTag in ('<CM>','<CL>','<CI>'):
+        if line.endswith( existingTag ):
+            if existingTag == '<CM>' or breakTag != '<CM>': return line # Already have a break
+            line = line[:-len(existingTag)].rstrip() # The new paragraph replaces the line break
+            break
+    return line + breakTag
+# end of _appendTheWordBreak
+
+def theWordComposeVerseLine( BBB:BookCode, C:str, V:str, verseData, ourGlobals ) -> str:
     """
     Composes a single line representing a verse.
 
     Parameters are the Scripture reference (for error messages),
         the verseData (a list of InternalBibleEntries: pseudo-USFM markers and their contents),
-        and a ourGlobals dictionary for holding persistent variables (between calls).
+        and a ourGlobals dictionary for holding persistent variables (between calls):
+            'line' is any text (e.g., book headings) to go before this verse;
+            'lastLine' is the previous verse line (still unwritten) or None,
+                so that paragraph markers can be appended to it;
+            'unhandledMarkers' is a set;
+            'bookNameMap' (optional) is used for cross-references.
 
     This function handles the paragraph/new-line markers;
         theWordAdjustLine (above) is called to handle internal/character markers.
 
     Returns the composed line.
     """
-    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"theWordComposeVerseLine( {BBB} {C}:{V} {verseData} {ourGlobals}" )
     composedLine = ourGlobals['line'] # We might already have some book headings to precede the text for this verse
     ourGlobals['line'] = '' # We've used them so we don't need them any more
-    #marker = text = None
+
+    def addBreak( breakTag:str ) -> None:
+        """
+        Add a paragraph or line break before what comes next.
+
+        At the start of the verse, it goes at the end of the previous line.
+        """
+        nonlocal composedLine
+        if not breakTag: return
+        if not composedLine.strip():
+            if ourGlobals['lastLine'] is not None: # i.e., don't do it for the very first line of a book
+                ourGlobals['lastLine'] = _appendTheWordBreak( ourGlobals['lastLine'], breakTag )
+        elif composedLine.endswith( '<Ts>' ) and breakTag != '<CI>': pass # The heading already ends the paragraph
+        else: composedLine = _appendTheWordBreak( composedLine, breakTag )
+
+    def addText( newText:str ) -> None:
+        """ Append the text, making sure that it doesn't run into the previous text. """
+        nonlocal composedLine
+        if newText and composedLine and not composedLine[-1].isspace() and composedLine[-1] != '>' and not newText[0].isspace():
+            composedLine += ' '
+        composedLine += newText
 
     vCount = 0
-    lastMarker = None
-    #if BBB=='MAT' and C==4 and 14<V<18: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, ourGlobals, verseData )
     for verseDataEntry in verseData:
         marker, text = verseDataEntry.getMarker(), verseDataEntry.getFullText()
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'{BBB} {C}:{V} {marker}={text}' )
-        if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS: continue # Just ignore added markers -- not needed here
-        if marker in ('c','c#','cl','cp','rem',): lastMarker = marker; continue  # ignore all of these for this
+        if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in THEWORD_IGNORED_VERSE_MARKERS: continue
 
-        if marker == 'v': # handle versification differences here
+        if marker == 'v': # handle verse bridges and versification differences here
             vCount += 1
             if vCount == 1: # Handle verse bridges
                 if text != str(V):
-                    composedLine += f' <sup>({text})</sup> ' # Put the additional verse number into the text in parenthesis
-            elif vCount > 1: # We have an additional verse number
-                if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert text != str(V)
-                composedLine += f' <sup>({text})</sup>' # Put the additional verse number into the text in parenthesis
-            lastMarker = marker
+                    composedLine += f' <sup>({text})</sup> ' # Put the verse numbers into the text in parenthesis
+            else: # We have an additional verse number
+                composedLine += f' <sup>({text})</sup> ' # Put the additional verse number into the text in parenthesis
             continue
 
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "theWordComposeVerseLine:", BBB, C, V, marker, text )
         if marker in theWordIgnoredIntroMarkers:
-            logging.error( f"theWordComposeVerseLine: Found unexpected {marker} introduction marker at {BBB} {C}:{V} {repr(text)}" )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "theWordComposeVerseLine:", BBB, C, V, marker, text, verseData )
-            if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert marker not in theWordIgnoredIntroMarkers # these markers shouldn't occur in verses
+            logging.error( f"theWordComposeVerseLine: Found unexpected {marker} introduction marker at {BBB} {C}:{V} {text!r}" )
 
-        if marker in ('mt1','mte1'): composedLine += '<TS1>'+theWordAdjustLine(BBB,C,V,text)+'<Ts>'
-        elif marker in ('mt2','mte2'): composedLine += '<TS2>'+theWordAdjustLine(BBB,C,V,text)+'<Ts>'
-        elif marker in ('mt3','mte3'): composedLine += '<TS3>'+theWordAdjustLine(BBB,C,V,text)+'<Ts>'
-        elif marker in ('mt4','mte4'): composedLine += '<TS3>'+theWordAdjustLine(BBB,C,V,text)+'<Ts>'
-        elif marker=='ms1': composedLine += '<TS2>'+theWordAdjustLine(BBB,C,V,text)+'<Ts>'
-        elif marker in ('ms2','ms3','ms4'): composedLine += '<TS3>'+theWordAdjustLine(BBB,C,V,text)+'<Ts>'
-        elif marker=='mr': composedLine += '<TS3>'+theWordAdjustLine(BBB,C,V,text)+'<Ts>'
-        elif marker == 's1':
-            if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
-                ourGlobals['lastLine'] = ourGlobals['lastLine'].rstrip() + '<CM>' # append the new paragraph marker to the previous line
-            composedLine += '<TS1>'+theWordAdjustLine(BBB,C,V,text)+'<Ts>'
-        elif marker == 's2': composedLine += '<TS2>'+theWordAdjustLine(BBB,C,V,text)+'<Ts>'
-        elif marker in ( 's3', 's4', 'sr', 'd', ): composedLine += '<TS3>'+theWordAdjustLine(BBB,C,V,text)+'<Ts>'
-        elif marker in ( 'qa', 'r', ):
-            if marker=='r' and text and text[0]!='(' and text[-1]!=')': # Put parenthesis around this if not already there
-                text = '(' + text + ')'
-            composedLine += '<TS3><i>'+theWordAdjustLine(BBB,C,V,text)+'</i><Ts>'
-        elif marker in ( 'm', ):
-            assert not text
-            if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
-                ourGlobals['lastLine'] = ourGlobals['lastLine'].rstrip() + '<CL>' # append the new paragraph marker to the previous line
-            #if text:
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'm', repr(text), verseData )
-                #composedLine += '<CL>'+theWordAdjustLine(BBB,C,V,text)
-                #if ourGlobals['pi1'] or ourGlobals['pi2'] or ourGlobals['pi3'] or ourGlobals['pi4'] or ourGlobals['pi5'] or ourGlobals['pi6'] or ourGlobals['pi7']:
-                    #composedLine += '<CL>'
-                #else: composedLine += '<CM>'
-            #else: # there is text
-                #composedLine += '<CL>'+theWordAdjustLine(BBB,C,V,text)
-        elif marker in ( 'p', 'b', ):
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, marker, text )
-            assert not text
-            if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
-                ourGlobals['lastLine'] = ourGlobals['lastLine'].rstrip() + '<CM>' # append the new paragraph marker to the previous line
-            #else: composedLine += '<CM>'
-            #composedLine += theWordAdjustLine(BBB,C,V,text)
-            resettheWordMargins( ourGlobals )
-        elif marker in ( 'pi1', ):
-            assert not text
-            resettheWordMargins( ourGlobals, 'pi1' ); composedLine += '<CM><PI>'+theWordAdjustLine(BBB,C,V,text)
-        elif marker in ( 'pi2', ):
-            assert not text
-            resettheWordMargins( ourGlobals, 'pi2' ); composedLine += '<CM><PI2>'+theWordAdjustLine(BBB,C,V,text)
-        elif marker in ( 'pi3', 'pmc', ):
-            assert not text
-            resettheWordMargins( ourGlobals, 'pi3' ); composedLine += '<CM><PI3>'+theWordAdjustLine(BBB,C,V,text)
-        elif marker in ( 'pi4', ):
-            assert not text
-            resettheWordMargins( ourGlobals, 'pi4' ); composedLine += '<CM><PI4>'+theWordAdjustLine(BBB,C,V,text)
-        elif marker in ( 'pc', ):
-            assert not text
-            resettheWordMargins( ourGlobals, 'pi5' ); composedLine += '<CM><PI5>'+theWordAdjustLine(BBB,C,V,text)
-        elif marker in ( 'pr', 'pmr', 'cls', ):
-            assert not text
-            resettheWordMargins( ourGlobals, 'pi6' ); composedLine += '<CM><PI6>'+theWordAdjustLine(BBB,C,V,text) # Originally right-justified
-        elif marker in ( 'b', 'mi', 'pm', 'pmo', ):
-            assert not text
-            resettheWordMargins( ourGlobals, 'pi7' ); composedLine += '<CM><PI7>'+theWordAdjustLine(BBB,C,V,text)
-        elif marker in ( 'q1', 'qm1', ):
-            assert not text
-            if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
-                ourGlobals['lastLine'] += '<CI>' # append the new quotation paragraph marker to the previous line
-            else: composedLine += '<CI>'
-            if not ourGlobals['pi1']: composedLine += '<PI>'
-            resettheWordMargins( ourGlobals, 'pi1' )
-            #composedLine += theWordAdjustLine(BBB,C,V,text)
-        elif marker in ( 'q2', 'qm2', ):
-            assert not text
-            if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
-                ourGlobals['lastLine'] += '<CI>' # append the new quotation paragraph marker to the previous line
-            else: composedLine += '<CI>'
-            if not ourGlobals['pi2']: composedLine += '<PI2>'
-            resettheWordMargins( ourGlobals, 'pi2' )
-            #composedLine += '<CI><PI2>'+theWordAdjustLine(BBB,C,V,text)
-        elif marker in ( 'q3', 'qm3', ):
-            assert not text
-            if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
-                ourGlobals['lastLine'] += '<CI>' # append the new quotation paragraph marker to the previous line
-            else: composedLine += '<CI>'
-            if not ourGlobals['pi3']: composedLine += '<PI3>'
-            resettheWordMargins( ourGlobals, 'pi3' )
-            #composedLine += '<CI><PI3>'+theWordAdjustLine(BBB,C,V,text)
-        elif marker in ( 'q4', 'qm4', ):
-            assert not text
-            if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
-                ourGlobals['lastLine'] += '<CI>' # append the new quotation paragraph marker to the previous line
-            else: composedLine += '<CI>'
-            if not ourGlobals['pi4']: composedLine += '<PI4>'
-            resettheWordMargins( ourGlobals, 'pi4' )
-            #composedLine += '<CI><PI4>'+theWordAdjustLine(BBB,C,V,text)
-        elif marker == 'li1': resettheWordMargins( ourGlobals, 'pi1' ); composedLine += '<PI>• '+theWordAdjustLine(BBB,C,V,text)
-        elif marker == 'li2': resettheWordMargins( ourGlobals, 'pi2' ); composedLine += '<PI2>• '+theWordAdjustLine(BBB,C,V,text)
-        elif marker == 'li3': resettheWordMargins( ourGlobals, 'pi3' ); composedLine += '<PI3>• '+theWordAdjustLine(BBB,C,V,text)
-        elif marker == 'li4': resettheWordMargins( ourGlobals, 'pi4' ); composedLine += '<PI4>• '+theWordAdjustLine(BBB,C,V,text)
-        elif marker in ( 'cd', 'sp', ): composedLine += '<i>'+theWordAdjustLine(BBB,C,V,text)+'</i>'
-        elif marker in ( 'v~', 'XXXp~', ):
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, lastMarker )
-            if lastMarker == 'p': composedLine += '<CM>' # We had a continuation paragraph
-            elif lastMarker == 'm': composedLine += '<CL>' # We had a continuation paragraph
-            elif lastMarker in BibleOrgSysGlobals.USFMParagraphMarkers: pass # Did we need to do anything here???
-            elif lastMarker != 'v':
-                composedLine += theWordAdjustLine( BBB,C,V, text )
-                if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "theWordComposeVerseLine:", BBB, C, V, marker, lastMarker, verseData )
-                    assert False, "We want to stop here" # This should never happen -- probably a b marker with text
-            #if ourGlobals['pi1']: composedLine += '<PI>'
-            #elif ourGlobals['pi2']: composedLine += '<PI2>'
-            #elif ourGlobals['pi3']: composedLine += '<PI3>'
-            #elif ourGlobals['pi4']: composedLine += '<PI4>'
-            #elif ourGlobals['pi5']: composedLine += '<PI5>'
-            #elif ourGlobals['pi6']: composedLine += '<PI6>'
-            #elif ourGlobals['pi7']: composedLine += '<PI7>'
-            composedLine = f'{composedLine}{theWordAdjustLine( BBB,C,V, text )}'
-        elif marker in ('nb',): # Just ignore these ones
-            pass
-        else:
-            logging.warning( f"theWordComposeVerseLine: doesn't handle {marker!r} yet" )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
-                vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"theWordComposeVerseLine: doesn't handle '{marker}' yet" )
+        if marker in THEWORD_HEADING_FORMATS:
+            if text:
+                if marker == 's1': addBreak( '<CM>' )
+                if marker=='r' and text[0]!='(' and text[-1]!=')': text = f'({text})' # Put parenthesis around this if not already there
+                startTags, endTags = THEWORD_HEADING_FORMATS[marker]
+                composedLine += f'{startTags}{theWordAdjustLine(BBB,C,V,text,ourGlobals).strip()}{endTags}'
+        elif marker in THEWORD_PARAGRAPH_FORMATS:
+            breakTag, indentTag = THEWORD_PARAGRAPH_FORMATS[marker]
+            addBreak( breakTag )
+            if marker == 'tr' and text: text = USFM_TABLE_CELL_RE.sub( ' ', text ).strip()
+            composedLine += indentTag
+            if text: composedLine += theWordAdjustLine( BBB,C,V, text, ourGlobals )
+        elif marker in ('v~','p~',):
+            addText( theWordAdjustLine( BBB,C,V, text, ourGlobals ) )
+        elif marker in ('cd','sp',):
+            if text: composedLine += f'<i>{theWordAdjustLine(BBB,C,V,text,ourGlobals)}</i>'
+        else: # Keep the text of anything else (so it's not lost)
             ourGlobals['unhandledMarkers'].add( marker )
-        lastMarker = marker
+            if usfm_markers_py.is_newline_marker( marker ): addBreak( '<CM>' )
+            if text: addText( theWordAdjustLine( BBB,C,V, text, ourGlobals ) )
 
     # Final clean-up
     composedLine = composedLine.replace( '<CM><CI>', '<CM>' ) # paragraph mark not needed when following a title close marker
-    while '  ' in composedLine: # remove double spaces
-        composedLine = composedLine.replace( '  ', ' ' )
-
-    # Check what's left at the end
-    if '\\' in composedLine:
-        logging.critical( f"theWordComposeVerseLine: Doesn't handle formatted line yet: {BBB} {C}:{V} {composedLine!r}" )
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-            vPrint( 'Never', DEBUGGING_THIS_MODULE, f"theWordComposeVerseLine: Doesn't handle formatted line yet: {BBB} {C}:{V} {composedLine!r}" )
-        if DEBUGGING_THIS_MODULE and BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.strictCheckingFlag: assert False, "We want to stop here"
-    return composedLine.rstrip()
+    composedLine = re.sub( r'  +', ' ', composedLine ).strip() # remove double spaces
+    return composedLine
 # end of theWordComposeVerseLine
 
 
+
+VERSE_BRIDGE_RE = re.compile( r'(\d+)[a-z]?\s*[-–—,]\s*(\d+)[a-z]?' )
 
 def createTheWordModule( self, outputFolder, controlDict ) -> bool:
     """
     Create a module for the program theWord.
 
     self here is a Bible object with _processedLines
+
+    The module has one line per verse for the 66 books (or 39 or 27) in the KJV versification,
+        followed by the module information lines (key=value).
+    Text that doesn't fit the KJV versification is kept by appending extra verses
+        (with the verse numbers in parenthesis) to the last verse of the chapter.
     """
     from datetime import datetime
     import zipfile
-
 
     def writetWBook( writerObject, BBB:BookCode, ourGlobals ) -> None:
         """
         Writes a book to the theWord writerObject file.
         """
-        nonlocal lineCount
+        nonlocal lineCount, missingVerseCount, extraVerseCount
         bkData = self.books[BBB] if BBB in self.books else None
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, bkData._processedLines )
         verseList = BOS.getNumVersesList( BBB )
-        numC, numV = len(verseList), verseList[0]
+        numC = len(verseList)
+
+        def getVerseData( C:int, V:int ):
+            try: return list( bkData.getContextVerseData( (BBB,str(C),str(V),) )[0] )
+            except KeyError: return None
 
         resettheWordMargins( ourGlobals )
-        if bkData: # write book headings (stuff before chapter 1)
-            ourGlobals['line'] = theWordHandleIntroduction( BBB, bkData, ourGlobals )
-
-        # Write the verses (whether or not they're populated)
-        C = V = 1
+        ourGlobals['line'] = theWordHandleIntroduction( BBB, bkData, ourGlobals ) if bkData else '' # Book headings (stuff before chapter 1)
         ourGlobals['lastLine'] = None
-        while True:
-            verseData, composedLine = None, ''
-            if bkData:
-                try:
-                    result = bkData.getContextVerseData( (BBB,str(C),str(V),) )
-                    verseData, context = result
-                except KeyError:
-                    logging.warning( f"BibleWriter.totheWord: missing source verse at {BBB} {C}:{V}" )
-                    composedLine = '(-)' # assume it was a verse bridge (or something)
-                # Handle some common versification anomalies
-                if (BBB,C,V) == ('JN3',1,14): # Add text for v15 if it exists
-                    try:
-                        result15 = bkData.getContextVerseData( ('JN3','1','15',) )
-                        verseData15, context15 = result15
-                        verseData.extend( verseData15 )
-                    except KeyError: pass #  just ignore it
-                elif (BBB,C,V) == ('REV',12,17): # Add text for v15 if it exists
-                    try:
-                        result18 = bkData.getContextVerseData( ('REV','12','18',) )
-                        verseData18, context18 = result18
-                        verseData.extend( verseData18 )
-                    except KeyError: pass #  just ignore it
-            if verseData: composedLine = theWordComposeVerseLine( BBB, C, V, verseData, ourGlobals )
-            assert '\n' not in composedLine # This would mess everything up
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, repr(composedLine) )
-            if C!=1 or V!=1: # Stay one line behind (because paragraph indicators get appended to the previous line)
-                assert '\n' not in ourGlobals['lastLine'] # This would mess everything up
-                writerObject.write( ourGlobals['lastLine'] + '\n' ) # Write it whether or not we got data
-                lineCount += 1
-            ourGlobals['lastLine'] = composedLine
-            V += 1
-            if V > numV:
-                C += 1
-                if C > numC:
-                    break
-                else: # next chapter only
-                    numV = verseList[C-1]
-                    V = 1
-        # Write the last line of the file
-        assert '\n' not in ourGlobals['lastLine'] # This would mess everything up
-        writerObject.write( ourGlobals['lastLine'] + '\n' ) # Write it whether or not we got data
+        bookMissingVerses, unusedChapters = [], []
+        for C in range( 1, numC+1 ):
+            numV = verseList[C-1]
+            coveredUpTo = 0 # For verse bridges
+            for V in range( 1, numV+1 ):
+                composedLine = ''
+                if bkData is not None and V > coveredUpTo:
+                    verseData = getVerseData( C, V )
+                    if verseData is None: bookMissingVerses.append( f'{C}:{V}' )
+                    else:
+                        for entry in verseData: # See if it's a verse bridge, e.g., 3-4
+                            if entry.getMarker() == 'v':
+                                match = VERSE_BRIDGE_RE.fullmatch( entry.getCleanText() or '' )
+                                if match: coveredUpTo = max( coveredUpTo, int(match.group(2)) )
+                                break
+                        if V == numV: # Append any extra verses (for a different versification)
+                            extraV = max( V, coveredUpTo ) + 1
+                            while (moreData := getVerseData( C, extraV )) is not None:
+                                verseData.extend( moreData ); extraVerseCount += 1
+                                for entry in moreData:
+                                    if entry.getMarker() == 'v':
+                                        match = VERSE_BRIDGE_RE.fullmatch( entry.getCleanText() or '' )
+                                        if match: extraV = int(match.group(2))
+                                        break
+                                extraV += 1
+                        composedLine = theWordComposeVerseLine( BBB, C, V, verseData, ourGlobals )
+                assert '\n' not in composedLine # This would mess everything up
+                if ourGlobals['lastLine'] is not None: # Stay one line behind (because paragraph indicators get appended to the previous line)
+                    writerObject.write( ourGlobals['lastLine'] + '\n' )
+                    lineCount += 1
+                ourGlobals['lastLine'] = composedLine
+        if bkData is not None:
+            extraC = numC + 1
+            while getVerseData( extraC, 1 ) is not None: unusedChapters.append( extraC ); extraC += 1
+        # Write the last line of the book
+        writerObject.write( ourGlobals['lastLine'] + '\n' )
         lineCount += 1
-    # end of totheWord.writetWBook
+        if bookMissingVerses and len(bookMissingVerses) < sum(verseList):
+            missingVerseCount += len(bookMissingVerses)
+            logging.info( f"createTheWordModule: {BBB} had no text for {len(bookMissingVerses)} verse(s): {bookMissingVerses[:10]}{'…' if len(bookMissingVerses)>10 else ''}" )
+        if unusedChapters:
+            logging.warning( f"createTheWordModule: {BBB} chapter(s) {unusedChapters} don't fit the KJV versification and weren't exported" )
+    # end of createTheWordModule.writetWBook
 
 
     # Set-up their Bible reference system
     BOS = BibleOrganisationalSystem( 'GENERIC-KJV-66-ENG' )
-    #BRL = BibleReferenceList( BOS, BibleObject=None )
 
     # Try to figure out if it's an OT/NT or what (allow for up to 6 extra books like FRT,GLS, etc.)
     if len(self) <= (39+6) and self.containsAnyOT39Books() and not self.containsAnyNT27Books():
-        testament, extension, startBBB, endBBB = 'OT', '.ot', 'GEN', 'MAL'
-        booksExpected, textLineCountExpected, checkTotals = 39, 23145, theWordOTBookLines
+        extension, startBBB, endBBB = '.ot', 'GEN', 'MAL'
+        checkTotals = theWordOTBookLines
     elif len(self) <= (27+6) and self.containsAnyNT27Books() and not self.containsAnyOT39Books():
-        testament, extension, startBBB, endBBB = 'NT', '.nt', 'MAT', 'REV'
-        booksExpected, textLineCountExpected, checkTotals = 27, 7957, theWordNTBookLines
+        extension, startBBB, endBBB = '.nt', 'MAT', 'REV'
+        checkTotals = theWordNTBookLines
     else: # assume it's an entire Bible
-        testament, extension, startBBB, endBBB = 'BOTH', '.ont', 'GEN', 'REV'
-        booksExpected, textLineCountExpected, checkTotals = 66, 31102, theWordBookLines
+        extension, startBBB, endBBB = '.ont', 'GEN', 'REV'
+        checkTotals = theWordBookLines
 
-    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-        vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Exporting to theWord format…" )
+    vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Exporting to theWord format…" )
     mySettings = {}
     mySettings['unhandledMarkers'] = set()
+    mySettings['bookNameMap'] = makeTheWordBookNameMap( self ) # For cross-references
     handledBooks = []
 
+    # Choose a filename -- the original one if we're re-exporting a theWord module
+    sourceStem, sourceExtension = os.path.splitext( self.sourceFilename ) if self.sourceFilename else ('','')
     if 'theWordOutputFilename' in controlDict: filename = controlDict['theWordOutputFilename']
-    elif self.sourceFilename: filename = self.sourceFilename
-    elif self.shortName: filename = self.shortName
+    elif sourceStem and sourceExtension.lower() in ('.ont','.ot','.nt'): filename = sourceStem
     elif self.abbreviation: filename = self.abbreviation
+    elif self.shortName: filename = self.shortName
     elif self.name: filename = self.name
+    elif sourceStem: filename = sourceStem
     else: filename = 'export'
     if not filename.endswith( extension ): filename += extension # Make sure that we have the right file extension
-    filepath = os.path.join( outputFolder, BibleOrgSysGlobals.makeSafeFilename( filename ) )
-    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-        vPrint( 'Info', DEBUGGING_THIS_MODULE, '  writetWBook: ' + f"Writing {filepath!r}…" )
-    with open( filepath, 'wt', encoding='utf-8' ) as myFile:
-        try: myFile.write(BibleOrgSysGlobals.BOM) # theWord needs the BOM
-        except UnicodeEncodeError: # why does this fail on Windows???
-            logging.critical( "totheWord: Unable to write BOM to file" )
-        BBB, bookCount, lineCount, checkCount = startBBB, 0, 0, 0
+    filename = BibleOrgSysGlobals.makeSafeFilename( filename )
+    filepath = os.path.join( outputFolder, filename )
+    vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  createTheWordModule: Writing {filepath!r}…" )
+    lineCount = missingVerseCount = extraVerseCount = 0
+    with open( filepath, 'wt', encoding='utf-8', newline='\n' ) as myFile:
+        myFile.write( BibleOrgSysGlobals.BOM ) # theWord needs the BOM
+        BBB, bookCount, checkCount = startBBB, 0, 0
         while True: # Write each Bible book in the KJV order
             writetWBook( myFile, BBB, mySettings )
             checkCount += checkTotals[bookCount]
             bookCount += 1
             if lineCount != checkCount:
-                logging.critical( f"Wrong number of lines written: {bookCount} {BBB} {lineCount} {checkCount}" )
+                logging.critical( f"createTheWordModule: Wrong number of lines written: {bookCount} {BBB} {lineCount} {checkCount}" )
                 if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
             handledBooks.append( BBB )
             if BBB == endBBB: break
             BBB = BOS.getNextBookCode( BBB )
 
-        # Now append the various settings if any
-        written = []
+        # Now append the module information (each on one line)
+        info = {}
         for keyName in ('id','lang','charset','title','short.title','title.english','description','author',
                         'status','publish.date','version.date','isbn','r2l','font','font.size',
                         'version.major','version.minor','publisher','about','source','creator','keywords',
                         'verse.rule',):
-            field = self.getSetting( keyName )
-            if field: # Copy non-blank matches
-                myFile.write( f"{keyName}={field}\n" )
-                written.append( keyName )
-            else: vPrint( 'Info', DEBUGGING_THIS_MODULE, f"BibleWriter.totheWord: ignored {field!r} setting ({keyName})" )
-        # Now do some adaptions
-        keyName = 'short.title'
-        if self.abbreviation and keyName not in written:
-            myFile.write( f"{keyName}={self.abbreviation}\n" )
-            written.append( keyName )
-        if self.name and keyName not in written:
-            myFile.write( f"{keyName}={self.name}\n" )
-            written.append( keyName )
-        # Anything useful in the settingsDict?
-        for keyName, fieldName in (('title','FullName'),):
-            fieldContents = self.getSetting( fieldName )
-            if fieldContents and keyName not in written:
-                myFile.write( f"{keyName}={fieldContents}\n" )
-                written.append( keyName )
-        keyName = 'publish.date'
-        if keyName not in written:
-            myFile.write( f"{keyName}={datetime.now().strftime('%Y')}\n" )
-            written.append( keyName )
+            fieldContents = self.getSetting( keyName )
+            if fieldContents and isinstance( fieldContents, str ): info[keyName] = fieldContents
+        for keyName, fieldContents in ( ('title',self.getSetting('FullName')), ('title',self.name),
+                                        ('short.title',self.abbreviation), ('short.title',self.shortName), ('short.title',self.name),
+                                        ('lang',self.getSetting('ISOLanguageCode')), ('lang',self.getSetting('Language')),
+                                        ('description',self.getSetting('Description')), ('description',info.get('title')),
+                                        ('publish.date',datetime.now().strftime('%Y')), ):
+            if keyName not in info and fieldContents and isinstance( fieldContents, str ):
+                if keyName == 'lang' and not re.fullmatch( r'[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]+)*', fieldContents ): continue
+                if fieldContents == self.sourceFilename: fieldContents = sourceStem # Rather than, e.g., 'eng-web_usfx.xml'
+                info[keyName] = fieldContents
+        for keyName, fieldContents in info.items():
+            fieldContents = re.sub( r'\s*[\r\n]+\s*', ' ', fieldContents ).strip() # Must be on one line
+            if fieldContents: myFile.write( f'{keyName}={fieldContents}\n' )
 
+    if missingVerseCount:
+        logging.info( f"createTheWordModule: {missingVerseCount:,} verse lines were left blank" )
+    if extraVerseCount:
+        logging.info( f"createTheWordModule: {extraVerseCount:,} extra verses were appended to the previous verse" )
+    if mySettings.get( 'xrefsAsFootnotes' ):
+        logging.info( f"createTheWordModule: {mySettings['xrefsAsFootnotes']:,} cross-references couldn't be converted so were kept as footnotes" )
     if mySettings['unhandledMarkers']:
-        logging.warning( f"BibleWriter.totheWord: Unhandled markers were {mySettings['unhandledMarkers']}" )
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled totheWord markers were {mySettings['unhandledMarkers']}" )
-    unhandledBooks = []
-    for BBB in self.getBookList():
-        if BBB not in handledBooks: unhandledBooks.append( BBB )
+        logging.warning( f"createTheWordModule: Unhandled markers were {sorted(mySettings['unhandledMarkers'])}" )
+    unhandledBooks = [BBB for BBB in self.getBookList() if BBB not in handledBooks]
     if unhandledBooks:
-        logging.warning( f"totheWord: Unhandled books were {unhandledBooks}" )
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled totheWord books were {unhandledBooks}" )
+        logging.warning( f"createTheWordModule: theWord modules can't hold these books: {unhandledBooks}" )
 
     # Now create a zipped version
-    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Zipping {filename} theWord file…" )
-    zf = zipfile.ZipFile( filepath+'.zip', 'w', compression=zipfile.ZIP_DEFLATED )
-    zf.write( filepath, filename )
-    zf.close()
+    vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Zipping {filename} theWord file…" )
+    with zipfile.ZipFile( filepath+'.zip', 'w', compression=zipfile.ZIP_DEFLATED ) as zf:
+        zf.write( filepath, filename )
 
     if BibleOrgSysGlobals.verbosityLevel > 0 and BibleOrgSysGlobals.maxProcesses > 1:
-        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.totheWord finished successfully." )
+        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  createTheWordModule finished successfully." )
     return True
 # end of createTheWordModule
 
@@ -1495,7 +1587,7 @@ def briefDemo() -> None:
             for something in sorted( os.listdir( testFolder ) ):
                 somepath = os.path.join( testFolder, something )
                 if os.path.isdir( somepath ): foundFolders.append( something )
-                elif os.path.isfile( somepath ): foundFiles.append( something ); break
+                elif os.path.isfile( somepath ) and os.path.splitext( something )[1].upper() in filenameEndingsToAccept: foundFiles.append( something ); break
 
             if BibleOrgSysGlobals.maxProcesses > 1: # Get our subprocesses ready and waiting for work
                 if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
@@ -1583,7 +1675,7 @@ def fullDemo() -> None:
             for something in sorted( os.listdir( testFolder ) ):
                 somepath = os.path.join( testFolder, something )
                 if os.path.isdir( somepath ): foundFolders.append( something )
-                elif os.path.isfile( somepath ): foundFiles.append( something )
+                elif os.path.isfile( somepath ) and os.path.splitext( something )[1].upper() in filenameEndingsToAccept: foundFiles.append( something )
 
             if BibleOrgSysGlobals.maxProcesses > 1: # Get our subprocesses ready and waiting for work
                 if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
