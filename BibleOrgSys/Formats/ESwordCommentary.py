@@ -849,7 +849,7 @@ def createESwordCommentaryModule( self, outputFolder, controlDict ) -> bool:
                 assert not text
             elif marker in ( 'b','nb','ib', 'mi', 'pm', 'pmo', ):
                 assert not text
-            elif marker in ( 'q1', 'qm1', ):
+            elif marker in ( 'q1', 'qm1', 'qr', 'qc', 'qd', ): # qr (e.g., Selah) and qc can't be aligned here, so just start a new line
                 assert not text
                 if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
                     ourGlobals['lastLine'] += '\\line ' # append the new quotation paragraph marker to the previous line
@@ -880,14 +880,8 @@ def createESwordCommentaryModule( self, outputFolder, controlDict ) -> bool:
             elif marker in ( 'cd', 'sp', ): composedLine += '<i>'+adjustLine(BBB,C,V,text)+'</i>'
             elif marker in ( 'v~', 'XXXp~', ):
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, lastMarker )
-                if lastMarker == 'p': composedLine += '~^~line ' # We had a continuation paragraph
-                elif lastMarker == 'm': composedLine += '~^~line ' # We had a continuation paragraph
-                elif lastMarker in BibleOrgSysGlobals.USFMParagraphMarkers: pass # Did we need to do anything here???
-                elif lastMarker != 'v':
-                    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, marker, lastMarker, verseData )
-                    composedLine += adjustLine(BBB,C,V, text )
-                    if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here" # This should never happen -- probably a b marker with text
+                if lastMarker in ('p','m'): composedLine += '~^~line ' # We had a continuation paragraph
+                # NOTE: Other paragraph markers (e.g., q1) have already been handled above, so we only add the text (once) here
                 #if ourGlobals['pi1']: composedLine += '<PI>'
                 #elif ourGlobals['pi2']: composedLine += '<PI2>'
                 #elif ourGlobals['pi3']: composedLine += '<PI3>'
