@@ -35,7 +35,7 @@ wheels = [
 
 [[package]]
 name = "bibleorgsys"
-version = "0.9.4"
+version = "0.9.5"
 source = { editable = "." }
 dependencies = [
     { name = "bibleorgsys-rust", marker = "python_full_version < '3.16'" },
