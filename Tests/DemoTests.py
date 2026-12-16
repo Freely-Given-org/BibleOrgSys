@@ -39,7 +39,7 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Formats import USFMBible # Has to be here for unpickling in TestBib5 to work
 #dPrint( 'Info', DEBUGGING_THIS_MODULE, sys.path )
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "DemoTests"
 PROGRAM_NAME = "BOS+ Demo tests"
 PROGRAM_VERSION = '0.69'
@@ -404,24 +404,6 @@ def doAll( testType:str, failures:list[str], failureDetails:list[str],
     try:
         from BibleOrgSys.Reference import USFM2Markers
         doTest( moduleName, USFM2Markers )
-    except KeyboardInterrupt: interrupted=True; return
-    except (ImportError, SyntaxError) as err:
-        print( f"{moduleName} import failed!" )
-        failures.append( f"{moduleName} import" )
-        failureDetails.append( f"{moduleName}: {formatFailureDetails( err )}" )
-    moduleName = 'USFM3MarkersConverter'
-    try:
-        from BibleOrgSys.Reference.Converters import USFM3MarkersConverter
-        doTest( moduleName, USFM3MarkersConverter )
-    except KeyboardInterrupt: interrupted=True; return
-    except (ImportError, SyntaxError) as err:
-        print( f"{moduleName} import failed!" )
-        failures.append( f"{moduleName} import" )
-        failureDetails.append( f"{moduleName}: {formatFailureDetails( err )}" )
-    moduleName = 'USFM3Markers'
-    try:
-        from BibleOrgSys.Reference import USFM3Markers
-        doTest( moduleName, USFM3Markers )
     except KeyboardInterrupt: interrupted=True; return
     except (ImportError, SyntaxError) as err:
         print( f"{moduleName} import failed!" )

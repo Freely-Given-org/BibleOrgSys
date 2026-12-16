@@ -1,0 +1,45 @@
+Rust package: usfm_markers
+(PyO3 package is in usfm_markers_py)
+
+# Source table
+
+`USFM3Markers_Tables.tsv` is the master list of USFM markers, so make any changes there.
+`build_static_tables.py` (run automatically by cargo) uses it with `lib.src.rs` to create `src/lib.rs`, so don't edit that file.
+
+It's a tab-separated file with one header line. Fields that contain quotes or line breaks are quoted (like in a CSV file), so use a spreadsheet or CSV program if you're changing those descriptions.
+
+| Column | Values |
+|---|---|
+| nameEnglish | A brief English name |
+| marker | The actual (lowercase) marker, without the backslash, and without the digits for numbered markers, e.g., `q1`, `q2`, and `q3` are only listed as `q` |
+| compulsory | `Yes` or `No` |
+| level | `Newline` (called 'paragraph' type in USFM3), `Internal` (within a line, called 'character' type in USFM3), or `Note` (footnotes, cross-references, etc.) |
+| highestNumberSuffix | `None` or the highest digit(s) that can follow the marker |
+| nests | `Yes` or `No`: `Yes` for character markers which can occur with `+` inside other character markers |
+| hasContent | `Always`, `Sometimes`, or `Never` (on the same line after a space) |
+| printed | `Yes` or `No` |
+| closed | `No`, `Always`, `Optional`, or `Self` (for milestones, which end with `\*`) |
+| occursIn | A brief description of the context where the marker can be used |
+| deprecated | `Yes` or `No` |
+| description | (Optional) More information about how the marker is recommended to be used |
+
+Notes:
+
+- `v`: USFM3 considers this to be a 'character' marker, but BOS needs it to be a `Newline` marker.
+- `toc1`, `toca1`, etc. are listed individually (not as numbered markers), because each one has a different meaning.
+- `h1`, `h2`, and `h3` (deprecated), and `p1`, `p2`, `k1`, and `k2` (peripherals) are also listed individually.
+- `fn` wasn't in the USFM 2.4 document, but was found in NET08 in Paratext 7.5.
+
+See also [USFM3.1.1Compliance.md](../../Documentation/USFM3.1.1Compliance.md).
+
+# To test
+
+From the BibleOrgSys folder:
+
+    cargo test --package usfm_markers
+    uv run pytest Tests/test_USFMMarkersData.py
+
+# History and licence
+
+This table came from `USFM3Markers.xml`, which was removed in December 2026 because it was no longer used or up to date.
+The marker names and descriptions are based on the [USFM documentation](https://ubsicap.github.io/usfm/) (© Copyright 2018, United Bible Societies). Our work on the table is in the public domain.
