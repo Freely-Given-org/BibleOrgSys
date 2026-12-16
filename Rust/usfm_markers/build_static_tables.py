@@ -20,7 +20,7 @@ from csv import DictReader
 import logging
 
 
-VERSION_STR = 'v0.1.0'
+VERSION_STR = 'v0.1.1'
 TSV_SOURCE = Path( 'USFM3Markers_Tables.tsv' )
 RUST_SOURCE = Path( 'lib.src.rs' )
 RUST_OUTPUT = Path( 'src/lib.rs' )
@@ -45,6 +45,7 @@ if __name__ == '__main__':
         compulsory = 'true' if row['compulsory'] == 'Yes' else 'false'
         nests = 'true' if row['nests'] == 'Yes' else 'false'
         printed = 'true' if row['printed'] == 'Yes' else 'false'
+        version_added = f'Some("{row["versionAdded"]}")' if row['versionAdded'] else 'None'
         deprecated = 'true' if row['deprecated'] == 'Yes' else 'false'
         
         highest_suffix_val = row['highestNumberSuffix']
@@ -71,6 +72,7 @@ if __name__ == '__main__':
         printed: {printed},
         closed: USFMMarkerClosed::{closed},
         occurs_in: "{occurs_in}",
+        version_added: {version_added},
         deprecated: {deprecated},
         description: {description},
         }},''' )
@@ -117,6 +119,7 @@ pub struct USFMMarkerArrayEntry<'a> {{
     pub printed: bool,
     pub closed: USFMMarkerClosed,
     pub occurs_in: &'a str,
+    pub version_added: Option<&'a str>,
     pub deprecated: bool,
     pub description: Option<&'a str>,
 }}

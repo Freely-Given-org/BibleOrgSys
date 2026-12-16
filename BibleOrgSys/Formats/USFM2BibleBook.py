@@ -25,29 +25,23 @@ Restored in Dec 2026 after the original module was removed (May 2026)
 import os
 import logging
 
+import usfm_markers_py
+
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible
 from BibleOrgSys.Formats.USFMBibleBook import USFMBibleBook
+from BibleOrgSys.Internals.InternalBibleBook import LAST_USFM2_VERSION
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-14' # by RJH
+LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFM2BibleBook"
 PROGRAM_NAME = "USFM2 Bible book handler"
-PROGRAM_VERSION = '0.60'
+PROGRAM_VERSION = '0.61'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
-
-
-# Markers that were added in USFM3 (so shouldn't be in a USFM2 file)
-USFM3_NEW_PARAGRAPH_MARKERS = ( 'usfm', 'toca', 'po', 'lh', 'lf', 'lim', 'lik', 'liv', 'litl',
-                                'qd', 'sd', 'jmp', 'ts', )
-USFM3_NEW_CHARACTER_MARKERS = ( 'wa', 'png', 'xta', 'xop', 'rb',
-                                'qt-s','qt-e', 'qt1-s','qt1-e', 'qt2-s','qt2-e', 'fw', 'sup', )
-USFM3_ALL_NEW_MARKERS = USFM3_NEW_PARAGRAPH_MARKERS + USFM3_NEW_CHARACTER_MARKERS
-
 
 
 class USFM2BibleBook( USFMBibleBook ):
@@ -82,12 +76,10 @@ class USFM2BibleBook( USFMBibleBook ):
         except (OSError, UnicodeDecodeError): completeText = '' # Let the base class report the problem
 
         USFM3Errors = []
-        for marker in USFM3_ALL_NEW_MARKERS:
-            count = completeText.count( f'\\{marker} ' ) + completeText.count( f'\\{marker}\n' ) + completeText.count( f'\\{marker}*' )
-            if count:
-                USFM3Errors.append( f"Found {count} USFM3 '\\{marker}' marker{'' if count==1 else 's'} in USFM2 file: {filename}" )
-                logging.error( f"Found {count} USFM3 '\\{marker}' marker{'' if count==1 else 's'} in USFM2 file: {filepath}" )
-                self.addPriorityError( 88, 0, 0, f"Found {count:,} USFM3 '\\{marker}' marker{'' if count==1 else 's'} in USFM2 file" )
+        for marker,count,_versionAdded in usfm_markers_py.get_newer_markers( completeText, LAST_USFM2_VERSION ):
+            USFM3Errors.append( f"Found {count} USFM3 '\\{marker}' marker{'' if count==1 else 's'} in USFM2 file: {filename}" )
+            logging.error( f"Found {count} USFM3 '\\{marker}' marker{'' if count==1 else 's'} in USFM2 file: {filepath}" )
+            self.addPriorityError( 88, 0, 0, f"Found {count:,} USFM3 '\\{marker}' marker{'' if count==1 else 's'} in USFM2 file" )
         del completeText # Not required any more
 
         super().load( filename, folder, encoding )

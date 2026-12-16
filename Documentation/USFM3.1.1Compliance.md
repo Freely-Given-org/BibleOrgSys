@@ -9,6 +9,8 @@ Every paragraph, character, note, milestone and cell style that the grammar list
 
 `Rust/usfm_markers/lib.src.rs` has a test for the new markers (`test_usfm_3_1_1_markers`).
 
+The table's `versionAdded` column gives the USFM version that added each marker. `doCheckUSFMVersion` in `InternalBibleBook.py` uses it to warn about markers that are newer than the file's `\usfm` version.
+
 Status key: ✅ supported, ⚠️ partly supported (see notes), ❌ not supported.
 
 ## 3.1.1 changes

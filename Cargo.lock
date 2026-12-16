@@ -1342,7 +1342,7 @@ dependencies = [
 
 [[package]]
 name = "usfm_markers"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "compact_str",
  "phf",
@@ -1350,7 +1350,7 @@ dependencies = [
 
 [[package]]
 name = "usfm_markers_py"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "compact_str",
  "pyo3",
