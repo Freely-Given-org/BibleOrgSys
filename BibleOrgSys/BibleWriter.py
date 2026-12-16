@@ -1483,7 +1483,22 @@ class BibleWriter( InternalBible ):
 
     def toVPL( self, outputFolderpath:Path|None=None ) -> bool:
         """
-        Write the pseudo USFM out into some simple verse-per-line formats.
+        Write the pseudo USFM out into a simple verse-per-line (VPL) text file
+            (as read by VPLBible as vplType 1, similar to the eBible.org VPL files), e.g.,
+                GEN 1:1 ¶ In the beginning, God created the heavens and the earth.
+                PSA 3:1 «A Psalm by David.» Yahweh, how my adversaries have increased!
+                MAT 3:15 But Jesus, answering, said to him, <Allow it now, for this is the fitting way.> Then he allowed him.
+            with USFM book codes,
+                ¶ at the start of a verse which starts a new paragraph,
+                [square brackets] around added words (\\add),
+                <angle brackets> around the words of Jesus (\\wj),
+                and «chevrons» around Psalm titles (\\d) at the start of verse one (before any ¶).
+        Headings, introductions, and notes aren't included.
+        The text of a verse range (e.g., 3-4) is put in the first verse, and empty verses are omitted.
+        Note: The format has no way to escape any square or angle brackets already in the text
+            so VPLBible will read them back as \\add or \\wj markers.
+
+        Note: The Forge for SwordSearcher format is written by toSwordSearcher.
         """
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Running BibleWriter:toVPL…" )
@@ -1493,113 +1508,92 @@ class BibleWriter( InternalBible ):
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_VersePerLine_Export/' )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        ignoredMarkers = set()
+        VPL_PARAGRAPH_MARKERS = ('p','m','pi1','pi2','pi3','pi4','mi','po','pm','pmo','pc','pr','cls','ph1','ph2','ph3')
+        CHARACTER_MARKER_RE = re.compile( r'\\\+?[a-z][a-z0-9-]*(?:\*| ?)' ) # Opening markers include their following space
+        ATTRIBUTES_RE = re.compile( r'\|[^\\|]*(?=\\\+?(?:w|rb|jmp|xt|ref)\*)' ) # e.g., the |strong="H1234" in \w word|strong="H1234"\w*
 
-        # First determine our format
-        for VPLFormat in ('Forge',):
-            thisOutputFolder = os.path.join( outputFolderpath, VPLFormat+'/' )
-            if not os.access( thisOutputFolder, os.F_OK ): os.makedirs( thisOutputFolder ) # Make the empty folder if there wasn't already one there
+        def getVPLText( adjText:str ) -> str:
+            """
+            Convert the (adjusted) text of a line into VPL text.
+            """
+            adjText = ATTRIBUTES_RE.sub( '', adjText )
+            for marker, openVPL, closeVPL in ( ('add','[',']'), ('wj','<','>') ):
+                adjText = adjText.replace( f'\\{marker} ', openVPL ).replace( f'\\+{marker} ', openVPL ) \
+                                .replace( f'\\{marker}*', closeVPL ).replace( f'\\+{marker}*', closeVPL )
+            return CHARACTER_MARKER_RE.sub( '', adjText ) # Remove any other character markers
+        # end of toVPL.getVPLText
 
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'VPL', repr(self.name), repr(self.shortName), repr(self.projectName), repr(self.abbreviation) )
-            abbreviation = self.abbreviation if self.abbreviation else 'Unknown'
-            title = self.getAName()
-
-            ForgeBookNames = { 'GEN':'Ge', 'LEV':'Le', 'LAM':'La',
-                              'MAT':'Mt', 'JDE':'Jude' }
-
-            # Write the plain text files
+        ignoredMarkers, unhandledBooks = set(), []
+        name = self.abbreviation or self.shortName or self.name or 'Bible'
+        filename = BibleOrgSysGlobals.makeSafeFilename( f'{name}_vpl.txt' )
+        filepath = os.path.join( outputFolderpath, filename )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, f'  toVPL: Writing {filepath!r}…' )
+        numVerses = 0
+        with open( filepath, 'wt', encoding='utf-8' ) as myFile:
             for BBB,bookObject in self.books.items():
-                bookName = ForgeBookNames[BBB] if BBB in ForgeBookNames else BBB
-                internalBibleBookData = bookObject._processedLines
+                try: bookCode = bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB ).upper()
+                except KeyError:
+                    unhandledBooks.append( BBB )
+                    continue
+                C = V = None
+                verseBits, psalmTitle = [], ''
+                startsParagraph = pendingParagraph = False # A paragraph marker before a verse sets pendingParagraph
 
-                filename = f"BOS-BibleWriter-{bookName}.txt"
-                filepath = os.path.join( thisOutputFolder, BibleOrgSysGlobals.makeSafeFilename( filename ) )
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                    vPrint( 'Info', DEBUGGING_THIS_MODULE, f'  toVPL: Writing {filepath!r}…' )
-                textBuffer = ''
-                with open( filepath, 'wt', encoding='utf-8' ) as myFile:
-                    #try: myFile.write(BibleOrgSysGlobals.BOM) # VPL needs the BOM
-                    #except UnicodeEncodeError: # why does this fail on Windows???
-                        #logger.critical( "toVPL: Unable to write BOM to file" )
+                def writeVerse() -> None:
+                    """ Write any accumulated verse (but not empty ones) """
+                    nonlocal numVerses, pendingParagraph
+                    if C is None or V is None: return
+                    verseText = ' '.join( ' '.join( verseBits ).split() )
+                    if not verseText: # e.g., a verse which was combined with an earlier one
+                        if startsParagraph: pendingParagraph = True # Move the paragraph break onto the next verse
+                        return
+                    if startsParagraph and verseText[0] != '¶': verseText = f'¶ {verseText}' # Some texts (e.g., KJB-1611) already contain them
+                    if psalmTitle and V == '1': verseText = f'«{psalmTitle}» {verseText}' # VPLBible expects the title first
+                    myFile.write( f'{bookCode} {C}:{V} {verseText}'.rstrip() + '\n' )
+                    numVerses += 1
+                # end of toVPL.writeVerse
 
-                    # Write the intro stuff
-                    myFile.write( f'; TITLE: {title}\n' )
-                    myFile.write( f'; ABBREVIATION: {abbreviation}\n' )
-                    myFile.write( '; HAS ITALICS\n' )
-                    myFile.write( '; HAS FOOTNOTES\n' )
-                    myFile.write( '; HAS REDLETTER\n' )
+                for entry in bookObject._processedLines:
+                    marker = entry.getMarker()
+                    if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('c#','v=','vp#'):
+                        continue # Just ignore added markers — not needed here
+                    if marker == 'c':
+                        writeVerse()
+                        C, V, verseBits, psalmTitle = entry.getCleanText().strip(), None, [], ''
+                    elif marker == 'v':
+                        writeVerse()
+                        V = re.match( r'\d*', entry.getCleanText().strip() ).group() # Just the first number of a verse range like 3-4
+                        if not V or V == '0': V = None # Nothing we can write
+                        verseBits, startsParagraph, pendingParagraph = [], pendingParagraph, False
+                        if C is None: C = '1' # Some single chapter books have no \c
+                    elif marker in VPL_PARAGRAPH_MARKERS:
+                        pendingParagraph = True
+                    elif marker == 'd' and BBB == 'PSA' and V is None:
+                        psalmTitle = ' '.join( getVPLText( entry.getAdjustedText() or '' ).split() )
+                    elif marker in ('v~','p~'):
+                        if V is not None: verseBits.append( getVPLText( entry.getAdjustedText() or '' ) )
+                        pendingParagraph = False # We can't show a paragraph break inside a verse
+                    elif (entry.getCleanText() or '').strip():
+                        ignoredMarkers.add( marker ) # e.g., headings and introductions
+                writeVerse()
 
-                    gotVP = None
-                    haveP = False
-                    for entry in internalBibleBookData:
-                        marker, text = entry.getMarker(), entry.getCleanText()
-                        if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=':
-                            continue # Just ignore added markers — not needed here
-                        if marker in ('c#','vp#',):
-                            ignoredMarkers.add( marker )
-                            continue
-                        if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie',): # Just ignore these lines
-                            ignoredMarkers.add( marker )
-                        elif marker == 'h':
-                            ignoredMarkers.add( marker )
-                            #if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
-                            #myFile.write( f"{text}\n\n" )
-                        elif marker in USFM_ALL_INTRODUCTION_MARKERS: # Drop the introduction
-                            ignoredMarkers.add( marker )
-                        elif marker in ('mt1','mt2','mt3','mt4', 'imt1','imt2','imt3','imt4',):
-                            ignoredMarkers.add( marker )
-                            #if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
-                            #myFile.write( f"\n{' '*((columnWidth-len(text))//2)}{text}\n" )
-                        elif marker in ('mte1','mte2','mte3','mte4', 'imte1','imte2','imte3','imte4',):
-                            ignoredMarkers.add( marker )
-                            #if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
-                            #myFile.write( f"\n{' '*((columnWidth-len(text))//2)}{text}\n\n" )
-                        elif marker == 'c':
-                            if textBuffer: myFile.write( f"{textBuffer}\n" ); textBuffer = ''
-                            C = text
-                        elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
-                            gotVP = text # Just remember it for now
-                        elif marker == 'v':
-                            V = text
-                            if gotVP: # this is the verse number to be published
-                                text = gotVP
-                                gotVP = None
-                            if textBuffer: myFile.write( f"{textBuffer}\n" ); textBuffer = ''
-                            myFile.write( f"\n$$ {bookName} {C}:{V}\n" )
-                            if haveP: textBuffer = '¶'; haveP = False
-                        elif marker == 'p':
-                            haveP = True
-                        elif marker in ('pi1','pi2','pi3','pi4', 's1','s2','s3','s4', 'ms1','ms2','ms3','ms4',): # Drop out these fields
-                            ignoredMarkers.add( marker )
-                        elif text:
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "do Marker", repr(marker), repr(text) )
-                            textBuffer += (' ' if textBuffer else '') + text
-                    if textBuffer: myFile.write( f"{textBuffer}\n" ) # Write the last bit
+        if ignoredMarkers:
+            logger.info( f"toVPL: Ignored markers were {ignoredMarkers}" )
+        if unhandledBooks:
+            logger.warning( f"toVPL: Unable to write books {unhandledBooks} (no USFM book code)" )
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  toVPL wrote {numVerses:,} verses to {filepath}" )
 
-                        #if verseByVerse:
-                            #myFile.write( "{} ({}): {!r} {!r} {}\n" \
-                                #.format( entry.getMarker(), entry.getOriginalMarker(), entry.getAdjustedText(), entry.getCleanText(), entry.getExtras() ) )
-
-            if ignoredMarkers:
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Ignored", ignoredMarkers )
-                logger.info( f"toVPL: Ignored markers were {ignoredMarkers}" )
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                    vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Ignored toVPL markers were {ignoredMarkers}" )
-
-            # Now create a zipped collection
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Zipping VPL text files…" )
-            zf = zipfile.ZipFile( os.path.join( thisOutputFolder, 'AllVPLTextFiles.zip' ), 'w', compression=zipfile.ZIP_DEFLATED )
-            for filename in os.listdir( thisOutputFolder ):
-                if not filename.endswith( '.zip' ):
-                    filepath = os.path.join( thisOutputFolder, filename )
-                    zf.write( filepath, filename ) # Save in the archive without the path
-            zf.close()
+        # Now create a zipped version
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Zipping VPL text file…" )
+        with zipfile.ZipFile( f'{filepath}.zip', 'w', compression=zipfile.ZIP_DEFLATED ) as zf:
+            zf.write( filepath, filename ) # Save in the archive without the path
 
         if BibleOrgSysGlobals.maxProcesses > 1:
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toVPL finished successfully." )
-        return True
+        return numVerses > 0
     # end of BibleWriter.toVPL
 
 
