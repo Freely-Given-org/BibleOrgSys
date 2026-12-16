@@ -110,7 +110,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-16' # by RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '0.99'
+PROGRAM_VERSION = '1.0.0'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -6434,8 +6434,8 @@ class BibleWriter( InternalBible ):
         # This is the main code of toPhotoBible
         # Write the JPG files in the appropriate folders
         for BBB,bookObject in self.books.items(): # BBB is our three-character book code
-            if BibleOrgSysGlobals.verbosityLevel > 1: # More than usual coz this is slower than most exports
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  " + f"toPhotoBible: processing {self.abbreviation} {BBB}…" )
+            if BibleOrgSysGlobals.verbosityLevel > 2: # More than usual coz this is slower than most exports
+                vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"toPhotoBible: processing {self.abbreviation} {BBB}…" )
 
             internalBibleBookData = bookObject._processedLines
 
@@ -6652,8 +6652,8 @@ class BibleWriter( InternalBible ):
         def startLibreOfficeServiceManager() -> None:
             """
             """
-            if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.verbosityLevel > 1:
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Starting LibreOffice ServiceManager…" )
+            if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.verbosityLevel > 2:
+                vPrint( 'Info', DEBUGGING_THIS_MODULE, "Starting LibreOffice ServiceManager…" )
             # Start LibreOffice
             #       Either: /usr/bin/libreoffice --accept="socket,host=localhost,port=2002;urp;StarOffice.ServiceManager"
             #       Or: /usr/bin/libreoffice --accept="socket,host=localhost,port=2002;urp;StarOffice.ServiceManager" --norestore --nologo --headless
