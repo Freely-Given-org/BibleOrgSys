@@ -26,6 +26,8 @@ CHANGELOG:
     2026-11-16 Accept uW lines containing only \\zaln-s milestone(s) with the aligned words on following lines,
                 and \\zaln-e\\* milestones at the start of a line, and words ending with '{' plus punctuation,
                 and multi-line \\qa acrostic headings, and lines starting with nested \\+ markers
+    2026-12-17 Handle unbalanced uW \\zaln alignment markers (e.g., ULT 2SA 23:8, NEH 2:13) instead of crashing
+                (They're only repaired if mission critical)
 """
 from typing import Any
 import os
@@ -41,10 +43,10 @@ import usfm_markers_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-11-16' # by Opus5.5
+LAST_MODIFIED_DATE = '2026-12-17' # by Opus5.5
 SHORT_PROGRAM_NAME = "USFMBibleBook"
 PROGRAM_NAME = "USFM Bible book handler"
-PROGRAM_VERSION = '0.71'
+PROGRAM_VERSION = '0.72'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -52,6 +54,109 @@ DEBUGGING_THIS_MODULE = False
 
 TABLE_CELL_MARKER_RE = re.compile( r't[hc][rc]?\d*(-\d+)?$' ) # th, th1, thr2, tc1, tcr3, tcc1, tc1-2, etc.
 NEWLINE_CLOSING_MARKER_RE = re.compile( r'\\([a-z][a-z0-9]*)\*' ) # e.g., \\lit* (which isn't valid USFM)
+ALIGNMENT_END = '\\zaln-e\\*'
+ALIGNMENT_TOKEN_RE = re.compile( r'((?:\\zaln-e ?\\\*)+|\\zaln-e|\\zaln-s[^\\]*(?:\\\*)?|\\v \d+)' ) # Consecutive end markers are a single token
+LEFTOVER_ALIGNMENT_RE = re.compile( r'\\zaln-s[^\\]*(?:\\\*)?|\\zaln-e(?: ?\\\*)?' )
+
+
+def checkAlignmentMarkers( lines:list[tuple[str,str]], repair:bool ) -> list[tuple[str,str,str]]:
+    """
+    Finds any unbalanced uW \\zaln-s and \\zaln-e alignment markers and adjusts the lines (in place)
+        so that our alignment handling can cope with them.
+    The words of the translation are never changed, and neither are lines without any problems.
+
+    If repair is set (for mission-critical mode), we deduce what the alignment should probably be.
+    Otherwise we don't guess, so the markers for a faulty alignment are ignored, i.e., its words are left unaligned.
+
+    Afterwards, each group of nested alignments has the same number of end markers as start markers, and they're all together.
+
+    Alignments never cross a verse boundary, so any that are still open there have missing end markers.
+
+    Returns a list of (C, V, problem description) 3-tuples.
+    """
+    C, V = '-1', '0'
+    problems:list[tuple[str,str,str]] = []
+    pieces:list[list] = [] # Each one is [lineIndex, string]
+    changedLineIndexes:set[int] = set()
+    # These are all for the current group of nested alignments
+    startIndexes:list[int] = [] # Indexes into pieces
+    endIndexes:list[int] = [] # Indexes into pieces
+    numEnds, haveContent, isFaulty, lastWordIndex = 0, False, False, None
+
+    def change( pieceIndex:int, newString:str ) -> None:
+        pieces[pieceIndex][1] = newString
+        changedLineIndexes.add( pieces[pieceIndex][0] )
+
+    def finishGroup() -> None:
+        """ Called when we have enough end markers, or else at a verse boundary (or the end of the book). """
+        nonlocal startIndexes, endIndexes, numEnds, isFaulty
+        numStarts = len( startIndexes )
+        if numStarts:
+            description = f"alignment with {numStarts} \\zaln-s and {numEnds} \\zaln-e\\* marker(s)"
+            if not haveContent or (numEnds<numStarts and lastWordIndex is None):
+                problems.append( (C, V, f"Ignored {description} but no words") )
+                for index in startIndexes + endIndexes: change( index, '' )
+            elif numEnds != numStarts or len(endIndexes) != 1 or isFaulty:
+                details = "" if len(endIndexes) < 2 else " (and the end markers aren't all together)"
+                problems.append( (C, V, f"{'Repaired' if repair else 'Ignored'} {description}{details}") )
+                for index in endIndexes: change( index, '' )
+                if not repair:
+                    for index in startIndexes: change( index, '' )
+                elif numEnds >= numStarts: change( endIndexes[-1], ALIGNMENT_END*numStarts )
+                else: # Put the missing end markers after the last word
+                    before, wordEnd, after = pieces[lastWordIndex][1].rpartition( '\\w*' )
+                    change( lastWordIndex, before + wordEnd + ALIGNMENT_END*numStarts + after )
+        startIndexes, endIndexes, numEnds, isFaulty = [], [], 0, False
+
+    for lineIndex,(marker,text) in enumerate( lines ):
+        if marker in ('c','v'):
+            finishGroup()
+            number = text.split( maxsplit=1 )[0] if text and text.strip() else '?'
+            if marker == 'c': C, V = number, '0'
+            else: V = number
+        fullText = f'\\{marker} {text}' if marker and marker.startswith( 'zaln-' ) else text
+        for piece in ALIGNMENT_TOKEN_RE.split( fullText or '' ):
+            pieceIndex = len( pieces )
+            pieces.append( [lineIndex, piece] )
+            if piece.startswith( '\\v ' ):
+                finishGroup()
+                V = piece[3:]
+            elif piece.startswith( '\\zaln-s |' ) and piece.endswith( '\\*' ):
+                if not startIndexes: haveContent, lastWordIndex = False, None
+                startIndexes.append( pieceIndex )
+            elif piece.startswith( '\\zaln-e' ) and piece.endswith( '\\*' ):
+                if startIndexes:
+                    endIndexes.append( pieceIndex )
+                    numEnds += piece.count( '\\*' )
+                    if numEnds >= len( startIndexes ): finishGroup()
+                else:
+                    problems.append( (C, V, f"Ignored {piece.count( '\\*' )} unexpected \\zaln-e\\* marker(s)") )
+                    change( pieceIndex, '' )
+            elif piece.startswith( '\\zaln-' ):
+                problems.append( (C, V, f"Ignored badly formed alignment marker {piece!r}") )
+                change( pieceIndex, '' )
+                isFaulty = bool( startIndexes )
+            elif piece.strip():
+                haveContent = True
+                if '\\w*' in piece: lastWordIndex = pieceIndex
+    finishGroup()
+
+    if changedLineIndexes:
+        newTexts = { lineIndex:'' for lineIndex in changedLineIndexes }
+        for lineIndex,piece in pieces:
+            if lineIndex in newTexts: newTexts[lineIndex] += piece
+        for lineIndex in sorted( changedLineIndexes, reverse=True ): # backwards, because we might delete lines
+            marker, newText = lines[lineIndex][0], newTexts[lineIndex]
+            if not marker or not marker.startswith( 'zaln-' ): lines[lineIndex] = (marker, newText)
+            elif newText.startswith( '\\zaln-s ' ): lines[lineIndex] = ('zaln-s', newText[8:])
+            elif newText.startswith( '\\w ' ): lines[lineIndex] = ('w', newText[3:])
+            else: # There's no marker at the beginning of the line now, so join any remaining text onto the previous line
+                if newText.strip():
+                    if lineIndex-1 in newTexts: newTexts[lineIndex-1] += f' {newText.lstrip()}'
+                    else: lines[lineIndex-1] = (lines[lineIndex-1][0], f'{lines[lineIndex-1][1]} {newText.lstrip()}')
+                del lines[lineIndex]
+    return problems
+# end of checkAlignmentMarkers
 
 
 sortedNLMarkers = None
@@ -142,6 +247,10 @@ class USFMBibleBook( BibleBook ):
                         loadErrors.append( f"{self.BBB} {C}:{V} Removed invalid '\\{closingMarker}*' closing marker for newLine marker within line in \\{marker}: {text!r}" )
                         logging.warning( f"Removed invalid '\\{closingMarker}*' closing marker for newLine marker after {marker} {self.workName} {self.BBB} {C}:{V}: {text!r}" )
                         text = text.replace( f'\\{closingMarker}*', '' )
+            if '\\zaln-' in text: # Shouldn't happen because checkAlignmentMarkers() was called first
+                loadErrors.append( f"{self.BBB} {C}:{V} Found leftover alignment marker(s) within line in \\{marker}: {text!r}" )
+                logging.critical( f"Found leftover alignment marker(s) within line after {self.workName} {self.BBB} {C}:{V} in \\{marker}: {text!r}" )
+                if BibleOrgSysGlobals.missionCriticalFlag: text = LEFTOVER_ALIGNMENT_RE.sub( '', text )
             if '\\' in text: # Check the markers inside the lines (in case they're newLine markers)
                 ix = 0
                 for insideMarker, iMIndex, nextSignificantChar, fullMarker, characterContext, endIndex, markerField in usfm_markers_py.get_marker_list_from_text( text ):
@@ -150,7 +259,6 @@ class USFMBibleBook( BibleBook ):
                     # print( f"   {text[:iMIndex]=}")
                     # print( f"   {text[iMIndex:]=}")
                     assert text[iMIndex:].startswith( fullMarker ) # The Rust code had a Unicode error that made this fail
-                    assert not insideMarker.startswith( 'zaln' )
                     if insideMarker == '\\': # it's a free-standing backslash
                         loadErrors.append( f"{self.BBB} {C}:{V} Improper free-standing backslash character within line in \\{marker}: {text!r}" )
                         logging.critical( f"Improper free-standing backslash character within line after {self.workName} {self.BBB} {C}:{V} in \\{marker}: {text!r}" ) # Only log the first error in the line
@@ -495,7 +603,7 @@ class USFMBibleBook( BibleBook ):
         gotUWEncoding = False
         for marker,text in originalBook.lines:
             # NOTE: UHB and SR-GNT use the uW /w fields at the beginnings of lines, but doesn't contain /zaln or /ts fields
-            if marker in ('zaln-s','ts\\*','w') or '\\zaln-s' in text:
+            if marker in ('zaln-s','zaln-e\\*','ts\\*','w') or '\\zaln-' in text:
                 gotUWEncoding = True
                 break
         if gotUWEncoding:
@@ -514,6 +622,12 @@ class USFMBibleBook( BibleBook ):
         C, V = '-1', '-1' # So first/id line starts at -1:0
         lastMarker = lastText = None
         loadErrors:list[str] = []
+        if gotUWEncoding:
+            for problemC,problemV,problem in checkAlignmentMarkers( originalBook.lines, repair=BibleOrgSysGlobals.missionCriticalFlag ):
+                if BibleOrgSysGlobals.strictCheckingFlag: raise ValueError( f"{self.workName} {self.BBB} {problemC}:{problemV} {problem}" )
+                loadErrors.append( f"{self.BBB} {problemC}:{problemV} {problem}" )
+                logging.error( f"{problem} in {self.workName} {self.BBB} {problemC}:{problemV}" )
+                self.addPriorityError( 40, problemC, problemV, problem )
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "USFMBibleBook.load():", type(originalBook), type(originalBook.lines), len(originalBook.lines), originalBook.lines[0] )
         for marker,text in originalBook.lines: # Always process a line behind in case we have to combine lines
             if marker:

@@ -15,7 +15,8 @@ SOURCE_USFM = '\\id GEN\n\\c 4\n\\s1 Heading\n\\p\n' \
         '\\f + \\fr 4:18 \\ft A \\bd bold\\bd* note \\fv 3\\fv*.\\f*\n' \
     '\\v 19 \\wj Some \\+add added\\+add* \\+it words\\+it*\\wj*\n' \
     '\\tr \\th1 Day \\thr2 Count\n\\tr \\tc1 First \\tcr2 1\n\\tr \\tc1 Second|x \\tcr2 22\n' \
-    '\\v 20 \\vp 20a\\vp* After.\n'
+    '\\v 20 \\vp 20a\\vp* After.\\f + \\fr 4:20 \\fk Keyword: \\ft or \\fqa an alternative\\ft  here.\\f*' \
+        '\\x - \\xo 4:20: a \\xt Mat 3:1; \\xo b \\xt Luk 3:2.\\x* Then\\fe + \\fr 4:20 \\ft An end note.\\fe*\\x + \\x* more\\f + Plain note\\f*.\n'
 
 
 class MarkdownExportTestCase(unittest.TestCase):
@@ -39,15 +40,23 @@ class MarkdownExportTestCase(unittest.TestCase):
 
     def test_characterFormatting(self) -> None:
         self.assertTrue( self.result )
-        self.assertIn( '18 Mətūshā<sup>ʼēl</sup> fathered **Lemek** x word the 3<sup>rd</sup>.[fnfootnote](FNote0)', self.lines )
+        self.assertIn( '18 Mətūshā<sup>ʼēl</sup> fathered **Lemek** x word the 3<sup>rd</sup>.[^fn1]', self.lines )
         self.assertIn( '19 Some _added_ _words_', self.lines ) # Nested markers
 
     def test_noRepeatedNumbers(self) -> None:
         # The chapter and verse numbers aren't repeated (from the c#, v=, and ¬v lines)
         self.assertEqual( [line for line in self.lines if line], ['Chapter 4', '### Heading',
-            '18 Mətūshā<sup>ʼēl</sup> fathered **Lemek** x word the 3<sup>rd</sup>.[fnfootnote](FNote0)', '19 Some _added_ _words_',
+            '18 Mətūshā<sup>ʼēl</sup> fathered **Lemek** x word the 3<sup>rd</sup>.[^fn1]', '19 Some _added_ _words_',
             '| Day | Count |', '| --- | ---: |', '| First | 1 |', '| Second\\|x | 22 |',
-            '20a After.'] ) # The published verse number
+            '20a After.[^fn2][^xr1] Then[^en1] more[^fn3].', # The published verse number (and the empty cross-reference is ignored)
+            '[^fn1]: **4:18** A **bold** note 3.', '[^fn2]: **4:20** **Keyword:** or _an alternative_ here.',
+            '[^xr1]: **4:20: a** Mat 3:1; b Luk 3:2.', '[^en1]: **4:20** An end note.', '[^fn3]: Plain note'] )
+
+    def test_notes(self) -> None:
+        # GFM footnotes (for footnotes, endnotes, and cross-references) are at the end of the book after a blank line
+        firstNoteIndex = self.lines.index( '[^fn1]: **4:18** A **bold** note 3.' )
+        self.assertEqual( self.lines[firstNoteIndex-1], '' )
+        self.assertTrue( all( line.startswith( '[^' ) for line in self.lines[firstNoteIndex:] ) )
 
     def test_table(self) -> None:
         tableStart = self.lines.index( '| Day | Count |' )

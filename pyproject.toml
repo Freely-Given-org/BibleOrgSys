@@ -1,6 +1,6 @@
 [project]
 name = "bibleorgsys"
-version = "0.9.1"
+version = "0.9.5"
 description = "Bible Organisational System — load, check, and/or export Bible files/folders"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -71,6 +71,9 @@ usfm_markers_py = { path = "Rust/usfm_markers_py", editable = true }
 
 [dependency-groups]
 dev = [
+    "lxml>=6.0",
+    "pytest>=9.0",
+    "rnc2rng>=2.7",
     "ty>=0.0.18",
 ]
 

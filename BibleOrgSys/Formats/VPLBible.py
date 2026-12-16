@@ -106,10 +106,10 @@ from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisational
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-11-27' # by RJH
+LAST_MODIFIED_DATE = '2026-12-17' # by RJH
 SHORT_PROGRAM_NAME = "VPLBible"
 PROGRAM_NAME = "VPL Bible format handler"
-PROGRAM_VERSION = '0.46'
+PROGRAM_VERSION = '0.47'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -182,7 +182,7 @@ def VPLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=Fal
                 if firstLines is None: continue # seems we couldn't decode the file
                 if firstLines and firstLines[0] and firstLines[0][0]==BibleOrgSysGlobals.BOM:
                     logging.info( f"VPLBibleFileCheck: Detected Unicode Byte Order Marker (BOM) in {thisFilename}" )
-                    firstLines = firstLines[0][1:] # Remove the Unicode Byte Order Marker (BOM)
+                    firstLines[0] = firstLines[0][1:] # Remove the Unicode Byte Order Marker (BOM)
                 for line in firstLines:
                     # Try to identify the VPL type
                     match = re.search( '^(\\w{2,5}?)\\s(\\d{1,3})[:\\.](\\d{1,3})\\s', line )
@@ -313,7 +313,7 @@ class VPLBible( Bible ):
         self.objectTypeString = 'VPL'
 
         # Now we can set our object variables
-        self.givenName, self.abbreviation, self.encoding = givenName, givenAbbreviation, encoding
+        self.givenName, self.abbreviation, self.encoding = givenName, givenAbbreviation, encoding or 'utf-8'
         if self.givenName and not self.name:
             self.name = self.givenName
         if os.path.isfile( sourceFileOrFolder ):
@@ -425,7 +425,7 @@ class VPLBible( Bible ):
         chapterNumber = verseNumber = blankLineCount = 0
         lastChapterNumber = lastVerseNumber = -1
         lastVerseText = ''
-        thisBook = None
+        thisBook = psalmTitle = None
         with open( filepath, 'rt', encoding=self.encoding ) as myFile: # Automatically closes the file when done
             for lineNumber, line in enumerate( myFile, start=1 ):
                 line = line.rstrip( '\n\r' ) # Removing trailing newline characters
@@ -505,12 +505,15 @@ class VPLBible( Bible ):
                 if vplType == 1:
                     bits = line.split( ' ', 2 )
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, self.givenName, BBB, bits )
+                    if len(bits) == 2 and ':' in bits[1]: bits.append( '' ) # An empty verse
                     if len(bits) == 3 and ':' in bits[1]:
                         bookCodeText, CVString, verseText = bits
                         chapterNumberString, verseNumberString = CVString.split( ':' )
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{self.givenName} {BBB} bc={bookCodeText!r} c={chapterNumberString!r} v={verseNumberString!r} txt={vText!r}" )
                         if chapterNumberString == '': chapterNumberString = '1' # Handle a bug in some single chapter books in VPL
-                    else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Unexpected number of VPL1 bits", self.givenName, BBB, bookCodeText, chapterNumberString, verseNumberString, len(bits), bits )
+                    else: # Don't continue with the values from the previous line
+                        if line.strip(): logging.warning( f"VPLBible.load{vplType} is skipping unexpected line {lineNumber} after {BBB} {chapterNumberString}:{verseNumberString}: {line!r}" )
+                        continue
 
                     if not bookCodeText and not chapterNumberString and not verseNumberString:
                         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
@@ -556,11 +559,9 @@ class VPLBible( Bible ):
                         .replace( '<', '\\wj ' ).replace( '>', '\\wj*' )
                     if verseText and verseText[0]=='«':
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Oh!", BBB, chapterNumberString, verseNumberString, repr(vText) )
-                        if BBB=='PSA' and verseNumberString=='1': # Psalm title
-                            vBits = verseText[1:].split( '»' )
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "vBits", vBits )
-                            thisBook.addLine( 'd', vBits[0] ) # Psalm title
-                            verseText = vBits[1].lstrip()
+                        if BBB=='PSA' and verseNumberString=='1' and '»' in verseText: # Psalm title
+                            psalmTitle, verseText = verseText[1:].split( '»', 1 )
+                            verseText = verseText.lstrip() # The title gets added after the \c line below
 
                     # Handle the verse info
                     #if verseNumber==lastVerseNumber and vText==lastVText:
@@ -681,8 +682,8 @@ class VPLBible( Bible ):
                             thisBook.addLine( 'id', bos_books_codes_py.bos_book_code_to_usfm_abbrev(BBB) )
                             thisBook.addLine( 'usfm', '3.0' )
                             thisBook.addLine( 'ide', 'UTF-8' )
-                            verseList = BOSx.getNumVersesList( BBB )
-                            numChapters, numVerses = len(verseList), verseList[0]
+                            try: numChapters = len( BOSx.getNumVersesList( BBB ) )
+                            except KeyError: numChapters = None # Not in the versification system, e.g., some deuterocanonical books
                             lastBookCodeText = bookCodeText
                             lastChapterNumber = lastVerseNumber = -1
                         chapterNumberString = line[line.index(' ')+1:]
@@ -690,7 +691,7 @@ class VPLBible( Bible ):
                         assert chapterNumber > lastChapterNumber
                         if chapterNumber == 0:
                             logging.info( f"Have chapter zero in {self.givenName} {BBB} {bookCodeText} {chapterNumberString}:{verseNumberString}" )
-                        elif chapterNumber > numChapters:
+                        elif numChapters and chapterNumber > numChapters:
                             logging.error( f"Have high chapter number in {self.givenName} {BBB} {bookCodeText} {chapterNumberString}:{verseNumberString} (expected max of {numChapters})" )
                         thisBook.addLine( 'c', chapterNumberString )
                         lastChapterNumber, lastVerseNumber = chapterNumber, -1
@@ -783,8 +784,8 @@ class VPLBible( Bible ):
                             thisBook.addLine( 'id', bos_books_codes_py.bos_book_code_to_usfm_abbrev(BBB) )
                             thisBook.addLine( 'usfm', '3.0' )
                             thisBook.addLine( 'ide', 'UTF-8' )
-                            verseList = BOSx.getNumVersesList( BBB )
-                            numChapters, numVerses = len(verseList), verseList[0]
+                            try: numChapters = len( BOSx.getNumVersesList( BBB ) )
+                            except KeyError: numChapters = None # Not in the versification system, e.g., some deuterocanonical books
                             lastBBB, lastChapterNumberString, lastChapterNumber = BBB, None, 0
 
                         chapterNumberString, verseNumberString = refCV.split( ':' )
@@ -793,7 +794,7 @@ class VPLBible( Bible ):
                             assert chapterNumber==lastChapterNumber or chapterNumber==lastChapterNumber+1, f"{chapterNumber=} {lastChapterNumber=} {line=}"
                             if chapterNumber == 0:
                                 logging.info( f"Have chapter zero in {self.givenName} {BBB} {bookCodeText} {chapterNumberString}:{verseNumberString}" )
-                            elif chapterNumber > numChapters:
+                            elif numChapters and chapterNumber > numChapters:
                                 logging.error( f"Have high chapter number in {self.givenName} {BBB} {bookCodeText} {chapterNumberString}:{verseNumberString} (expected max of {numChapters})" )
                             thisBook.addLine( 'c', chapterNumberString )
                             lastChapterNumberString, lastChapterNumber, lastVerseNumber = chapterNumberString, chapterNumber, 0
@@ -829,8 +830,8 @@ class VPLBible( Bible ):
                             thisBook.addLine( 'id', bos_books_codes_py.bos_book_code_to_usfm_abbrev(BBB) )
                             thisBook.addLine( 'usfm', '3.0' )
                             thisBook.addLine( 'ide', 'UTF-8' )
-                            verseList = BOSx.getNumVersesList( BBB )
-                            numChapters, numVerses = len(verseList), verseList[0]
+                            try: numChapters = len( BOSx.getNumVersesList( BBB ) )
+                            except KeyError: numChapters = None # Not in the versification system, e.g., some deuterocanonical books
                             lastBookCodeText = bookCodeText
                             lastChapterNumber = lastVerseNumber = -1
                         else:
@@ -842,7 +843,7 @@ class VPLBible( Bible ):
                             if BibleOrgSysGlobals.debugFlag: assert chapterNumber > lastChapterNumber or BBB=='ESG' # Esther Greek might be an exception
                             if chapterNumber == 0:
                                 logging.info( f"Have chapter zero in {self.givenName} {BBB} {bookCodeText} {chapterNumberString}:{verseNumberString}" )
-                            elif chapterNumber > numChapters:
+                            elif numChapters and chapterNumber > numChapters:
                                 logging.error( f"Have high chapter number in {self.givenName} {BBB} {bookCodeText} {chapterNumberString}:{verseNumberString} (expected max of {numChapters})" )
                             thisBook.addLine( 'c', chapterNumberString )
                             lastChapterNumber = chapterNumber
@@ -860,13 +861,17 @@ class VPLBible( Bible ):
                             else:
                                 logging.warning( f"Ignored duplicated {verseNumber} verse number in {self.givenName} {BBB} {bookCodeText} {chapterNumberString}:{verseNumberString}" )
 
+                        if psalmTitle:
+                            thisBook.addLine( 'd', psalmTitle )
+                            psalmTitle = None
+
                         # Check for paragraph markers
                         if verseText and verseText[0]=='¶':
                             thisBook.addLine( 'p', '' )
                             verseText = verseText[1:].lstrip()
 
                         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
-                            dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'{BBB} {chapterNumberString}:{verseNumberString} = {vText!r}' )
+                            dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'{BBB} {chapterNumberString}:{verseNumberString} = {verseText!r}' )
                         thisBook.addLine( 'v', f'{verseNumberString} {verseText}' )
                         lastVerseText = verseText
                         lastVerseNumber = verseNumber

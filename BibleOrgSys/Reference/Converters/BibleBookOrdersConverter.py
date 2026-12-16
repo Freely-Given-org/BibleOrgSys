@@ -6,7 +6,7 @@
 #
 # Module handling BibleBookOrderSystem_*.xml to produce C and Python data tables
 #
-# Copyright (C) 2010-2021 Robert Hunt
+# Copyright (C) 2010-2026 Robert Hunt
 # Author: Robert Hunt <Freely.Given.org+BOS@gmail.com>
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -18,20 +18,20 @@ Module handling BibleBookOrder_*.xml files and to export to pickle, JSON, C, and
 
 import os
 import logging
-from datetime import datetime
 from xml.etree.ElementTree import ElementTree
-import bos_books_codes_py
-
-from BibleOrgSys.Misc.singleton import singleton
-from BibleOrgSys import BibleOrgSysGlobals
-from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from typing import Self
 
+import bos_books_codes_py
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+from BibleOrgSys import BibleOrgSysGlobals
+from BibleOrgSys.BibleOrgSysGlobals import vPrint, dPrint
+from BibleOrgSys.Misc.singleton import singleton
+
+
+LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleBookOrderSystemsConverter"
 PROGRAM_NAME = "Bible Book Order Systems converter"
-PROGRAM_VERSION = '0.85'
+PROGRAM_VERSION = '0.86'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -79,15 +79,15 @@ class BibleBookOrdersConverter:
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
                 vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Loading book order systems from {self.__XMLFolder}…" )
             filenamePrefix = "BIBLEBOOKORDER_"
-            for filename in os.listdir( self.__XMLFolder ):
+            for filename in sorted( os.listdir( self.__XMLFolder ) ): # Sorted so that the derived files don't depend on the file system
                 filepart, extension = os.path.splitext( filename )
                 if extension.upper() == '.XML' and filepart.upper().startswith(filenamePrefix):
                     bookOrderSystemCode = filepart[len(filenamePrefix):]
                     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
-                        vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"  Loading{bookOrderSystemCode} book order system from {filename}…" )
+                        vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"  Loading {bookOrderSystemCode} book order system from {filename}…" )
                     self._XMLSystems[bookOrderSystemCode] = {}
                     self._XMLSystems[bookOrderSystemCode]['tree'] = ElementTree().parse( os.path.join( self.__XMLFolder, filename ) )
-                    assert self._XMLSystems[bookOrderSystemCode]['tree'] # Fail here if we didn't load anything at all
+                    assert len( self._XMLSystems[bookOrderSystemCode]['tree'] ) # Fail here if we didn't load anything at all
 
                     # Check and remove the header element
                     if self._XMLSystems[bookOrderSystemCode]['tree'].tag  == self.XMLTreeTag:
@@ -124,8 +124,8 @@ class BibleBookOrdersConverter:
                         vPrint( 'Info', DEBUGGING_THIS_MODULE, f"    Loaded {bookCount} books for {bookOrderSystemCode}" )
                     logging.info( f"    Loaded {bookCount} books for {bookOrderSystemCode}" )
 
-                if BibleOrgSysGlobals.strictCheckingFlag:
-                    self.__validateSystem( self._XMLSystems[bookOrderSystemCode]['tree'], bookOrderSystemCode )
+                    if BibleOrgSysGlobals.strictCheckingFlag:
+                        self.__validateSystem( self._XMLSystems[bookOrderSystemCode]['tree'], bookOrderSystemCode )
         else: # The data must have been already loaded
             if XMLFolder is not None and XMLFolder!=self.__XMLFolder: logging.error( f"Bible book order systems are already loaded -- your different folder of {self.__XMLFolder!r} was ignored" )
         return self
@@ -133,7 +133,7 @@ class BibleBookOrdersConverter:
 
     def __validateSystem( self, bookOrderTree, systemName ) -> None:
         """ Do a semi-automatic check of the XML file validity. """
-        assert bookOrderTree
+        assert len( bookOrderTree )
 
         uniqueDict = {}
         for elementName in self.uniqueElements: uniqueDict["Element_"+elementName] = []
@@ -312,12 +312,12 @@ class BibleBookOrdersConverter:
         if not filepath:
             folder = BibleOrgSysGlobals.DEFAULT_WRITEABLE_DERIVED_DATAFILES_FOLDERPATH
             if not os.path.exists( folder ): os.mkdir( folder )
-            filepath = os.path.join( folder, self.__filenameBase + '_Tables.pickle' )
+            filepath = folder.joinpath( self.__filenameBase + '_Tables.pickle' )
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
             vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Exporting to {filepath}…" )
         with open( filepath, 'wb' ) as pickleFile:
-            pickle.dump( self.__DataDicts, pickleFile )
-            pickle.dump( self.__DataLists, pickleFile )
+            pickle.dump( self.__DataDicts, pickleFile, protocol=4 ) # Fixed protocol so it doesn't vary with the Python version
+            pickle.dump( self.__DataLists, pickleFile, protocol=4 )
     # end of pickle
 
     def exportDataToPython( self, filepath=None ) -> None:
@@ -326,7 +326,7 @@ class BibleBookOrdersConverter:
         """
         def exportPythonDict( theFile, theDict, dictName, keyComment, fieldsComment ) -> None:
             """Exports theDict to theFile."""
-            theFile.write( f'  "{dictName}": {{\n    # Key is{keyComment}\n    # Fields are:{fieldsComment}\n' )
+            theFile.write( f'  "{dictName}": {{\n    # Key is {keyComment}\n    # Fields are: {fieldsComment}\n' )
             for dictKey in theDict.keys():
                 theFile.write( f'   {repr(dictKey)}:{repr(theDict[dictKey])},\n' )
             theFile.write( f"  }}, # end of {dictName} ({len(theDict)} entries)\n\n" )
@@ -343,25 +343,25 @@ class BibleBookOrdersConverter:
 
         # Split into two dictionaries
         with open( filepath, 'wt', encoding='utf-8' ) as myFile:
-            myFile.write( f"#{filepath}\n#\n" )
-            myFile.write( f"# This UTF-8 file was automatically generated by BibleBookOrders.py V{PROGRAM_VERSION} on {datetime.now()}\n#\n" )
+            myFile.write( f"# {os.path.basename(filepath)}\n#\n" )
+            myFile.write( f"# This UTF-8 file was automatically generated by BibleBookOrdersConverter.py V{PROGRAM_VERSION}\n#\n" )
             #if self.title: myFile.write( f"#{self.title}\n" )
             #if self.version: myFile.write( f"#  Version:{self.version}\n" )
             #if self.date: myFile.write( f"#  Date:{self.date}\n#\n" )
             #myFile.write( f"#  {len(self.namesTree)}{self.XMLTreeTag} entries loaded from the original XML file.\n" )
-            myFile.write( f"#  {len(self._XMLSystems)}{self.XMLTreeTag} loaded from the original XML files.\n#\n\n" )
+            myFile.write( f"#  {len(self._XMLSystems)} {self.XMLTreeTag}s loaded from the original XML files.\n#\n\n" )
             #myFile.write( "from collections import OrderedDict\n\n\n" )
-            myFile.write( "bookDataDict = {\n  # Key is versificationSystemName\n  # Fields are omittedVersesSystem\n\n" )
+            myFile.write( "bookDataDict = {\n  # Key is bookOrderSystemName\n\n" )
             for systemName in self.__DataDicts:
                 bookDataDict, idDataDict = self.__DataDicts[systemName]
                 exportPythonDict( myFile, bookDataDict, systemName, "referenceAbbreviation", "id" )
             myFile.write( f"}} # end of bookDataDict ({len(self.__DataDicts)} systems)\n\n\n\n" )
-            myFile.write( "idDataDict = {\n  # Key is versificationSystemName\n  # Fields are omittedVersesSystem\n\n" )
+            myFile.write( "idDataDict = {\n  # Key is bookOrderSystemName\n\n" )
             for systemName in self.__DataDicts:
                 bookDataDict, idDataDict = self.__DataDicts[systemName]
                 exportPythonDict( myFile, idDataDict, systemName, "id", "referenceAbbreviation" )
             myFile.write( f"}} # end of idDataDict ({len(self.__DataDicts)} systems)\n" )
-            myFile.write( f"# end of {os.path.basename(filepath)}" )
+            myFile.write( f"# end of {os.path.basename(filepath)}\n" )
     # end of exportDataToPython
 
     def exportDataToJSON( self, filepath=None ) -> None:
@@ -381,6 +381,7 @@ class BibleBookOrdersConverter:
             vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Exporting to {filepath}…" )
         with open( filepath, 'wt', encoding='utf-8' ) as myFile:
             json.dump( self.__DataDicts, myFile, ensure_ascii=False, indent=2 )
+            myFile.write( '\n' )
     # end of exportDataToJSON
 
     def exportDataToC( self, filepath=None ) -> None:
@@ -389,11 +390,11 @@ class BibleBookOrdersConverter:
         """
         def writeStructure( hFile, structName, structure ) -> None:
             """ Writes a typedef to the .h file. """
-            hFile.write( f"typedef struct{structName}EntryStruct {{\n" )
+            hFile.write( f"typedef struct {structName}EntryStruct {{\n" )
             for declaration in structure.split(';'):
                 adjDeclaration = declaration.strip()
                 if adjDeclaration: hFile.write( f"   {adjDeclaration};\n" )
-            hFile.write( f"}}{structName}Entry;\n\n" )
+            hFile.write( f"}} {structName}Entry;\n\n" )
         # end of writeStructure
 
         def exportPythonDict( cFile, theDict, dictName, structName, sortedBy, structure ) -> None:
@@ -418,15 +419,15 @@ class BibleBookOrdersConverter:
             #    break # We only check the first (random) entry we get
             fieldsCount = 2
 
-            cFile.write( f"const static{structName}\n{dictName}[{len(theDict)}] = {{\n  // Fields ({fieldsCount}) are{structure}\n  // Sorted by{sortedBy}\n" )
+            cFile.write( f"const static {structName}\n{dictName}[{len(theDict)}] = {{\n  // Fields ({fieldsCount}) are {structure}\n  // Sorted by {sortedBy}\n" )
             for dictKey in sorted(theDict.keys()):
                 if isinstance( dictKey, str ):
-                    cFile.write( f"  {{\"{dictKey}\",{convertEntry(theDict[dictKey])}}},\n" )
+                    cFile.write( f"  {{\"{dictKey}\", {convertEntry(theDict[dictKey])}}},\n" )
                 elif isinstance( dictKey, int ):
-                    cFile.write( f"  {{{dictKey},{convertEntry(theDict[dictKey])}}},\n" )
+                    cFile.write( f"  {{{dictKey}, {convertEntry(theDict[dictKey])}}},\n" )
                 else:
                     logging.error( f"Can't handle this type of data yet: {dictKey}" )
-            cFile.write( f"}}; //{dictName} ({len(theDict)} entries)\n\n" )
+            cFile.write( f"}}; // {dictName} ({len(theDict)} entries)\n\n" )
         # end of exportPythonDict
 
 
@@ -434,48 +435,48 @@ class BibleBookOrdersConverter:
         self.importDataToPython()
         assert len(self.__DataDicts) and len(self.__DataLists)
 
-        if not filepath: filepath = str( BibleOrgSysGlobals.DEFAULT_WRITEABLE_DERIVED_DATAFILES_FOLDERPATH.joinpath( self.__filenameBase + '_Tables' ) )
-        hFilepath = filepath + '.h'
-        cFilepath = filepath + '.c'
+        if not filepath: filepath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_DERIVED_DATAFILES_FOLDERPATH.joinpath( self.__filenameBase + '_Tables' )
+        hFilepath = f'{filepath}.h'
+        cFilepath = f'{filepath}.c'
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
             vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Exporting to {cFilepath}…" ) # Don't bother telling them about the .h file
         ifdefName = self.__filenameBase.upper() + "_Tables_h"
 
         with open( hFilepath, 'wt', encoding='utf-8' ) as myHFile, \
              open( cFilepath, 'wt', encoding='utf-8' ) as myCFile:
-            myHFile.write( f"//{hFilepath}\n//\n" )
-            myCFile.write( f"//{cFilepath}\n//\n" )
-            lines = f"// This UTF-8 file was automatically generated by BibleBookOrders.py V{PROGRAM_VERSION} on {datetime.now()}\n//\n"
+            myHFile.write( f"// {os.path.basename(hFilepath)}\n//\n" )
+            myCFile.write( f"// {os.path.basename(cFilepath)}\n//\n" )
+            lines = f"// This UTF-8 file was automatically generated by BibleBookOrdersConverter.py V{PROGRAM_VERSION}\n//\n"
             myHFile.write( lines ); myCFile.write( lines )
-            myCFile.write( f"//  {len(self._XMLSystems)}{self.XMLTreeTag} loaded from the original XML file.\n//\n\n" )
-            myHFile.write( f"\n#ifndef{ifdefName}\n#define{ifdefName}\n\n" )
+            myCFile.write( f"//  {len(self._XMLSystems)} {self.XMLTreeTag}s loaded from the original XML file.\n//\n\n" )
+            myHFile.write( f"\n#ifndef {ifdefName}\n#define {ifdefName}\n\n" )
             myCFile.write( f'#include "{os.path.basename(hFilepath)}"\n\n' )
 
             CHAR = "const unsigned char"
             BYTE = "const int"
             N1 = "bookOrderByRef"
             N2 = "bookOrderByIndex"
-            S1 = f"{CHAR} referenceAbbreviation[3+1];{BYTE} indexNumber;"
-            S2 = f"{BYTE} indexNumber;{CHAR} referenceAbbreviation[3+1];"
+            S1 = f"{CHAR} referenceAbbreviation[3+1]; {BYTE} indexNumber;"
+            S2 = f"{BYTE} indexNumber; {CHAR} referenceAbbreviation[3+1];"
             writeStructure( myHFile, N1, S1 )
             writeStructure( myHFile, N2, S2 )
-            writeStructure( myHFile, "table", f"{CHAR}* systemName;{N1}Entry* byReference;{N2}Entry* byBook;" ) # I'm not sure if I need one or two asterisks on those last two
+            writeStructure( myHFile, "table", f"{CHAR}* systemName; {N1}Entry* byReference; {N2}Entry* byBook;" ) # I'm not sure if I need one or two asterisks on those last two
                                                                                                         # They're supposed to be pointers to an array of structures
-            myHFile.write( f"#endif //{ifdefName}\n\n" )
-            myHFile.write( f"// end of {os.path.basename(hFilepath)}" )
+            myHFile.write( f"#endif // {ifdefName}\n\n" )
+            myHFile.write( f"// end of {os.path.basename(hFilepath)}\n" )
 
             for systemName in self.__DataDicts: # Now write out the actual data into the .c file
                 bookDataDict, idDataDict = self.__DataDicts[systemName]
-                myCFile.write( f"\n//{systemName}\n" )
+                myCFile.write( f"\n// {systemName}\n" )
                 exportPythonDict( myCFile, bookDataDict, systemName+"BookDataDict", N1+"Entry", "referenceAbbreviation", S1 )
                 exportPythonDict( myCFile, idDataDict, systemName+"IndexNumberDataDict", N2+"Entry", "indexNumber", S2 )
 
             # Write out the final table of pointers to the above information
             myCFile.write( f"\n// Pointers to above data\nconst static tableEntry bookOrderSystemTable[{len(self.__DataDicts)}] = {{\n" )
             for systemName in self.__DataDicts: # Now write out the actual pointer data into the .c file
-                myCFile.write( f'  {{ "{systemName}",{systemName+"BookDataDict"},{systemName+"IndexNumberDataDict"} }},\n' )
-            myCFile.write( f"}}; //{len(self.__DataDicts)} entries\n\n" )
-            myCFile.write( f"// end of {os.path.basename(cFilepath)}" )
+                myCFile.write( f'  {{ "{systemName}", {systemName}BookDataDict, {systemName}IndexNumberDataDict }},\n' )
+            myCFile.write( f"}}; // {len(self.__DataDicts)} entries\n\n" )
+            myCFile.write( f"// end of {os.path.basename(cFilepath)}\n" )
     # end of exportDataToC
 
     #def obsoleteCheckBookOrderSystem( self, systemName, bookOrderSchemeToCheck ):
@@ -541,7 +542,7 @@ def briefDemo() -> None:
         bbosc.pickle() # Produce the .pickle file
         bbosc.exportDataToPython() # Produce the .py tables
         bbosc.exportDataToJSON() # Produce a json output file
-        # bbosc.exportDataToC() # Produce the .h and .c tables
+        bbosc.exportDataToC() # Produce the .h and .c tables
 
     else: # Must be demo mode
         # Demo the converter object

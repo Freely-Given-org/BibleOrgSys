@@ -107,10 +107,10 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUC
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-16' # by RJH
+LAST_MODIFIED_DATE = '2026-12-17' # by RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '0.99'
+PROGRAM_VERSION = '1.0.0'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1483,7 +1483,22 @@ class BibleWriter( InternalBible ):
 
     def toVPL( self, outputFolderpath:Path|None=None ) -> bool:
         """
-        Write the pseudo USFM out into some simple verse-per-line formats.
+        Write the pseudo USFM out into a simple verse-per-line (VPL) text file
+            (as read by VPLBible as vplType 1, similar to the eBible.org VPL files), e.g.,
+                GEN 1:1 ¶ In the beginning, God created the heavens and the earth.
+                PSA 3:1 «A Psalm by David.» Yahweh, how my adversaries have increased!
+                MAT 3:15 But Jesus, answering, said to him, <Allow it now, for this is the fitting way.> Then he allowed him.
+            with USFM book codes,
+                ¶ at the start of a verse which starts a new paragraph,
+                [square brackets] around added words (\\add),
+                <angle brackets> around the words of Jesus (\\wj),
+                and «chevrons» around Psalm titles (\\d) at the start of verse one (before any ¶).
+        Headings, introductions, and notes aren't included.
+        The text of a verse range (e.g., 3-4) is put in the first verse, and empty verses are omitted.
+        Note: The format has no way to escape any square or angle brackets already in the text
+            so VPLBible will read them back as \\add or \\wj markers.
+
+        Note: The Forge for SwordSearcher format is written by toSwordSearcher.
         """
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Running BibleWriter:toVPL…" )
@@ -1493,113 +1508,92 @@ class BibleWriter( InternalBible ):
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_VersePerLine_Export/' )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        ignoredMarkers = set()
+        VPL_PARAGRAPH_MARKERS = ('p','m','pi1','pi2','pi3','pi4','mi','po','pm','pmo','pc','pr','cls','ph1','ph2','ph3')
+        CHARACTER_MARKER_RE = re.compile( r'\\\+?[a-z][a-z0-9-]*(?:\*| ?)' ) # Opening markers include their following space
+        ATTRIBUTES_RE = re.compile( r'\|[^\\|]*(?=\\\+?(?:w|rb|jmp|xt|ref)\*)' ) # e.g., the |strong="H1234" in \w word|strong="H1234"\w*
 
-        # First determine our format
-        for VPLFormat in ('Forge',):
-            thisOutputFolder = os.path.join( outputFolderpath, VPLFormat+'/' )
-            if not os.access( thisOutputFolder, os.F_OK ): os.makedirs( thisOutputFolder ) # Make the empty folder if there wasn't already one there
+        def getVPLText( adjText:str ) -> str:
+            """
+            Convert the (adjusted) text of a line into VPL text.
+            """
+            adjText = ATTRIBUTES_RE.sub( '', adjText )
+            for marker, openVPL, closeVPL in ( ('add','[',']'), ('wj','<','>') ):
+                adjText = adjText.replace( f'\\{marker} ', openVPL ).replace( f'\\+{marker} ', openVPL ) \
+                                .replace( f'\\{marker}*', closeVPL ).replace( f'\\+{marker}*', closeVPL )
+            return CHARACTER_MARKER_RE.sub( '', adjText ) # Remove any other character markers
+        # end of toVPL.getVPLText
 
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'VPL', repr(self.name), repr(self.shortName), repr(self.projectName), repr(self.abbreviation) )
-            abbreviation = self.abbreviation if self.abbreviation else 'Unknown'
-            title = self.getAName()
-
-            ForgeBookNames = { 'GEN':'Ge', 'LEV':'Le', 'LAM':'La',
-                              'MAT':'Mt', 'JDE':'Jude' }
-
-            # Write the plain text files
+        ignoredMarkers, unhandledBooks = set(), []
+        name = self.abbreviation or self.shortName or self.name or 'Bible'
+        filename = BibleOrgSysGlobals.makeSafeFilename( f'{name}_vpl.txt' )
+        filepath = os.path.join( outputFolderpath, filename )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, f'  toVPL: Writing {filepath!r}…' )
+        numVerses = 0
+        with open( filepath, 'wt', encoding='utf-8' ) as myFile:
             for BBB,bookObject in self.books.items():
-                bookName = ForgeBookNames[BBB] if BBB in ForgeBookNames else BBB
-                internalBibleBookData = bookObject._processedLines
+                try: bookCode = bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB ).upper()
+                except KeyError:
+                    unhandledBooks.append( BBB )
+                    continue
+                C = V = None
+                verseBits, psalmTitle = [], ''
+                startsParagraph = pendingParagraph = False # A paragraph marker before a verse sets pendingParagraph
 
-                filename = f"BOS-BibleWriter-{bookName}.txt"
-                filepath = os.path.join( thisOutputFolder, BibleOrgSysGlobals.makeSafeFilename( filename ) )
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                    vPrint( 'Info', DEBUGGING_THIS_MODULE, f'  toVPL: Writing {filepath!r}…' )
-                textBuffer = ''
-                with open( filepath, 'wt', encoding='utf-8' ) as myFile:
-                    #try: myFile.write(BibleOrgSysGlobals.BOM) # VPL needs the BOM
-                    #except UnicodeEncodeError: # why does this fail on Windows???
-                        #logger.critical( "toVPL: Unable to write BOM to file" )
+                def writeVerse() -> None:
+                    """ Write any accumulated verse (but not empty ones) """
+                    nonlocal numVerses, pendingParagraph
+                    if C is None or V is None: return
+                    verseText = ' '.join( ' '.join( verseBits ).split() )
+                    if not verseText: # e.g., a verse which was combined with an earlier one
+                        if startsParagraph: pendingParagraph = True # Move the paragraph break onto the next verse
+                        return
+                    if startsParagraph and verseText[0] != '¶': verseText = f'¶ {verseText}' # Some texts (e.g., KJB-1611) already contain them
+                    if psalmTitle and V == '1': verseText = f'«{psalmTitle}» {verseText}' # VPLBible expects the title first
+                    myFile.write( f'{bookCode} {C}:{V} {verseText}'.rstrip() + '\n' )
+                    numVerses += 1
+                # end of toVPL.writeVerse
 
-                    # Write the intro stuff
-                    myFile.write( f'; TITLE: {title}\n' )
-                    myFile.write( f'; ABBREVIATION: {abbreviation}\n' )
-                    myFile.write( '; HAS ITALICS\n' )
-                    myFile.write( '; HAS FOOTNOTES\n' )
-                    myFile.write( '; HAS REDLETTER\n' )
+                for entry in bookObject._processedLines:
+                    marker = entry.getMarker()
+                    if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('c#','v=','vp#'):
+                        continue # Just ignore added markers — not needed here
+                    if marker == 'c':
+                        writeVerse()
+                        C, V, verseBits, psalmTitle = entry.getCleanText().strip(), None, [], ''
+                    elif marker == 'v':
+                        writeVerse()
+                        V = re.match( r'\d*', entry.getCleanText().strip() ).group() # Just the first number of a verse range like 3-4
+                        if not V or V == '0': V = None # Nothing we can write
+                        verseBits, startsParagraph, pendingParagraph = [], pendingParagraph, False
+                        if C is None: C = '1' # Some single chapter books have no \c
+                    elif marker in VPL_PARAGRAPH_MARKERS:
+                        pendingParagraph = True
+                    elif marker == 'd' and BBB == 'PSA' and V is None:
+                        psalmTitle = ' '.join( getVPLText( entry.getAdjustedText() or '' ).split() )
+                    elif marker in ('v~','p~'):
+                        if V is not None: verseBits.append( getVPLText( entry.getAdjustedText() or '' ) )
+                        pendingParagraph = False # We can't show a paragraph break inside a verse
+                    elif (entry.getCleanText() or '').strip():
+                        ignoredMarkers.add( marker ) # e.g., headings and introductions
+                writeVerse()
 
-                    gotVP = None
-                    haveP = False
-                    for entry in internalBibleBookData:
-                        marker, text = entry.getMarker(), entry.getCleanText()
-                        if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=':
-                            continue # Just ignore added markers — not needed here
-                        if marker in ('c#','vp#',):
-                            ignoredMarkers.add( marker )
-                            continue
-                        if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie',): # Just ignore these lines
-                            ignoredMarkers.add( marker )
-                        elif marker == 'h':
-                            ignoredMarkers.add( marker )
-                            #if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
-                            #myFile.write( f"{text}\n\n" )
-                        elif marker in USFM_ALL_INTRODUCTION_MARKERS: # Drop the introduction
-                            ignoredMarkers.add( marker )
-                        elif marker in ('mt1','mt2','mt3','mt4', 'imt1','imt2','imt3','imt4',):
-                            ignoredMarkers.add( marker )
-                            #if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
-                            #myFile.write( f"\n{' '*((columnWidth-len(text))//2)}{text}\n" )
-                        elif marker in ('mte1','mte2','mte3','mte4', 'imte1','imte2','imte3','imte4',):
-                            ignoredMarkers.add( marker )
-                            #if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
-                            #myFile.write( f"\n{' '*((columnWidth-len(text))//2)}{text}\n\n" )
-                        elif marker == 'c':
-                            if textBuffer: myFile.write( f"{textBuffer}\n" ); textBuffer = ''
-                            C = text
-                        elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
-                            gotVP = text # Just remember it for now
-                        elif marker == 'v':
-                            V = text
-                            if gotVP: # this is the verse number to be published
-                                text = gotVP
-                                gotVP = None
-                            if textBuffer: myFile.write( f"{textBuffer}\n" ); textBuffer = ''
-                            myFile.write( f"\n$$ {bookName} {C}:{V}\n" )
-                            if haveP: textBuffer = '¶'; haveP = False
-                        elif marker == 'p':
-                            haveP = True
-                        elif marker in ('pi1','pi2','pi3','pi4', 's1','s2','s3','s4', 'ms1','ms2','ms3','ms4',): # Drop out these fields
-                            ignoredMarkers.add( marker )
-                        elif text:
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "do Marker", repr(marker), repr(text) )
-                            textBuffer += (' ' if textBuffer else '') + text
-                    if textBuffer: myFile.write( f"{textBuffer}\n" ) # Write the last bit
+        if ignoredMarkers:
+            logger.info( f"toVPL: Ignored markers were {ignoredMarkers}" )
+        if unhandledBooks:
+            logger.warning( f"toVPL: Unable to write books {unhandledBooks} (no USFM book code)" )
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  toVPL wrote {numVerses:,} verses to {filepath}" )
 
-                        #if verseByVerse:
-                            #myFile.write( "{} ({}): {!r} {!r} {}\n" \
-                                #.format( entry.getMarker(), entry.getOriginalMarker(), entry.getAdjustedText(), entry.getCleanText(), entry.getExtras() ) )
-
-            if ignoredMarkers:
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Ignored", ignoredMarkers )
-                logger.info( f"toVPL: Ignored markers were {ignoredMarkers}" )
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                    vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Ignored toVPL markers were {ignoredMarkers}" )
-
-            # Now create a zipped collection
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Zipping VPL text files…" )
-            zf = zipfile.ZipFile( os.path.join( thisOutputFolder, 'AllVPLTextFiles.zip' ), 'w', compression=zipfile.ZIP_DEFLATED )
-            for filename in os.listdir( thisOutputFolder ):
-                if not filename.endswith( '.zip' ):
-                    filepath = os.path.join( thisOutputFolder, filename )
-                    zf.write( filepath, filename ) # Save in the archive without the path
-            zf.close()
+        # Now create a zipped version
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Zipping VPL text file…" )
+        with zipfile.ZipFile( f'{filepath}.zip', 'w', compression=zipfile.ZIP_DEFLATED ) as zf:
+            zf.write( filepath, filename ) # Save in the archive without the path
 
         if BibleOrgSysGlobals.maxProcesses > 1:
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toVPL finished successfully." )
-        return True
+        return numVerses > 0
     # end of BibleWriter.toVPL
 
 
@@ -1663,148 +1657,79 @@ class BibleWriter( InternalBible ):
                 Returns the MD text with footnotes and xrefs processed.
                 It also accumulates MD in ourGlobals for the end notes.
                 """
-                def liveCV( CV ):
+                def getOrigin( originText:str ) -> str:
+                    """ Format a note origin (e.g., from \\fr 4:18 or \\xo 4:18:) for the start of the note. """
+                    originText = originText.strip()
+                    if originText and originText[-1] in (':','.'): originText = originText[:-1]
+                    return f'**{originText}** ' if originText else ''
+                # end of getOrigin
+
+
+                def processNote( rawFootnoteContents:str, noteType:str ) -> str:
                     """
-                    Given a CV text (in the same book), make it live
-                        e.g., given 1:3 return #C1V3
-                            given 17:4-9 return #C17V4
-                            given 1:1-3:19 return #C1V1
-                    """
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"formatMarkdownVerseText.liveCV( {repr(CV)} )" )
-                    if len(CV) < 3: return ''
-                    if CV and CV[-1]==':': CV = CV[:-1]
+                    Return the GFM footnote reference for the processed footnote or endnote,
+                        e.g., [^fn1]
+                    and save the note (to be written at the end of the book), e.g.,
+                        [^fn1]: **1:20** Su ka kaluwasan te Nawumi ‘keupianan.’
 
-                    result = 'C' + CV.strip().replace( ':', 'V')
-                    for bridgeChar in ('-', '–', '—'): # hyphen, endash, emdash
-                        ix = result.find( bridgeChar )
-                        if ix != -1: result = result[:ix] # Remove verse bridges
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, " returns", result )
-                    if result.count('C')>1 or result.count('V')>1:
-                        logger.critical( f"toMarkdown.liveCV created a bad link: {V!r} at {result} {BBB}:{C}" )
-                        if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-                    return '#' + result
-                # end of liveCV
-
-
-                def processNote( rawFootnoteContents, noteType ) -> str:
-                    """
-                    Return the MD for the processed footnote or endnote.
-                    It also accumulates MD in ourGlobals for the end notes.
-
-                    NOTE: The first parameter here already has the /f or (/fe) and /f* (or /fe*) removed.
-
-                    \\f + \\fr 1:20 \\ft Su ka kaluwasan te Nawumi ‘keupianan,’ piru ka kaluwasan te Mara ‘masakit se geyinawa.’\\f* (Backslashes are shown doubled here)
-                        gives
-                    <a title="Su ka kaluwasan te Nawumi &lsquo;keupianan,&rsquo; piru ka kaluwasan te Mara &lsquo;masakit se geyinawa.&rsquo;" href="#FNote0"><span class="FootnoteLinkSymbol"><sup>[fn]</sup></span></a>
-                    <note style="f" caller="+"><char style="fr" closed="false">2:23 </char><char style="ft">Te Hibruwanen: bayew egpekegsahid ka ngaran te “malitan” wey “lukes.”</char></note>
-                        plus
-                    <p id="FNote0" class="footnote"><a title="Go back up to 1:20 in the text" href="#C1V20"><span class="ChapterVerse">1:20 </span></a><a title="su" href="../../Lexicon/indexLSIM-45.htm#su1"><span class="WordLink">Su</span></a> <a title="ka" href="../../Lexicon/indexLK-87.htm#ka"><span class="WordLink">ka</span></a> <a title="kaluwasan" href="../../Lexicon/indexLLO-67.htm#luwas2"><span class="WordLink">kaluwasan</span></a> <a title="te" href="../../Lexicon/indexLT-96.htm#ta"><span class="WordLink">te</span></a> <span class="NameWordLink">Nawumi</span> &lsquo;<a title="n. fortunate (upian)" href="../../Lexicon/Details/upian.htm"><span class="WordLink">keupianan</span></a>,&rsquo; <a title="conj. but" href="../../Lexicon/Details/piru.htm"><span class="WordLink">piru</span></a> <a title="ka" href="../../Lexicon/indexLK-87.htm#ka"><span class="WordLink">ka</span></a> <a title="kaluwasan" href="../../Lexicon/indexLLO-67.htm#luwas2"><span class="WordLink">kaluwasan</span></a> <a title="te" href="../../Lexicon/indexLT-96.htm#ta"><span class="WordLink">te</span></a> <a title="mara" href="../../Lexicon/Details/mara.htm"><span class="WordLink">Mara</span></a> &lsquo;<a title="adj. painful (sakit)" href="../../Lexicon/Details/sakit.htm"><span class="WordLink">masakit</span></a> <a title="se" href="../../Lexicon/indexLSE-64.htm#se1"><span class="WordLink">se</span></a> <a title="n. breath" href="../../Lexicon/Details/geyinawa.htm"><span class="WordLink">geyinawa</span></a>.&rsquo;</p>
-                    <p id="FNote1" class="footnote"><a title="Go back up to 3:9 in the text" href="#C3V9"><span class="ChapterVerse">3:9 </span></a><a title="te" href="../../Lexicon/indexLT-96.htm#ta"><span class="WordLink">Te</span></a> <a title="prop_n. Hebrew language (Hibru)" href="../../Lexicon/Details/Hibru.htm"><span class="WordLink">Hibruwanen</span></a>: <a title="buni" href="../../Lexicon/Details/buni2.htm"><span class="WordLink">Bunbuni</span></a> <a title="pron. you(sg); by you(sg)" href="../../Lexicon/Details/nu.htm"><span class="WordLink">nu</span></a> <a title="te" href="../../Lexicon/indexLT-96.htm#ta"><span class="WordLink">te</span></a> <a title="kumbalè" href="../../Lexicon/Details/kumbal%C3%A8.htm"><span class="WordLink">kumbale</span></a> <a title="pron. you(sg); by you(sg)" href="../../Lexicon/Details/nu.htm"><span class="WordLink">nu</span></a> <a title="ka" href="../../Lexicon/indexLK-87.htm#ka"><span class="WordLink">ka</span></a> <a title="suluhuanen" href="../../Lexicon/indexLSIM-45.htm#suluh%C3%B9"><span class="WordLink">suluhuanen</span></a> <a title="pron. you(sg); by you(sg)" href="../../Lexicon/Details/nu.htm"><span class="WordLink">nu</span></a>.</p>
-                    <p id="FNote2" class="footnote"><a title="Go back up to 4:11 in the text" href="#C4V11"><span class="ChapterVerse">4:11 </span></a><a title="ne" href="../../Lexicon/indexLN-90.htm#ne1a"><span class="WordLink">Kene</span></a> <a title="ne" href="../../Lexicon/indexLN-90.htm#ne1a"><span class="WordLink">ne</span></a> <a title="adj. clear" href="../../Lexicon/Details/klaru.htm"><span class="WordLink">klaru</span></a> <a title="diya" href="../../Lexicon/indexLD-80.htm#diyav"><span class="WordLink">diye</span></a> <a title="te" href="../../Lexicon/indexLT-96.htm#ta"><span class="WordLink">te</span></a> <a title="adj. true (lehet)" href="../../Lexicon/Details/lehet1.htm"><span class="WordLink">malehet</span></a> <a title="ne" href="../../Lexicon/indexLN-90.htm#ne1a"><span class="WordLink">ne</span></a> <a title="migpuun" href="../../Lexicon/Details/puun.htm"><span class="WordLink">migpuunan</span></a> <a title="ke" href="../../Lexicon/indexLK-87.htm#ka"><span class="WordLink">ke</span></a> <a title="n. other" href="../../Lexicon/Details/lein.htm"><span class="WordLink">lein</span></a> <a title="e" href="../../Lexicon/indexLA-77.htm#a"><span class="WordLink">e</span></a> <a title="part. also" href="../../Lexicon/Details/degma.htm"><span class="WordLink">degma</span></a> <a title="ne" href="../../Lexicon/indexLN-90.htm#ne1a"><span class="WordLink">ne</span></a> <a title="n. place" href="../../Lexicon/Details/inged.htm"><span class="WordLink">inged</span></a> <a title="ka" href="../../Lexicon/indexLK-87.htm#ka"><span class="WordLink">ka</span></a> <span class="NameWordLink">Iprata</span>. <a title="kahiyen" href="../../Lexicon/Details/kahi.htm"><span class="WordLink">Kahiyen</span></a> <a title="te" href="../../Lexicon/indexLT-96.htm#ta"><span class="WordLink">te</span></a> <a title="adj. other" href="../../Lexicon/Details/duma.htm"><span class="WordLink">duma</span></a> <a title="ne" href="../../Lexicon/indexLN-90.htm#ne1a"><span class="WordLink">ne</span></a> <a title="ka" href="../../Lexicon/indexLK-87.htm#ka"><span class="WordLink">ka</span></a> <span class="NameWordLink">Iprata</span> <a title="dem. that" href="../../Lexicon/Details/iyan.htm"><span class="WordLink">iyan</span></a> <a title="ka" href="../../Lexicon/indexLK-87.htm#ka"><span class="WordLink">ka</span></a> <a title="tapey" href="../../Lexicon/indexLT-96.htm#tapey1"><span class="WordLink">tapey</span></a> <a title="ne" href="../../Lexicon/indexLN-90.htm#ne1a"><span class="WordLink">ne</span></a> <a title="n. name" href="../../Lexicon/Details/ngaran.htm"><span class="WordLink">ngaran</span></a> <a title="te" href="../../Lexicon/indexLT-96.htm#ta"><span class="WordLink">te</span></a> <a title="See glossary entry for Bitlihim" href="../indexGlossary.htm#Bitlihim"><span class="WordLink">Bitlihim</span><span class="GlossaryLinkSymbol"><sup>[gl]</sup></span></a>.</p></div>
+                    NOTE: The first parameter here already has the /f or (/fe) and /f* (or /fe*) removed, e.g.,
+                        + \\fr 1:20 \\ft Su ka kaluwasan te Nawumi ‘keupianan.’ (Backslashes are shown doubled here)
                     """
                     assert noteType in ('footnote','endnote',)
                     markerList = usfm_markers_py.get_marker_list_from_text( rawFootnoteContents, include_initial_text=True )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"formatMarkdownVerseText.processFootnote( {repr(rawFootnoteContents)}, {ourGlobals} ) found {markerList}" )
-                    if noteType == 'footnote':
-                        fnIndex = ourGlobals['nextFootnoteIndex']; ourGlobals['nextFootnoteIndex'] += 1
-                    elif noteType == 'endnote':
-                        fnIndex = ourGlobals['nextEndnoteIndex']; ourGlobals['nextEndnoteIndex'] += 1
-                    caller = origin = originCV = fnText = fnTitle = ''
+                    origin = fnText = closeMD = ''
                     if markerList: # We found some internal footnote markers
-                        spanOpen = False
                         for marker, ixBS, nextSignificantChar, fullMarkerText, context, ixEnd, txt in markerList:
-                            if spanOpen: fnText += '</span>'; spanOpen = False
-                            if marker is None:
-                                #if txt not in '-+': # just a caller
-                                caller = txt
+                            if marker is None: # just a caller
+                                pass
                             elif marker == 'fr':
                                 origin = txt
-                                originCV = origin
-                                if originCV and originCV[-1] in (':','.'): originCV = originCV[:-1]
-                                originCV = originCV.strip()
-                            elif marker == 'ft':
-                                fnText += txt
-                                fnTitle += txt
-                            elif marker == 'fk':
-                                fnText += f'<span class="{noteType}Keyword">' + txt
-                                fnTitle += txt
-                                spanOpen = True
-                            elif marker == 'fq':
-                                fnText += f'<span class="{noteType}TranslationQuotation">' + txt
-                                fnTitle += txt
-                                spanOpen = True
-                            elif marker == 'fqa':
-                                fnText += f'<span class="{noteType}AlternateTranslation">' + txt
-                                fnTitle += txt
-                                spanOpen = True
-                            elif marker == 'fl':
-                                fnText += f'<span class="{noteType}Label">' + txt
-                                fnTitle += txt
-                                spanOpen = True
+                            elif marker in ('ft','fk','fq','fqa','fl'): # These continue until the next one
+                                if closeMD: # Close the previous keyword or quotation (before any trailing space)
+                                    stripped = fnText.rstrip()
+                                    fnText = stripped + closeMD + fnText[len(stripped):]
+                                openMD, closeMD = {'fk':('**','**'), 'fq':('_','_'), 'fqa':('_','_'), 'fl':('**','**')}.get( marker, ('','') )
+                                if txt.strip(): fnText += openMD + txt
+                                else: fnText += txt; closeMD = ''
                             elif marker in MD_CHARACTER_MARKERS:
                                 fnText += MD_CHARACTER_MARKERS[marker][1 if fullMarkerText.endswith('*') else 0] + txt
-                                fnTitle += txt
                             else:
                                 logger.error( f"formatMarkdownVerseText.processNote didn't handle {BBB} {C}:{V} {noteType} marker: {marker}" )
                                 fnText += txt
-                                fnTitle += txt
-                        if spanOpen: fnText += '</span>'; spanOpen = False
+                        if closeMD: fnText = fnText.rstrip() + closeMD
                     else: # no internal markers found
                         bits = rawFootnoteContents.split( ' ', 1 )
-                        if len(bits)==2: # assume the caller is the first bit
-                            caller = bits[0]
-                            if self.doExtraChecking: assert len(caller) == 1 # Normally a +
-                            fnText = fnTitle = bits[1]
-                        else: # no idea really what the format was
-                            fnText = fnTitle = rawFootnoteContents
+                        fnText = bits[1] if len(bits)==2 else rawFootnoteContents # assume the caller is the first bit
+                    fnText = ' '.join( fnText.split() )
+                    if not fnText: return '' # Nothing to show
 
-                    idName = f"{'FNote' if noteType=='footnote' else 'ENote'}{fnIndex}"
-                    noteMD = f'[fn{noteType}]({idName})'
-
-                    endMD = f'<p id="{idName}" class="{noteType}">'
-                    if originCV:
-                        endMD += f'<a class="{noteType}Origin" title="Go back up to {originCV} in the text" href="{liveCV(originCV)}">{origin}</a> '
-                    endMD += f'<span class="{noteType}Entry">{fnText}</span>'
-                    endMD += '</p>'
-
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "noteMD", BBB, noteMD )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "endMD", endMD )
-                    ourGlobals['footnoteMD' if noteType=='footnote' else 'endnoteMD'].append( endMD )
-                    #if fnIndex > 2: assert False, "We want to stop here"
-
-                    return noteMD
+                    noteIndexKey = 'nextFootnoteIndex' if noteType=='footnote' else 'nextEndnoteIndex'
+                    ourGlobals[noteIndexKey] += 1
+                    label = f"{'fn' if noteType=='footnote' else 'en'}{ourGlobals[noteIndexKey]}"
+                    ourGlobals['noteDefinitions'].append( f"[^{label}]: {getOrigin( origin )}{fnText}" )
+                    return f'[^{label}]'
                 # end of __formatMarkdownVerseText.processNote
 
 
-                def processXRef( MDxref ) -> str:
+                def processXRef( MDxref:str ) -> str:
                     """
-                    Return the MD for the processed cross-reference (xref).
-                    It also accumulates MD in ourGlobals for the end notes.
+                    Return the GFM footnote reference for the processed cross-reference (xref),
+                        e.g., [^xr1]
+                    and save the note (to be written at the end of the book), e.g.,
+                        [^xr1]: **2:2** Lib 19:9-10; Diy 24:19.
 
-                    NOTE: The parameter here already has the /x and /x* removed.
-
-                    \\x - \\xo 2:2: \\xt Lib 19:9-10; Diy 24:19.\\xt*\\x* (Backslashes are shown doubled here)
-                        gives
-                    <a title="Lib 19:9-10; Diy 24:19" href="#XRef0"><span class="XRefLinkSymbol"><sup>[xr]</sup></span></a>
-                    <a title="Lib 25:25" href="#XRef1"><span class="XRefLinkSymbol"><sup>[xr]</sup></span></a>
-                    <a title="Rut 2:20" href="#XRef2"><span class="XRefLinkSymbol"><sup>[xr]</sup></span></a>
-                        plus
-                    <p id="XRef0" class="XRef"><a title="Go back up to 2:2 in the text" href="#C2V2"><span class="ChapterVerse">2:2</span></a> <span class="VernacularCrossReference">Lib 19:9&#x2011;10</span>; <span class="VernacularCrossReference">Diy 24:19</span></p>
+                    NOTE: The parameter here already has the /x and /x* removed, e.g.,
+                        - \\xo 2:2: \\xt Lib 19:9-10; Diy 24:19.\\xt* (Backslashes are shown doubled here)
                     """
                     markerList = usfm_markers_py.get_marker_list_from_text( MDxref, include_initial_text=True )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'\nformatMarkdownVerseText.processXRef( {repr(MDxref)}, {"…"} ) gives {markerList}' )
-                    xrefIndex = ourGlobals['nextXRefIndex']; ourGlobals['nextXRefIndex'] += 1
-                    caller = origin = originCV = xrefText = ''
+                    origin = xrefText = ''
                     if markerList:
                         for marker, ixBS, nextSignificantChar, fullMarkerText, context, ixEnd, txt in markerList:
-                            if marker is None:
-                                #if txt not in '-+': # just a caller
-                                caller = txt
+                            if marker is None: # just a caller
+                                pass
                             elif marker == 'xo':
-                                origin = txt
-                                originCV = origin
-                                originCV = originCV.strip()
-                                if originCV and originCV[-1] in (':','.'): originCV = originCV[:-1]
+                                if origin: xrefText += txt # Later ones are sub-labels
+                                else: origin = txt
                             elif marker == 'xt':
                                 xrefText += txt
                             elif marker in MD_CHARACTER_MARKERS:
@@ -1814,27 +1739,16 @@ class BibleWriter( InternalBible ):
                                 xrefText += txt
                     else: # there's no USFM markers at all in the xref — presumably a caller and then straight text
                         if MDxref.startswith('+ ') or MDxref.startswith('- '):
-                            caller = MDxref[0]
-                            xrefText = MDxref[2:].strip()
+                            xrefText = MDxref[2:]
                         else: # don't really know what it is — assume it's all just text
-                            xrefText = MDxref.strip()
+                            xrefText = MDxref
+                    xrefText = ' '.join( xrefText.split() )
+                    if not xrefText: return '' # Nothing to show
 
-                    xrefMD = f'[xr{xrefIndex}]({xrefText})'
-
-                    endMD = f'<p id="XRef{xrefIndex}" class="xref">'
-                    if not origin: # we'll try to make one
-                        originCV = f"{C}:{V}"
-                    if originCV: # This only handles CV separator of : so far
-                        endMD += f'<a class="xrefOrigin" title="Go back up to {originCV} in the text" href="{liveCV(originCV)}">{originCV}</a> '
-                    endMD += f'<span class="xrefEntry">{xrefText}</span>'
-                    endMD += '</p>'
-
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "xrefMD", BBB, xrefMD )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "endMD", endMD )
-                    ourGlobals['xrefMD'].append( endMD )
-                    #if xrefIndex > 2: assert False, "We want to stop here"
-
-                    return xrefMD
+                    ourGlobals['nextXRefIndex'] += 1
+                    label = f"xr{ourGlobals['nextXRefIndex']}"
+                    ourGlobals['noteDefinitions'].append( f"[^{label}]: {getOrigin( origin or f'{C}:{V}' )}{xrefText}" )
+                    return f'[^{label}]'
                 # end of __formatMarkdownVerseText.processXRef
 
 
@@ -1948,7 +1862,7 @@ class BibleWriter( InternalBible ):
                 vPrint( 'Info', DEBUGGING_THIS_MODULE, '  toMarkdown: ' + f"Writing {filepath!r}…" )
             ourGlobals = {}
             ourGlobals['nextFootnoteIndex'] = ourGlobals['nextEndnoteIndex'] = ourGlobals['nextXRefIndex'] = 0
-            ourGlobals['footnoteMD'], ourGlobals['endnoteMD'], ourGlobals['xrefMD'] = [], [], []
+            ourGlobals['noteDefinitions'] = [] # GFM footnotes for the end of the book
             C, V = '-1', '-1' # So first/id line starts at -1:0
             textBuffer = ''
             with open( filepath, 'wt', encoding='utf-8' ) as myFile:
@@ -2008,6 +1922,8 @@ class BibleWriter( InternalBible ):
                         formattedText = __formatMarkdownVerseText( BBB, C, V, adjText, extras ).strip()
                         if formattedText: textBuffer += (' ' if textBuffer else '') + formattedText
                 if textBuffer: myFile.write( f"{textBuffer}\n" ) # Write the last bit
+                if ourGlobals['noteDefinitions']: # Write the footnotes, endnotes, and cross-references
+                    myFile.write( f"\n{''.join( f'{noteDefinition}{chr(10)}' for noteDefinition in ourGlobals['noteDefinitions'] )}" )
 
                     #if verseByVerse:
                         #myFile.write( "{} ({}): {!r} {!r} {}\n" \
@@ -6434,8 +6350,8 @@ class BibleWriter( InternalBible ):
         # This is the main code of toPhotoBible
         # Write the JPG files in the appropriate folders
         for BBB,bookObject in self.books.items(): # BBB is our three-character book code
-            if BibleOrgSysGlobals.verbosityLevel > 1: # More than usual coz this is slower than most exports
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  " + f"toPhotoBible: processing {self.abbreviation} {BBB}…" )
+            if BibleOrgSysGlobals.verbosityLevel > 2: # More than usual coz this is slower than most exports
+                vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"toPhotoBible: processing {self.abbreviation} {BBB}…" )
 
             internalBibleBookData = bookObject._processedLines
 
@@ -6652,8 +6568,8 @@ class BibleWriter( InternalBible ):
         def startLibreOfficeServiceManager() -> None:
             """
             """
-            if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.verbosityLevel > 1:
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Starting LibreOffice ServiceManager…" )
+            if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.verbosityLevel > 2:
+                vPrint( 'Info', DEBUGGING_THIS_MODULE, "Starting LibreOffice ServiceManager…" )
             # Start LibreOffice
             #       Either: /usr/bin/libreoffice --accept="socket,host=localhost,port=2002;urp;StarOffice.ServiceManager"
             #       Or: /usr/bin/libreoffice --accept="socket,host=localhost,port=2002;urp;StarOffice.ServiceManager" --norestore --nologo --headless
@@ -8035,27 +7951,43 @@ class BibleWriter( InternalBible ):
             filepath = os.path.join( defaultControlFolderpath, filename )
             try: shutil.copy( filepath, outputFolderpath )
             except FileNotFoundError: logger.warning( f"Unable to find TeX control file: {filepath}" )
-        ipMarkerTranslate = { 'ip':'IP','ipi':'IPI', 'im':'IM','imi':'IMI', 'ipq':'IPQ','imq':'IMQ','ipr':'IPR',
+        ipMarkerTranslate = { 'ip':'IP','ipi':'IPI', 'im':'IM','imi':'IMI', 'ipq':'IPQ','imq':'IMQ','ipr':'IPR', 'ipc':'IPC',
                             'iq1':'IQ','iq2':'IQQ','iq3':'IQQQ','iq4':'IQQQQ',
                             'iot':'IOT', 'io1':'IO', 'io2':'IOO', 'io3':'IOOO', 'io4':'IOOOO',
                             'iex':'IEX', }
         ipListMarkerTranslate = { 'ili1':'ILI','ili2':'ILII' }
-        listMarkerTranslate = { 'li1':'LI','li2':'LII','li3':'LIII','li4':'LIIII', }
-        pMarkerTranslate = { 'p':'P','pc':'PC','pr':'PR', 'm':'M','mi':'MI',
-                            'pmo':'PMO','pmc':'PMC','pmr':'PMR',
+        listMarkerTranslate = { 'li1':'LI','li2':'LII','li3':'LIII','li4':'LIIII', 'lh':'LH', 'lf':'LF', 'lim1':'LIM','lim2':'LIMM', }
+        pMarkerTranslate = { 'p':'P','pc':'PC','pr':'PR', 'm':'M','mi':'MI', 'po':'PO', 'nb':'NB',
+                            'pm':'PM','pmo':'PMO','pmc':'PMC','pmr':'PMR',
                             'pi1':'PI','pi2':'PII','pi3':'PIII','pi4':'PIIII', 'ph1':'PH','ph2':'PHH','ph3':'PHHH','ph4':'PHHHH',
-                            'q1':'Q','q2':'QQ','q3':'QQQ','q4':'QQQQ',
-                            'cls':'CLS', }
+                            'q1':'Q','q2':'QQ','q3':'QQQ','q4':'QQQQ', 'qr':'QR','qc':'QC','qd':'QD', 'qm1':'QM','qm2':'QMM','qm3':'QMMM',
+                            'lit':'LIT', 'cls':'CLS', }
         cMarkerTranslate = { 'bk':'BK', 'add':'ADD', 'nd':'ND', 'wj':'WJ', 'sig':'SIG',
-                            'bdit':'BDIT', 'it':'IT', 'bd':'BD', 'em':'EM', 'sc':'SC',
-                            'ior':'IOR', 'k':'KW', }
-        imtMarkerTranslate = { 'imt1':'BibleIntroTitle', 'imt2':'BibleIntroTitleTwo', 'imt3':'BibleIntroTitleThree', 'imt4':'BibleIntroTitleFour',
-                               'imte1':'BibleIntroMainEndTitle', 'imte2':'BibleIntroEndTitleTwo', 'imte3':'BibleIntroEndTitleThree', 'imte4':'BibleIntroEndTitleFour', }
-        mtMarkerTranslate = { 'mt1':'BibleMainTitle', 'mt2':'BibleTitleTwo', 'mt3':'BibleTitleThree', 'mt4':'BibleTitleFour',
-                              'mte1':'BibleMainEndTitle', 'mte2':'BibleEndTitleTwo', 'mte3':'BibleEndTitleThree', 'mte4':'BibleEndTitleFour', }
+                            'bdit':'BDIT', 'it':'IT', 'bd':'BD', 'em':'EM', 'sc':'SC', 'no':'NO',
+                            'sup':'SUP', 'ord':'SUP', 'qs':'QS', 'qac':'QAC', 'qt':'QT', 'iqt':'QT', 'tl':'TL',
+                            'ior':'IOR', 'k':'KW', 'va':'VA', 'ca':'CA', }
+        # These character markers are only semantic, so their text is just shown plainly
+        cMarkersShownPlainly = ( 'w','wg','wh','wa', 'pn','png','addpn', 'ndx', 'rb', 'pro', 'dc', 'sls', 'rq', 'jmp', 'fm',
+                                'lik','liv','litl', 'xt','xta','ft','fl','fw','fp','fdc','xdc','xot','xnt','xop', )
+        noteSpanTranslate = { 'fr':'BibleFootnoteAnchor', 'xo':'BibleCrossReferenceAnchor', # Within notes, these are closed by the next note marker
+                            'fq':'BibleCharacterStyleIT', 'fqa':'BibleCharacterStyleIT', 'xq':'BibleCharacterStyleIT',
+                            'fk':'BibleCharacterStyleKW', 'xk':'BibleCharacterStyleKW', 'fv':'BibleCharacterStyleSUP', }
+        noteInternalMarkers = set( noteSpanTranslate ) | { marker for marker in cMarkersShownPlainly if marker[0] in 'fx' }
+        imtMarkerTranslate = { 'imte1':'BibleIntroMainEndTitle', 'imt1':'BibleIntroTitle', 'imt2':'BibleIntroTitleTwo', 'imt3':'BibleIntroTitleThree', 'imt4':'BibleIntroTitleFour',
+                               'imte2':'BibleIntroEndTitleTwo', 'imte3':'BibleIntroEndTitleThree', 'imte4':'BibleIntroEndTitleFour', }
+        mtMarkerTranslate = { 'mt1':'BibleMainTitle', 'mt2':'BibleTitleTwo', 'mt3':'BibleTitleThree', 'mt4':'BibleTitleFour', }
+        mteMarkerTranslate = { 'mte1':'BibleMainEndTitle', 'mte2':'BibleEndTitleTwo', 'mte3':'BibleEndTitleThree', 'mte4':'BibleEndTitleFour', }
         sMarkerTranslate = { 'ms1':'BibleMainSectionHeading', 'ms2':'BibleMainSectionHeadingTwo', 'ms3':'BibleMainSectionHeadingThree', 'ms4':'BibleMainSectionHeadingFour',
                              's1':'BibleSectionHeading', 's2':'BibleSectionHeadingTwo', 's3':'BibleSectionHeadingThree', 's4':'BibleSectionHeadingFour',
                              'is1':'BibleIntroSectionHeading', 'is2':'BibleIntroSectionHeadingTwo', 'is3':'BibleIntroSectionHeadingThree', 'is4':'BibleIntroSectionHeadingFour', }
+        otherHeadingTranslate = { 'r':'BibleSectionCrossReference', 'sr':'BibleSectionReference', 'mr':'BibleSectionReference',
+                                  'd':'BibleDescriptiveTitle', 'qa':'BibleAcrosticHeading', 'sp':'BibleSpeaker', 'cd':'BibleChapterDescription',
+                                  'sd1':'BibleSemanticDivision', 'sd2':'BibleSemanticDivision', 'sd3':'BibleSemanticDivision', 'sd4':'BibleSemanticDivision', }
+        TEX_ESCAPES = { '\\':'\\textbackslash{}', '{':'\\{', '}':'\\}', '$':'\\$', '&':'\\&', '#':'\\#', '%':'\\%',
+                        '^':'\\textasciicircum{}', '_':'\\_', } # Note: ~ is a non-breaking space in both USFM and TeX
+        USFM_MARKER_RE = re.compile( r'\\(\+?)([a-z][a-z0-9-]*)(\*|[ \n]|$)' )
+        ATTRIBUTES_RE = re.compile( r'\|[^\\|]*(?=\\\+?[a-z][a-z0-9-]*\*)' ) # e.g., the |strong="H1234" in \w word|strong="H1234"\w*
+        TABLE_CELL_RE = re.compile( r'\\t[hc][rc]?\d+(?:-\d+)? ?' )
 
         def writeTeXHeader( writer ) -> None:
             """
@@ -8092,53 +8024,68 @@ class BibleWriter( InternalBible ):
         # end of toTeX.writeTeXHeader
 
 
-        def texText( givenText ):
+        def escapeTeX( plainText:str ) -> str:
+            """ Escape TeX special characters (and convert USFM optional line breaks) """
+            return ''.join( TEX_ESCAPES.get( char, char ) for char in plainText ).replace( '//', '\\allowbreak{}' )
+
+        def texText( givenText:str ) -> str:
             """
-            Given some text containing possible character formatting,
-                convert it to TeX styles.
+            Given some (USFM) text containing possible character formatting, notes, and figures,
+                convert it to TeX, escaping any TeX special characters
+                and making sure that all braces are matched.
             """
-            nonlocal unhandledMarkers
-
-            text = givenText
-
-            if '\\fig ' in text: # handle figures
-                #ix = text.find( '\\fig ' )
-                #ixEnd = text.find( '\\fig*' )
-                text = text.replace( '\\fig ', '~^~BibleFigure{' ).replace( '\\fig*', '}' ) # temp
-
-            if '\\f ' in text: # handle footnotes
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'footnote', repr(givenText) )
-                #ix = text.find( '\\f ' )
-                #ixEnd = text.find( '\\f*' )
-                text = text.replace( '\\f ', '~^~BibleFootnote{' ).replace( '\\f*', '}' ) # temp
-                text = text.replace( '\\fr ', '~^~BibleFootnoteAnchor{' ).replace( '\\ft ', '}', 1 ) # temp assumes one fr followed by one ft
-                text = text.replace( '\\fq ', '' ).replace( '\\ft ', '' ).replace( '\\fk ', '' ) # Just remove these ones
-
-            if '\\x ' in text: # handle cross-references
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'xref', repr(givenText) )
-                #ix = text.find( '\\x ' )
-                #ixEnd = text.find( '\\x*' )
-                text = text.replace( '\\x ', '~^~BibleCrossReference{' ).replace( '\\x*', '}' ) # temp
-                text = text.replace( '\\xo ', '~^~BibleCrossReferenceAnchor{' ).replace( '\\xt ', '}' ) # temp assumes one xo followed by one xt
-
-            # Handle regular character formatting — this will cause TeX to fail if closing markers are not matched
-            for charMarker in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers:
-                fullCharMarker = '\\' + charMarker + ' '
-                if fullCharMarker in text:
-                    endCharMarker = '\\' + charMarker + '*'
-                    if charMarker in cMarkerTranslate:
-                        text = text.replace( fullCharMarker, '~^~BibleCharacterStyle'+cMarkerTranslate[charMarker]+'{' ) \
-                                .replace( endCharMarker, '}' )
+            text = ATTRIBUTES_RE.sub( '', givenText )
+            output, stack = [], [] # Each stack entry is (USFMMarker, TeXClosingText, isNote)
+            pos = 0
+            def closeEntries( toIndex:int ) -> None:
+                """ Close any open stack entries back to the given index """
+                while len(stack) > toIndex: output.append( stack.pop()[1] )
+            def innermostNoteIndex() -> int|None:
+                """ Return the stack index of the innermost open note (if any) """
+                return next( (ix for ix in range(len(stack)-1, -1, -1) if stack[ix][2]), None )
+            while True:
+                match = USFM_MARKER_RE.search( text, pos )
+                output.append( escapeTeX( text[pos:match.start() if match else len(text)] ) )
+                if not match: break
+                pos = match.end()
+                marker, ending = match.group(2), match.group(3)
+                noteIndex = innermostNoteIndex()
+                if ending == '*': # A closing marker
+                    if noteIndex is not None and marker in noteInternalMarkers:
+                        closeEntries( noteIndex+1 )
                     else:
-                        logger.warning( f"toTeX: Don't know how to encode {charMarker!r} marker" )
-                        unhandledMarkers.add( charMarker )
-                        text = text.replace( fullCharMarker, '' ).replace( endCharMarker, '' )
-
-            if '\\' in text: # Catch any left-overs
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toTeX.texText: unprocessed code in {text!r} from {givenText!r}" )
-                if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-            return text.replace( '~^~', '\\' )
+                        for ix in range( len(stack)-1, -1, -1 ):
+                            if stack[ix][0] == marker: closeEntries( ix ); break
+                        # else it's an unmatched closing marker which we just drop
+                elif marker == 'fig': # Show the caption as a footnote
+                    ixEnd = text.find( '\\fig*', pos )
+                    if ixEnd == -1: ixEnd = len(text)
+                    figureFields = text[pos:ixEnd].split( '|' ) # Our ATTRIBUTES_RE above has already removed USFM3 attributes
+                    caption = figureFields[5] if len(figureFields) >= 6 else figureFields[0] # USFM2 or USFM3
+                    if caption.strip(): output.append( f'\\BibleFigure{{{escapeTeX(caption.strip())}}}' )
+                    pos = ixEnd + 5
+                elif marker in ('vp','cat'): # Not displayed here (the published verse number is handled by the v field)
+                    ixEnd = text.find( f'\\{marker}*', pos )
+                    pos = len(text) if ixEnd == -1 else ixEnd + len(marker) + 2
+                    while text[pos:pos+1] == ' ': pos += 1 # Don't leave a leading space
+                elif marker in ('f','fe','ef','x','ex'):
+                    callerMatch = re.match( r'\s*\S+ ?', text[pos:] ) # Skip the note caller, e.g., +
+                    if callerMatch: pos += callerMatch.end()
+                    output.append( '\\BibleCrossReference{' if marker[-1]=='x' else '\\BibleFootnote{' )
+                    stack.append( (marker, '}', True) )
+                elif noteIndex is not None and marker in noteInternalMarkers:
+                    closeEntries( noteIndex+1 ) # Each note marker ends the previous one
+                    if marker in noteSpanTranslate:
+                        output.append( f'\\{noteSpanTranslate[marker]}{{' )
+                        stack.append( (marker, '}', False) )
+                elif marker in cMarkerTranslate:
+                    output.append( f'\\BibleCharacterStyle{cMarkerTranslate[marker]}{{' )
+                    stack.append( (marker, '}', False) )
+                else: # Just display the contents
+                    if marker not in cMarkersShownPlainly: unhandledMarkers.add( marker )
+                    stack.append( (marker, '', False) )
+            closeEntries( 0 ) # Close anything that's still open
+            return ''.join( output )
         # end of toTeX:texText
 
 
@@ -8195,107 +8142,105 @@ class BibleWriter( InternalBible ):
         with open( allFilepath, 'wt', encoding='utf-8' ) as allFile:
             writeTeXHeader( allFile )
             for j, (BBB,bookObject) in enumerate( self.books.items() ):
-                haveTitle = haveIntro = False
                 filename = f"{j:02}-{BBB}_BOS-BibleWriter.tex"
                 filepath = os.path.join( outputFolderpath, BibleOrgSysGlobals.makeSafeFilename( filename ) )
                 if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
                     vPrint( 'Info', DEBUGGING_THIS_MODULE, '  toTeX: ' + f"Writing {filepath!r}…" )
                 with open( filepath, 'wt', encoding='utf-8' ) as bookFile:
+                    def writeBoth( texString:str ) -> None:
+                        """ Write to both the book file and the whole Bible file """
+                        allFile.write( texString )
+                        bookFile.write( texString )
+                    def endTitlePage() -> None:
+                        """ End the title page (if we're in one) """
+                        nonlocal inTitlePage
+                        if inTitlePage:
+                            writeBoth( "\\BibleTitlePageEnd\n" )
+                            inTitlePage = False
+
                     writeTeXHeader( bookFile )
-                    allFile.write( f"\n\\BibleBook{{{bookObject.getAssumedBookNames()[0]}}}\n" )
-                    bookFile.write( f"\n\\BibleBook{{{bookObject.getAssumedBookNames()[0]}}}\n" )
-                    bookFile.write( "\n\\BibleBookTableOfContents\n".format( bookObject.getAssumedBookNames()[0] ) )
-                    gotVP = None
+                    bookName = texText( bookObject.getAssumedBookNames()[0] )
+                    writeBoth( f"\n\\BibleBook{{{bookName}}}\n" )
+                    bookFile.write( "\n\\BibleBookTableOfContents\n" )
+                    inTitlePage = haveIntro = inText = False
+                    pendingChapterNumber = None # Written at the start of the first verse text (not before any Psalm title, etc.)
                     C, V = '-1', '-1' # So first/id line starts at -1:0
-                    for entry in bookObject._processedLines:
+                    processedLines = bookObject._processedLines
+                    for n,entry in enumerate( processedLines ):
                         marker, text = entry.getMarker(), entry.getFullText()
-                        if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=':
+                        if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('v=','vp#'):
                             continue # Just ignore added markers — not needed here
                         if marker in USFM_PRECHAPTER_MARKERS:
                             if self.doExtraChecking:
                                 assert C=='-1' or marker=='rem' or marker.startswith('mte')
                             V = str( int(V) + 1 )
 
-                        if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie',): # Just ignore these lines
+                        if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie','cl','pb') or marker[0]=='z': # Just ignore these lines
                             ignoredMarkers.add( marker )
                         elif marker in mtMarkerTranslate:
-                            if not haveTitle:
-                                allFile.write( "\n\\BibleTitlePage\n" )
-                                bookFile.write( "\n\\BibleTitlePage\n" )
-                                haveTitle = True
-                            allFile.write( f"\\{mtMarkerTranslate[marker]}{{{texText(text)}}}\n" )
-                            bookFile.write( f"\\{mtMarkerTranslate[marker]}{{{texText(text)}}}\n" )
-                        elif marker in imtMarkerTranslate:
+                            if not inTitlePage and not haveIntro and not inText:
+                                writeBoth( "\n\\BibleTitlePage\n" )
+                                inTitlePage = True
+                            writeBoth( f"\\{mtMarkerTranslate[marker]}{{{texText(text)}}}\n" )
+                        elif marker in imtMarkerTranslate or marker in ipMarkerTranslate or marker in ipListMarkerTranslate:
+                            endTitlePage()
                             if not haveIntro:
-                                allFile.write( "\n\\BibleIntro\n" )
-                                bookFile.write( "\n\\BibleIntro\n" )
+                                writeBoth( "\n\\BibleIntro\n" )
                                 haveIntro = True
-                            allFile.write( f"\\{imtMarkerTranslate[marker]}{{{texText(text)}}}\n" )
-                            bookFile.write( f"\\{imtMarkerTranslate[marker]}{{{texText(text)}}}\n" )
-                        elif marker in ipMarkerTranslate:
-                            if not haveIntro:
-                                allFile.write( "\n\\BibleIntro\n" )
-                                bookFile.write( "\n\\BibleIntro\n" )
-                                haveIntro = True
-                            allFile.write( f"\\BibleParagraphStyle{ipMarkerTranslate[marker]}\n" )
-                            bookFile.write( f"\\BibleParagraphStyle{ipMarkerTranslate[marker]}\n" )
-                            allFile.write( f"{texText(text)}\n" )
-                            bookFile.write( f"{texText(text)}\n" )
-                        elif marker in ipListMarkerTranslate:
-                            if not haveIntro:
-                                allFile.write( "\n\\BibleIntro\n" )
-                                bookFile.write( "\n\\BibleIntro\n" )
-                                haveIntro = True
-                            allFile.write( f"\\BibleParagraphStyle{ipListMarkerTranslate[marker]}\n" )
-                            bookFile.write( f"\\BibleParagraphStyle{ipListMarkerTranslate[marker]}\n" )
-                            allFile.write( f"{texText(text)}\n" )
-                            bookFile.write( f"{texText(text)}\n" )
+                            if marker in imtMarkerTranslate:
+                                writeBoth( f"\\{imtMarkerTranslate[marker]}{{{texText(text)}}}\n" )
+                            else:
+                                writeBoth( f"\\BibleParagraphStyle{ipMarkerTranslate[marker] if marker in ipMarkerTranslate else ipListMarkerTranslate[marker]}\n" )
+                                if text: writeBoth( f"{texText(text)}\n" )
 
                         elif marker=='c':
                             C, V = text, '0'
-                            if text == '1': # Assume chapter 1 is the start of the actual Bible text
-                                allFile.write( "\n\\BibleText\n" )
-                                bookFile.write( "\n\\BibleText\n" )
+                            endTitlePage()
+                            if not inText: # Assume the first chapter is the start of the actual Bible text
+                                writeBoth( "\n\\BibleText\n" )
+                                inText = True
                         elif marker=='c#':
-                            allFile.write( f"\\chapterNumber{{{texText(text)}}}" ) # no NL
-                            bookFile.write( f"\\chapterNumber{{{texText(text)}}}" ) # no NL
-                        elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
-                            gotVP = text # Just remember it for now
+                            pendingChapterNumber = f"\\chapterNumber{{{texText(text)}}}"
                         elif marker=='v':
                             V = text
-                            if gotVP: # this is the verse number to be published
-                                text = gotVP
-                                gotVP = None
-                            if text != '1': # Don't write verse 1 number
-                                allFile.write( f"\\verseNumber{{{texText(text)}}}" ) # no NL
-                                bookFile.write( f"\\verseNumber{{{texText(text)}}}" ) # no NL
+                            if n+1 < len(processedLines): # See if there's a published verse number in the following verse text
+                                for extra in processedLines[n+1].getExtras() or []:
+                                    if extra.getType() == 'vp': text = extra.getText().strip(); break
+                            if pendingChapterNumber: # Don't write a verse number with the chapter number
+                                writeBoth( pendingChapterNumber ) # no NL
+                                pendingChapterNumber = None
+                            elif V != '1': # Don't write verse 1 number
+                                writeBoth( f"\\verseNumber{{{texText(text)}}}" ) # no NL
 
                         elif marker in sMarkerTranslate:
-                            allFile.write( f"\n\\{sMarkerTranslate[marker]}{{{texText(text)}}}\n" )
-                            bookFile.write( f"\n\\{sMarkerTranslate[marker]}{{{texText(text)}}}\n" )
-                            bookFile.write( f"\n\\addcontentsline{{toc}}{{toc}}{{{texText(text)}}}\n" )
-                        elif marker=='r':
-                            allFile.write( f"\\BibleSectionCrossReference{{{texText(text)}}}\n" )
-                            bookFile.write( f"\\BibleSectionCrossReference{{{texText(text)}}}\n" )
-                        elif marker in pMarkerTranslate:
-                            assert not text
-                            allFile.write( f"\\BibleParagraphStyle{pMarkerTranslate[marker]}\n" )
-                            bookFile.write( f"\\BibleParagraphStyle{pMarkerTranslate[marker]}\n" )
-                        elif marker in listMarkerTranslate:
-                            assert not text
-                            allFile.write( f"\\BibleParagraphStyle{listMarkerTranslate[marker]}\n" )
-                            bookFile.write( f"\\BibleParagraphStyle{listMarkerTranslate[marker]}\n" )
-                        elif marker in ('v~','XXXp~',):
-                            allFile.write( f"{texText(text)}\n" )
-                            bookFile.write( f"{texText(text)}\n" )
+                            endTitlePage()
+                            writeBoth( f"\n\\{sMarkerTranslate[marker]}{{{texText(text)}}}\n" )
+                            bookFile.write( f"\\addcontentsline{{toc}}{{section}}{{{texText(entry.getCleanText())}}}\n" )
+                        elif marker in otherHeadingTranslate:
+                            writeBoth( f"\\{otherHeadingTranslate[marker]}{{{texText(text)}}}\n" )
+                        elif marker in mteMarkerTranslate:
+                            writeBoth( f"\\{mteMarkerTranslate[marker]}{{{texText(text)}}}\n" )
+                        elif marker in pMarkerTranslate or marker in listMarkerTranslate:
+                            endTitlePage()
+                            writeBoth( f"\\BibleParagraphStyle{pMarkerTranslate[marker] if marker in pMarkerTranslate else listMarkerTranslate[marker]}\n" )
+                            if text: writeBoth( f"{texText(text)}\n" )
+                        elif marker in ('b','ib'):
+                            writeBoth( "\\BibleBlankLine\n" )
+                        elif marker == 'tr': # Put each table row in a paragraph with the cells separated
+                            writeBoth( "\\BibleParagraphStyleTR\n" )
+                            writeBoth( ' \\BibleTableCellSeparator '.join( texText(cell.strip()) for cell in TABLE_CELL_RE.split( text ) if cell.strip() ) + '\n' )
+                        elif marker in ('v~','p~','c~'):
+                            if pendingChapterNumber and marker == 'v~':
+                                writeBoth( pendingChapterNumber ) # no NL
+                                pendingChapterNumber = None
+                            writeBoth( f"{texText(text)}\n" )
                         else:
                             if text:
                                 logger.error( f"toTeX: {self.abbreviation} lost text in {marker} field in {BBB} {C}:{V} {text!r}" )
-                                #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
                             unhandledMarkers.add( marker )
-                        #if extras and marker not in ('v~','XXXp~',): logger.critical( f"toTeX: extras not handled for {marker} at {BBB} {C}:{V}" )
-                    allFile.write( "\\BibleBookEnd\n" )
-                    bookFile.write( "\\BibleBookEnd\n" )
+                    if inTitlePage: writeBoth( "\\BibleTitlePageEnd\n" )
+                    if inText: writeBoth( "\\BibleTextEnd\n" )
+                    writeBoth( "\\BibleBookEnd\n" )
                     bookFile.write( "\\end{document}\n" )
                 makePDFs( BBB, filepath, '30s' )
             allFile.write( "\\end{document}\n" )

@@ -2,12 +2,11 @@
 # -\*- coding: utf-8 -\*-
 # SPDX-License-Identifier: MPL-2.0
 #
-# BibleBookOrdersTests.py
-#   Last modified: 2014-12-15 (also update PROGRAM_VERSION below)
+# test_BibleBookOrders.py
 #
 # Module testing BibleBookOrders.py
 #
-# Copyright (C) 2011-2014 Robert Hunt
+# Copyright (C) 2011-2026 Robert Hunt
 # Author: Robert Hunt <Freely.Given.org+BOS@gmail.com>
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -16,34 +15,27 @@
 """
 Module testing BibleBookOrdersConverter.py and BibleBookOrders.py.
 """
-import os.path
+import tempfile
 import unittest
-import sys
+from pathlib import Path
 
-from BibleOrgSys import BibleOrgSysGlobals
-from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
-from BibleOrgSys.Reference.Converters import BibleBookOrdersConverter
 from BibleOrgSys.Reference import BibleBookOrders
+from BibleOrgSys.Reference.Converters import BibleBookOrdersConverter
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
-SHORT_PROGRAM_NAME = "BibleBookOrdersTests"
-PROGRAM_NAME = "Bible Book Orders tests"
-PROGRAM_VERSION = '0.85'
-PROGRAM_NAME_VERSION = f'{PROGRAM_NAME} v{PROGRAM_VERSION}'
-
-DEBUGGING_THIS_MODULE = False
+LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 
 
 class BibleBookOrdersConverterTests( unittest.TestCase ):
     """ Unit tests for the _BibleBookOrdersConverter object. """
 
     def setUp( self ) -> None:
-        parser = BibleOrgSysGlobals.setup( PROGRAM_NAME, PROGRAM_VERSION, LAST_MODIFIED_DATE )
-        # BibleOrgSysGlobals.addStandardOptionsAndProcess( parser )
-        BibleOrgSysGlobals.preloadCommonData()
         # Create the BibleBookOrdersConverter object
         self.bbosc = BibleBookOrdersConverter.BibleBookOrdersConverter().loadSystems() # Doesn't reload the XML unnecessarily :)
+        # Export to a temporary folder, not over the top of our derived files
+        temporaryFolder = tempfile.TemporaryDirectory()
+        self.addCleanup( temporaryFolder.cleanup )
+        self.exportBase = Path( temporaryFolder.name ).joinpath( 'Tables' )
 
     def test_1005_str( self ) -> None:
         """ Test the __str__ function. """
@@ -66,22 +58,26 @@ class BibleBookOrdersConverterTests( unittest.TestCase ):
 
     def test_1030_pickle( self ) -> None:
         """ Test the pickle function. """
-        self.assertEqual( self.bbosc.pickle(), None ) # Basically just make sure that it runs
+        self.bbosc.pickle( self.exportBase.with_suffix( '.pickle' ) )
+        self.assertTrue( self.exportBase.with_suffix( '.pickle' ).stat().st_size > 1000 )
     # end of test_1030_pickle
 
     def test_1040_exportDataToPython( self ) -> None:
         """ Test the exportDataToPython function. """
-        self.assertEqual( self.bbosc.exportDataToPython(), None ) # Basically just make sure that it runs
+        self.bbosc.exportDataToPython( self.exportBase.with_suffix( '.py' ) )
+        self.assertTrue( self.exportBase.with_suffix( '.py' ).stat().st_size > 1000 )
     # end of test_1040_exportDataToPython
 
     def test_1050_exportDataToJSON( self ) -> None:
         """ Test the exportDataToJSON function. """
-        self.assertEqual( self.bbosc.exportDataToJSON(), None ) # Basically just make sure that it runs
+        self.bbosc.exportDataToJSON( self.exportBase.with_suffix( '.json' ) )
+        self.assertTrue( self.exportBase.with_suffix( '.json' ).stat().st_size > 1000 )
     # end of test_1050_exportDataToJSON
 
     def test_1060_exportDataToC( self ) -> None:
         """ Test the exportDataToC function. """
-        self.assertEqual( self.bbosc.exportDataToC(), None ) # Basically just make sure that it runs
+        self.bbosc.exportDataToC( self.exportBase )
+        for ext in ('.h','.c'): self.assertTrue( self.exportBase.with_suffix( ext ).stat().st_size > 500 )
     # end of test_1060_exportDataToC
 # end of BibleBookOrdersConverterTests class
 
@@ -90,9 +86,6 @@ class BibleBookOrderSystemsTests( unittest.TestCase ):
     """ Unit tests for the BibleBookOrderSystems object. """
 
     def setUp( self ) -> None:
-        parser = BibleOrgSysGlobals.setup( PROGRAM_NAME, PROGRAM_VERSION, LAST_MODIFIED_DATE )
-        # BibleOrgSysGlobals.addStandardOptionsAndProcess( parser )
-        BibleOrgSysGlobals.preloadCommonData()
         # Create the BibleBookOrderSystems object
         self.bboss = BibleBookOrders.BibleBookOrderSystems().loadData() # Doesn't reload the XML unnecessarily :)
 
@@ -185,9 +178,6 @@ class BibleBookOrderSystemTests( unittest.TestCase ):
     """ Unit tests for the BibleBookOrderSystem object. """
 
     def setUp( self ) -> None:
-        parser = BibleOrgSysGlobals.setup( PROGRAM_NAME, PROGRAM_VERSION, LAST_MODIFIED_DATE )
-        # BibleOrgSysGlobals.addStandardOptionsAndProcess( parser )
-        BibleOrgSysGlobals.preloadCommonData()
         # Create a BibleBookOrderSystem object
         self.systemName = "EuropeanBible"
         self.bbos = BibleBookOrders.BibleBookOrderSystem( self.systemName ) # Doesn't reload the XML unnecessarily :)
@@ -294,24 +284,6 @@ class BibleBookOrderSystemTests( unittest.TestCase ):
 # end of BibleBookOrderSystemTests class
 
 
-def fullDemo() -> None:
-    """
-    Full demo to check class is working
-    """
-    briefDemo()
-# end of fullDemo
-
 if __name__ == '__main__':
-    from multiprocessing import set_start_method, freeze_support
-    set_start_method('fork') # The default was changed on POSIX systems from 'fork' to 'forkserver' in Python3.14
-    freeze_support() # Multiprocessing support for frozen Windows executables
-
-    # Configure basic set-up
-    parser = BibleOrgSysGlobals.setup( SHORT_PROGRAM_NAME, PROGRAM_VERSION, LAST_MODIFIED_DATE )
-    BibleOrgSysGlobals.addStandardOptionsAndProcess( parser, exportAvailable=True )
-
-    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-        vPrint( 'Normal', DEBUGGING_THIS_MODULE, PROGRAM_NAME_VERSION )
-
     unittest.main() # Automatically runs all of the above tests
-# end of BibleBookOrdersTests.py
+# end of test_BibleBookOrders.py

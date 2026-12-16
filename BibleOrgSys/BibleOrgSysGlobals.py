@@ -1912,8 +1912,6 @@ setVerbosity( verbosityString )
     ## Load Bible data sets that are globally useful
     #from BibleOrgSys.Reference.BibleBooksCodes import BibleBooksCodes
     #BibleBooksCodes = BibleBooksCodes().loadData()
-    #from BibleOrgSys.Reference.USFM3Markers import USFM3Markers
-    #USFMMarkers = USFM3Markers().loadData()
     #USFMParagraphMarkers = USFMMarkers.get_newline_markers_list( 'CanonicalText' )
     ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, len(USFMParagraphMarkers), sorted(USFMParagraphMarkers) )
     ##for marker in ( ):
