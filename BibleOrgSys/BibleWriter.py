@@ -1663,148 +1663,79 @@ class BibleWriter( InternalBible ):
                 Returns the MD text with footnotes and xrefs processed.
                 It also accumulates MD in ourGlobals for the end notes.
                 """
-                def liveCV( CV ):
+                def getOrigin( originText:str ) -> str:
+                    """ Format a note origin (e.g., from \\fr 4:18 or \\xo 4:18:) for the start of the note. """
+                    originText = originText.strip()
+                    if originText and originText[-1] in (':','.'): originText = originText[:-1]
+                    return f'**{originText}** ' if originText else ''
+                # end of getOrigin
+
+
+                def processNote( rawFootnoteContents:str, noteType:str ) -> str:
                     """
-                    Given a CV text (in the same book), make it live
-                        e.g., given 1:3 return #C1V3
-                            given 17:4-9 return #C17V4
-                            given 1:1-3:19 return #C1V1
-                    """
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"formatMarkdownVerseText.liveCV( {repr(CV)} )" )
-                    if len(CV) < 3: return ''
-                    if CV and CV[-1]==':': CV = CV[:-1]
+                    Return the GFM footnote reference for the processed footnote or endnote,
+                        e.g., [^fn1]
+                    and save the note (to be written at the end of the book), e.g.,
+                        [^fn1]: **1:20** Su ka kaluwasan te Nawumi ‘keupianan.’
 
-                    result = 'C' + CV.strip().replace( ':', 'V')
-                    for bridgeChar in ('-', '–', '—'): # hyphen, endash, emdash
-                        ix = result.find( bridgeChar )
-                        if ix != -1: result = result[:ix] # Remove verse bridges
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, " returns", result )
-                    if result.count('C')>1 or result.count('V')>1:
-                        logger.critical( f"toMarkdown.liveCV created a bad link: {V!r} at {result} {BBB}:{C}" )
-                        if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-                    return '#' + result
-                # end of liveCV
-
-
-                def processNote( rawFootnoteContents, noteType ) -> str:
-                    """
-                    Return the MD for the processed footnote or endnote.
-                    It also accumulates MD in ourGlobals for the end notes.
-
-                    NOTE: The first parameter here already has the /f or (/fe) and /f* (or /fe*) removed.
-
-                    \\f + \\fr 1:20 \\ft Su ka kaluwasan te Nawumi ‘keupianan,’ piru ka kaluwasan te Mara ‘masakit se geyinawa.’\\f* (Backslashes are shown doubled here)
-                        gives
-                    <a title="Su ka kaluwasan te Nawumi &lsquo;keupianan,&rsquo; piru ka kaluwasan te Mara &lsquo;masakit se geyinawa.&rsquo;" href="#FNote0"><span class="FootnoteLinkSymbol"><sup>[fn]</sup></span></a>
-                    <note style="f" caller="+"><char style="fr" closed="false">2:23 </char><char style="ft">Te Hibruwanen: bayew egpekegsahid ka ngaran te “malitan” wey “lukes.”</char></note>
-                        plus
-                    <p id="FNote0" class="footnote"><a title="Go back up to 1:20 in the text" href="#C1V20"><span class="ChapterVerse">1:20 </span></a><a title="su" href="../../Lexicon/indexLSIM-45.htm#su1"><span class="WordLink">Su</span></a> <a title="ka" href="../../Lexicon/indexLK-87.htm#ka"><span class="WordLink">ka</span></a> <a title="kaluwasan" href="../../Lexicon/indexLLO-67.htm#luwas2"><span class="WordLink">kaluwasan</span></a> <a title="te" href="../../Lexicon/indexLT-96.htm#ta"><span class="WordLink">te</span></a> <span class="NameWordLink">Nawumi</span> &lsquo;<a title="n. fortunate (upian)" href="../../Lexicon/Details/upian.htm"><span class="WordLink">keupianan</span></a>,&rsquo; <a title="conj. but" href="../../Lexicon/Details/piru.htm"><span class="WordLink">piru</span></a> <a title="ka" href="../../Lexicon/indexLK-87.htm#ka"><span class="WordLink">ka</span></a> <a title="kaluwasan" href="../../Lexicon/indexLLO-67.htm#luwas2"><span class="WordLink">kaluwasan</span></a> <a title="te" href="../../Lexicon/indexLT-96.htm#ta"><span class="WordLink">te</span></a> <a title="mara" href="../../Lexicon/Details/mara.htm"><span class="WordLink">Mara</span></a> &lsquo;<a title="adj. painful (sakit)" href="../../Lexicon/Details/sakit.htm"><span class="WordLink">masakit</span></a> <a title="se" href="../../Lexicon/indexLSE-64.htm#se1"><span class="WordLink">se</span></a> <a title="n. breath" href="../../Lexicon/Details/geyinawa.htm"><span class="WordLink">geyinawa</span></a>.&rsquo;</p>
-                    <p id="FNote1" class="footnote"><a title="Go back up to 3:9 in the text" href="#C3V9"><span class="ChapterVerse">3:9 </span></a><a title="te" href="../../Lexicon/indexLT-96.htm#ta"><span class="WordLink">Te</span></a> <a title="prop_n. Hebrew language (Hibru)" href="../../Lexicon/Details/Hibru.htm"><span class="WordLink">Hibruwanen</span></a>: <a title="buni" href="../../Lexicon/Details/buni2.htm"><span class="WordLink">Bunbuni</span></a> <a title="pron. you(sg); by you(sg)" href="../../Lexicon/Details/nu.htm"><span class="WordLink">nu</span></a> <a title="te" href="../../Lexicon/indexLT-96.htm#ta"><span class="WordLink">te</span></a> <a title="kumbalè" href="../../Lexicon/Details/kumbal%C3%A8.htm"><span class="WordLink">kumbale</span></a> <a title="pron. you(sg); by you(sg)" href="../../Lexicon/Details/nu.htm"><span class="WordLink">nu</span></a> <a title="ka" href="../../Lexicon/indexLK-87.htm#ka"><span class="WordLink">ka</span></a> <a title="suluhuanen" href="../../Lexicon/indexLSIM-45.htm#suluh%C3%B9"><span class="WordLink">suluhuanen</span></a> <a title="pron. you(sg); by you(sg)" href="../../Lexicon/Details/nu.htm"><span class="WordLink">nu</span></a>.</p>
-                    <p id="FNote2" class="footnote"><a title="Go back up to 4:11 in the text" href="#C4V11"><span class="ChapterVerse">4:11 </span></a><a title="ne" href="../../Lexicon/indexLN-90.htm#ne1a"><span class="WordLink">Kene</span></a> <a title="ne" href="../../Lexicon/indexLN-90.htm#ne1a"><span class="WordLink">ne</span></a> <a title="adj. clear" href="../../Lexicon/Details/klaru.htm"><span class="WordLink">klaru</span></a> <a title="diya" href="../../Lexicon/indexLD-80.htm#diyav"><span class="WordLink">diye</span></a> <a title="te" href="../../Lexicon/indexLT-96.htm#ta"><span class="WordLink">te</span></a> <a title="adj. true (lehet)" href="../../Lexicon/Details/lehet1.htm"><span class="WordLink">malehet</span></a> <a title="ne" href="../../Lexicon/indexLN-90.htm#ne1a"><span class="WordLink">ne</span></a> <a title="migpuun" href="../../Lexicon/Details/puun.htm"><span class="WordLink">migpuunan</span></a> <a title="ke" href="../../Lexicon/indexLK-87.htm#ka"><span class="WordLink">ke</span></a> <a title="n. other" href="../../Lexicon/Details/lein.htm"><span class="WordLink">lein</span></a> <a title="e" href="../../Lexicon/indexLA-77.htm#a"><span class="WordLink">e</span></a> <a title="part. also" href="../../Lexicon/Details/degma.htm"><span class="WordLink">degma</span></a> <a title="ne" href="../../Lexicon/indexLN-90.htm#ne1a"><span class="WordLink">ne</span></a> <a title="n. place" href="../../Lexicon/Details/inged.htm"><span class="WordLink">inged</span></a> <a title="ka" href="../../Lexicon/indexLK-87.htm#ka"><span class="WordLink">ka</span></a> <span class="NameWordLink">Iprata</span>. <a title="kahiyen" href="../../Lexicon/Details/kahi.htm"><span class="WordLink">Kahiyen</span></a> <a title="te" href="../../Lexicon/indexLT-96.htm#ta"><span class="WordLink">te</span></a> <a title="adj. other" href="../../Lexicon/Details/duma.htm"><span class="WordLink">duma</span></a> <a title="ne" href="../../Lexicon/indexLN-90.htm#ne1a"><span class="WordLink">ne</span></a> <a title="ka" href="../../Lexicon/indexLK-87.htm#ka"><span class="WordLink">ka</span></a> <span class="NameWordLink">Iprata</span> <a title="dem. that" href="../../Lexicon/Details/iyan.htm"><span class="WordLink">iyan</span></a> <a title="ka" href="../../Lexicon/indexLK-87.htm#ka"><span class="WordLink">ka</span></a> <a title="tapey" href="../../Lexicon/indexLT-96.htm#tapey1"><span class="WordLink">tapey</span></a> <a title="ne" href="../../Lexicon/indexLN-90.htm#ne1a"><span class="WordLink">ne</span></a> <a title="n. name" href="../../Lexicon/Details/ngaran.htm"><span class="WordLink">ngaran</span></a> <a title="te" href="../../Lexicon/indexLT-96.htm#ta"><span class="WordLink">te</span></a> <a title="See glossary entry for Bitlihim" href="../indexGlossary.htm#Bitlihim"><span class="WordLink">Bitlihim</span><span class="GlossaryLinkSymbol"><sup>[gl]</sup></span></a>.</p></div>
+                    NOTE: The first parameter here already has the /f or (/fe) and /f* (or /fe*) removed, e.g.,
+                        + \\fr 1:20 \\ft Su ka kaluwasan te Nawumi ‘keupianan.’ (Backslashes are shown doubled here)
                     """
                     assert noteType in ('footnote','endnote',)
                     markerList = usfm_markers_py.get_marker_list_from_text( rawFootnoteContents, include_initial_text=True )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"formatMarkdownVerseText.processFootnote( {repr(rawFootnoteContents)}, {ourGlobals} ) found {markerList}" )
-                    if noteType == 'footnote':
-                        fnIndex = ourGlobals['nextFootnoteIndex']; ourGlobals['nextFootnoteIndex'] += 1
-                    elif noteType == 'endnote':
-                        fnIndex = ourGlobals['nextEndnoteIndex']; ourGlobals['nextEndnoteIndex'] += 1
-                    caller = origin = originCV = fnText = fnTitle = ''
+                    origin = fnText = closeMD = ''
                     if markerList: # We found some internal footnote markers
-                        spanOpen = False
                         for marker, ixBS, nextSignificantChar, fullMarkerText, context, ixEnd, txt in markerList:
-                            if spanOpen: fnText += '</span>'; spanOpen = False
-                            if marker is None:
-                                #if txt not in '-+': # just a caller
-                                caller = txt
+                            if marker is None: # just a caller
+                                pass
                             elif marker == 'fr':
                                 origin = txt
-                                originCV = origin
-                                if originCV and originCV[-1] in (':','.'): originCV = originCV[:-1]
-                                originCV = originCV.strip()
-                            elif marker == 'ft':
-                                fnText += txt
-                                fnTitle += txt
-                            elif marker == 'fk':
-                                fnText += f'<span class="{noteType}Keyword">' + txt
-                                fnTitle += txt
-                                spanOpen = True
-                            elif marker == 'fq':
-                                fnText += f'<span class="{noteType}TranslationQuotation">' + txt
-                                fnTitle += txt
-                                spanOpen = True
-                            elif marker == 'fqa':
-                                fnText += f'<span class="{noteType}AlternateTranslation">' + txt
-                                fnTitle += txt
-                                spanOpen = True
-                            elif marker == 'fl':
-                                fnText += f'<span class="{noteType}Label">' + txt
-                                fnTitle += txt
-                                spanOpen = True
+                            elif marker in ('ft','fk','fq','fqa','fl'): # These continue until the next one
+                                if closeMD: # Close the previous keyword or quotation (before any trailing space)
+                                    stripped = fnText.rstrip()
+                                    fnText = stripped + closeMD + fnText[len(stripped):]
+                                openMD, closeMD = {'fk':('**','**'), 'fq':('_','_'), 'fqa':('_','_'), 'fl':('**','**')}.get( marker, ('','') )
+                                if txt.strip(): fnText += openMD + txt
+                                else: fnText += txt; closeMD = ''
                             elif marker in MD_CHARACTER_MARKERS:
                                 fnText += MD_CHARACTER_MARKERS[marker][1 if fullMarkerText.endswith('*') else 0] + txt
-                                fnTitle += txt
                             else:
                                 logger.error( f"formatMarkdownVerseText.processNote didn't handle {BBB} {C}:{V} {noteType} marker: {marker}" )
                                 fnText += txt
-                                fnTitle += txt
-                        if spanOpen: fnText += '</span>'; spanOpen = False
+                        if closeMD: fnText = fnText.rstrip() + closeMD
                     else: # no internal markers found
                         bits = rawFootnoteContents.split( ' ', 1 )
-                        if len(bits)==2: # assume the caller is the first bit
-                            caller = bits[0]
-                            if self.doExtraChecking: assert len(caller) == 1 # Normally a +
-                            fnText = fnTitle = bits[1]
-                        else: # no idea really what the format was
-                            fnText = fnTitle = rawFootnoteContents
+                        fnText = bits[1] if len(bits)==2 else rawFootnoteContents # assume the caller is the first bit
+                    fnText = ' '.join( fnText.split() )
+                    if not fnText: return '' # Nothing to show
 
-                    idName = f"{'FNote' if noteType=='footnote' else 'ENote'}{fnIndex}"
-                    noteMD = f'[fn{noteType}]({idName})'
-
-                    endMD = f'<p id="{idName}" class="{noteType}">'
-                    if originCV:
-                        endMD += f'<a class="{noteType}Origin" title="Go back up to {originCV} in the text" href="{liveCV(originCV)}">{origin}</a> '
-                    endMD += f'<span class="{noteType}Entry">{fnText}</span>'
-                    endMD += '</p>'
-
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "noteMD", BBB, noteMD )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "endMD", endMD )
-                    ourGlobals['footnoteMD' if noteType=='footnote' else 'endnoteMD'].append( endMD )
-                    #if fnIndex > 2: assert False, "We want to stop here"
-
-                    return noteMD
+                    noteIndexKey = 'nextFootnoteIndex' if noteType=='footnote' else 'nextEndnoteIndex'
+                    ourGlobals[noteIndexKey] += 1
+                    label = f"{'fn' if noteType=='footnote' else 'en'}{ourGlobals[noteIndexKey]}"
+                    ourGlobals['noteDefinitions'].append( f"[^{label}]: {getOrigin( origin )}{fnText}" )
+                    return f'[^{label}]'
                 # end of __formatMarkdownVerseText.processNote
 
 
-                def processXRef( MDxref ) -> str:
+                def processXRef( MDxref:str ) -> str:
                     """
-                    Return the MD for the processed cross-reference (xref).
-                    It also accumulates MD in ourGlobals for the end notes.
+                    Return the GFM footnote reference for the processed cross-reference (xref),
+                        e.g., [^xr1]
+                    and save the note (to be written at the end of the book), e.g.,
+                        [^xr1]: **2:2** Lib 19:9-10; Diy 24:19.
 
-                    NOTE: The parameter here already has the /x and /x* removed.
-
-                    \\x - \\xo 2:2: \\xt Lib 19:9-10; Diy 24:19.\\xt*\\x* (Backslashes are shown doubled here)
-                        gives
-                    <a title="Lib 19:9-10; Diy 24:19" href="#XRef0"><span class="XRefLinkSymbol"><sup>[xr]</sup></span></a>
-                    <a title="Lib 25:25" href="#XRef1"><span class="XRefLinkSymbol"><sup>[xr]</sup></span></a>
-                    <a title="Rut 2:20" href="#XRef2"><span class="XRefLinkSymbol"><sup>[xr]</sup></span></a>
-                        plus
-                    <p id="XRef0" class="XRef"><a title="Go back up to 2:2 in the text" href="#C2V2"><span class="ChapterVerse">2:2</span></a> <span class="VernacularCrossReference">Lib 19:9&#x2011;10</span>; <span class="VernacularCrossReference">Diy 24:19</span></p>
+                    NOTE: The parameter here already has the /x and /x* removed, e.g.,
+                        - \\xo 2:2: \\xt Lib 19:9-10; Diy 24:19.\\xt* (Backslashes are shown doubled here)
                     """
                     markerList = usfm_markers_py.get_marker_list_from_text( MDxref, include_initial_text=True )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'\nformatMarkdownVerseText.processXRef( {repr(MDxref)}, {"…"} ) gives {markerList}' )
-                    xrefIndex = ourGlobals['nextXRefIndex']; ourGlobals['nextXRefIndex'] += 1
-                    caller = origin = originCV = xrefText = ''
+                    origin = xrefText = ''
                     if markerList:
                         for marker, ixBS, nextSignificantChar, fullMarkerText, context, ixEnd, txt in markerList:
-                            if marker is None:
-                                #if txt not in '-+': # just a caller
-                                caller = txt
+                            if marker is None: # just a caller
+                                pass
                             elif marker == 'xo':
-                                origin = txt
-                                originCV = origin
-                                originCV = originCV.strip()
-                                if originCV and originCV[-1] in (':','.'): originCV = originCV[:-1]
+                                if origin: xrefText += txt # Later ones are sub-labels
+                                else: origin = txt
                             elif marker == 'xt':
                                 xrefText += txt
                             elif marker in MD_CHARACTER_MARKERS:
@@ -1814,27 +1745,16 @@ class BibleWriter( InternalBible ):
                                 xrefText += txt
                     else: # there's no USFM markers at all in the xref — presumably a caller and then straight text
                         if MDxref.startswith('+ ') or MDxref.startswith('- '):
-                            caller = MDxref[0]
-                            xrefText = MDxref[2:].strip()
+                            xrefText = MDxref[2:]
                         else: # don't really know what it is — assume it's all just text
-                            xrefText = MDxref.strip()
+                            xrefText = MDxref
+                    xrefText = ' '.join( xrefText.split() )
+                    if not xrefText: return '' # Nothing to show
 
-                    xrefMD = f'[xr{xrefIndex}]({xrefText})'
-
-                    endMD = f'<p id="XRef{xrefIndex}" class="xref">'
-                    if not origin: # we'll try to make one
-                        originCV = f"{C}:{V}"
-                    if originCV: # This only handles CV separator of : so far
-                        endMD += f'<a class="xrefOrigin" title="Go back up to {originCV} in the text" href="{liveCV(originCV)}">{originCV}</a> '
-                    endMD += f'<span class="xrefEntry">{xrefText}</span>'
-                    endMD += '</p>'
-
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "xrefMD", BBB, xrefMD )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "endMD", endMD )
-                    ourGlobals['xrefMD'].append( endMD )
-                    #if xrefIndex > 2: assert False, "We want to stop here"
-
-                    return xrefMD
+                    ourGlobals['nextXRefIndex'] += 1
+                    label = f"xr{ourGlobals['nextXRefIndex']}"
+                    ourGlobals['noteDefinitions'].append( f"[^{label}]: {getOrigin( origin or f'{C}:{V}' )}{xrefText}" )
+                    return f'[^{label}]'
                 # end of __formatMarkdownVerseText.processXRef
 
 
@@ -1948,7 +1868,7 @@ class BibleWriter( InternalBible ):
                 vPrint( 'Info', DEBUGGING_THIS_MODULE, '  toMarkdown: ' + f"Writing {filepath!r}…" )
             ourGlobals = {}
             ourGlobals['nextFootnoteIndex'] = ourGlobals['nextEndnoteIndex'] = ourGlobals['nextXRefIndex'] = 0
-            ourGlobals['footnoteMD'], ourGlobals['endnoteMD'], ourGlobals['xrefMD'] = [], [], []
+            ourGlobals['noteDefinitions'] = [] # GFM footnotes for the end of the book
             C, V = '-1', '-1' # So first/id line starts at -1:0
             textBuffer = ''
             with open( filepath, 'wt', encoding='utf-8' ) as myFile:
@@ -2008,6 +1928,8 @@ class BibleWriter( InternalBible ):
                         formattedText = __formatMarkdownVerseText( BBB, C, V, adjText, extras ).strip()
                         if formattedText: textBuffer += (' ' if textBuffer else '') + formattedText
                 if textBuffer: myFile.write( f"{textBuffer}\n" ) # Write the last bit
+                if ourGlobals['noteDefinitions']: # Write the footnotes, endnotes, and cross-references
+                    myFile.write( f"\n{''.join( f'{noteDefinition}{chr(10)}' for noteDefinition in ourGlobals['noteDefinitions'] )}" )
 
                     #if verseByVerse:
                         #myFile.write( "{} ({}): {!r} {!r} {}\n" \
