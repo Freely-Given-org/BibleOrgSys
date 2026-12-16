@@ -1,0 +1,60 @@
+"""
+Tests for the Markdown export (toMarkdown in BibleWriter.py).
+"""
+import unittest
+import shutil
+import tempfile
+from pathlib import Path
+
+from BibleOrgSys import BibleOrgSysGlobals
+from BibleOrgSys.Formats.USFMBible import USFMBible
+
+
+SOURCE_USFM = '\\id GEN\n\\c 4\n\\s1 Heading\n\\p\n' \
+    '\\v 18 Mətūshā\\sup ʼēl\\sup* fathered \\bd Lemek\\bd* \\+nd x\\+nd* \\w word|strong="H1"\\w* the 3\\ord rd\\ord*.' \
+        '\\f + \\fr 4:18 \\ft A \\bd bold\\bd* note \\fv 3\\fv*.\\f*\n' \
+    '\\v 19 \\wj Some \\+add added\\+add* \\+it words\\+it*\\wj*\n' \
+    '\\tr \\th1 Day \\thr2 Count\n\\tr \\tc1 First \\tcr2 1\n\\tr \\tc1 Second|x \\tcr2 22\n' \
+    '\\v 20 \\vp 20a\\vp* After.\n'
+
+
+class MarkdownExportTestCase(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        BibleOrgSysGlobals.setup( 'test_MarkdownExport', '0.1' )
+        cls.tempFolder = Path( tempfile.mkdtemp() )
+        sourceFolder = cls.tempFolder.joinpath( 'source' )
+        sourceFolder.mkdir()
+        sourceFolder.joinpath( '01GENTEST.SFM' ).write_text( SOURCE_USFM, encoding='utf-8' )
+        bible = USFMBible( sourceFolder, givenAbbreviation='TEST' )
+        bible.load()
+        with cls().assertNoLogs( 'BibleWriter', level='ERROR' ): # e.g., no "unprocessed code" errors
+            cls.result = bible.toMarkdown( cls.tempFolder.joinpath( 'out' ) )
+        cls.lines = cls.tempFolder.joinpath( 'out', 'BOS-BibleWriter-GEN.md' ).read_text( encoding='utf-8' ).splitlines()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        shutil.rmtree( cls.tempFolder )
+
+    def test_characterFormatting(self) -> None:
+        self.assertTrue( self.result )
+        self.assertIn( '18 Mətūshā<sup>ʼēl</sup> fathered **Lemek** x word the 3<sup>rd</sup>.[fnfootnote](FNote0)', self.lines )
+        self.assertIn( '19 Some _added_ _words_', self.lines ) # Nested markers
+
+    def test_noRepeatedNumbers(self) -> None:
+        # The chapter and verse numbers aren't repeated (from the c#, v=, and ¬v lines)
+        self.assertEqual( [line for line in self.lines if line], ['Chapter 4', '### Heading',
+            '18 Mətūshā<sup>ʼēl</sup> fathered **Lemek** x word the 3<sup>rd</sup>.[fnfootnote](FNote0)', '19 Some _added_ _words_',
+            '| Day | Count |', '| --- | ---: |', '| First | 1 |', '| Second\\|x | 22 |',
+            '20a After.'] ) # The published verse number
+
+    def test_table(self) -> None:
+        tableStart = self.lines.index( '| Day | Count |' )
+        self.assertEqual( self.lines[tableStart-1], '' ) # A blank line before
+        self.assertEqual( self.lines[tableStart+4], '' ) # and after the table
+# end of MarkdownExportTestCase
+
+
+if __name__ == '__main__':
+    unittest.main()

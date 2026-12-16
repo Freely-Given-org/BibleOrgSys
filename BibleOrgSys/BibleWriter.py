@@ -1619,6 +1619,38 @@ class BibleWriter( InternalBible ):
 
         ignoredMarkers = set()
 
+        # USFM character markers (which can also be nested, e.g., \\+nd) and their Markdown (with some inline HTML)
+        MD_CHARACTER_MARKERS = {
+            # Special text
+            'add':('_','_'), 'addpn':('_','_'), 'bk':('_','_'), 'dc':('',''), 'iqt':('_','_'), 'ior':('[',']'),
+            'k':('',''), 'nd':('',''), 'ord':('<sup>','</sup>'), 'pn':('',''), 'png':('',''), 'qt':('',''), 'rq':('',''),
+            'sig':('',''), 'sls':('',''), 'tl':('_','_'), 'wj':('',''), 'qs':('',''), 'qac':('',''),
+            'ca':('(',')'), 'va':('(',')'),
+            'litl':('',''), 'lik':('',''), 'liv':('',''), 'liv1':('',''), 'liv2':('',''), 'liv3':('',''),
+            # Character styling
+            'bd':('**','**'), 'bdit':('**_','_**'), 'it':('_','_'), 'em':('_','_'), 'no':('',''), 'sc':('',''), 'sup':('<sup>','</sup>'),
+            # Words, links, and indexes (any attributes are removed first)
+            'w':('_','_'), 'wg':('',''), 'wh':('',''), 'wa':('',''), 'rb':('',''), 'pro':('',''), 'jmp':('',''), 'ndx':('',''), 'xt':('',''),
+            # Inside notes
+            'fv':('',''), 'fp':(' ',''), 'fw':('',''), 'fdc':('',''), 'xq':('_','_'), 'xk':('',''), 'xta':('',''), 'xot':('',''), 'xnt':('',''), 'xdc':('',''),
+            }
+        MD_ATTRIBUTES_RE = re.compile( r'\|[^\\|]*(?=\\\+?(?:w|wg|wh|wa|rb|jmp|xt|ref)\*)' ) # e.g., the |strong="H1234" in \\w word|strong="H1234"\\w*
+        MD_TABLE_CELL_RE = re.compile( r'\\t[hc]([rc]?)\d+(?:-\d+)? ?' ) # e.g., \\th1, \\tcr2, \\tc1-2
+        MD_TABLE_CELL_SEPARATOR = '\x1f' # Followed by the cell alignment (l, c, or r)
+
+        def __formatMarkdownCharacterMarkers( text:str ) -> str:
+            """
+            Convert any USFM character markers (including nested ones) to Markdown.
+            """
+            if '\\' not in text: return text
+            text = MD_ATTRIBUTES_RE.sub( '', text )
+            for marker,(openMD,closeMD) in MD_CHARACTER_MARKERS.items():
+                if f'\\{marker}' in text or f'\\+{marker}' in text:
+                    text = text.replace( f'\\{marker} ', openMD ).replace( f'\\+{marker} ', openMD ) \
+                                .replace( f'\\{marker}*', closeMD ).replace( f'\\+{marker}*', closeMD )
+            return text
+        # end of __formatMarkdownCharacterMarkers
+
         def __formatMarkdownVerseText( BBB:BookCode, C:str, V:str, givenText:str, extras ):
             """
             Format character codes within the text into Markdown
@@ -1709,7 +1741,9 @@ class BibleWriter( InternalBible ):
                                 fnText += f'<span class="{noteType}Label">' + txt
                                 fnTitle += txt
                                 spanOpen = True
-                            #elif marker == Should handle other internal markers here
+                            elif marker in MD_CHARACTER_MARKERS:
+                                fnText += MD_CHARACTER_MARKERS[marker][1 if fullMarkerText.endswith('*') else 0] + txt
+                                fnTitle += txt
                             else:
                                 logger.error( f"formatMarkdownVerseText.processNote didn't handle {BBB} {C}:{V} {noteType} marker: {marker}" )
                                 fnText += txt
@@ -1773,7 +1807,8 @@ class BibleWriter( InternalBible ):
                                 if originCV and originCV[-1] in (':','.'): originCV = originCV[:-1]
                             elif marker == 'xt':
                                 xrefText += txt
-                            #elif marker == Should handle other internal markers here
+                            elif marker in MD_CHARACTER_MARKERS:
+                                xrefText += MD_CHARACTER_MARKERS[marker][1 if fullMarkerText.endswith('*') else 0] + txt
                             else:
                                 logger.error( f"formatMarkdownVerseText.processXRef didn't handle {BBB} {C}:{V} xref marker: {marker}" )
                                 xrefText += txt
@@ -1868,7 +1903,7 @@ class BibleWriter( InternalBible ):
                         elif extraType == 'sem':
                             extra = ''
                         elif extraType == 'vp':
-                            extra = f"\\vp {extraText}\\vp*" # Will be handled later
+                            extra = '' # The published verse number is handled by the vp# line
                         elif extraType == 'ww':
                             extra = '' # temp
                         else:
@@ -1887,32 +1922,11 @@ class BibleWriter( InternalBible ):
             # __formatMarkdownVerseText main code
             text = handleExtras( givenText, extras )
 
-            # Semantic stuff
-            text = text.replace( '\\ior ', '[' ).replace( '\\ior*', ']' )
-            text = text.replace( '\\bk ', '_' ).replace( '\\bk*', '_' )
-            text = text.replace( '\\iqt ', '_' ).replace( '\\iqt*', '_' )
+            text = __formatMarkdownCharacterMarkers( text )
+            text = MD_TABLE_CELL_RE.sub( lambda match: MD_TABLE_CELL_SEPARATOR + (match.group(1) or 'l'), text ) # Split up by the tr line code
 
-            text = text.replace( '\\add ', '_' ).replace( '\\add*', '_' )
-            text = text.replace( '\\nd ', '' ).replace( '\\nd*', '' )
-            text = text.replace( '\\+nd ', '' ).replace( '\\+nd*', '' )
-            text = text.replace( '\\wj ', '' ).replace( '\\wj*', '' )
-            text = text.replace( '\\sig ', '' ).replace( '\\sig*', '' )
-            if BBB in ('GLS',): # it's a glossary keyword entry
-                text = text.replace( '\\k ', '' ).replace( '\\k*', '' )
-            else: # it's a keyword in context
-                text = text.replace( '\\k ', '' ).replace( '\\k*', '' )
-            text = text.replace( '\\w ', '_' ).replace( '\\w*', '_' )
-            text = text.replace( '\\rq ', '' ).replace( '\\rq*', '' )
-            text = text.replace( '\\qs ', '' ).replace( '\\qs*', '' )
-            text = text.replace( '\\va ', '(' ).replace( '\\va*', ')' )
-
-            # Direct formatting
-            text = text.replace( '\\bdit ', '*_' ).replace( '\\bdit*', '_*' )
-            text = text.replace( '\\it ', '_' ).replace( '\\it*', '_' )
-            text = text.replace( '\\bd ', '*' ).replace( '\\bd*', '*' )
-            text = text.replace( '\\sc ', '' ).replace( '\\sc*', '' )
-
-            if '\\' in text or '<' in text or '>' in text:
+            checkText = text.replace( '<sup>', '' ).replace( '</sup>', '' )
+            if '\\' in checkText or '<' in checkText or '>' in checkText:
                 logger.error( f"formatMarkdownVerseText programming error: unprocessed code in {C!r} from {V!r} at {text} {givenText}:{BBB}" )
                 if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
                     vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"formatMarkdownVerseText: unprocessed code in {C!r} from {V!r} at {text} {givenText}:{BBB}" )
@@ -1939,8 +1953,13 @@ class BibleWriter( InternalBible ):
             textBuffer = ''
             with open( filepath, 'wt', encoding='utf-8' ) as myFile:
                 gotVP = None
-                for entry in internalBibleBookData:
+                inTable = False
+                for entryIndex,entry in enumerate( internalBibleBookData ):
                     marker, adjText, extras = entry.getMarker(), entry.getAdjustedText(), entry.getExtras()
+                    if marker.startswith( '¬' ) or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('c#','v='):
+                        continue # Ignore our added markers (and the repeated chapter and verse numbers)
+                    if inTable and marker != 'tr': # A blank line ends the table
+                        myFile.write( '\n' ); inTable = False
                     if marker in USFM_PRECHAPTER_MARKERS:
                         if self.doExtraChecking:
                             assert C=='-1' or marker=='rem' or marker.startswith('mte')
@@ -1968,6 +1987,9 @@ class BibleWriter( InternalBible ):
                         gotVP = adjText # Just remember it for now
                     elif marker == 'v':
                         V = adjText
+                        if not gotVP and entryIndex+1 < len(internalBibleBookData): # Look for \\vp at the start of the verse text
+                            for extra in internalBibleBookData[entryIndex+1].getExtras() or ():
+                                if extra.getType() == 'vp': gotVP = extra.getText(); break
                         if gotVP: # this is the verse number to be published
                             adjText = gotVP
                             gotVP = None
@@ -1975,8 +1997,16 @@ class BibleWriter( InternalBible ):
                         myFile.write( f"\n{adjText} " )
                     elif marker in ('p',): # Drop out these fields
                         ignoredMarkers.add( marker )
+                    elif marker == 'tr': # Make a GFM table (using the first row as the header)
+                        if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
+                        cells = __formatMarkdownVerseText( BBB, C, V, adjText, extras ).split( MD_TABLE_CELL_SEPARATOR )[1:]
+                        myFile.write( f"{'' if inTable else chr(10)}\n| {' | '.join( cell[1:].strip().replace( '|', '\\|' ) for cell in cells )} |" )
+                        if not inTable:
+                            myFile.write( f"\n|{'|'.join( {'r':' ---: ','c':' :---: '}.get( cell[:1], ' --- ' ) for cell in cells )}|" )
+                            inTable = True
                     elif adjText:
-                        textBuffer += (' ' if textBuffer else '') + __formatMarkdownVerseText( BBB, C, V, adjText, extras )
+                        formattedText = __formatMarkdownVerseText( BBB, C, V, adjText, extras ).strip()
+                        if formattedText: textBuffer += (' ' if textBuffer else '') + formattedText
                 if textBuffer: myFile.write( f"{textBuffer}\n" ) # Write the last bit
 
                     #if verseByVerse:
