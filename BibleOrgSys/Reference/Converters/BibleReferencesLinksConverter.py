@@ -322,7 +322,7 @@ class BibleReferencesLinksConverter:
 
         myRefLinkList = []
         actualLinkCount = 0
-        BOS = BibleOrganisationalSystem( 'GENERIC-KJV-66-ENG' )
+        BOS = BibleOrganisationalSystem( 'GENERIC-KJB-66-ENG' )
 
         for j,(sourceReference,sourceComponent,actualRawLinksList) in enumerate( rawRefLinkList ):
             # Just do some testing first

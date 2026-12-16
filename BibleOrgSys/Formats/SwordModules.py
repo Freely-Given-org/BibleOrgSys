@@ -842,8 +842,8 @@ class SwordModule():
 
         # Setup filled containers for the object
         # TODO: Create a separate mapping table for these versification systems
-        if versificationString == 'KJV': BOSname = 'GENERIC-KJV-80'
-        elif versificationString == 'KJVA': BOSname = 'GENERIC-KJV-80'
+        if versificationString == 'KJV': BOSname = 'GENERIC-KJB-80'
+        elif versificationString == 'KJVA': BOSname = 'GENERIC-KJB-80'
         elif versificationString == 'NRSV': BOSname = 'GENERIC-NRSV-80'
         elif versificationString == 'MT': BOSname = 'GENERIC-Original-80'
         elif versificationString == 'Vulg': BOSname = 'GENERIC-Vulgate-82'

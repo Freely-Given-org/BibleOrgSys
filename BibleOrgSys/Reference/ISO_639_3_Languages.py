@@ -24,10 +24,10 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from typing import Self
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-17' # by RJH
 SHORT_PROGRAM_NAME = "ISOLanguages"
 PROGRAM_NAME = "ISO 639_3_Languages handler"
-PROGRAM_VERSION = '0.85'
+PROGRAM_VERSION = '0.86'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -102,6 +102,10 @@ class ISO_639_3_Languages:
     def isValidLanguageCode( self, ccc ) -> bool:
         """ Returns True or False. """
         return ccc in self.__IDDict
+
+    def isValidPart1Code( self, cc:str ) -> bool:
+        """ Returns True if it's a 2-character ISO 639-1 code, e.g., en. """
+        return len(cc)==2 and any( fields[3]==cc for fields in self.__IDDict.values() ) # The fourth field is the (optional) part1code
 
     def getLanguageName( self, ccc ):
         """ Return the language name for the given language code. """

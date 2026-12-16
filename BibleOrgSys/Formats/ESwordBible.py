@@ -621,7 +621,7 @@ class ESwordBible( Bible ):
         if self.encrypted:
             logging.critical( f"{self.sourceFilename} seems to be an encrypted e-Sword module" )
 
-        self.BibleOrganisationalSystem = BibleOrganisationalSystem( 'GENERIC-KJV-66-ENG' )
+        self.BibleOrganisationalSystem = BibleOrganisationalSystem( 'GENERIC-KJB-66-ENG' )
         self.preloaded = self.preloadDone = True
     # end of ESwordBible.preload
 
@@ -772,7 +772,7 @@ def createESwordBibleModule( self, outputFolder, controlDict ) -> bool:
 
 
     # Set-up their Bible reference system
-    BOS = BibleOrganisationalSystem( 'GENERIC-KJV-66-ENG' )
+    BOS = BibleOrganisationalSystem( 'GENERIC-KJB-66-ENG' )
 
     # Try to figure out if it's an OT/NT or what (allow for up to 6 extra books like FRT,GLS, etc.)
     if len(self) <= (39+6) and self.containsAnyOT39Books() and not self.containsAnyNT27Books():

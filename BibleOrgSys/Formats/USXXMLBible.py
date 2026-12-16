@@ -1176,7 +1176,7 @@ def testMakeRefs() -> None:
     from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
     from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
 
-    genericBOS = BibleOrganisationalSystem( 'GENERIC-KJV-80-ENG' )
+    genericBOS = BibleOrganisationalSystem( 'GENERIC-KJB-80-ENG' )
     genericBRL = BibleReferenceList( genericBOS, None )
     BBB, C, V = 'GEN', '1', '2'
 

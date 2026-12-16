@@ -36,7 +36,7 @@ You can discover the available command line parameters with
         Apps/GetKJVVerseNumber.py -v
 
 This app also demonstrates how little code is required to use the BOS
-    to load a Bible Organisational System (in this case: GENERIC-KJV-66-ENG).
+    to load a Bible Organisational System (in this case: GENERIC-KJB-66-ENG).
 
 The (Python3) BOS is developed and well-tested on Linux (Ubuntu)
     but also runs on Windows (although not so well tested).
@@ -72,7 +72,7 @@ def main() -> None:
     """
     BibleOrgSysGlobals.introduceProgram( __name__, PROGRAM_NAME_VERSION, LAST_MODIFIED_DATE )
 
-    ourBibleOrganisationalSystem = BibleOrganisationalSystem( "GENERIC-KJV-66-ENG" )
+    ourBibleOrganisationalSystem = BibleOrganisationalSystem( "GENERIC-KJB-66-ENG" )
     ourVersificationSystem = ourBibleOrganisationalSystem.getVersificationSystemName()
     ourBibleSingleReference = BibleSingleReference( ourBibleOrganisationalSystem )
 

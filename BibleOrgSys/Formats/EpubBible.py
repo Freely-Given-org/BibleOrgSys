@@ -702,7 +702,7 @@ class EpubBible( Bible ):
             logging.critical( f"EpubBible: File {self.sourceFilepath!r} is unreadable" )
 
         global BOS
-        if BOS is None: BOS = BibleOrganisationalSystem( 'GENERIC-KJV-66-ENG' )
+        if BOS is None: BOS = BibleOrganisationalSystem( 'GENERIC-KJB-66-ENG' )
 
         assert FILENAME_ENDING in self.sourceFilename.upper()
         self.abbreviation = os.path.splitext( self.sourceFilename)[0] # Remove file extension

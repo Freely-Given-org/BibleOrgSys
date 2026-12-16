@@ -26,7 +26,7 @@ members = [
 
 [[package]]
 name = "bibleorgsys"
-version = "0.8.1"
+version = "0.9.1"
 source = { editable = "." }
 dependencies = [
     { name = "bibleorgsys-rust", marker = "python_full_version < '3.16'" },

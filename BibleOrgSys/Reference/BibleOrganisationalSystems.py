@@ -6,7 +6,7 @@
 #
 # Module handling BibleOrganisationalSystems
 #
-# Copyright (C) 2010-2022 Robert Hunt
+# Copyright (C) 2010-2026 Robert Hunt
 # Author: Robert Hunt <Freely.Given.org+BOS@gmail.com>
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -14,6 +14,9 @@
 
 """
 Module handling BibleOrganisationalSystems.
+
+The details of real publications come from https://github.com/Freely-Given-org/BiblePublicationDetails
+    plus we add some GENERIC systems.
 
 BibleOrganisationalSystems class:
     __init__( self ) # We can't give this parameters because of the singleton
@@ -61,10 +64,10 @@ from BibleOrgSys.Reference.BookCode import BookCode, internBookCodes
 from typing import Self
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-16' # by RJH
 SHORT_PROGRAM_NAME = "BibleOrganisationalSystems"
 PROGRAM_NAME = "Bible Organisation Systems handler"
-PROGRAM_VERSION = '0.35'
+PROGRAM_VERSION = '0.40'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -84,6 +87,7 @@ class BibleOrganisationalSystems:
         Constructor:
         """
         self.__dataDict = self.__indexDict = self.__combinedIndexDict = None # We'll import into this in loadData
+        self.__alternativesDict = {} # For finding alternative abbreviations, e.g., KJV-1611 for KJB-1611
     # end of BibleOrganisationalSystems.__init__
 
     def loadData( self, XMLFileOrFilepath=None ) -> Self:
@@ -93,10 +97,12 @@ class BibleOrganisationalSystems:
             if XMLFileOrFilepath is None:
                 # See if we can load from the pickle file (faster than loading from the XML)
                 standardXMLFileOrFilepath = BibleOrgSysGlobals.BOS_DATAFILES_FOLDERPATH.joinpath( "BibleOrganisationalSystems.xml" )
+                publicationsFilepath = BibleOrgSysGlobals.BOS_DERIVED_DATAFILES_FOLDERPATH.joinpath( "BiblePublicationsDetails_Tables.json" )
                 standardPickleFilepath = BibleOrgSysGlobals.BOS_DERIVED_DATAFILES_FOLDERPATH.joinpath( "BibleOrganisationalSystems_Tables.pickle" )
                 try:
-                    pickleIsNewer = os.stat(standardPickleFilepath).st_mtime > os.stat(standardXMLFileOrFilepath).st_mtime \
-                                and os.stat(standardPickleFilepath).st_ctime > os.stat(standardXMLFileOrFilepath).st_ctime
+                    pickleStat = os.stat( standardPickleFilepath )
+                    pickleIsNewer = all( pickleStat.st_mtime > sourceStat.st_mtime and pickleStat.st_ctime > sourceStat.st_ctime
+                                            for sourceStat in (os.stat(standardXMLFileOrFilepath), os.stat(publicationsFilepath)) )
                 except FileNotFoundError as e:
                     pickleIsNewer = 'xml' in str(e) # Couldn't find xml file -- these aren't included in PyPI package
                 # if os.access( standardPickleFilepath, os.R_OK ) \
@@ -109,6 +115,7 @@ class BibleOrganisationalSystems:
                     with open( standardPickleFilepath, 'rb') as pickleFile:
                         result = internBookCodes( pickle.load( pickleFile ) ) # The protocol version used is detected automatically, so we do not have to specify it
                     self.__dataDict, self.__indexDict, self.__combinedIndexDict = result
+                    self.__loadAlternatives()
                     return self # So this command can be chained after the object creation
             # else: # We have to load the XML (much slower)
             from BibleOrgSys.Reference.Converters.BibleOrganisationalSystemsConverter import BibleOrganisationalSystemsConverter
@@ -118,8 +125,18 @@ class BibleOrganisationalSystems:
             result = bosc.importDataToPython() # Get the various dictionaries organised for quick lookup
         if result is not None:
             self.__dataDict, self.__indexDict, self.__combinedIndexDict = result
+            self.__loadAlternatives()
         return self # So this command can be chained after the object creation
     # end of BibleOrganisationalSystems.loadData
+
+
+    def __loadAlternatives( self ) -> None:
+        """ Make the index for finding systems by their alternative abbreviations. """
+        for data in self.__dataDict.values():
+            for alternativeAbbreviation in data.get( 'alternativeAbbreviations', () ):
+                if alternativeAbbreviation not in self.__indexDict: # A real name always has priority
+                    self.__alternativesDict.setdefault( alternativeAbbreviation, data['referenceAbbreviation'] )
+    # end of BibleOrganisationalSystems.__loadAlternatives
 
 
     def __str__( self ) -> str:
@@ -171,7 +188,8 @@ class BibleOrganisationalSystems:
 
     def getOrganisationalSystem( self, systemName, suppressErrors:bool=False ):
         """
-        Accepts combined names (like KJV-1611_edition) or basic names (like KJV-1611).
+        Accepts combined names (like KJB-1611_translation), basic names (like KJB-1611),
+            or alternative names (like KJV-1611_translation or KJV-1611).
 
         Returns the system dictionary.
         """
@@ -183,6 +201,12 @@ class BibleOrganisationalSystems:
         #for x in sorted(self.__dataDict): vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "dD", repr(x) )
         if systemName in self.__dataDict: # we found the combined name
             return self.__dataDict[systemName]
+        if systemName not in self.__indexDict: # see if it's an alternative name
+            basicName, underscore, systemType = systemName.partition( '_' )
+            if systemName in self.__alternativesDict: systemName = self.__alternativesDict[systemName]
+            elif underscore and basicName in self.__alternativesDict:
+                combinedName = f'{self.__alternativesDict[basicName]}_{systemType}'
+                if combinedName in self.__dataDict: return self.__dataDict[combinedName]
         # else
         #for x in sorted(self.__indexDict): vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "iD", repr(x) )
         if systemName in self.__indexDict:
@@ -607,7 +631,7 @@ def briefDemo() -> None:
     if 1: # Demo a BibleOrganisationalSystem object -- this is the one most likely to be wanted by a user
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, "\nTesting varying Bible organisational systems…" )
-        for testString in ( 'NIV', 'KJV-1611_edition', 'KJV-1638', ):
+        for testString in ( 'NIV', 'KJB-1611_translation', 'KJB-1638', ):
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
                 vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"\nTrying: {testString!r}" )
             bos = BibleOrganisationalSystem( testString )
@@ -625,7 +649,7 @@ def briefDemo() -> None:
             #    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{test!r} gives {bos.getBBBFromText(test)}" )
 
     if 1:
-        version = 'KJV-1769_edition'
+        version = 'KJB-1769_revision'
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, "\nTesting absolute verse numbers for", version )
         bos = BibleOrganisationalSystem( version )
@@ -657,7 +681,7 @@ def fullDemo() -> None:
     if 1: # Demo a BibleOrganisationalSystem object -- this is the one most likely to be wanted by a user
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, "\nTesting varying Bible organisational systems…" )
-        for testString in ( 'NIV', 'KJV-1611_edition', 'KJV-1638', ):
+        for testString in ( 'NIV', 'KJB-1611_translation', 'KJB-1638', ):
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
                 vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"\nTrying: {testString!r}" )
             bos = BibleOrganisationalSystem( testString )
@@ -675,7 +699,7 @@ def fullDemo() -> None:
             #    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{test!r} gives {bos.getBBBFromText(test)}" )
 
     if 1:
-        version = 'KJV-1769_edition'
+        version = 'KJB-1769_revision'
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, "\nTesting absolute verse numbers for", version )
         bos = BibleOrganisationalSystem( version )

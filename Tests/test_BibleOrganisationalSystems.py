@@ -3,11 +3,11 @@
 # SPDX-License-Identifier: MPL-2.0
 #
 # BibleOrganisationalSystemsTests.py
-#   Last modified: 2014-12-15 (also update PROGRAM_VERSION below)
+#   Last modified: 2026-12-17 (also update PROGRAM_VERSION below)
 #
 # Module testing BibleOrganisationalSystems.py
 #
-# Copyright (C) 2013-2014 Robert Hunt
+# Copyright (C) 2013-2026 Robert Hunt
 # Author: Robert Hunt <Freely.Given.org+BOS@gmail.com>
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -26,9 +26,9 @@ from BibleOrgSys.Reference.Converters import BibleOrganisationalSystemsConverter
 from BibleOrgSys.Reference import BibleOrganisationalSystems
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-17' # by RJH
 PROGRAM_NAME = "Bible Organizational Systems tests"
-PROGRAM_VERSION = '0.48'
+PROGRAM_VERSION = '0.50'
 PROGRAM_NAME_VERSION = f'{PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -109,29 +109,29 @@ class BibleOrganisationalSystemsTests(unittest.TestCase):
         self.assertTrue( 150 < len(self.boss) < 250 ) # The number of loaded systems
     # end of test_2020_len
 
-    def test_2030_getAvailableOrganizationalSystemNames( self ) -> None:
-        """ Test the getAvailableOrganizationalSystemNames function. """
-        results = self.boss.getAvailableOrganizationalSystemNames()
+    def test_2030_getAvailableOrganisationalSystemNames( self ) -> None:
+        """ Test the getAvailableOrganisationalSystemNames function. """
+        results = self.boss.getAvailableOrganisationalSystemNames()
         self.assertTrue( isinstance( results, list ) )
         self.assertTrue( 140 < len(results) < 250 ) # The number of loaded systems
         self.assertTrue( len(results) <= len(self.boss) ) # Can be less coz this is the index and some items are combined
         self.assertFalse( None in results )
         self.assertFalse( '' in results )
-        for name in ("KJV-1611","GNT","NRSV","NIV-2011","LUT",): self.assertTrue( name in results )
-    # end of test_2030_getAvailableOrganizationalSystemNames
+        for name in ("KJB-1611","GENERIC-KJB-66-ENG","GNT","NRSV","NIV-2011","LUT",): self.assertTrue( name in results )
+    # end of test_2030_getAvailableOrganisationalSystemNames
 
-    #def test_2040_isValidOrganizationalSystemName( self ):
-    #    """ Test the isValidOrganizationalSystemName function. """
-    #    for goodName in ("KJV","GNT92","NRSV","NIV84","Luther",): self.assertTrue( self.boss.isValidOrganizationalSystemName(goodName) )
-    #    for badName in ("KJV2011","Gnt92","NewRSV",): self.assertFalse( self.boss.isValidOrganizationalSystemName(badName) )
-    ## end of test_2040_getAvailableOrganizationalSystemNames
+    #def test_2040_isValidOrganisationalSystemName( self ):
+    #    """ Test the isValidOrganisationalSystemName function. """
+    #    for goodName in ("KJV","GNT92","NRSV","NIV84","Luther",): self.assertTrue( self.boss.isValidOrganisationalSystemName(goodName) )
+    #    for badName in ("KJV2011","Gnt92","NewRSV",): self.assertFalse( self.boss.isValidOrganisationalSystemName(badName) )
+    ## end of test_2040_getAvailableOrganisationalSystemNames
 
-    def test_2050_getOrganizationalSystem( self ) -> None:
-        """ Test the getOrganizationalSystem function. """
-        for goodName in ('HEB','NTG','KJV-1611',"GNT","NRSV","NIV-2011","LUT",):
-            results = self.boss.getOrganizationalSystem( goodName )
+    def test_2050_getOrganisationalSystem( self ) -> None:
+        """ Test the getOrganisationalSystem function. """
+        for goodName in ('HEB','NTG','KJB-1611',"GNT","NRSV","NIV-2011","LUT",):
+            results = self.boss.getOrganisationalSystem( goodName )
             self.assertTrue( isinstance( results, dict ) )
-            self.assertTrue( 6 <= len(results) <= 11 ) # The fields
+            self.assertTrue( 6 <= len(results) <= 20 ) # The fields
             self.assertTrue( isinstance( results['name'], list ) )
             self.assertTrue( isinstance( results['referenceAbbreviation'], str ) )
             self.assertTrue( isinstance( results['type'], str ) )
@@ -145,17 +145,28 @@ class BibleOrganisationalSystemsTests(unittest.TestCase):
             if 'publicationDate' in results: self.assertTrue( isinstance( results['publicationDate'], str ) )
             self.assertFalse( None in results )
             self.assertFalse( '' in results )
-        for badName in ("KJV","GNT92","NRVS","NIV-2015","Luther",):
-            self.assertEqual( self.boss.getOrganizationalSystem(badName), None )
-    # end of test_2050_getOrganizationalSystem
+        for badName in ("KJV-2011","GNT92","NRVS","NIV-2015","Luther",):
+            self.assertEqual( self.boss.getOrganisationalSystem(badName), None )
+    # end of test_2050_getOrganisationalSystem
 
-    #def test_2060_checkOrganizationalSystem( self ):
+    def test_2055_alternativeAbbreviations( self ) -> None:
+        """ Test that systems can also be found by their alternative abbreviations. """
+        for alternativeName,name in (('KJV','KJB'), ('KJV-1611','KJB-1611'), ('KJV-1611_translation','KJB-1611'), ('NKJV','NKJB'),
+                                        ('GENERIC-KJV-66-ENG','GENERIC-KJB-66-ENG'), ('GENERIC-KJV-80-ENG','GENERIC-KJB-80-ENG'), ('GENERIC-KJV-ENG','GENERIC-KJB-ENG'),):
+            result = self.boss.getOrganisationalSystem( alternativeName )
+            self.assertEqual( result['referenceAbbreviation'], name )
+            self.assertEqual( result['versificationSystem'], 'KJV' ) # This is still what we call that versification system
+        self.assertEqual( self.boss.getOrganisationalSystem( 'AKJB' )['referenceAbbreviation'], 'AKJB' ) # A real name has priority
+        self.assertEqual( self.boss.getOrganisationalSystem( 'KJV-1611_original', suppressErrors=True ), None )
+    # end of test_2055_alternativeAbbreviations
+
+    #def test_2060_checkOrganisationalSystem( self ):
     #    """ Test the getBookList function. """
     #    for systemName in ('RSV52','NLT96','KJV','Vulgate','Septuagint'): # Test these systems against themselves
-    #        testSystem = self.boss.getOrganizationalSystem( systemName )
-    #        self.boss.checkOrganizationalSystem( "testSystem-"+systemName+'-a', testSystem['CV'] ) # Just compare the number of verses per chapter
-    #        self.boss.checkOrganizationalSystem( "testSystem-"+systemName+'-b', testSystem['CV'], testSystem ) # include omitted/combined/reordered verses checks this time
-    ## end of test_2060_checkOrganizationalSystem
+    #        testSystem = self.boss.getOrganisationalSystem( systemName )
+    #        self.boss.checkOrganisationalSystem( "testSystem-"+systemName+'-a', testSystem['CV'] ) # Just compare the number of verses per chapter
+    #        self.boss.checkOrganisationalSystem( "testSystem-"+systemName+'-b', testSystem['CV'], testSystem ) # include omitted/combined/reordered verses checks this time
+    ## end of test_2060_checkOrganisationalSystem
 # end of BibleOrganisationalSystemsTests class
 
 
@@ -167,7 +178,7 @@ class BibleOrganisationalSystemTests(unittest.TestCase):
         # BibleOrgSysGlobals.addStandardOptionsAndProcess( parser )
         BibleOrgSysGlobals.preloadCommonData()
         # Create a BibleOrganisationalSystem object
-        self.systemName = 'KJV-1638'
+        self.systemName = 'KJB-1638'
         self.bos = BibleOrganisationalSystems.BibleOrganisationalSystem( self.systemName ) # Doesn't reload the XML unnecessarily :)
 
     def test_3010_str( self ) -> None:
@@ -178,18 +189,18 @@ class BibleOrganisationalSystemTests(unittest.TestCase):
         self.assertTrue( len(result) > 20 )
     # end of test_3010_str
 
-    def test_3020_getOrganizationalSystemName( self ) -> None:
-        """ Test the getOrganizationalSystemName function. """
-        self.assertEqual( self.bos.getOrganizationalSystemName(), self.systemName )
-    # end of test_3020_getOrganizationalSystemName
+    def test_3020_getOrganisationalSystemName( self ) -> None:
+        """ Test the getOrganisationalSystemName function. """
+        self.assertEqual( self.bos.getOrganisationalSystemName(), self.systemName )
+    # end of test_3020_getOrganisationalSystemName
 
-    def test_3030_getOrganizationalSystemType( self ) -> None:
-        """ Test the getOrganizationalSystemType function. """
-        result = self.bos.getOrganizationalSystemType()
+    def test_3030_getOrganisationalSystemType( self ) -> None:
+        """ Test the getOrganisationalSystemType function. """
+        result = self.bos.getOrganisationalSystemType()
         self.assertTrue( isinstance( result, str ) )
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 3030, result )
         self.assertTrue( result in ('edition','revision',) )
-    # end of test_3030_getOrganizationalSystemType
+    # end of test_3030_getOrganisationalSystemType
 
     def test_3040_getMoreBasicTypes( self ) -> None:
         """ Test the getMoreBasicTypes function. """
@@ -200,14 +211,14 @@ class BibleOrganisationalSystemTests(unittest.TestCase):
             self.assertTrue( result in ('revision','translation','original',) )
     # end of test_3040_getMoreBasicTypes
 
-    def test_3050_getOrganizationalSystemValue( self ) -> None:
-        """ Test the getOrganizationalSystemValue function. """
-        results = self.bos.getOrganizationalSystemValue( 'derivedFrom' )
+    def test_3050_getOrganisationalSystemValue( self ) -> None:
+        """ Test the getOrganisationalSystemValue function. """
+        results = self.bos.getOrganisationalSystemValue( 'derivedFrom' )
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, '\n\n3050 results', results )
         self.assertTrue( isinstance( results, tuple ) or isinstance( results, list ) )
         for result in results:
             self.assertTrue( isinstance( result, str ) )
-    # end of test_3050_getOrganizationalSystemValue
+    # end of test_3050_getOrganisationalSystemValue
 
     def test_3060_containsBook( self ) -> None:
         """ Test the containsBook function. """

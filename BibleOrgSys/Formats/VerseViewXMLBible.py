@@ -234,7 +234,7 @@ class VerseViewXMLBible( Bible ):
 
         # Get the data tables that we need for proper checking
         #self.ISOLanguages = ISO_639_3_Languages().loadData()
-        self.genericBOS = BibleOrganisationalSystem( 'GENERIC-KJV-66-ENG' )
+        self.genericBOS = BibleOrganisationalSystem( 'GENERIC-KJB-66-ENG' )
 
         # Do a preliminary check on the readability of our file
         if not os.access( self.sourceFilepath, os.R_OK ):

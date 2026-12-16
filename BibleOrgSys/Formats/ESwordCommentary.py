@@ -245,7 +245,7 @@ class ESwordCommentary( Bible ):
             logging.critical( f"ESwordCommentary: Unable to read {self.sourceFilename} details: {err}" )
             self.unreadable = True
 
-        self.BibleOrganisationalSystem = BibleOrganisationalSystem( 'GENERIC-KJV-66-ENG' )
+        self.BibleOrganisationalSystem = BibleOrganisationalSystem( 'GENERIC-KJB-66-ENG' )
         self.preloaded = self.preloadDone = True
     # end of ESwordCommentary.preload
 

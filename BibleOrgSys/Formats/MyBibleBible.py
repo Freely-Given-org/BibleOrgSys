@@ -1183,7 +1183,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
 
 
     # Set-up their Bible reference system
-    BOS = BibleOrganisationalSystem( 'GENERIC-KJV-80-ENG' )
+    BOS = BibleOrganisationalSystem( 'GENERIC-KJB-80-ENG' )
     extension = '.SQLite3'
     #BRL = BibleReferenceList( BOS, BibleObject=None )
 
