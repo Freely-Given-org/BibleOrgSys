@@ -360,7 +360,7 @@ class GoBible( Bible ):
             self.numVersesList.append( versesPerChapter )
         assert index == len(mainIndexContents)
 
-        self.BibleOrgSystem = BibleOrganisationalSystem( 'GENERIC-KJV-66' )
+        self.BibleOrgSystem = BibleOrganisationalSystem( 'GENERIC-KJB-66' )
         if numBooks == 66:
             self.bookList = [bos_books_codes_py.get_bos_book_code_from_reference_number(x) for x in range(1,66+1)]
         elif numBooks == 27:

@@ -6,7 +6,7 @@
 #
 # Module handling BibleOrganisationalSystems.xml to produce C and Python data tables
 #
-# Copyright (C) 2010-2022 Robert Hunt
+# Copyright (C) 2010-2026 Robert Hunt
 # Author: Robert Hunt <Freely.Given.org+BOS@gmail.com>
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -14,11 +14,19 @@
 
 """
 Module handling BibleOrganisationalSystems.xml to produce C and Python data tables.
+
+BibleOrganisationalSystems.xml only contains our generic systems.
+The details of real publications come from BiblePublicationsDetails_Tables.json
+    which is a copy of the file from https://github.com/Freely-Given-org/BiblePublicationDetails.
+    (If that repository is beside this one, the --export option updates our copy.)
 """
 
+import json
 import logging
 import os.path
+import shutil
 from datetime import datetime
+from pathlib import Path
 from xml.etree.ElementTree import ElementTree
 import bos_books_codes_py
 
@@ -32,13 +40,41 @@ from BibleOrgSys.Reference.BibleVersificationSystems import BibleVersificationSy
 from BibleOrgSys.Reference.BibleBooksNames import BibleBooksNamesSystems
 
 
-LAST_MODIFIED_DATE = '2022-07-12' # by RJH
+LAST_MODIFIED_DATE = '2026-12-16' # by RJH
 SHORT_PROGRAM_NAME = "BibleOrganisationalSystemsConverter"
 PROGRAM_NAME = "Bible Organisation Systems converter"
-PROGRAM_VERSION = '0.27'
+PROGRAM_VERSION = '0.30'
 PROGRAM_NAME_VERSION = f'{PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
+
+
+PUBLICATIONS_FILENAME = 'BiblePublicationsDetails_Tables.json'
+PUBLICATIONS_FILEPATH = BibleOrgSysGlobals.BOS_DERIVED_DATAFILES_FOLDERPATH.joinpath( PUBLICATIONS_FILENAME ) # Our copy
+PUBLICATIONS_MASTER_FILEPATH = Path( __file__ ).resolve().parents[4].joinpath( 'BiblePublicationDetails/derivedFiles/', PUBLICATIONS_FILENAME )
+
+# Publications field names that are different here
+PUBLICATIONS_FIELD_NAMES = { 'publicationNames':'name', 'publisherName':'publisher', 'webLink':'url' }
+
+# Publications versification system names that are different here (KJV is the name used by OSIS and Sword)
+PUBLICATIONS_VERSIFICATION_NAMES = { 'KJB':'KJV', 'Hebrew':'Original' }
+
+
+def updatePublications() -> bool:
+    """
+    Update our copy of the publications details if the master repository is beside this one.
+
+    Returns True if our copy was changed.
+    """
+    if not PUBLICATIONS_MASTER_FILEPATH.is_file():
+        logging.warning( f"Unable to update the Bible publications details because there's no {PUBLICATIONS_MASTER_FILEPATH}" )
+        return False
+    if PUBLICATIONS_FILEPATH.is_file() and PUBLICATIONS_FILEPATH.read_bytes() == PUBLICATIONS_MASTER_FILEPATH.read_bytes():
+        return False
+    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Updating {PUBLICATIONS_FILEPATH} from {PUBLICATIONS_MASTER_FILEPATH}…" )
+    shutil.copyfile( PUBLICATIONS_MASTER_FILEPATH, PUBLICATIONS_FILEPATH )
+    return True
+# end of updatePublications
 
 
 
@@ -65,7 +101,7 @@ class BibleOrganisationalSystemsConverter:
         self._optionalAttributes = ()
         self._uniqueAttributes = ()
         self._compulsoryElements = ( 'referenceAbbreviation', 'languageCode', )
-        self._optionalElements = ( 'name', 'completionDate', 'publicationDate', 'copyright', 'versificationSystem', 'punctuationSystem', 'bookOrderSystem', 'booksNamesSystem',
+        self._optionalElements = ( 'alternativeAbbreviations', 'name', 'completionDate', 'publicationDate', 'copyright', 'versificationSystem', 'punctuationSystem', 'bookOrderSystem', 'booksNamesSystem',
                                     'translator', 'publisher', 'derivedFrom', 'usesText', 'includesBooks', 'url', 'comment', )
         self._uniqueElements = ()
         self._allowedMultiple = ( 'name', 'translator', 'derivedFrom', 'usesText', 'url', 'comment', )
@@ -73,6 +109,7 @@ class BibleOrganisationalSystemsConverter:
         # These are fields that we will fill later
         self.title, self.version, self.date = None, None, None
         self.header, self._XMLTree = None, None
+        self._publicationsDict = {}
         self.__dataDicts = None
 
         # Get the data tables that we need for proper checking
@@ -95,14 +132,14 @@ class BibleOrganisationalSystemsConverter:
         if self.title: result += ('\n' if result else '') + self.title
         if self.version: result += ('\n' if result else '') + f"  Version: {self.version}"
         if self.date: result += ('\n' if result else '') + f"  Date: {self.date}"
-        result += ('\n' if result else '') + f"  Number of entries = {len(self._XMLTree)}"
+        result += ('\n' if result else '') + f"  Number of entries = {len(self)} ({len(self._XMLTree)} generic systems and {len(self._publicationsDict)} publications)"
         return result
     # end of BibleOrganisationalSystemsConverter.__str__
 
 
-    def __len__( self ):
+    def __len__( self ) -> int:
         """ Returns the number of items loaded. """
-        return len( self._XMLTree )
+        return len( self._XMLTree ) + len( self._publicationsDict )
     # end of BibleOrganisationalSystemsConverter.__len__
 
 
@@ -110,6 +147,7 @@ class BibleOrganisationalSystemsConverter:
         """
         Loads (and crudely validates the XML file) into an element tree.
             Allows the filepath of the source XML file to be specified, otherwise uses the default.
+        Also loads the details of the Bible publications.
         """
         if self._XMLTree is None: # We mustn't have already have loaded the data
             if XMLFileOrFilepath is None:
@@ -118,6 +156,8 @@ class BibleOrganisationalSystemsConverter:
                 XMLFileOrFilepath = importlib.resources.files('BibleOrgSys.DataFiles').joinpath( f'{self._filenameBase}.xml' )
 
             self._load( XMLFileOrFilepath )
+            with open( PUBLICATIONS_FILEPATH, 'rt', encoding='utf-8' ) as jsonFile:
+                self._publicationsDict = json.load( jsonFile )[0] # We only need the first of the three dictionaries
             if BibleOrgSysGlobals.strictCheckingFlag:
                 self._validate()
         return self
@@ -178,29 +218,29 @@ class BibleOrganisationalSystemsConverter:
                 for attributeName in self._compulsoryAttributes:
                     attributeValue = element.get( attributeName )
                     if attributeValue is None:
-                        logging.error( f"Compulsory {j!r} attribute is missing from {attributeName} element in record {element.tag}" )
+                        logging.error( f"Compulsory {attributeName!r} attribute is missing from {element.tag} element in record {j}" )
                     if not attributeValue:
-                        logging.warning( f"Compulsory {j!r} attribute is blank on {attributeName} element in record {element.tag}" )
+                        logging.warning( f"Compulsory {attributeName!r} attribute is blank on {element.tag} element in record {j}" )
 
                 # Check optional attributes on this main element
                 for attributeName in self._optionalAttributes:
                     attributeValue = element.get( attributeName )
                     if attributeValue is not None:
                         if not attributeValue:
-                            logging.warning( f"Optional {j!r} attribute is blank on {attributeName} element in record {element.tag}" )
+                            logging.warning( f"Optional {attributeName!r} attribute is blank on {element.tag} element in record {j}" )
 
                 # Check for unexpected additional attributes on this main element
                 for attributeName in element.keys():
                     attributeValue = element.get( attributeName )
                     if attributeName not in self._compulsoryAttributes and attributeName not in self._optionalAttributes:
-                        logging.warning( f"Additional {element.tag!r} attribute ({j!r}) found on {attributeName} element in record {attributeValue}" )
+                        logging.warning( f"Additional {attributeName!r} attribute ({attributeValue!r}) found on {element.tag} element in record {j}" )
 
                 # Check the attributes that must contain unique information (in that particular field -- doesn't check across different attributes)
                 for attributeName in self._uniqueAttributes:
                     attributeValue = element.get( attributeName )
                     if attributeValue is not None:
                         if attributeValue in uniqueDict["Attribute_"+attributeName]:
-                            logging.error( f"Found {element.tag!r} data repeated in {j!r} field on {attributeValue} element in record {attributeName}" )
+                            logging.error( f"Found {attributeValue!r} data repeated in {attributeName!r} field on {element.tag} element in record {j}" )
                         uniqueDict["Attribute_"+attributeName].append( attributeValue )
 
                 ID = element.find("referenceAbbreviation").text
@@ -208,27 +248,27 @@ class BibleOrganisationalSystemsConverter:
                 # Check compulsory elements
                 for elementName in self._compulsoryElements:
                     if element.find( elementName ) is None:
-                        logging.error( f"Compulsory {ID!r} element is missing in record with ID {j!r} (record {elementName})" )
+                        logging.error( f"Compulsory {elementName!r} element is missing in record with ID {ID!r} (record {j})" )
                     elif not element.find( elementName ).text:
-                        logging.warning( f"Compulsory {ID!r} element is blank in record with ID {j!r} (record {elementName})" )
+                        logging.warning( f"Compulsory {elementName!r} element is blank in record with ID {ID!r} (record {j})" )
 
                 # Check optional elements
                 for elementName in self._optionalElements:
                     if element.find( elementName ) is not None:
                         if not element.find( elementName ).text:
-                            logging.warning( f"Optional {ID!r} element is blank in record with ID {j!r} (record {elementName})" )
+                            logging.warning( f"Optional {elementName!r} element is blank in record with ID {ID!r} (record {j})" )
 
                 # Check for unexpected additional elements
                 for subelement in element:
                     if subelement.tag not in self._compulsoryElements and subelement.tag not in self._optionalElements:
-                        logging.warning( f"Additional {subelement.text!r} element ({ID!r}) found in record with ID {j!r} (record {subelement.tag})" )
+                        logging.warning( f"Additional {subelement.tag!r} element ({subelement.text!r}) found in record with ID {ID!r} (record {j})" )
 
                 # Check the elements that must contain unique information (in that particular element -- doesn't check across different elements)
                 for elementName in self._uniqueElements:
                     if element.find( elementName ) is not None:
                         text = element.find( elementName ).text
                         if text in uniqueDict["Element_"+elementName]:
-                            logging.error( f"Found {elementName!r} data repeated in {ID!r} element in record with ID {j!r} (record {text})" )
+                            logging.error( f"Found {text!r} data repeated in {elementName!r} element in record with ID {ID!r} (record {j})" )
                         uniqueDict["Element_"+elementName].append( text )
 
                 # Special checks of particular fields
@@ -236,13 +276,45 @@ class BibleOrganisationalSystemsConverter:
                     bookList = element.find('includesBooks').text.split()
                     for BBB in bookList:
                         if not bos_books_codes_py.is_valid_bos_book_code( BBB ):
-                            logging.critical( f"Unrecognized {ID!r} Bible book code found in 'includesBooks' in record with ID {j!r} (record {BBB})" )
+                            logging.critical( f"Unrecognized {BBB!r} Bible book code found in 'includesBooks' in record with ID {ID!r} (record {j})" )
                         if bookList.count( BBB ) > 1:
-                            logging.error( f"Multiple {ID!r} Bible book codes found in 'includesBooks' in record with ID {j!r} (record {BBB})" )
+                            logging.error( f"Multiple {BBB!r} Bible book codes found in 'includesBooks' in record with ID {ID!r} (record {j})" )
 
             else:
                 logging.warning( f"Unexpected element: {element.tag} in record {j}" )
     # end of BibleOrganisationalSystemsConverter._validate
+
+
+    def _importElement( self, element ) -> dict:
+        """
+        Returns a dictionary of the fields from the XML element for one of our generic systems.
+        """
+        bits = { 'referenceAbbreviation':element.find('referenceAbbreviation').text, 'type':element.get( 'type' ),
+                    'languageCode':element.find('languageCode').text }
+        for name in self._optionalElements:
+            for nameData in element.findall(name):
+                if name in self._allowedMultiple: # Put multiple entries into a list
+                    bits.setdefault( name, [] ).append( nameData.text )
+                else: # Not allowed multiples
+                    if name in bits: logging.error( f"Unexpected multiple {name} elements found in {bits['referenceAbbreviation']} {bits['type']}" )
+                    if name=='includesBooks': bits[name] = nameData.text.split()
+                    elif name=='alternativeAbbreviations': bits[name] = nameData.text.split( ',' )
+                    else: bits[name] = nameData.text # normal handling
+        return bits
+    # end of BibleOrganisationalSystemsConverter._importElement
+
+
+    def _importPublication( self, details:dict ) -> dict:
+        """
+        Returns a dictionary of the fields for a Bible publication adjusted to our names.
+        """
+        bits = { PUBLICATIONS_FIELD_NAMES.get( name, name ):value for name,value in details.items() }
+        for name in ( 'name', 'publisher' ): # We don't use the language of the name
+            if name in bits: bits[name] = [text for _languageCode,text in bits[name]]
+        if 'versificationSystem' in bits:
+            bits['versificationSystem'] = PUBLICATIONS_VERSIFICATION_NAMES.get( bits['versificationSystem'], bits['versificationSystem'] )
+        return bits
+    # end of BibleOrganisationalSystemsConverter._importPublication
 
 
     def importDataToPython( self ):
@@ -256,36 +328,18 @@ class BibleOrganisationalSystemsConverter:
 
         # We'll create a number of dictionaries with different elements as the key
         dataDict, indexDict, combinedIndexDict = {}, {}, {}
-        for element in self._XMLTree:
-            bits = {}
-            # Get the required information out of the tree for this element
-            # Start with the compulsory elements and type attribute
-            referenceAbbreviation = element.find('referenceAbbreviation').text
-            bits['referenceAbbreviation'] = referenceAbbreviation
-            myType = element.get( 'type' )
-            bits['type'] = myType
+        for bits in [self._importElement( element ) for element in self._XMLTree] \
+                  + [self._importPublication( details ) for details in self._publicationsDict.values()]:
+            referenceAbbreviation, myType, languageCode = bits['referenceAbbreviation'], bits['type'], bits['languageCode']
             if myType not in BibleOrgSysGlobals.ALLOWED_ORGANISATIONAL_TYPES:
-                logging.error( f"Unrecognized {referenceAbbreviation!r} type for {BibleOrgSysGlobals.ALLOWED_ORGANISATIONAL_TYPES!r} (expected one of {myType})" )
-            languageCode = element.find('languageCode').text
-            if self._ISOLanguages and not self._ISOLanguages.isValidLanguageCode( languageCode ): # Check that we have a valid language code
-                if languageCode != '???':
-                    logging.error( f"Unrecognized {languageCode!r} ISO-639-3 language code in {referenceAbbreviation!r} organisational system" )
-            bits['languageCode'] = languageCode
-
-            # Now work on the optional elements
-            for name in ( 'name', 'publicationDate', 'versificationSystem', 'punctuationSystem', 'bookOrderSystem', 'booksNamesSystem', 'derivedFrom', 'usesText', 'includesBooks' ):
-                for nameData in element.findall(name):
-                    if name in self._allowedMultiple: # Put multiple entries into a list
-                        if name not in bits: bits[name] = [nameData.text]
-                        else: bits[name].append( nameData.text )
-                    else: # Not allowed multiples
-                        if name in bits: logging.error( f"Unexpected multiple {name} elements found in {referenceAbbreviation} {myType}" )
-                        if name=='includesBooks': # special handling
-                            bits['includesBooks'] = nameData.text.split()
-                            for BBB in bits['includesBooks']:
-                                if not bos_books_codes_py.is_valid_bos_book_code( BBB ):
-                                    logging.error( f"Unrecognized {myType!r} Bible book code found in 'includesBooks' in {BBB} {referenceAbbreviation}" )
-                        else: bits[name] = nameData.text # normal handling
+                logging.error( f"Unrecognized {myType!r} type for {referenceAbbreviation!r} (expected one of {BibleOrgSysGlobals.ALLOWED_ORGANISATIONAL_TYPES})" )
+            # Language codes are BCP 47 language tags (so might be followed by a script and/or region), e.g., en, grc, or sr-Cyrl
+            primaryLanguageCode = languageCode.split( '-', 1 )[0]
+            if not ( self._ISOLanguages.isValidLanguageCode( primaryLanguageCode ) or self._ISOLanguages.isValidPart1Code( primaryLanguageCode ) ):
+                logging.error( f"Unrecognized {languageCode!r} language code in {referenceAbbreviation!r} organisational system" )
+            for BBB in bits.get( 'includesBooks', () ):
+                if not bos_books_codes_py.is_valid_bos_book_code( BBB ):
+                    logging.error( f"Unrecognized {BBB!r} Bible book code found in 'includesBooks' in {referenceAbbreviation} {myType}" )
 
             extension = '_' + myType
             extendedRA = referenceAbbreviation if referenceAbbreviation.endswith(extension) else (referenceAbbreviation + extension)
@@ -336,8 +390,6 @@ class BibleOrganisationalSystemsConverter:
                         for df in data['derivedFrom']:
                             if df not in indexDict: logging.error( f"{extendedReferenceAbbreviation} specifies unknown {df!r} text in 'derivedFrom' field" )
                             elif len(indexDict[df]) > 1: logging.warning( f"{extendedReferenceAbbreviation} specifies ambiguous {df!r} (could be {indexDict[df]}) texts in 'derivedFrom' field" )
-                elif systemType=='original':
-                    if 'derivedFrom' in data: logging.error( f"{extendedReferenceAbbreviation} shouldn't use 'derivedFrom' {data['derivedFrom']!r}" )
                 if 'versificationSystem' in data and data['versificationSystem'] not in ('None', 'Unknown'):
                     if not self._BibleVersificationSystems.isValidVersificationSystemName( data['versificationSystem'] ):
                         extra = f"\n  Available systems are {self._BibleVersificationSystems.getAvailableVersificationSystemNames()}" if BibleOrgSysGlobals.verbosityLevel > 2 else ''
@@ -399,7 +451,7 @@ class BibleOrganisationalSystemsConverter:
             if self.title: myFile.write( f"# {self.title}\n" )
             if self.version: myFile.write( f"#  Version: {self.version}\n" )
             if self.date: myFile.write( f"#  Date: {self.date}\n#\n" )
-            myFile.write( f"#   {len(self._XMLTree)} {self._treeTag} entries loaded from the original XML file.\n" )
+            myFile.write( f"#   {len(self._XMLTree)} {self._treeTag} entries loaded from the original XML file plus {len(self._publicationsDict)} Bible publications.\n" )
             #myFile.write( f"#   {len(self.systems)} {self._treeTag} loaded from the original XML files.\n#\n\n" )
             exportPythonDict( myFile, dataDict, "dataDict", "extendedReferenceAbbreviation", "referenceAbbreviation, SBLAbbreviation, OSISAbbreviation, ParatextAbbreviation, ParatextNumberString, nameEnglish (comment only)" )
             exportPythonDict( myFile, indexDict, "indexDict", "referenceAbbreviation", "id, SBLAbbreviation, OSISAbbreviation, ParatextAbbreviation, ParatextNumberString, nameEnglish (comment only)" )
@@ -499,6 +551,7 @@ def briefDemo() -> None:
     BibleOrgSysGlobals.introduceProgram( __name__, PROGRAM_NAME_VERSION, LAST_MODIFIED_DATE )
 
     if BibleOrgSysGlobals.commandLineArguments.export:
+        updatePublications()
         bosc = BibleOrganisationalSystemsConverter().loadAndValidate()
         bosc.pickle() # Produce a pickle output file
         bosc.exportDataToJSON() # Produce a json output file

@@ -163,7 +163,7 @@ class PierceOnlineBible( Bible ):
             logging.critical( f"PierceOnlineBible: Folder {self.sourceFolder!r} is unreadable" )
 
         global BOS
-        if BOS is None: BOS = BibleOrganisationalSystem( 'GENERIC-KJV-66-ENG' )
+        if BOS is None: BOS = BibleOrganisationalSystem( 'GENERIC-KJB-66-ENG' )
         #self.name = self.givenName
         #if self.name is None:
             #pass

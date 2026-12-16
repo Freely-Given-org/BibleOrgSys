@@ -893,8 +893,8 @@ class VPLBible( Bible ):
         assert self.sourceFilepath is not None
 
         global BOS66, BOS81, BOSx
-        if BOS66 is None: BOS66 = BibleOrganisationalSystem( 'GENERIC-KJV-66-ENG' )
-        if BOS81 is None: BOS81 = BibleOrganisationalSystem( 'GENERIC-KJV-80-ENG' )
+        if BOS66 is None: BOS66 = BibleOrganisationalSystem( 'GENERIC-KJB-66-ENG' )
+        if BOS81 is None: BOS81 = BibleOrganisationalSystem( 'GENERIC-KJB-80-ENG' )
         if BOSx is None: BOSx = BibleOrganisationalSystem( 'GENERIC-ENG' )
 
         if self.suppliedMetadata is None: self.suppliedMetadata = {}

@@ -1,6 +1,6 @@
 # BibleOrganisationalSystems.rnc           Relax NG Compact Syntax schema file
-#   Version 0.22
-#   Last modified: 2018-12-12
+#   Version 0.30
+#   Last modified: 2026-12-16
 #
 # On Linux, to convert to RNG, use
 #       trang BibleOrganisationalSystems.rnc DerivedFiles/BibleOrganisationalSystems.rng
@@ -34,7 +34,7 @@ revisionDesc = element revisionDesc
 }
 
 work = element work
-{   element version { xsd:decimal { totalDigits="2" } },
+{   element version { xsd:decimal },
     element date { xsd:date },
     element title { xsd:string },
     element contributor { attribute role {"com"|"cre"|"edt"}, xsd:string }+,
@@ -45,13 +45,13 @@ work = element work
 BibleOrganisationalSystem = element BibleOrganisationalSystem
 {   attribute type {"original"|"translation"|"revision"|"edition"},
     element referenceAbbreviation { xsd:string { minLength="3" } },
-    element languageCode { xsd:string { length="3" } },
+    element alternativeAbbreviations { xsd:string { pattern="[^\s,]{2,}(,[^\s,]{2,})*" } }?,
+    element languageCode { xsd:string { pattern="[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?" } },
     element name { xsd:string { minLength="3" } }+,
-    element publicationDate { xsd:string { minLength="2" } }*,
-    element versificationSystem { xsd:string { minLength="2" } }*,
-    element punctuationSystem { xsd:string { minLength="2" } }*,
-    element bookOrderSystem { xsd:string { minLength="2" } }*,
-    element booksNamesSystem { xsd:string { minLength="2" } }*,
-    element derivedFrom { xsd:string { minLength="2" } }*,
-    element usesText { xsd:string { minLength="2" } }*
+    element versificationSystem { xsd:string { minLength="2" } }?,
+    element punctuationSystem { xsd:string { minLength="2" } }?,
+    element bookOrderSystem { xsd:string { minLength="2" } }?,
+    element booksNamesSystem { xsd:string { minLength="2" } }?,
+    element usesText { xsd:string { minLength="2" } }*,
+    element includesBooks { list { xsd:string { pattern="[A-Z][A-Z0-9]{2}" }+ } }?
 }

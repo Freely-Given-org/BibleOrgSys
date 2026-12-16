@@ -238,7 +238,7 @@ def theWordGetBBBCV( lineNumber, volumeType:str='BOTH' ):
     assert volumeType in ('OT','NT','BOTH',)
 
     global BOS
-    if BOS is None: BOS = BibleOrganisationalSystem( 'GENERIC-KJV-66-ENG' )
+    if BOS is None: BOS = BibleOrganisationalSystem( 'GENERIC-KJB-66-ENG' )
 
     if volumeType == 'OT':
         bookCount, books, totalLines, bookLines = theWordOTBookCount, theWordOTBooks, theWordOTTotalLines, theWordOTBookLines
@@ -1054,7 +1054,7 @@ class theWordBible( Bible ):
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Loading {self.sourceFilepath}…" )
 
         global BOS
-        if BOS is None: BOS = BibleOrganisationalSystem( 'GENERIC-KJV-66-ENG' )
+        if BOS is None: BOS = BibleOrganisationalSystem( 'GENERIC-KJB-66-ENG' )
 
         if self.suppliedMetadata is None: self.suppliedMetadata = {}
         self.suppliedMetadata['theWord'] = {}
@@ -1424,7 +1424,7 @@ def createTheWordModule( self, outputFolder, controlDict ) -> bool:
 
 
     # Set-up their Bible reference system
-    BOS = BibleOrganisationalSystem( 'GENERIC-KJV-66-ENG' )
+    BOS = BibleOrganisationalSystem( 'GENERIC-KJB-66-ENG' )
 
     # Try to figure out if it's an OT/NT or what (allow for up to 6 extra books like FRT,GLS, etc.)
     if len(self) <= (39+6) and self.containsAnyOT39Books() and not self.containsAnyNT27Books():
