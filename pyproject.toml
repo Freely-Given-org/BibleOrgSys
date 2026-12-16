@@ -1,6 +1,6 @@
 [project]
 name = "bibleorgsys"
-version = "0.9.3"
+version = "0.9.4"
 description = "Bible Organisational System — load, check, and/or export Bible files/folders"
 readme = "README.md"
 requires-python = ">=3.12"
