@@ -47,3 +47,4 @@ jobs:
           uv run --with maturin maturin develop --manifest-path Rust/bible_organisational_system/Cargo.toml
           uv run cargo test --verbose
           uv run python Tests/test_OET-RV_HAG_indexes.py
+          uv run pytest -v Tests/test_BibleBookOrders.py Tests/test_BibleBookOrdersData.py

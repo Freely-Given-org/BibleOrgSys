@@ -71,6 +71,9 @@ usfm_markers_py = { path = "Rust/usfm_markers_py", editable = true }
 
 [dependency-groups]
 dev = [
+    "lxml>=6.0",
+    "pytest>=9.0",
+    "rnc2rng>=2.7",
     "ty>=0.0.18",
 ]
 

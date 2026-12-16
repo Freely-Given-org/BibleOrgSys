@@ -6,7 +6,7 @@
 #
 # Module handling BibleBookOrderSystems
 #
-# Copyright (C) 2010-2020 Robert Hunt
+# Copyright (C) 2010-2026 Robert Hunt
 # Author: Robert Hunt <Freely.Given.org+BOS@gmail.com>
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -15,21 +15,21 @@
 """
 Module handling BibleBookOrder systems.
 """
-import os
 import logging
-#from BibleOrgSys.Misc.singleton import singleton
+import pickle
+from typing import Self
+
+import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
-import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode, internBookCodes
-from typing import Self
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleBookOrders"
 PROGRAM_NAME = "Bible Book Order Systems handler"
-PROGRAM_VERSION = '0.91'
+PROGRAM_VERSION = '0.92'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -57,50 +57,24 @@ class BibleBookOrderSystems:
 
 
     def loadData( self, XMLFolder=None ) -> Self:
-        """ Loads the XML data file and imports it to dictionary format (if not done already). """
+        """
+        Loads the book orders (if not done already).
+
+        By default, this is from the pickle file made by BibleBookOrdersConverter.py (faster than loading from the XML).
+            (Tests/test_BibleBookOrdersData.py checks that it's kept up to date with the XML.)
+        Specify XMLFolder to load from your own folder of XML files instead.
+        """
         if not self.__DataDicts or not self.__DataLists: # Don't do this unnecessarily
-            if XMLFolder is None:
-                # See if we can load from the pickle file (faster than loading from the XML)
-                standardXMLFileOrFilepath = BibleOrgSysGlobals.BOS_DATAFILES_FOLDERPATH.joinpath( 'BibleBookOrders.xml' )
-                standardPickleFilepath = BibleOrgSysGlobals.BOS_DERIVED_DATAFILES_FOLDERPATH.joinpath( 'BibleBookOrders_Tables.pickle' )
-                try:
-                    pickleIsNewer = os.stat(standardPickleFilepath).st_mtime > os.stat(standardXMLFileOrFilepath).st_mtime \
-                                and os.stat(standardPickleFilepath).st_ctime > os.stat(standardXMLFileOrFilepath).st_ctime
-                except FileNotFoundError as e:
-                    pickleIsNewer = 'xml' in str(e) # Couldn't find xml file -- these aren't included in PyPI package
-                # if os.access( standardPickleFilepath, os.R_OK ) \
-                # and os.stat(standardPickleFilepath).st_mtime > os.stat(standardXMLFileOrFilepath).st_mtime \
-                # and os.stat(standardPickleFilepath).st_ctime > os.stat(standardXMLFileOrFilepath).st_ctime: # There's a newer pickle file
-                if pickleIsNewer:
-                    import pickle
-                    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Loading pickle file {standardPickleFilepath}…" )
-                    with open( standardPickleFilepath, 'rb') as pickleFile:
-                        self.__DataDicts = internBookCodes( pickle.load( pickleFile ) ) # The protocol version used is detected automatically, so we do not have to specify it
-                        self.__DataLists = internBookCodes( pickle.load( pickleFile ) )
-                    return self # So this command can be chained after the object creation
-                elif DEBUGGING_THIS_MODULE:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "BibleBookOrders pickle file can't be loaded!" )
-                standardJsonFilepath = BibleOrgSysGlobals.BOS_DERIVED_DATAFILES_FOLDERPATH.joinpath( 'BibleBookOrders_Tables.json' )
-                if os.access( standardJsonFilepath, os.R_OK ) \
-                and os.stat(standardJsonFilepath).st_mtime > os.stat(standardXMLFileOrFilepath).st_mtime \
-                and os.stat(standardJsonFilepath).st_ctime > os.stat(standardXMLFileOrFilepath).st_ctime: # There's a newer pickle file
-                    import json
-                    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"NOT TESTED -- CODE MAY NEED ADJUSTING -- Loading json file {standardJsonFilepath}…" )
-                    with open( standardJsonFilepath, 'rb') as JsonFile:
-                        self.__DataDicts = internBookCodes( json.load( JsonFile ) )
-                        self.__DataLists = internBookCodes( json.load( JsonFile ) )
-                    # # NOTE: We have to convert str referenceNumber keys back to ints
-                    # self.__DataDicts['referenceNumberDict'] = { int(key):value \
-                    #             for key,value in self.__DataDicts['referenceNumberDict'].items() }
-                    return self # So this command can be chained after the object creation
-                elif DEBUGGING_THIS_MODULE:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "BibleBookOrders JSON file can't be loaded!" )
+            standardPickleFilepath = BibleOrgSysGlobals.BOS_DERIVED_DATAFILES_FOLDERPATH.joinpath( 'BibleBookOrders_Tables.pickle' )
+            if XMLFolder is None and standardPickleFilepath.is_file():
+                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+                    vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Loading pickle file {standardPickleFilepath}…" )
+                with open( standardPickleFilepath, 'rb') as pickleFile:
+                    self.__DataDicts = internBookCodes( pickle.load( pickleFile ) ) # The protocol version used is detected automatically, so we do not have to specify it
+                    self.__DataLists = internBookCodes( pickle.load( pickleFile ) )
+                return self # So this command can be chained after the object creation
             # else: # We have to load the XML (much slower)
             from BibleOrgSys.Reference.Converters.BibleBookOrdersConverter import BibleBookOrdersConverter
-            if XMLFolder is not None:
-                logging.warning( f"Bible book orders are already loaded -- your given filepath of {XMLFolder!r} was ignored" )
             bboc = BibleBookOrdersConverter()
             bboc.loadSystems( XMLFolder ) # Load the XML (if not done already)
             self.__DataDicts, self.__DataLists = bboc.importDataToPython() # Get the various dictionaries organised for quick lookup
@@ -241,14 +215,16 @@ class BibleBookOrderSystems:
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
             dPrint( 'Quiet', DEBUGGING_THIS_MODULE, errorSummary )
 
-        if BibleOrgSysGlobals.commandLineArguments.export and not systemMatchCount: # Write a new file
-            outputFilepath = os.path.join( os.path.dirname(__file__), 'DataFiles/', 'ScrapedFiles/', "BibleBookOrder_"+thisSystemName + '.xml' )
+        if getattr( BibleOrgSysGlobals.commandLineArguments, 'export', False ) and not systemMatchCount: # Write a new file
+            outputFolderpath = BibleOrgSysGlobals.BOS_DATAFILES_FOLDERPATH.joinpath( 'ScrapedFiles/' )
+            outputFolderpath.mkdir( exist_ok=True )
+            outputFilepath = outputFolderpath.joinpath( f'BibleBookOrder_{thisSystemName}.xml' )
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Writing {len(bookOrderSchemeToCheck)} {thisSystemName} books to {outputFilepath}…" )
             with open( outputFilepath, 'wt', encoding='utf-8' ) as myFile:
                 for n,BBB in enumerate(bookOrderSchemeToCheck):
                     myFile.write( f'  <book id="{n+1}">{BBB}</book>\n' )
-                myFile.write( "</BibleBookOrderSystem>" )
+                myFile.write( "</BibleBookOrderSystem>\n" )
 
         return systemMatchCount
     # end of BibleBookOrderSystems.checkBookOrderSystem
