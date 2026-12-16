@@ -1,0 +1,103 @@
+"""
+Tests for loading unfoldingWord USFM with (sometimes faulty) \\zaln alignment markers.
+"""
+import re
+import unittest
+import tempfile
+from pathlib import Path
+
+from BibleOrgSys import BibleOrgSysGlobals
+from BibleOrgSys.Formats.USFMBible import USFMBible
+from BibleOrgSys.Formats.USFMBibleBook import USFMBibleBook, checkAlignmentMarkers
+
+
+END = '\\zaln-e\\*'
+
+
+def start( word:str ) -> str:
+    return f'\\zaln-s |x-strong="H{word}" x-content="{word}"\\*'
+
+
+def w( word:str ) -> str:
+    return f'\\w {word}|x-occurrence="1" x-occurrences="1"\\w*'
+
+
+class AlignmentTestCase(unittest.TestCase):
+
+    def tearDown( self ) -> None:
+        BibleOrgSysGlobals.setMissionCriticalFlag( False )
+        BibleOrgSysGlobals.setStrictCheckingFlag( False )
+
+    def load( self, verses:str, missionCritical:bool=False ) -> tuple[str,list,list[str]]:
+        """ Returns the text, the alignments as (V, original words, translated words), and the load errors. """
+        BibleOrgSysGlobals.setup( 'test_USFMAlignment', '0.2' )
+        BibleOrgSysGlobals.preloadCommonData()
+        BibleOrgSysGlobals.setMissionCriticalFlag( missionCritical )
+        with tempfile.TemporaryDirectory() as folder:
+            Path( folder ).joinpath( '16-NEH.usfm' ).write_text( f'\\id NEH\n\\c 2\n\\p\n{verses}\n', encoding='utf-8' )
+            book = USFMBibleBook( USFMBible( folder, givenAbbreviation='ULT' ), 'NEH' )
+            book.load( '16-NEH.usfm', folder )
+        text = ' '.join( f'\\{marker} {text}' for marker,text in book._rawLines )
+        self.assertNotIn( 'zaln', text )
+        alignments = [(V, [part.split('x-content="')[1].rstrip('"') for part in original.split('|')], [bit.split('|')[0] for bit in words.split('\\w ')[1:]])
+                        for _C,V,original,words in getattr( book, 'uWalignments', [] )]
+        return text, alignments, [error for error in book.checkResultsDictionary.get( 'Load Errors', [] ) if 'Expected v1' not in error]
+
+    def checkBoth( self, verses:str, words:str, normalAlignments:list, repairedAlignments:list, numErrors:int=1 ) -> None:
+        """ The words must all be there (once) in both modes, but the alignments should only be deduced if it's mission critical. """
+        texts = []
+        for missionCritical,expectedAlignments in ((False,normalAlignments), (True,repairedAlignments)):
+            with self.subTest( missionCritical=missionCritical ):
+                text, alignments, errors = self.load( verses, missionCritical )
+                self.assertEqual( re.findall( r'\\w (\w+)\|', text ), words.split() )
+                self.assertEqual( alignments, expectedAlignments )
+                self.assertEqual( len(errors), numErrors, errors )
+                self.assertEqual( any( 'Repaired' in error for error in errors ), missionCritical and normalAlignments!=repairedAlignments )
+                texts.append( ' '.join( text.split() ) )
+        self.assertEqual( *texts )
+
+    def test_balanced(self) -> None:
+        """ Good text mustn't be changed. """
+        for repair in (False, True):
+            lines = [('c','2'), ('v',f'1 {start("a")}{start("b")}{w("One")}'), ('w',f'two|x="1"\\w*{END}{END},'), ('zaln-s',f'{start("c")[8:]}{w("three")}{END}.')]
+            original = list( lines )
+            self.assertEqual( checkAlignmentMarkers( lines, repair ), [] )
+            self.assertEqual( lines, original )
+        alignments = [('1',['a','b'],['One','two']), ('1',['c'],['three'])]
+        self.checkBoth( f'\\v 1 {start("a")}{start("b")}{w("One")}\n{w("two")}{END}{END},\n{start("c")}{w("three")}{END}.', 'One two three', alignments, alignments, 0 )
+
+    def test_unexpectedEnd(self) -> None:
+        """ As in ULT NEH 2:13 """
+        alignments = [('13',['a'],['they']), ('13',['b'],['and'])]
+        self.checkBoth( f'\\v 13 {start("a")}{w("they")}{END}\n{w("were")}\n{w("down")}{END},\n{start("b")}{w("and")}{END}', 'they were down and', alignments, alignments )
+
+    def test_earlyAndExtraEnds(self) -> None:
+        """ As in ULT 2SA 23:8 """
+        self.checkBoth( f'\\v 8 {start("z")}{w("Three")}{END}.\n{start("a")}{start("b")}{start("c")}{w("He")}{END}\n{w("was")}\n{w("lifting")}{END}\n{w("his")}\n{w("spear")}{END}{END}{END}\n{start("d")}{w("against")}{END}',
+            'Three He was lifting his spear against',
+            [('8',['z'],['Three']), ('8',['d'],['against'])],
+            [('8',['z'],['Three']), ('8',['a','b','c'],['He','was','lifting','his','spear']), ('8',['d'],['against'])] )
+
+    def test_missingEnd(self) -> None:
+        """ The rest of the book should still load correctly. """
+        self.checkBoth( f'\\v 1 {start("a")}{w("One")}\n{w("two")}.\n\\v 2 {start("b")}{w("three")}{END}', 'One two three',
+            [('2',['b'],['three'])],
+            [('1',['a'],['One','two']), ('2',['b'],['three'])] )
+
+    def test_noWords(self) -> None:
+        for verse in ( f'\\v 1 {w("One")}\n{w("two")}\n{start("a")}', f'\\v 1 {w("One")}\n{start("a")}{END}{w("two")}' ):
+            with self.subTest( verse ):
+                self.checkBoth( f'{verse}\n\\v 2 {start("b")}{w("three")}{END}', 'One two three', [('2',['b'],['three'])], [('2',['b'],['three'])] )
+
+    def test_badlyFormed(self) -> None:
+        self.checkBoth( f'\\v 1 \\zaln-s |x-strong="a"{w("One")}{END} {w("two")}\\zaln-e\n\\v 2 {start("b")}{w("three")}{END}', 'One two three',
+            [('2',['b'],['three'])], [('2',['b'],['three'])], 3 )
+
+    def test_strict(self) -> None:
+        """ Strict mode should stop and say where the problem is. """
+        BibleOrgSysGlobals.setStrictCheckingFlag( True )
+        with self.assertRaisesRegex( ValueError, 'NEH 2:1 .*unexpected' ): self.load( f'\\v 1 {start("a")}{w("One")}{END}\n{w("two")}{END}' )
+
+
+if __name__ == '__main__':
+    unittest.main()
