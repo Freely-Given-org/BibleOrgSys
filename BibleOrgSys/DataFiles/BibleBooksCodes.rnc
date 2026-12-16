@@ -1,6 +1,6 @@
 # BibleBooksCodes.rnc           Relax NG Compact Syntax schema file
-#   Last modified: 2024-06-30 by RJH
-#   Version 0.85
+#   Last modified: 2026-12-17 by Claude for RJH (widen limits that the data had outgrown)
+#   Version 0.86
 #
 # On Linux, to convert to RNG, use
 #       trang BibleBooksCodes.rnc ../derivedFormats/BibleBooksCodes.rng
@@ -43,7 +43,7 @@ work = element work
 }
 
 BibleBookCodes = element BibleBookCodes
-{   element originalLanguageCode { xsd:string { minLength="3" maxLength="10" } },
+{   element originalLanguageCode { xsd:string { minLength="3" maxLength="20" } },
     element bookName { xsd:string { minLength="4" maxLength="100" } },
     element bookNameEnglishGuide { xsd:string { minLength="3" maxLength="140" } },
     element referenceAbbreviation { xsd:string { length="3" } },
@@ -60,15 +60,15 @@ BibleBookCodes = element BibleBookCodes
     element USXNumber { xsd:positiveInteger { totalDigits="3" minInclusive="1" maxInclusive="123" } }?,
     element UnboundCode { xsd:string { length="3" } }?,
     element BibleditNumber { xsd:positiveInteger { totalDigits="2" minInclusive="1" maxInclusive="88" } }?,
-    element LogosNumber { xsd:positiveInteger { totalDigits="2" minInclusive="1" maxInclusive="87" } }?,
+    element LogosNumber { xsd:positiveInteger { totalDigits="3" minInclusive="1" maxInclusive="208" } }?,
     element LogosAbbreviation { xsd:string { minLength="2" maxLength="7" } }?,
     element NETBibleAbbreviation { xsd:string { length="3" } }?,
     element DrupalBibleAbbreviation { xsd:string { minLength="2" maxLength="3" } }?,
     element BibleWorksAbbreviation { xsd:string { length="3" } }?,
     element ByzantineAbbreviation { xsd:string { minLength="2" maxLength="4" } }?,
-    element possibleAlternativeAbbreviations { xsd:string { minLength="1" maxLength="25" } }?,
-    element possibleAlternativeBooks { xsd:string { minLength="3" maxLength="23" } }?,
-    element consistsOfBooks { xsd:string { minLength="3" maxLength="19" } }?,
-    element typicalSection { "OT" | "OT+" | "NT" | "NT+" | "DC" | "PS" | "FRT" | "BAK" | "???" }?,
+    element possibleAlternativeAbbreviations { xsd:string { minLength="1" maxLength="100" } }?,
+    element possibleAlternativeBooks { xsd:string { minLength="3" maxLength="79" } }?,
+    element consistsOfBooks { xsd:string { minLength="3" maxLength="79" } }?,
+    element typicalSection { "OT" | "OT+" | "NT" | "NT+" | "DC" | "PS" | "DSS5" | "FRT" | "BAK" | "???" }?,
     element typicalSubsection { "Pentateuch" | "Historical" | "Poetry-Wisdom" | "Major Prophets" | "Minor Prophets" | "Gospels" | "Acts" | "Paul's Letters" | "General Letters" | "Revelation" }?
 }
