@@ -37,10 +37,10 @@ from BibleOrgSys.Bible import Bible, BibleBook
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "LEBXMLBible"
 PROGRAM_NAME = "LEB XML Bible format handler"
-PROGRAM_VERSION = '0.31'
+PROGRAM_VERSION = '0.32'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -104,9 +104,9 @@ def LEBXMLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=
             if not somethingUpperExt[1:] in EXTENSIONS_TO_IGNORE: # Compare without the first dot
                 foundFiles.append( something )
                 for osisBkCode in bos_books_codes_py.get_all_osis_book_codes():
-                    # osisBkCodes are all UPPERCASE
+                    # osisBkCodes are mixed case, e.g., 1Chr
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'obc', osisBkCode, upperFilename )
-                    if osisBkCode in somethingUpper:
+                    if osisBkCode.upper() in somethingUpper:
                         foundBookFiles.append( something ); break
     #dPrint( 'Never', DEBUGGING_THIS_MODULE, 'LEB ff', foundFiles, foundBookFiles )
 
@@ -161,9 +161,9 @@ def LEBXMLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=
                     if not somethingUpperExt[1:] in EXTENSIONS_TO_IGNORE: # Compare without the first dot
                         foundSubfiles.append( something )
                         for osisBkCode in bos_books_codes_py.get_all_osis_book_codes():
-                            # osisBkCodes are all UPPERCASE
+                            # osisBkCodes are mixed case, e.g., 1Chr
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'obc', osisBkCode, upperFilename )
-                            if osisBkCode in somethingUpper:
+                            if osisBkCode.upper() in somethingUpper:
                                 foundSubBookFiles.append( something ); break
         except PermissionError: pass # can't read folder, e.g., system folder
         #dPrint( 'Never', DEBUGGING_THIS_MODULE, 'LEB fsf', foundSubfiles, foundSubBookFiles )

@@ -81,7 +81,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBibleBook"
 PROGRAM_NAME = "Internal Bible book handler"
-PROGRAM_VERSION = '1.0.6'
+PROGRAM_VERSION = '1.0.8'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -631,8 +631,8 @@ class InternalBibleBook:
 
         marker, text = self._rawLines[-1] # Get the current existing line
         insertSpace = False
-        if text and text[-1] not in ' *“‘(⌊—/' \
-        and additionalText[0] not in ' .,?!;:”’ )⌋/\\':
+        if text and text[-1] not in ' *“‘(⌊—/־' \
+        and additionalText[0] not in ' .,?!;:”’ )⌋/\\|־': # '|' starts \w attributes, e.g., from OSIS; Hebrew maqqef joins words
             if marker=='v' and text and text.isdigit(): # Must be a verse number
                 # TODO: Should we ALWAYS be inserting that space??? Probably better to fix at source
                 #   Also, remember, might be appending a closing quote mark or an em dash or something that SHOULD be attached
