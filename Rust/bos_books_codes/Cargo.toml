@@ -4,7 +4,7 @@ version = "0.6.4"
 edition = '2024'
 build = "build.rs"
 authors = ["Robert <Freely.Given.org+BOSBC@gmail.com>"]
-license = "MIT OR Apache-2.0"
+license = "MPL-2.0"
 description = """
 A library that handles 3-character Bible Books Codes from BibleOrgSys/BOS, as well as several other Bible books codes systems.
 """
