@@ -119,6 +119,11 @@ DEBUGGING_THIS_MODULE = False
 
 USFM3_CHARACTER_MARKER_RE = re.compile( r'\\(\+?)(wl|pl|ta|rb|jmp|ref)( |\*)' ) # Not in USFM2
 
+# Footnote content markers (USFM 3) that the USX and USFX writers turn into <char style="...">
+FOOTNOTE_CONTENT_MARKERS = ('ft','fq','fqa','fk','fl','fw','fp','fv','fdc','fm')
+FOOTNOTE_CONTENT_MARKER_OPENERS = tuple( f'{marker} ' for marker in FOOTNOTE_CONTENT_MARKERS )
+FOOTNOTE_CONTENT_MARKER_CLOSERS = tuple( f'{marker}*' for marker in FOOTNOTE_CONTENT_MARKERS )
+
 # HTML classes for the character markers that __formatHTMLVerseText doesn't handle individually
 #   (keep these in step with format_html_verse_text in Rust/bos-internals/src/export.rs and with ControlFiles/BibleBook.css)
 HTML_OTHER_CHARACTER_CLASSES = ( ('em','emphasis'), ('no','normal'), ('sup','superscript'), ('ord','ordinal'),
@@ -4372,7 +4377,7 @@ class BibleWriter( InternalBible ):
                             if self.doExtraChecking: assert frOpen and not fTextOpen and not fCharOpen
                             USXfootnoteXML += f'>{adjToken}</char>'
                             frOpen = False
-                        elif lcToken.startswith('ft ') or lcToken.startswith('fq ') or lcToken.startswith('fqa ') or lcToken.startswith('fv ') or lcToken.startswith('fk '):
+                        elif lcToken.startswith( FOOTNOTE_CONTENT_MARKER_OPENERS ):
                             if fCharOpen:
                                 if self.doExtraChecking: assert not frOpen
                                 USXfootnoteXML += f'>{adjToken}</char>'
@@ -4389,7 +4394,7 @@ class BibleWriter( InternalBible ):
                             adjToken = token[len(fMarker)+1:] # Get the bit after the space
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{fMarker!r} {adjToken!r}" )
                             fTextOpen = True
-                        elif lcToken.startswith('ft*') or lcToken.startswith('fq*') or lcToken.startswith('fqa*') or lcToken.startswith('fv*') or lcToken.startswith('fk*'):
+                        elif lcToken.startswith( FOOTNOTE_CONTENT_MARKER_CLOSERS ):
                             #if BibleOrgSysGlobals.debugFlag:
                                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toUSX2XML.processFootnote: Problem with {fTextOpen} {frOpen} {fCharOpen} in {BBB} {C}:{V} footnote {USXfootnote!r} part {lcToken!r}" )
                                 #assert fTextOpen and not frOpen and not fCharOpen
@@ -4464,7 +4469,7 @@ class BibleWriter( InternalBible ):
                                             fCharOpen = False
                                         logger.warning( f"toUSX2XML: {V!r} closing tag doesn't match in {firstToken} {BBB}:{C} footnote {USXfootnote!r}" )
                                     else:
-                                        logger.critical( f"toUSX2XML: Unprocessed {V!r} token in {firstToken} {BBB}:{C} footnote {USXfootnote!r}" )
+                                        logger.critical( f"toUSX2XML: Unprocessed {firstToken!r} token in {BBB} {C}:{V} footnote {USXfootnote!r}" )
                                         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 5:
                                             dPrint( 'Never', DEBUGGING_THIS_MODULE, "toUSX2XML USFMAllExpandedCharacterMarkers", BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers )
                                         if self.doExtraChecking: assert False, "We want to stop here"
@@ -4939,7 +4944,7 @@ class BibleWriter( InternalBible ):
                             if self.doExtraChecking: assert frOpen and not fTextOpen and not fCharOpen
                             USFXfootnoteXML += '>' + adjToken + '</char>'
                             frOpen = False
-                        elif lcToken.startswith('ft ') or lcToken.startswith('fq ') or lcToken.startswith('fqa ') or lcToken.startswith('fv ') or lcToken.startswith('fk '):
+                        elif lcToken.startswith( FOOTNOTE_CONTENT_MARKER_OPENERS ):
                             if fCharOpen:
                                 if self.doExtraChecking: assert not frOpen
                                 USFXfootnoteXML += '>' + adjToken + '</char>'
@@ -4956,7 +4961,7 @@ class BibleWriter( InternalBible ):
                             adjToken = token[len(fMarker)+1:] # Get the bit after the space
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{fMarker!r} {adjToken!r}" )
                             fTextOpen = True
-                        elif lcToken.startswith('ft*') or lcToken.startswith('fq*') or lcToken.startswith('fqa*') or lcToken.startswith('fv*') or lcToken.startswith('fk*'):
+                        elif lcToken.startswith( FOOTNOTE_CONTENT_MARKER_CLOSERS ):
                             #if self.doExtraChecking: assert fTextOpen and not frOpen and not fCharOpen
                             if frOpen or fCharOpen or not fTextOpen:
                                 logger.error( f"toUSFXXML.processFootnote: Problem at {BBB} {C}:{V} in footnote {USFXfootnote!r}" )
@@ -4999,7 +5004,7 @@ class BibleWriter( InternalBible ):
                                             fCharOpen = False
                                         logger.warning( f"toUSFXXML: {V!r} closing tag doesn't match in {firstToken} {BBB}:{C} footnote {USFXfootnote!r}" )
                                     else:
-                                        logger.critical( f"toUSFXXML: Unprocessed {V!r} token in {firstToken} {BBB}:{C} footnote {USFXfootnote!r}" )
+                                        logger.critical( f"toUSFXXML: Unprocessed {firstToken!r} token in {BBB} {C}:{V} footnote {USFXfootnote!r}" )
                                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers )
                                         #assert False, "We want to stop here"
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  ", frOpen, fCharOpen, fTextOpen )
