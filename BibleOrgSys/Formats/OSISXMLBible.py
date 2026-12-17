@@ -53,7 +53,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.72'
+PROGRAM_VERSION = '0.73'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -914,7 +914,9 @@ class OSISXMLBible( Bible ):
         Might be nested like:
             <hi type="bold"><hi type="italic">buk</hi></hi> tainoraun ämän
 
-        Doesn't currently add any pseudo-USFM markers for the reading XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+        The reading is loaded as \\fqa (and any open \\fq catchword is closed first)
+            so that, e.g., the WLC <catchWord>ketiv</catchWord><rdg type="x-qere">qere</rdg>
+            becomes \\fq ketiv\\fq* \\fqa qere\\fqa* rather than running the two words together.
         Nesting doesn't currently work here.
         """
         assert isinstance( thisBook, BibleBook )
@@ -934,29 +936,29 @@ class OSISXMLBible( Bible ):
                 loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub2-element of {element.tag} at {location} (2s3d)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
 
+        lastText = thisBook._rawLines[-1][1] if thisBook._rawLines else ''
+        if lastText.rfind( '\\fq ' ) > lastText.rfind( '\\fq*' ): # catchword still open
+            thisBook.appendToLastLine( '\\fq*' )
+        hasReading = bool( (element.text and element.text.strip()) or len(element) ) # Can be empty, e.g., WLC ketiv without a qere
+        if hasReading:
+            thisBook.appendToLastLine( '\\fqa ' if thisBook._rawLines[-1][1].endswith( ' ' ) else ' \\fqa ' )
         if element.text: thisBook.appendToLastLine( element.text )
         for subelement in element:
-            if subelement.tag == OSISXMLBible.OSISNameSpace+'w': # cross-references ???
+            if subelement.tag == OSISXMLBible.OSISNameSpace+'w':
+                # Inside a note, load only the word itself:
+                #   attributes (lemma, morph) can't be attached to a word in a note,
+                #   and a \\w word|attributes\\w* field in a note gets displayed twice
                 sublocation = "validateRDG: w of rdg of " + locationDescription
-                self.validateAndLoadWord( thisBook, subelement, sublocation, verseMilestone, loadErrors )
-                ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  Have", sublocation, "6n83" )
-                #rdgW = subelement.text
-                #BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation+" at "+verseMilestone, 's2vb', loadErrors )
-                #BibleOrgSysGlobals.checkXMLNoTail( subelement, sublocation+" at "+verseMilestone, '5b3f', loadErrors )
-                ## Process the attributes
-                #lemma = morph = n = None
-                #for attrib,value in subelement.items():
-                    ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Attribute RDG1 {attrib}={value!r}" )
-                    #if attrib=='lemma': lemma = value # e.g., 'l/5649'
-                    #elif attrib=='morph': morph = value # e.g., 'HC/Ncfdc'
-                    #elif attrib=='n': n = value # e.g., '0.0'
-                    #else:
-                        #logging.warning( f"6b8m Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub2-element of {subelement.tag} at {sublocation}" )
-                        #loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub2-element of {subelement.tag} at {sublocation} (6b8m)" )
-                        #if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-                #thisBook.appendToLastLine( rdgW )
+                rdgWord = clean( ''.join( subelement.itertext() ), loadErrors, sublocation, verseMilestone )
+                if rdgWord:
+                    if thisBook._rawLines[-1][1].endswith( '׀' ): rdgWord = f' {rdgWord}' # Paseq is spaced as in the verse text
+                    thisBook.appendToLastLine( rdgWord )
+                rdgWordTail = clean( subelement.tail, loadErrors, sublocation, verseMilestone )
+                if rdgWordTail: thisBook.appendToLastLine( rdgWordTail )
             elif subelement.tag == OSISXMLBible.OSISNameSpace+'seg': # cross-references ???
                 sublocation = "validateRDG: seg of rdg of " + locationDescription
+                if subelement.get( 'type' ) == 'x-paseq' and not thisBook._rawLines[-1][1].endswith( ' ' ):
+                    thisBook.appendToLastLine( ' ' ) # Paseq is spaced as in the verse text
                 self.validateAndLoadSEG( thisBook, subelement, sublocation, verseMilestone, loadErrors )
             elif subelement.tag == OSISXMLBible.OSISNameSpace+'hi':
                 sublocation = "validateRDG: hi of rdg of " + locationDescription
@@ -965,6 +967,7 @@ class OSISXMLBible( Bible ):
                 logging.error( f"3dxm Unprocessed {verseMilestone!r} subelement ({subelement.tag}) in {subelement.text} at {location}" )
                 loadErrors.append( f"Unprocessed {verseMilestone!r} subelement ({subelement.tag}) in {subelement.text} at {location} (3dxm)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
+        if hasReading: thisBook.appendToLastLine( '\\fqa*' )
         if element.tail and element.tail.strip(): thisBook.appendToLastLine( clean(element.tail) )
     # end of validateRDG
 
