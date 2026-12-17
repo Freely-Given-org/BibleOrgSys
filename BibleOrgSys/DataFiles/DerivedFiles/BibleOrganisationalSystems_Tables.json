@@ -3644,7 +3644,7 @@
       "publicationDate": "1526",
       "versificationSystem": "None",
       "punctuationSystem": "English",
-      "bookOrderSystem": "EuropeanBible",
+      "bookOrderSystem": "LutheranBible",
       "booksNamesSystem": "eng_traditional",
       "translator": [
         "William Tyndale"
@@ -3671,13 +3671,13 @@
         "TI2",
         "TIT",
         "PHM",
-        "HEB",
-        "JAM",
         "PE1",
         "PE2",
         "JN1",
         "JN2",
         "JN3",
+        "HEB",
+        "JAM",
         "JDE",
         "REV"
       ],
@@ -3697,7 +3697,7 @@
       "publicationDate": "1526",
       "versificationSystem": "None",
       "punctuationSystem": "English",
-      "bookOrderSystem": "EuropeanBible",
+      "bookOrderSystem": "LutheranBible",
       "booksNamesSystem": "eng_traditional",
       "translator": [
         "William Tyndale"
@@ -3724,13 +3724,13 @@
         "TI2",
         "TIT",
         "PHM",
-        "HEB",
-        "JAM",
         "PE1",
         "PE2",
         "JN1",
         "JN2",
         "JN3",
+        "HEB",
+        "JAM",
         "JDE",
         "REV"
       ],
@@ -3853,7 +3853,7 @@
       "publicationDate": "1534",
       "versificationSystem": "KJV",
       "punctuationSystem": "English",
-      "bookOrderSystem": "EuropeanBible",
+      "bookOrderSystem": "LutheranBible",
       "booksNamesSystem": "eng_traditional",
       "derivedFrom": [
         "TYN-NT-1526"
@@ -3877,13 +3877,13 @@
         "TI2",
         "TIT",
         "PHM",
-        "HEB",
-        "JAM",
         "PE1",
         "PE2",
         "JN1",
         "JN2",
         "JN3",
+        "HEB",
+        "JAM",
         "JDE",
         "REV"
       ],
@@ -4082,7 +4082,7 @@
       "publicationDate": "1536",
       "versificationSystem": "KJV",
       "punctuationSystem": "English",
-      "bookOrderSystem": "EuropeanBible",
+      "bookOrderSystem": "LutheranBible",
       "booksNamesSystem": "eng_traditional",
       "derivedFrom": [
         "TYN-NT-2"
@@ -4106,13 +4106,13 @@
         "TI2",
         "TIT",
         "PHM",
-        "HEB",
-        "JAM",
         "PE1",
         "PE2",
         "JN1",
         "JN2",
         "JN3",
+        "HEB",
+        "JAM",
         "JDE",
         "REV"
       ],
@@ -4130,7 +4130,7 @@
       "publicationDate": "???",
       "versificationSystem": "KJV",
       "punctuationSystem": "English",
-      "bookOrderSystem": "EuropeanBible",
+      "bookOrderSystem": "LutheranBible",
       "booksNamesSystem": "eng_traditional",
       "derivedFrom": [
         "TYN-NT-3"
@@ -4154,13 +4154,13 @@
         "TI2",
         "TIT",
         "PHM",
-        "HEB",
-        "JAM",
         "PE1",
         "PE2",
         "JN1",
         "JN2",
         "JN3",
+        "HEB",
+        "JAM",
         "JDE",
         "REV"
       ],
@@ -4178,7 +4178,7 @@
       "publicationDate": "???",
       "versificationSystem": "KJV",
       "punctuationSystem": "English",
-      "bookOrderSystem": "EuropeanBible",
+      "bookOrderSystem": "LutheranBible",
       "booksNamesSystem": "eng_traditional",
       "derivedFrom": [
         "TYN-NT-4"
@@ -4202,13 +4202,13 @@
         "TI2",
         "TIT",
         "PHM",
-        "HEB",
-        "JAM",
         "PE1",
         "PE2",
         "JN1",
         "JN2",
         "JN3",
+        "HEB",
+        "JAM",
         "JDE",
         "REV"
       ],
