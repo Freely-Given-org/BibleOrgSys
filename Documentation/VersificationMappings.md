@@ -267,7 +267,7 @@ To include the actual wheel-distribution test after building a wheel, set its
 path when running the same suite:
 
 ```sh
-BOS_VERSIFICATION_TEST_WHEEL=/path/to/bibleorgsys-0.10.2-py3-none-any.whl python -m unittest discover -s Tests -p 'test_BibleVersificationMappingsData.py' -v
+BOS_VERSIFICATION_TEST_WHEEL=/path/to/bibleorgsys-0.11.0-py3-none-any.whl python -m unittest discover -s Tests -p 'test_BibleVersificationMappingsData.py' -v
 ```
 
 Without that variable, only the wheel-specific test is skipped; the isolated
