@@ -72,6 +72,7 @@ CHANGELOG:
     2022-06-05 Prevent unnecessary warning display for Zefania character styles
     2022-07-29 Added BOMs to some file writes
     2026-12-15 Moved the OSIS, Sword RawText and (rewritten) Zefania export code into their Formats modules
+    2026-12-17 Remove USFM3 milestones and attributes from the exports which can't use them, and handle \\pl, \\ta, \\wl
 """
 from typing import Any
 import sys
@@ -97,6 +98,7 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.InputOutput import ControlFiles
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, BOS_NESTING_MARKERS, InternalBibleExtraList
+from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBible import InternalBible
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
@@ -107,13 +109,15 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUC
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-17' # by RJH
+LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '1.0.0'
+PROGRAM_VERSION = '1.0.1'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
+
+USFM3_CHARACTER_MARKER_RE = re.compile( r'\\(\+?)(wl|pl|ta|rb|jmp|ref)( |\*)' ) # Not in USFM2
 
 # HTML classes for the character markers that __formatHTMLVerseText doesn't handle individually
 #   (keep these in step with format_html_verse_text in Rust/bos-internals/src/export.rs and with ControlFiles/BibleBook.css)
@@ -877,6 +881,8 @@ class BibleWriter( InternalBible ):
                 vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Adjusting USFM2 output…" )
             for processedBibleEntry in internalBibleBookData:
                 pseudoMarker, fullText = processedBibleEntry.getMarker(), processedBibleEntry.getFullText()
+                fullText, _ = removeMilestonesAndAttributes( fullText ) # USFM2 doesn't have them
+                fullText = USFM3_CHARACTER_MARKER_RE.sub( lambda match: f'\\{match.group(1)}tl{match.group(3)}' if match.group(2)=='wl' else '', fullText ) # or these either
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, pseudoMarker, repr(fullText) )
                 #if (not bookUSFM) and pseudoMarker!='id': # We need to create an initial id line
                     #bookUSFM += f'\\id {USFMAbbreviation.upper()} — BibleOrgSys USFM2 export v{PROGRAM_VERSION}'
@@ -1523,12 +1529,13 @@ class BibleWriter( InternalBible ):
 
         VPL_PARAGRAPH_MARKERS = ('p','m','pi1','pi2','pi3','pi4','mi','po','pm','pmo','pc','pr','cls','ph1','ph2','ph3')
         CHARACTER_MARKER_RE = re.compile( r'\\\+?[a-z][a-z0-9-]*(?:\*| ?)' ) # Opening markers include their following space
-        ATTRIBUTES_RE = re.compile( r'\|[^\\|]*(?=\\\+?(?:w|rb|jmp|xt|ref)\*)' ) # e.g., the |strong="H1234" in \w word|strong="H1234"\w*
+        ATTRIBUTES_RE = re.compile( r'\|[^\\|]*(?=\\\+?w[gha]?\*)' ) # e.g., the |strong="H1234" in \w word|strong="H1234"\w*
 
         def getVPLText( adjText:str ) -> str:
             """
             Convert the (adjusted) text of a line into VPL text.
             """
+            adjText, _ = removeMilestonesAndAttributes( adjText )
             adjText = ATTRIBUTES_RE.sub( '', adjText )
             for marker, openVPL, closeVPL in ( ('add','[',']'), ('wj','<','>') ):
                 adjText = adjText.replace( f'\\{marker} ', openVPL ).replace( f'\\+{marker} ', openVPL ) \
@@ -1631,7 +1638,7 @@ class BibleWriter( InternalBible ):
             # Special text
             'add':('_','_'), 'addpn':('_','_'), 'bk':('_','_'), 'dc':('',''), 'iqt':('_','_'), 'ior':('[',']'),
             'k':('',''), 'nd':('',''), 'ord':('<sup>','</sup>'), 'pn':('',''), 'png':('',''), 'qt':('',''), 'rq':('',''),
-            'sig':('',''), 'sls':('',''), 'tl':('_','_'), 'wj':('',''), 'qs':('',''), 'qac':('',''),
+            'sig':('',''), 'sls':('',''), 'tl':('_','_'), 'wl':('_','_'), 'ta':('',''), 'pl':('**','**'), 'wj':('',''), 'qs':('',''), 'qac':('',''),
             'ca':('(',')'), 'va':('(',')'),
             'litl':('',''), 'lik':('',''), 'liv':('',''), 'liv1':('',''), 'liv2':('',''), 'liv3':('',''),
             # Character styling
@@ -1883,6 +1890,7 @@ class BibleWriter( InternalBible ):
                 inTable = False
                 for entryIndex,entry in enumerate( internalBibleBookData ):
                     marker, adjText, extras = entry.getMarker(), entry.getAdjustedText(), entry.getExtras()
+                    adjText, extras = removeMilestonesAndAttributes( adjText, extras )
                     if marker.startswith( '¬' ) or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('c#','v='):
                         continue # Ignore our added markers (and the repeated chapter and verse numbers)
                     if inTable and marker != 'tr': # A blank line ends the table
@@ -2247,6 +2255,12 @@ class BibleWriter( InternalBible ):
         text = text.replace( '\\wj ', '<span class="wordsOfJesus">' ).replace( '\\wj*', '</span>' )
         text = text.replace( '\\sig ', '<span class="signature">' ).replace( '\\sig*', '</span>' )
         text = text.replace( '\\+sig ', '<span class="signature">' ).replace( '\\+sig*', '</span>' )
+        for wordMarker in ('tl','wl'):
+            text = text.replace( f'\\{wordMarker} ', '<span class="foreignWords">' ).replace( f'\\{wordMarker}*', '</span>' )
+            text = text.replace( f'\\+{wordMarker} ', '<span class="foreignWords">' ).replace( f'\\+{wordMarker}*', '</span>' )
+        text = text.replace( '\\pl ', '<span class="paragraphLabel">' ).replace( '\\pl*', '</span>' )
+        for plainMarker in ('ta','rb'): # Just use the main text (not the alternatives or the glosses)
+            text = text.replace( f'\\{plainMarker} ', '' ).replace( f'\\{plainMarker}*', '' ).replace( f'\\+{plainMarker} ', '' ).replace( f'\\+{plainMarker}*', '' )
         if BBB in ('GLS',): # it's a glossary keyword entry
             text = text.replace( '\\k ', '<span class="glossaryKeyword">' ).replace( '\\k*', '</span>' )
         else: # it's a keyword in context
@@ -2566,6 +2580,7 @@ class BibleWriter( InternalBible ):
             C, V = '-1', '-1' # So first/id line starts at -1:0
             for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
                 marker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
+                text, extras = removeMilestonesAndAttributes( text, extras )
                 haveExtraFormatting = True if extras else False
                 if text != processedBibleEntry.getCleanText(): haveExtraFormatting = True
                 #if BBB=='MRK': vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "writeHTML5Book", marker, text )
@@ -3017,6 +3032,7 @@ class BibleWriter( InternalBible ):
             currentText = savedText = currentParagraphMarker = ''
             for processedBibleEntry in internalBibleBookData:
                 pseudoMarker, fullText, cleanText = processedBibleEntry.getMarker(), processedBibleEntry.getFullText(), processedBibleEntry.getCleanText()
+                fullText, _ = removeMilestonesAndAttributes( fullText )
                 if '¬' in pseudoMarker or pseudoMarker in BOS_CUSTOM_NESTING_MARKERS: continue # Just ignore most added markers — not needed here
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{C}:{V} {pseudoMarker}={cleanText}" )
                 if pseudoMarker in USFM_PRECHAPTER_MARKERS \
@@ -3525,6 +3541,7 @@ class BibleWriter( InternalBible ):
             lastC = '0'
             for dataLine in bookData:
                 marker, text, extras = dataLine.getMarker(), dataLine.getAdjustedText(), dataLine.getExtras()
+                text, extras = removeMilestonesAndAttributes( text, extras )
                 marker = marker.replace( '¬', '~' ) # Encodes cleaner in JSON
                 if marker == 'c':
                     C = text
@@ -3645,6 +3662,7 @@ class BibleWriter( InternalBible ):
             for dataLine in bookData:
                 thisHTML = ''
                 marker, text, extras = dataLine.getMarker(), dataLine.getAdjustedText(), dataLine.getExtras()
+                text, extras = removeMilestonesAndAttributes( text, extras )
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f" toBD: {BBB} {C}:{V} {marker}:{text!r}" )
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "   sectionBCV", sectionBCV )
                 if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('usfm','v='):
@@ -4539,6 +4557,7 @@ class BibleWriter( InternalBible ):
             gotVP = None
             for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
                 marker, originalMarker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getOriginalMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
+                text, extras = removeMilestonesAndAttributes( text, extras ) # This format doesn't have them
                 if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('v=','cl¤'):
                     continue # Just ignore added markers — not needed here
                 if marker in USFM_PRECHAPTER_MARKERS:
@@ -5062,6 +5081,7 @@ class BibleWriter( InternalBible ):
             gotVP = None
             for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
                 marker, originalMarker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getOriginalMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
+                text, extras = removeMilestonesAndAttributes( text, extras ) # This format doesn't have them
                 if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=' or marker=='c#':
                     continue # Just ignore added markers — not needed here
                 if marker in USFM_PRECHAPTER_MARKERS:
@@ -5883,6 +5903,7 @@ class BibleWriter( InternalBible ):
             C, V = '-1', '-1' # So first/id line starts at -1:0
             for entry in bookObject._processedLines:
                 marker, text = entry.getMarker(), entry.getAdjustedText()
+                text, _ = removeMilestonesAndAttributes( text )
                 if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=':
                     continue # Just ignore added markers — not needed here
                 if marker in USFM_PRECHAPTER_MARKERS:
@@ -6687,7 +6708,7 @@ class BibleWriter( InternalBible ):
 
         charODFStyleDict = {'bk':'Book Name', 'ior':'Introduction Outline Reference',
                             'add':'Added Words', 'nd':'Divine Name', 'wj':'Words of Jesus', 'sig':'Author Signature',
-                            'rq':'Inline Quotation Reference', 'qs':'Selah Text',
+                            'rq':'Inline Quotation Reference', 'qs':'Selah Text', 'tl':'Italic Text', 'wl':'Italic Text', 'pl':'Bold Text',
                             'w':'Wordlist Entry', 'iqt':'Introduction Quoted Text',
                             'em':'Emphasis Text', 'bd':'Bold Text', 'it':'Italic Text', 'bdit':'Bold Italic Text', 'sc':'Small Caps Text', }
 
@@ -7523,7 +7544,7 @@ class BibleWriter( InternalBible ):
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toODF: 3dc3", BBB, C, V, charODFStyleDict[marker], repr(txt) )
                             textCursor.setPropertyValue( "CharStyleName", charODFStyleDict[context[0]] )
                             document.Text.insertString( textCursor, txt, 0 )
-                        elif marker is None or (marker=='no' and nextSignificantChar==' ') or not context:
+                        elif marker is None or (marker in ('no','ta') and nextSignificantChar==' ') or not context:
                             # Normal text
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toODF: 3dc4", BBB, C, V, defaultCharacterStyleName, repr(txt) )
                             textCursor.setPropertyValue( "CharStyleName", defaultCharacterStyleName )
@@ -7694,6 +7715,7 @@ class BibleWriter( InternalBible ):
             C, V = '-1', '-1' # So first/id line starts at -1:0
             for entry in internalBibleBookData:
                 marker, adjText, extras = entry.getMarker(), entry.getAdjustedText(), entry.getExtras()
+                adjText, extras = removeMilestonesAndAttributes( adjText, extras )
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toODF:", bookNum, BBB, C, V, marker, repr(adjText) )
                 if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=':
                     continue # Just ignore added markers — not needed here
@@ -8005,10 +8027,10 @@ class BibleWriter( InternalBible ):
                             'lit':'LIT', 'cls':'CLS', }
         cMarkerTranslate = { 'bk':'BK', 'add':'ADD', 'nd':'ND', 'wj':'WJ', 'sig':'SIG',
                             'bdit':'BDIT', 'it':'IT', 'bd':'BD', 'em':'EM', 'sc':'SC', 'no':'NO',
-                            'sup':'SUP', 'ord':'SUP', 'qs':'QS', 'qac':'QAC', 'qt':'QT', 'iqt':'QT', 'tl':'TL',
+                            'sup':'SUP', 'ord':'SUP', 'qs':'QS', 'qac':'QAC', 'qt':'QT', 'iqt':'QT', 'tl':'TL', 'wl':'TL', 'pl':'BD',
                             'ior':'IOR', 'k':'KW', 'va':'VA', 'ca':'CA', }
         # These character markers are only semantic, so their text is just shown plainly
-        cMarkersShownPlainly = ( 'w','wg','wh','wa', 'pn','png','addpn', 'ndx', 'rb', 'pro', 'dc', 'sls', 'rq', 'jmp', 'fm',
+        cMarkersShownPlainly = ( 'w','wg','wh','wa', 'pn','png','addpn', 'ndx', 'rb', 'pro', 'dc', 'sls', 'rq', 'jmp', 'ta', 'fm',
                                 'lik','liv','litl', 'xt','xta','ft','fl','fw','fp','fdc','xdc','xot','xnt','xop', )
         noteSpanTranslate = { 'fr':'BibleFootnoteAnchor', 'xo':'BibleCrossReferenceAnchor', # Within notes, these are closed by the next note marker
                             'fq':'BibleCharacterStyleIT', 'fqa':'BibleCharacterStyleIT', 'xq':'BibleCharacterStyleIT',
@@ -8209,6 +8231,7 @@ class BibleWriter( InternalBible ):
                     processedLines = bookObject._processedLines
                     for n,entry in enumerate( processedLines ):
                         marker, text = entry.getMarker(), entry.getFullText()
+                        text, _ = removeMilestonesAndAttributes( text )
                         if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('v=','vp#'):
                             continue # Just ignore added markers — not needed here
                         if marker in USFM_PRECHAPTER_MARKERS:

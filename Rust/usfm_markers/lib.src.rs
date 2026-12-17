@@ -816,7 +816,7 @@ pub fn get_marker_list_from_text(text: &str, include_initial_text: bool, _verify
                     iy += 1;
                     if iy < text_len {
                         let start = iy;
-                        while iy < text_len && bytes[iy] != b' ' && bytes[iy] != b'*' && bytes[iy] != b'\\' {
+                        while iy < text_len && !matches!(bytes[iy], b' ' | b'*' | b'\\' | b'|') { // A milestone can have | straight after the marker, e.g., \vid|MRK 4:26\*
                             iy += 1;
                         }
                         marker = &text[start..iy];
@@ -834,7 +834,7 @@ pub fn get_marker_list_from_text(text: &str, include_initial_text: bool, _verify
                     }
                 } else if c1 != b' ' && c1 != b'*' && c1 != b'\\' {
                     let start = iy;
-                    while iy < text_len && bytes[iy] != b' ' && bytes[iy] != b'*' && bytes[iy] != b'\\' {
+                    while iy < text_len && !matches!(bytes[iy], b' ' | b'*' | b'\\' | b'|') {
                         iy += 1;
                     }
                     marker = &text[start..iy];
@@ -968,7 +968,7 @@ mod tests {
 
     #[test]
     fn test_usfm_3_1_1_markers() {
-        // New or changed in USFM 3.1 and 3.1.1 (see Documentation/USFM3.1.1Compliance.md)
+        // New or changed in USFM 3.1 and 3.1.1 (see Documentation/USFM3Compliance.md)
         for marker in ["ipc", "mi1", "mi2", "mi3", "po", "lit", "qd", "p1", "p2", "k1", "k2", "esbe"] {
             assert!(is_newline_marker(marker), "{marker} should be a newline marker");
         }
@@ -992,6 +992,26 @@ mod tests {
         assert!(get_character_markers_list(false, true, true, true).contains(&"+th12*".to_string()));
         assert!(get_character_markers_list(false, false, false, true).contains(&"qt5-s".to_string()));
         assert!(USFM_BIBLE_PARAGRAPH_MARKERS.contains(&"qd") && !USFM_ALL_SECTION_HEADING_MARKERS.contains(&"qc"));
+    }
+
+    #[test]
+    fn test_usfm_3_2_markers() {
+        // New in USFM 3.1.2 and 3.2 (see Documentation/USFM3Compliance.md)
+        for marker in ["pl", "ta", "wl", "vid", "list-s", "list-e", "table-s", "table-e"] {
+            assert!(is_internal_marker(marker), "{marker} should be an internal marker");
+            assert!(!is_newline_marker(marker), "{marker} shouldn't be a newline marker");
+        }
+        for marker in ["ts-s", "ts-e", "t-s", "qt1-s"] { // Milestones don't start a new paragraph
+            assert!(is_internal_marker(marker) && !is_newline_marker(marker), "{marker} should be an internal marker");
+        }
+        assert!(is_newline_marker("ts")); // Used by unfoldingWord on its own line
+        assert!(!is_valid_marker("vid-s") && !is_valid_marker("list") && !is_valid_marker("table"));
+        assert_eq!(get_marker_version_added("wl"), Some("3.1.2"));
+        assert_eq!(get_marker_version_added("vid"), Some("3.1.2"));
+        assert_eq!(get_marker_version_added("list-s"), Some("3.2"));
+        assert_eq!(get_marker_version_added("table-e"), Some("3.2"));
+        let list = get_marker_list_from_text(r"Text \vid|MRK 4:26\*more \wl amen|he\wl*", false, false);
+        assert_eq!(list.iter().map(|info| info.marker.unwrap()).collect::<Vec<_>>(), ["vid", "wl", "wl"]);
     }
 
     #[test]

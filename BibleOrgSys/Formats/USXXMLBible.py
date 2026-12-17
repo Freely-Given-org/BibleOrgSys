@@ -18,6 +18,7 @@ Module for defining and manipulating complete or partial USX Bibles.
 CHANGELOG:
     2023-09-28 Add test for USFMAllExpandedCharacterMarkers in main()
     2025-06-01 Handle missing book file
+    2026-12-17 Export milestones as <ms> elements, and USFM attributes as XML attributes
 """
 import os
 from pathlib import Path
@@ -27,18 +28,19 @@ import re
 import usfm_markers_py
 
 from BibleOrgSys import BibleOrgSysGlobals
-from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, USFMAllExpandedCharacterMarkers
+from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.InputOutput.USXFilenames import USXFilenames
 from BibleOrgSys.Formats.USXXMLBibleBook import USXXMLBibleBook
 from BibleOrgSys.Bible import Bible
+from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, parseAttributes
 import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleHandler"
 PROGRAM_NAME = "USX XML Bible handler"
-PROGRAM_VERSION = '0.44'
+PROGRAM_VERSION = '0.45'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -384,6 +386,9 @@ bkName_RE = '[1-3]? ?[A-Z][a-zA-Z]{1,4}'
 CorV_RE = '[1-9][0-9]{0,2}'
 CV_RE = f'{CorV_RE}:{CorV_RE}'
 IOR_RE = re.compile( r'<char style="ior">(.+?)</char>' )
+NOTE_FIELD_RE = re.compile( r'\\(\+?)(?!(?:f[a-z]*|x[a-z]+) )([a-y][a-z]*[1-5]?) ([^\\|]*)(?:\|([^\\]*))?\\\1\2\*' ) # A character field inside a note (excludes \\ft, \\xt, etc.)
+USX_CHAR_TAG_RE = re.compile( r'<char style="([^"]+)"[^>]*>|</char>' )
+USX_ATTRIBUTES_RE = re.compile( r'\|([^<>|]*)(?=</char>)' ) # e.g., the |lang="ro" in <char style="wl">jeg|lang="ro"</char>
 
 def getUSFMBookCode( BBB:BookCode|None ) -> str:
     """
@@ -536,6 +541,46 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
         """
         attributeStringStarts = set() # Set of start of string of first /ww attributes (from /w after |)
 
+        def _getAttributeString( USFMmarker:str, USFMattributes:str|None ) -> str:
+            """
+            Convert USFM attributes to XML ones, e.g., |MRK 4:26 from \\vid to ref="MRK 4:26"
+            """
+            return ''.join( f''' {name}="{value.replace('"','&quot;')}"''' for name,value in parseAttributes( USFMmarker, USFMattributes ) )
+
+        def _convertMilestone( match ) -> str:
+            """ Convert a USFM milestone, e.g., \\qt-s |who="Pilate"\\* to <ms style="qt-s" who="Pilate" /> """
+            return f'<ms style="{match.group(1)}"{_getAttributeString( match.group(1), match.group(2) )} />'
+
+        def _moveAttributes( adjText:str ) -> str:
+            """
+            Move the attributes of character fields into the opening tags,
+                e.g., <char style="wl">jeg|lang="ro"</char> becomes <char style="wl" lang="ro">jeg</char>
+            """
+            for match in reversed( list( USX_ATTRIBUTES_RE.finditer( adjText ) ) ): # backwards, so that the earlier indexes stay correct
+                openTags = [] # Find the innermost field that's still open
+                for tagMatch in USX_CHAR_TAG_RE.finditer( adjText, 0, match.start() ):
+                    if tagMatch.group(1): openTags.append( tagMatch )
+                    elif openTags: openTags.pop()
+                if not openTags: continue
+                openTag = openTags[-1]
+                adjText = f"{adjText[:openTag.end()-1]}{_getAttributeString( openTag.group(1), match.group(1) )}>" \
+                            f"{adjText[openTag.end():match.start()]}{adjText[match.end():]}"
+            return adjText
+
+        def _convertNoteFields( noteText:str ) -> str:
+            """
+            Convert milestones and closed character fields inside a note, e.g., \\wl jeg|lang="ro"\\wl* to <char style="wl" lang="ro">jeg</char>
+                so that they stay inside the \\ft, \\fq, \\xt, etc. field that they're in.
+            """
+            def convertField( match ) -> str:
+                return f'<char style="{match.group(2)}"{_getAttributeString( match.group(2), match.group(4) )}>{match.group(3)}</char>' \
+                        if match.group(2) in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers else match.group(0)
+
+            noteText = USFM_MILESTONE_RE.sub( _convertMilestone, noteText )
+            while (newText := NOTE_FIELD_RE.sub( convertField, noteText )) != noteText: # The innermost fields get done first
+                noteText = newText
+            return noteText
+
         def _handleInternalTextMarkersForUSX( original_text:str ) -> str:
             """
             Handles character formatting markers within the original_text.
@@ -551,9 +596,9 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             # for insideMarker, iMIndex, nextSignificantChar, fullMarker, characterContext, endIndex, markerField in markerList: # check for internal markers
             #     pass
 
-            adjText = original_text
+            adjText = USFM_MILESTONE_RE.sub( _convertMilestone, original_text )
             # haveOpenChar = False
-            for charMarker in USFMAllExpandedCharacterMarkers:
+            for charMarker in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers:
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "_handleInternalTextMarkersForUSX", charMarker )
                 # First do standard USFM character markers handling
                 fullCharMarker = f'\\{charMarker} '
@@ -582,6 +627,8 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 if charMarker == 'w': # We may have some cleaning up to do
                     for attributeStringStart in attributeStringStarts:
                         adjText = adjText.replace( f'<char style="w">{attributeStringStart}=', f'<char style="w" {attributeStringStart}=') # The end marker is already in there
+            if '|' in adjText: # Put any USFM attributes into the opening tags
+                adjText = _moveAttributes( adjText )
             if '\\z' in adjText:
                 # Handle custom (character) markers
                 while True:
@@ -800,7 +847,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                         subTokens = lcToken.split()
                         firstToken = subTokens[0]
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "ft", firstToken )
-                        if firstToken in USFMAllExpandedCharacterMarkers: # Yes, confirmed
+                        if firstToken in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers: # Yes, confirmed
                             if fCharOpen: # assume that the last one is closed by this one
                                 if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert not frOpen
                                 USXfootnoteXML += f'>{adjToken}</char>'
@@ -813,7 +860,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                             adjToken = token[len(firstToken)+1:] # Get the bit after the space
                             fCharOpen = firstToken
                         else: # The problem is that a closing marker doesn't have to be followed by a space
-                            if firstToken[-1]=='*' and firstToken[:-1] in USFMAllExpandedCharacterMarkers: # it's a closing tag (that was followed by a space)
+                            if firstToken[-1]=='*' and firstToken[:-1] in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers: # it's a closing tag (that was followed by a space)
                                 if fCharOpen:
                                     if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert not frOpen
                                     if not firstToken.startswith( f'{fCharOpen}*' ): # It's not a matching tag
@@ -824,7 +871,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                             else:
                                 ixAS = firstToken.find( '*' )
                                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, firstToken, ixAS, firstToken[:ixAS] if ixAS!=-1 else '' )
-                                if ixAS!=-1 and ixAS<4 and firstToken[:ixAS] in USFMAllExpandedCharacterMarkers: # it's a closing tag
+                                if ixAS!=-1 and ixAS<4 and firstToken[:ixAS] in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers: # it's a closing tag
                                     if fCharOpen:
                                         if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag:
                                             assert not frOpen
@@ -836,7 +883,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                                 else:
                                     logger.critical( f"toUSXXML: Unprocessed {V!r} token in {firstToken} {BBB}:{C} footnote {USXfootnote!r}" )
                                     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toUSXXML USFMAllExpandedCharacterMarkers", USFMAllExpandedCharacterMarkers )
+                                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toUSXXML USFMAllExpandedCharacterMarkers", BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers )
                                     if self.doExtraChecking: _processFootnote_failed
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  ", frOpen, fCharOpen, fTextOpen )
                 if frOpen:
@@ -878,10 +925,10 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                     #adjText = checkText( extraText, checkLeftovers=False ) # do any general character formatting
                     #if adjText!=extraText: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"_processXRefsAndFootnotes: {extraType}@{extraIndex}-{offset}={adjIndex} {extraText!r} now {adjText!r}" )
                     if extraType == 'fn':
-                        extra = _processFootnote( extraText )
+                        extra = _processFootnote( _convertNoteFields( extraText ) )
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fn got", extra )
                     elif extraType == 'xr':
-                        extra = _processXRef( extraText )
+                        extra = _processXRef( _convertNoteFields( extraText ) )
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "xr got", extra )
                     elif extraType == 'fig':
                         logger.critical( "USXXML figure not handled yet" )
@@ -1068,11 +1115,13 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                     xw.removeFinalNewline( suppressFollowingIndent=True )
                     xw.writeLineClose( 'para' )
                     haveOpenPara = False
-                if adjText:
+                milestones = ''.join( _convertMilestone( match ) for match in USFM_MILESTONE_RE.finditer( adjText ) ) if adjText else ''
+                if adjText and USFM_MILESTONE_RE.sub( '', adjText ).strip():
                     logger.error( f"toUSXXML: {BBB} {C}:{V} has a {originalMarker} line containing text ({adjText!r}) that was ignored" )
                 styles = [('style',originalMarker),('vid',f'{USXAbbrev} {C}:{V}')] \
                                 if haveOpenVerse else ('style',originalMarker)
                 xw.writeLineOpenSelfclose( 'para', styles )
+                if milestones: xw.writeLineText( milestones, noTextCheck=True ) # These go between the paragraphs
                 # print( f"toUSXXML: {BBB} {C}:{V} after {originalMarker} line containing '{adjText}': {haveOpenPara=} {needToCloseVerse=}" )
             else:
                 #assert getMarkerContentType == 'A' # A = always, e.g.,  ide, mt, h, s, ip, etc.
@@ -1373,7 +1422,7 @@ if __name__ == '__main__':
     # Configure basic Bible Organisational System (BOS) set-up
     parser = BibleOrgSysGlobals.setup( SHORT_PROGRAM_NAME, PROGRAM_VERSION, LAST_MODIFIED_DATE )
     BibleOrgSysGlobals.addStandardOptionsAndProcess( parser, exportAvailable=True )
-    assert USFMAllExpandedCharacterMarkers # List should have been filled by the above function
+    assert BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers # List should have been filled by the above function
 
     fullDemo()
 

@@ -35,7 +35,7 @@ Notes:
   - `mi` is an old marker, but its numbered levels (`mi1` to `mi3`) were added in 3.1. That's handled in `lib.src.rs`.
 - `fn` wasn't in the USFM 2.4 document, but was found in NET08 in Paratext 7.5.
 
-See also [USFM3.1.1Compliance.md](../../Documentation/USFM3.1.1Compliance.md).
+See also [USFM3Compliance.md](../../Documentation/USFM3Compliance.md).
 
 # To test
 

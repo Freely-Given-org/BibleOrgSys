@@ -74,18 +74,19 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Formats.OSISXMLBible import OSIS_NOTE_ELEMENTS, OSIS_NOTE_WRAPPERS, OSIS_WORD_MARKERS, OSIS_NOTE_MARKER_RE, \
-                                    USFM_CHARACTER_MARKER_RE, USFM_MILESTONE_RE, USFM_TABLE_CELL_RE
+                                    USFM_CHARACTER_MARKER_RE, USFM_TABLE_CELL_RE
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
+from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, InternalBibleExtraList
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
-LAST_MODIFIED_DATE = '2026-12-15' # by RJH
+LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ZefaniaBible"
 PROGRAM_NAME = "Zefania XML Bible format handler"
-PROGRAM_VERSION = '0.50'
+PROGRAM_VERSION = '0.51'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -812,8 +813,8 @@ ZEFANIA_ITALIC, ZEFANIA_BOLD = 'css="font-style:italic"', 'css="font-weight:bold
 # USFM character markers to Zefania STYLE attributes -- other markers just keep their text
 ZEFANIA_STYLE_ATTRIBUTES:dict[str,str] = {
     'add':ZEFANIA_ITALIC, 'addpn':ZEFANIA_ITALIC, 'it':ZEFANIA_ITALIC, 'em':ZEFANIA_ITALIC, 'sig':ZEFANIA_ITALIC,
-    'tl':ZEFANIA_ITALIC, 'bk':ZEFANIA_ITALIC, 'qt':ZEFANIA_ITALIC,
-    'bd':ZEFANIA_BOLD, 'k':ZEFANIA_BOLD, 'bdit':'css="font-style:italic;font-weight:bold"',
+    'tl':ZEFANIA_ITALIC, 'wl':ZEFANIA_ITALIC, 'bk':ZEFANIA_ITALIC, 'qt':ZEFANIA_ITALIC,
+    'bd':ZEFANIA_BOLD, 'pl':ZEFANIA_BOLD, 'k':ZEFANIA_BOLD, 'bdit':'css="font-style:italic;font-weight:bold"',
     'sc':'css="font-variant:small-caps"', 'nd':'id="cl:divineName"', 'wj':'css="color:#FF0000"',
     'no':'css="font-style:normal;font-weight:normal"',
     }
@@ -1176,6 +1177,7 @@ def createZefaniaXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, 
                                                     + ([('bsname',OSISAbbrev)] if OSISAbbrev else []) )
         for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
             marker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
+            text, extras = removeMilestonesAndAttributes( text, extras )
             if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=':
                 continue # Just ignore added markers — not needed here
             toZefGlobals['verseRef'] = f'{BBB} {C}:{verse[0] if verse else lastVerseNumber}'

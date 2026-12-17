@@ -6,6 +6,7 @@ __all__ = [
     "getBOSNestingMarkers",
     "exportToText",
     "exportToHtml5",
+    "removeMilestonesAndAttributes",
     "getSmallLeadingInt",
     "getPositiveLeadingInt",
     "set_rust_verbosity",
@@ -78,6 +79,12 @@ def exportToText(books_dict: dict, output_path_str: str, column_width: int) -> s
 
 def exportToHtml5(books_dict: dict, output_path_str: str, bible_name: str, book_order: list[str], book_names_dict: dict, filename_dict_py: dict, control_dict_py: dict, program_name: str, program_version: str, today_str: str, xref_callback: t.Any | None) -> tuple[set, set]:
     """Python-accessible wrapper for `export_to_html5`."""
+
+def removeMilestonesAndAttributes(text: str, extras: InternalBibleExtraList | None = None) -> tuple[str, InternalBibleExtraList | None]:
+    """
+    Remove milestones and attributes (except those of word fields) from the text of a line and from inside its notes,
+    and adjust the indexes of the extras to suit.
+    """
 
 def getSmallLeadingInt(s: str) -> int:
     """Extract leading integer from a string (e.g., "17a" -> 17)."""
@@ -518,6 +525,9 @@ class InternalBibleExtra:
 
     def getCleanText(self) -> str:
         """Get the clean note text (Python compat)."""
+
+    def withIndex(self, index: int) -> t.Self:
+        """Make a copy with a different index into the adjusted text."""
 
     def __len__(self) -> int:
         ...

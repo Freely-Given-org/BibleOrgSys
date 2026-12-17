@@ -111,6 +111,11 @@ impl PyInternalBibleExtra {
         self.inner.clean_note_text()
     }
 
+    /// Make a copy with a different index into the adjusted text.
+    fn withIndex(&self, index: usize) -> Self {
+        Self { inner: InternalBibleExtra::new_unchecked(self.inner.extra_type(), index, self.inner.note_text(), self.inner.clean_note_text()) }
+    }
+
     // --- Standard Python methods ---
 
     fn __len__(&self) -> usize {

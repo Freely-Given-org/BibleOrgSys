@@ -10,6 +10,7 @@ use std::path::Path;
 use crate::entry_lists::InternalBibleEntryList;
 use crate::bos_markers::ExtraType;
 use crate::error::BosError;
+use crate::inline_markup::{remove_milestones_and_attributes, remove_milestones_and_attributes_with_extras};
 use rayon::prelude::*;
 use regex::Regex;
 use std::sync::LazyLock;
@@ -477,6 +478,15 @@ fn format_html_verse_text(
     text = text.replace("\\wj ", "<span class=\"wordsOfJesus\">").replace("\\wj*", "</span>");
     text = text.replace("\\sig ", "<span class=\"signature\">").replace("\\sig*", "</span>");
     text = text.replace("\\+sig ", "<span class=\"signature\">").replace("\\+sig*", "</span>");
+    for (marker, class) in [("tl", "foreignWords"), ("wl", "foreignWords"), ("pl", "paragraphLabel")] {
+        if text.contains(&format!("\\{marker}")) || text.contains(&format!("\\+{marker}")) {
+            text = text.replace(&format!("\\{marker} "), &format!("<span class=\"{class}\">")).replace(&format!("\\{marker}*"), "</span>");
+            text = text.replace(&format!("\\+{marker} "), &format!("<span class=\"{class}\">")).replace(&format!("\\+{marker}*"), "</span>");
+        }
+    }
+    for marker in ["\\ta ", "\\ta*", "\\+ta ", "\\+ta*", "\\rb ", "\\rb*", "\\+rb ", "\\+rb*"] { // Just use the main text (not the alternatives or the glosses)
+        if text.contains(marker) { text = text.replace(marker, ""); }
+    }
     if bbb == "GLS" {
         text = text.replace("\\k ", "<span class=\"glossaryKeyword\">").replace("\\k*", "</span>");
     } else {
@@ -913,8 +923,13 @@ pub fn export_to_html5(
 
             for entry in entry_list.iter() {
                 let marker = entry.marker();
-                let text = entry.adjusted_text();
-                let extras = entry.extras();
+                // Milestones and attributes aren't part of the text that people read
+                let (new_text, new_extras) = match entry.extras() {
+                    Some(extras) => remove_milestones_and_attributes_with_extras(entry.adjusted_text(), extras),
+                    None => (remove_milestones_and_attributes(entry.adjusted_text(), true), None),
+                };
+                let text = new_text.as_ref();
+                let extras = new_extras.as_ref().or(entry.extras());
                 let has_extras = entry.has_extras();
 
                 if marker.contains('¬') || (crate::bos_markers::custom_nesting::is_custom_nesting(marker) && marker != "iot") || marker == "v=" {

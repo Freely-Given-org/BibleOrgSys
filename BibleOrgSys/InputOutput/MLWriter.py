@@ -30,16 +30,16 @@ from bible_organisational_system import (
 )
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
-from bible_organisational_system import InternalBibleExtra, InternalBibleExtraList
+from bible_organisational_system import InternalBibleExtraList
 
 
 ESCAPE_MAP = { '&':'&amp;', '"':'&quot;', '<':'&lt;', '>':'&gt;' } # Must match the Rust escapeCharacters
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH (Rust conversion)
+LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MLWriter"
 PROGRAM_NAME = "XML/HTML Writer"
-PROGRAM_VERSION = '0.50'
+PROGRAM_VERSION = '0.51'
 PROGRAM_NAME_VERSION = f'{PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -194,7 +194,7 @@ class MLWriter:
         for extra in extras:
             ix = extra.getIndex()
             newIx = ix + shiftAt[min(ix,len(rawTextString))]
-            adjExtras.append( InternalBibleExtra( extra.getType(), newIx, extra.getFullText(), extra.getCleanText() ) )
+            adjExtras.append( extra.withIndex( newIx ) )
         return escapedText, adjExtras
     # end of MLWriter.escape_characters_with_extras static function
 

@@ -477,13 +477,12 @@ pub fn get_processed_marker_content_type(marker: &str) -> MarkerContentType {
 pub fn get_marker_closure_type(marker: &str) -> MarkerClosureType {
     let raw = normalize_marker(marker);
     match raw {
-        "f" | "fe" | "x" | "fig" | "str" | "sem" | "ww" => MarkerClosureType::Always,
-        "add" | "bk" | "dc" | "nd" | "ord" | "pn" | "qt" | "sig" | "sls" | "tl" | "wj" => MarkerClosureType::Always,
-        "bd" | "it" | "bdit" | "no" | "sc" | "sup" => MarkerClosureType::Always,
-        "ndx" | "pro" | "w" | "wg" | "wh" | "wa" => MarkerClosureType::Always,
-        "ca" | "va" | "vp" | "qs" | "qac" => MarkerClosureType::Always,
-        "jmp" => MarkerClosureType::Optional,
-        _ => MarkerClosureType::Never,
+        "str" | "sem" | "ww" => MarkerClosureType::Always, // These are BOS additions
+        _ => match usfm_markers::get_marker_closure_type(raw) { // From the markers table
+            Some('A') => MarkerClosureType::Always,
+            Some('O') => MarkerClosureType::Optional,
+            _ => MarkerClosureType::Never, // Including self-closing milestones
+        },
     }
 }
 

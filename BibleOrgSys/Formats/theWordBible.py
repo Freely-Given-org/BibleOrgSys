@@ -60,6 +60,7 @@ import multiprocessing
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, BOOKLIST_OT39, BOOKLIST_NT27
+from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 import usfm_markers_py
 import bos_books_codes_py
@@ -69,10 +70,10 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-15' # by RJH
+LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "theWordBible"
 PROGRAM_NAME = "theWord Bible format handler"
-PROGRAM_VERSION = '0.58'
+PROGRAM_VERSION = '0.59'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -367,6 +368,7 @@ def theWordHandleIntroduction( BBB:BookCode, bookData, ourGlobals ):
         if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.strictCheckingFlag:
             assert len(verseData) == 1 # in the introductory section (each individual line is a "verse")
         marker, text = verseData[0].getMarker(), verseData[0].getFullText()
+        text, _ = removeMilestonesAndAttributes( text )
         if marker not in theWordIgnoredIntroMarkers and '¬' not in marker and marker not in BOS_CUSTOM_NESTING_MARKERS: # don't need end markers here either
             if marker in ('mt1','mte1'): composedLine += '<TS1>'+theWordAdjustLine(BBB,intC,intV,text,ourGlobals)+'<Ts>'
             elif marker in ('mt2','mte2'): composedLine += '<TS2>'+theWordAdjustLine(BBB,intC,intV,text,ourGlobals)+'<Ts>'
@@ -593,11 +595,11 @@ def theWordAdjustLine( BBB:BookCode, C:str, V:str, originalLine:str, ourGlobals=
             ( ('wj',), '<FR>','<Fr>' ),
             ( ('va',), '(',')' ),
             ( ('bdit',), '<b><i>','</i></b>' ),
-            ( ('bd','em','k','w'), '<b>','</b>' ),
-            ( ('it','rq','bk','dc','qs','sig','sls','tl',), '<i>','</i>' ),
+            ( ('bd','em','k','pl','w'), '<b>','</b>' ),
+            ( ('it','rq','bk','dc','qs','sig','sls','tl','wl',), '<i>','</i>' ),
             ( ('nd','sc',), '<font size=-1>','</font>' ),
             ( ('sup',), '<sup>','</sup>' ),
-            ( ('pn','ord','no','png','addpn','qac','ior','iqt','lik','liv','litl','rb','wa','wg','wh','jmp',), '','' ),
+            ( ('pn','ord','no','png','addpn','qac','ior','iqt','lik','liv','litl','rb','wa','wg','wh','jmp','ta',), '','' ),
             )
         line = replace_usfm_character_fields( replacements, line ) # This function also handles USFM 2.4 nested character markers
     if '\\nd' not in originalLine and '\\+nd' not in originalLine:
@@ -1284,6 +1286,7 @@ def theWordComposeVerseLine( BBB:BookCode, C:str, V:str, verseData, ourGlobals )
     vCount = 0
     for verseDataEntry in verseData:
         marker, text = verseDataEntry.getMarker(), verseDataEntry.getFullText()
+        text, _ = removeMilestonesAndAttributes( text )
         if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in THEWORD_IGNORED_VERSE_MARKERS: continue
 
         if marker == 'v': # handle verse bridges and versification differences here

@@ -20,13 +20,14 @@ CHANGELOG:
     2026-05-26 Handle Rust libraries
     2026-06-25 Better handling of NET XNL fields
     2026-10-25 Import enhanced Paratext USX while retaining word-group links
+    2026-12-17 Handle lang and a-… attributes, milestones inside character fields, and USX 3.2 <list> elements
 """
 import logging
 import os
 import re
 from pathlib import Path
 import sys
-from xml.etree.ElementTree import ElementTree, ParseError
+from xml.etree.ElementTree import Element, ElementTree, ParseError
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
@@ -37,10 +38,10 @@ import usfm_markers_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-15' # by RJH
+LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleBookHandler"
 PROGRAM_NAME = "USX XML Bible book handler"
-PROGRAM_VERSION = '0.31'
+PROGRAM_VERSION = '0.32'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -49,7 +50,7 @@ DEBUGGING_THIS_MODULE = False
 # USX 3.1 verse sid and para vid attributes, e.g., 'MRK 1:1', 'MRK1:1-2', 'MRK 1:1,3' (maybe with RTL marks)
 USX_VERSE_ID_RE = re.compile( r'(?P<BBB>[A-Z1-4]{3}) ?(?P<C>[^:\s]+):(?P<V>\S+)' )
 # Char attributes that we save in the USFM3 |attrib="value" form
-USX_CHAR_ATTRIBUTES = ('lemma','strong','srcloc','gloss','key','link-href','link-title','link-id',)
+USX_CHAR_ATTRIBUTES = ('lemma','strong','srcloc','gloss','key','link-href','link-title','link-id','lang',) # Plus a-… attributes for \\ta
 
 
 sortedNLMarkers = None
@@ -236,7 +237,7 @@ class USXXMLBibleBook( BibleBook ):
                 elif attrib == 'closed': # 'true' or 'false'
                     assert value in ('true','false'), f"{value=}"
                     charClosed = value == 'true'
-                elif attrib in USX_CHAR_ATTRIBUTES:
+                elif attrib in USX_CHAR_ATTRIBUTES or attrib.startswith( 'a-' ):
                     charAttributes.append( f'{attrib}="{value}"' )
                 else:
                     logging.error( f"QU52 Unprocessed {attrib} attribute ({value}) in {location}" )
@@ -297,6 +298,9 @@ class USXXMLBibleBook( BibleBook ):
                     BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sublocation )
                     BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation )
                     if not BibleOrgSysGlobals.isBlank( subelement.tail ): charLine = f'{charLine}//{subelement.tail.strip()}'
+                elif subelement.tag == 'ms': # milestone, e.g., qt-s inside words of Jesus
+                    charLine += getMilestoneText( subelement, sublocation )
+                    if not BibleOrgSysGlobals.isBlank( subelement.tail ): charLine += subelement.tail
                 else:
                     logging.error( f"BD23 Unprocessed {subelement.tag} subelement ({subelement.text.strip() if subelement.text else subelement.text}) after {self.BBB} {C}:{V} in {sublocation}" )
                     self.addPriorityError( 1, C, V, f"Unprocessed {subelement.tag} subelement" )
@@ -636,14 +640,19 @@ class USXXMLBibleBook( BibleBook ):
                 else:
                     logging.error( f"DG84 Unprocessed {attrib} attribute ({value}) in {treeLocation}" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-            if version not in ( None, '2.0','2.5','2.6','3.0', '3.1','3.1.1' ):
+            if version not in ( None, '2.0','2.5','2.6','3.0', '3.1','3.1.1','3.1.2','3.2' ):
                 logging.critical( f"Not sure if we can handle v{version} USX files" )
                 if DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
                 vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Parsing USX v{version} file for {self.workName} {self.BBB}…" )
 
             # Now process the data
+            topElements = []
             for element in self.XMLTree:
+                if element.tag == 'list': # USX 3.2 container, i.e., \\list-s\\* … \\list-e\\*
+                    topElements += [Element( 'ms', {'style':'list-s'} ), *element, Element( 'ms', {'style':'list-e'} )]
+                else: topElements.append( element )
+            for element in topElements:
                 location = element.tag + " " + treeLocation
                 if element.tag == 'book': # milestone (not a container)
                     BibleOrgSysGlobals.checkXMLNoSubelements( element, location )
@@ -825,7 +834,9 @@ class USXXMLBibleBook( BibleBook ):
                     msStyle = element.get( 'style' )
                     if usfm_markers_py.is_newline_marker( msStyle ): # e.g., ts
                         self.addLine( msStyle, '' )
-                    else: self.appendToLastLine( getMilestoneText( element, location ) )
+                    else: # Make sure that it's not joined onto a chapter or verse number, etc.
+                        lastText = self._rawLines[-1][1]
+                        self.appendToLastLine( (' ' if lastText and lastText[-1]!=' ' else '') + getMilestoneText( element, location ) )
                 elif element.tag == 'sidebar': # USX 3 study Bible sidebar, i.e., \esb … \esbe
                     BibleOrgSysGlobals.checkXMLNoText( element, location )
                     for attrib,value in element.items():

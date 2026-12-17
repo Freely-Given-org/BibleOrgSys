@@ -140,6 +140,9 @@ Quoted text	qt	No	Internal	None	Yes	Always	Yes	Always	Text	1.0	No	Old Testament 
 Signature	sig	No	Internal	None	Yes	Always	Yes	Always	Text	1.0	No	of the author of an epistle/letter.
 Secondary language source	sls	No	Internal	None	No	Always	Yes	Always	Text	1.0	No	Passage of text based on a secondary language or alternate text source. E.g. The NBS02 has large sections of text in EZR and DAN in italics, to represent where the original text is in Aramaic, not Hebrew.
 Transliterated word(s)	tl	No	Internal	None	Yes	Always	Yes	Always	Text	1.0	No	Or foreign words.
+Non-vernacular word(s)	wl	No	Internal	None	Yes	Always	Yes	Always	Text	3.1.2	No	"Word or words in a language other than the language of the translation. The default attribute is lang, e.g., \wl amen|lang=""hbo""\wl*."
+Text alternatives	ta	No	Internal	None	Yes	Always	Yes	Always	Text	3.1.2	No	"Text with alternatives for other editions. The alternatives are in attributes beginning with a-, e.g., \ta color|a-uk=""colour""\ta*."
+Paragraph label	pl	No	Internal	None	Yes	Always	Yes	Always	Text	3.1.2	No	In-line subheading at the start of a paragraph.
 Words of Jesus	wj	No	Internal	None	Yes	Always	Yes	Always	Text	1.0	No	
 Emphasis text	em	No	Internal	None	Yes	Always	Yes	Always	Text	2.0	No	
 Bold text	bd	No	Internal	None	Yes	Always	Yes	Always	Text	1.0	No	
@@ -160,10 +163,15 @@ Aramaic wordlist entry	wa	No	Internal	None	No	Always	No	Always	Text	3.0	No	Surro
 Quotation start	qt-s	No	Internal	5	No	Always	Yes	Self	Text	3.0	No	Quotation start milestone. Typically used for indicating the speaker of the text. The (optional) number represents the level of nesting of the quotation being marked (i.e. a quote within a quote).
 Quotation end	qt-e	No	Internal	5	No	Always	Yes	Self	Text	3.0	No	Quotation end milestone. Typically used for indicating the speaker of the text. The (optional) number represents the level of nesting of the quotation being marked (i.e. a quote within a quote).
 Translator's section	ts	No	Newline	None	No	Never	No	No	Text	3.0	No	Translator’s section milestone. For identifying a section (chunk) of text suitable for translating at one time.
-Translator's section start	ts-s	No	Newline	None	No	Never	No	Self	Text	3.0	No	Translator’s section start milestone. For identifying a section (chunk) of text suitable for translating at one time.
-Translator's section end	ts-e	No	Newline	None	No	Never	No	Self	Text	3.0	No	Translator’s section end milestone. For identifying a section (chunk) of text suitable for translating at one time.
+Translator's section start	ts-s	No	Internal	None	No	Never	No	Self	Text	3.0	No	Translator’s section start milestone. For identifying a section (chunk) of text suitable for translating at one time.
+Translator's section end	ts-e	No	Internal	None	No	Never	No	Self	Text	3.0	No	Translator’s section end milestone. For identifying a section (chunk) of text suitable for translating at one time.
 Translator's section start	t-s	No	Internal	None	No	Never	No	Self	Text	3.0	No	Generic section start milestone.
 Translator's section end	t-e	No	Internal	None	No	Never	No	Self	Text	3.0	No	Generic section end milestone.
+Verse identification	vid	No	Internal	None	No	Never	No	Self	Text	3.1.2	No	Milestone giving the verse reference of the following text. The default attribute is ref, e.g., \vid|MRK 4:26\*. Doesn’t have -s and -e forms.
+List start	list-s	No	Internal	None	No	Never	No	Self	Text	3.2	No	List start milestone. Optional explicit start of a list.
+List end	list-e	No	Internal	None	No	Never	No	Self	Text	3.2	No	List end milestone. Optional explicit end of a list.
+Table start	table-s	No	Internal	None	No	Never	No	Self	Text	3.2	No	Table start milestone. Optional explicit start of a table.
+Table end	table-e	No	Internal	None	No	Never	No	Self	Text	3.2	No	Table end milestone. Optional explicit end of a table.
 Extended footnote	ef	No	Note	None	No	Always	Yes	Always	Text	2.1	No	Extended footnotes (for study Bibles) are entered inline within the main scripture body text. The boundaries of the footnote text are defined by an opening and closing marker.
 Footnote summary	fs	No	Internal	None	No	Always	Yes	Optional	Footnote		Yes	"""Deprecated"" (i.e. use is strongly discouraged). A summary text for the concept/idea/quotation from the current Scripture text translation for which the note is being provided."
 Extended cross-reference	ex	No	Internal	None	No	Always	Yes	Always	Text	2.3	No	Extended cross-references (for study Bibles) are entered inline within the main scripture body text. The boundaries of the cross-reference text are defined by an opening and closing marker.

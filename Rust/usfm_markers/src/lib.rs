@@ -247,7 +247,7 @@ pub struct USFMMarkerArrayEntry<'a> {
     pub description: Option<&'a str>,
 }
 
-pub static USFM_MARKER_ARRAY: [USFMMarkerArrayEntry; 173] = [
+pub static USFM_MARKER_ARRAY: [USFMMarkerArrayEntry; 181] = [
         USFMMarkerArrayEntry {
         name_english: "File identification",
         marker: "id",
@@ -2229,6 +2229,51 @@ pub static USFM_MARKER_ARRAY: [USFMMarkerArrayEntry; 173] = [
         description: Some("Or foreign words."),
         },
     USFMMarkerArrayEntry {
+        name_english: "Non-vernacular word(s)",
+        marker: "wl",
+        compulsory: false,
+        level: USFMMarkerLevel::Internal,
+        highest_number_suffix: None,
+        nests: true,
+        has_content: USFMMarkerContent::Always,
+        printed: true,
+        closed: USFMMarkerClosed::Always,
+        occurs_in: "Text",
+        version_added: Some("3.1.2"),
+        deprecated: false,
+        description: Some("Word or words in a language other than the language of the translation. The default attribute is lang, e.g., \\wl amen|lang=\"hbo\"\\wl*."),
+        },
+    USFMMarkerArrayEntry {
+        name_english: "Text alternatives",
+        marker: "ta",
+        compulsory: false,
+        level: USFMMarkerLevel::Internal,
+        highest_number_suffix: None,
+        nests: true,
+        has_content: USFMMarkerContent::Always,
+        printed: true,
+        closed: USFMMarkerClosed::Always,
+        occurs_in: "Text",
+        version_added: Some("3.1.2"),
+        deprecated: false,
+        description: Some("Text with alternatives for other editions. The alternatives are in attributes beginning with a-, e.g., \\ta color|a-uk=\"colour\"\\ta*."),
+        },
+    USFMMarkerArrayEntry {
+        name_english: "Paragraph label",
+        marker: "pl",
+        compulsory: false,
+        level: USFMMarkerLevel::Internal,
+        highest_number_suffix: None,
+        nests: true,
+        has_content: USFMMarkerContent::Always,
+        printed: true,
+        closed: USFMMarkerClosed::Always,
+        occurs_in: "Text",
+        version_added: Some("3.1.2"),
+        deprecated: false,
+        description: Some("In-line subheading at the start of a paragraph."),
+        },
+    USFMMarkerArrayEntry {
         name_english: "Words of Jesus",
         marker: "wj",
         compulsory: false,
@@ -2532,7 +2577,7 @@ pub static USFM_MARKER_ARRAY: [USFMMarkerArrayEntry; 173] = [
         name_english: "Translator's section start",
         marker: "ts-s",
         compulsory: false,
-        level: USFMMarkerLevel::Newline,
+        level: USFMMarkerLevel::Internal,
         highest_number_suffix: None,
         nests: false,
         has_content: USFMMarkerContent::Never,
@@ -2547,7 +2592,7 @@ pub static USFM_MARKER_ARRAY: [USFMMarkerArrayEntry; 173] = [
         name_english: "Translator's section end",
         marker: "ts-e",
         compulsory: false,
-        level: USFMMarkerLevel::Newline,
+        level: USFMMarkerLevel::Internal,
         highest_number_suffix: None,
         nests: false,
         has_content: USFMMarkerContent::Never,
@@ -2587,6 +2632,81 @@ pub static USFM_MARKER_ARRAY: [USFMMarkerArrayEntry; 173] = [
         version_added: Some("3.0"),
         deprecated: false,
         description: Some("Generic section end milestone."),
+        },
+    USFMMarkerArrayEntry {
+        name_english: "Verse identification",
+        marker: "vid",
+        compulsory: false,
+        level: USFMMarkerLevel::Internal,
+        highest_number_suffix: None,
+        nests: false,
+        has_content: USFMMarkerContent::Never,
+        printed: false,
+        closed: USFMMarkerClosed::SelfMarker,
+        occurs_in: "Text",
+        version_added: Some("3.1.2"),
+        deprecated: false,
+        description: Some("Milestone giving the verse reference of the following text. The default attribute is ref, e.g., \\vid|MRK 4:26\\*. Doesn’t have -s and -e forms."),
+        },
+    USFMMarkerArrayEntry {
+        name_english: "List start",
+        marker: "list-s",
+        compulsory: false,
+        level: USFMMarkerLevel::Internal,
+        highest_number_suffix: None,
+        nests: false,
+        has_content: USFMMarkerContent::Never,
+        printed: false,
+        closed: USFMMarkerClosed::SelfMarker,
+        occurs_in: "Text",
+        version_added: Some("3.2"),
+        deprecated: false,
+        description: Some("List start milestone. Optional explicit start of a list."),
+        },
+    USFMMarkerArrayEntry {
+        name_english: "List end",
+        marker: "list-e",
+        compulsory: false,
+        level: USFMMarkerLevel::Internal,
+        highest_number_suffix: None,
+        nests: false,
+        has_content: USFMMarkerContent::Never,
+        printed: false,
+        closed: USFMMarkerClosed::SelfMarker,
+        occurs_in: "Text",
+        version_added: Some("3.2"),
+        deprecated: false,
+        description: Some("List end milestone. Optional explicit end of a list."),
+        },
+    USFMMarkerArrayEntry {
+        name_english: "Table start",
+        marker: "table-s",
+        compulsory: false,
+        level: USFMMarkerLevel::Internal,
+        highest_number_suffix: None,
+        nests: false,
+        has_content: USFMMarkerContent::Never,
+        printed: false,
+        closed: USFMMarkerClosed::SelfMarker,
+        occurs_in: "Text",
+        version_added: Some("3.2"),
+        deprecated: false,
+        description: Some("Table start milestone. Optional explicit start of a table."),
+        },
+    USFMMarkerArrayEntry {
+        name_english: "Table end",
+        marker: "table-e",
+        compulsory: false,
+        level: USFMMarkerLevel::Internal,
+        highest_number_suffix: None,
+        nests: false,
+        has_content: USFMMarkerContent::Never,
+        printed: false,
+        closed: USFMMarkerClosed::SelfMarker,
+        occurs_in: "Text",
+        version_added: Some("3.2"),
+        deprecated: false,
+        description: Some("Table end milestone. Optional explicit end of a table."),
         },
     USFMMarkerArrayEntry {
         name_english: "Extended footnote",
@@ -2845,7 +2965,7 @@ pub static USFM_MARKER_ARRAY: [USFMMarkerArrayEntry; 173] = [
         },
 ];
 
-static USFM_MARKER_MAP: phf::Map<&'static str, usize> = phf_map! { "id"=>0, "usfm"=>1, "ide"=>2, "sts"=>3, "rem"=>4, "h"=>5, "h1"=>6, "h2"=>7, "h3"=>8, "toc1"=>9, "toc2"=>10, "toc3"=>11, "toc4"=>12, "toca1"=>13, "toca2"=>14, "toca3"=>15, "imt"=>16, "imt1"=>16, "imt2"=>16, "imt3"=>16, "imt4"=>16, "is"=>17, "is1"=>17, "is2"=>17, "ip"=>18, "ipi"=>19, "im"=>20, "imi"=>21, "ipq"=>22, "imq"=>23, "ipr"=>24, "ipc"=>25, "iq"=>26, "iq1"=>26, "iq2"=>26, "iq3"=>26, "ib"=>27, "ili"=>28, "ili1"=>28, "ili2"=>28, "iot"=>29, "io"=>30, "io1"=>30, "io2"=>30, "io3"=>30, "io4"=>30, "ior"=>31, "iex"=>32, "iqt"=>33, "imte"=>34, "imte1"=>34, "imte2"=>34, "ie"=>35, "mt"=>36, "mt1"=>36, "mt2"=>36, "mt3"=>36, "mt4"=>36, "mte"=>37, "mte1"=>37, "mte2"=>37, "ms"=>38, "ms1"=>38, "ms2"=>38, "ms3"=>38, "mr"=>39, "s"=>40, "s1"=>40, "s2"=>40, "s3"=>40, "s4"=>40, "sr"=>41, "r"=>42, "rq"=>43, "d"=>44, "sp"=>45, "sd"=>46, "sd1"=>46, "sd2"=>46, "sd3"=>46, "sd4"=>46, "c"=>47, "ca"=>48, "cl"=>49, "cp"=>50, "cd"=>51, "v"=>52, "va"=>53, "vp"=>54, "p"=>55, "m"=>56, "po"=>57, "pmo"=>58, "pm"=>59, "pmc"=>60, "pmr"=>61, "pi"=>62, "pi1"=>62, "pi2"=>62, "pi3"=>62, "mi"=>63, "mi1"=>63, "mi2"=>63, "mi3"=>63, "nb"=>64, "cls"=>65, "lh"=>66, "li"=>67, "li1"=>67, "li2"=>67, "li3"=>67, "li4"=>67, "lf"=>68, "lim"=>69, "lim1"=>69, "lim2"=>69, "lim3"=>69, "lim4"=>69, "litl"=>70, "lik"=>71, "liv"=>72, "liv1"=>72, "liv2"=>72, "liv3"=>72, "liv4"=>72, "liv5"=>72, "pc"=>73, "pr"=>74, "ph"=>75, "ph1"=>75, "ph2"=>75, "ph3"=>75, "b"=>76, "q"=>77, "q1"=>77, "q2"=>77, "q3"=>77, "q4"=>77, "qr"=>78, "qc"=>79, "qs"=>80, "qa"=>81, "qac"=>82, "qm"=>83, "qm1"=>83, "qm2"=>83, "qm3"=>83, "qd"=>84, "tr"=>85, "th"=>86, "th1"=>86, "th2"=>86, "th3"=>86, "th4"=>86, "th5"=>86, "th6"=>86, "th7"=>86, "th8"=>86, "th9"=>86, "th10"=>86, "th11"=>86, "th12"=>86, "thr"=>87, "thr1"=>87, "thr2"=>87, "thr3"=>87, "thr4"=>87, "thr5"=>87, "thr6"=>87, "thr7"=>87, "thr8"=>87, "thr9"=>87, "thr10"=>87, "thr11"=>87, "thr12"=>87, "tc"=>88, "tc1"=>88, "tc2"=>88, "tc3"=>88, "tc4"=>88, "tc5"=>88, "tc6"=>88, "tc7"=>88, "tc8"=>88, "tc9"=>88, "tc10"=>88, "tc11"=>88, "tc12"=>88, "tcr"=>89, "tcr1"=>89, "tcr2"=>89, "tcr3"=>89, "tcr4"=>89, "tcr5"=>89, "tcr6"=>89, "tcr7"=>89, "tcr8"=>89, "tcr9"=>89, "tcr10"=>89, "tcr11"=>89, "tcr12"=>89, "thc"=>90, "thc1"=>90, "thc2"=>90, "thc3"=>90, "thc4"=>90, "thc5"=>90, "thc6"=>90, "thc7"=>90, "thc8"=>90, "thc9"=>90, "thc10"=>90, "thc11"=>90, "thc12"=>90, "tcc"=>91, "tcc1"=>91, "tcc2"=>91, "tcc3"=>91, "tcc4"=>91, "tcc5"=>91, "tcc6"=>91, "tcc7"=>91, "tcc8"=>91, "tcc9"=>91, "tcc10"=>91, "tcc11"=>91, "tcc12"=>91, "f"=>92, "fe"=>93, "efe"=>94, "fr"=>95, "fk"=>96, "fq"=>97, "fqa"=>98, "fl"=>99, "fw"=>100, "fp"=>101, "fv"=>102, "fn"=>103, "ft"=>104, "fdc"=>105, "fm"=>106, "efm"=>107, "x"=>108, "xo"=>109, "xk"=>110, "xq"=>111, "xt"=>112, "xta"=>113, "xop"=>114, "xot"=>115, "xnt"=>116, "xdc"=>117, "add"=>118, "bk"=>119, "dc"=>120, "k"=>121, "lit"=>122, "nd"=>123, "ord"=>124, "pn"=>125, "addpn"=>126, "png"=>127, "qt"=>128, "sig"=>129, "sls"=>130, "tl"=>131, "wj"=>132, "em"=>133, "bd"=>134, "it"=>135, "bdit"=>136, "no"=>137, "sc"=>138, "sup"=>139, "pb"=>140, "fig"=>141, "ndx"=>142, "rb"=>143, "pro"=>144, "w"=>145, "wg"=>146, "wh"=>147, "wa"=>148, "qt-s"=>149, "qt1-s"=>149, "qt2-s"=>149, "qt3-s"=>149, "qt4-s"=>149, "qt5-s"=>149, "qt-e"=>150, "qt1-e"=>150, "qt2-e"=>150, "qt3-e"=>150, "qt4-e"=>150, "qt5-e"=>150, "ts"=>151, "ts-s"=>152, "ts-e"=>153, "t-s"=>154, "t-e"=>155, "ef"=>156, "fs"=>157, "ex"=>158, "esb"=>159, "esbe"=>160, "cat"=>161, "periph"=>162, "p1"=>163, "p2"=>164, "k1"=>165, "k2"=>166, "pdi"=>167, "pde"=>168, "wr"=>169, "ps"=>170, "jmp"=>171, "ref"=>172, };
+static USFM_MARKER_MAP: phf::Map<&'static str, usize> = phf_map! { "id"=>0, "usfm"=>1, "ide"=>2, "sts"=>3, "rem"=>4, "h"=>5, "h1"=>6, "h2"=>7, "h3"=>8, "toc1"=>9, "toc2"=>10, "toc3"=>11, "toc4"=>12, "toca1"=>13, "toca2"=>14, "toca3"=>15, "imt"=>16, "imt1"=>16, "imt2"=>16, "imt3"=>16, "imt4"=>16, "is"=>17, "is1"=>17, "is2"=>17, "ip"=>18, "ipi"=>19, "im"=>20, "imi"=>21, "ipq"=>22, "imq"=>23, "ipr"=>24, "ipc"=>25, "iq"=>26, "iq1"=>26, "iq2"=>26, "iq3"=>26, "ib"=>27, "ili"=>28, "ili1"=>28, "ili2"=>28, "iot"=>29, "io"=>30, "io1"=>30, "io2"=>30, "io3"=>30, "io4"=>30, "ior"=>31, "iex"=>32, "iqt"=>33, "imte"=>34, "imte1"=>34, "imte2"=>34, "ie"=>35, "mt"=>36, "mt1"=>36, "mt2"=>36, "mt3"=>36, "mt4"=>36, "mte"=>37, "mte1"=>37, "mte2"=>37, "ms"=>38, "ms1"=>38, "ms2"=>38, "ms3"=>38, "mr"=>39, "s"=>40, "s1"=>40, "s2"=>40, "s3"=>40, "s4"=>40, "sr"=>41, "r"=>42, "rq"=>43, "d"=>44, "sp"=>45, "sd"=>46, "sd1"=>46, "sd2"=>46, "sd3"=>46, "sd4"=>46, "c"=>47, "ca"=>48, "cl"=>49, "cp"=>50, "cd"=>51, "v"=>52, "va"=>53, "vp"=>54, "p"=>55, "m"=>56, "po"=>57, "pmo"=>58, "pm"=>59, "pmc"=>60, "pmr"=>61, "pi"=>62, "pi1"=>62, "pi2"=>62, "pi3"=>62, "mi"=>63, "mi1"=>63, "mi2"=>63, "mi3"=>63, "nb"=>64, "cls"=>65, "lh"=>66, "li"=>67, "li1"=>67, "li2"=>67, "li3"=>67, "li4"=>67, "lf"=>68, "lim"=>69, "lim1"=>69, "lim2"=>69, "lim3"=>69, "lim4"=>69, "litl"=>70, "lik"=>71, "liv"=>72, "liv1"=>72, "liv2"=>72, "liv3"=>72, "liv4"=>72, "liv5"=>72, "pc"=>73, "pr"=>74, "ph"=>75, "ph1"=>75, "ph2"=>75, "ph3"=>75, "b"=>76, "q"=>77, "q1"=>77, "q2"=>77, "q3"=>77, "q4"=>77, "qr"=>78, "qc"=>79, "qs"=>80, "qa"=>81, "qac"=>82, "qm"=>83, "qm1"=>83, "qm2"=>83, "qm3"=>83, "qd"=>84, "tr"=>85, "th"=>86, "th1"=>86, "th2"=>86, "th3"=>86, "th4"=>86, "th5"=>86, "th6"=>86, "th7"=>86, "th8"=>86, "th9"=>86, "th10"=>86, "th11"=>86, "th12"=>86, "thr"=>87, "thr1"=>87, "thr2"=>87, "thr3"=>87, "thr4"=>87, "thr5"=>87, "thr6"=>87, "thr7"=>87, "thr8"=>87, "thr9"=>87, "thr10"=>87, "thr11"=>87, "thr12"=>87, "tc"=>88, "tc1"=>88, "tc2"=>88, "tc3"=>88, "tc4"=>88, "tc5"=>88, "tc6"=>88, "tc7"=>88, "tc8"=>88, "tc9"=>88, "tc10"=>88, "tc11"=>88, "tc12"=>88, "tcr"=>89, "tcr1"=>89, "tcr2"=>89, "tcr3"=>89, "tcr4"=>89, "tcr5"=>89, "tcr6"=>89, "tcr7"=>89, "tcr8"=>89, "tcr9"=>89, "tcr10"=>89, "tcr11"=>89, "tcr12"=>89, "thc"=>90, "thc1"=>90, "thc2"=>90, "thc3"=>90, "thc4"=>90, "thc5"=>90, "thc6"=>90, "thc7"=>90, "thc8"=>90, "thc9"=>90, "thc10"=>90, "thc11"=>90, "thc12"=>90, "tcc"=>91, "tcc1"=>91, "tcc2"=>91, "tcc3"=>91, "tcc4"=>91, "tcc5"=>91, "tcc6"=>91, "tcc7"=>91, "tcc8"=>91, "tcc9"=>91, "tcc10"=>91, "tcc11"=>91, "tcc12"=>91, "f"=>92, "fe"=>93, "efe"=>94, "fr"=>95, "fk"=>96, "fq"=>97, "fqa"=>98, "fl"=>99, "fw"=>100, "fp"=>101, "fv"=>102, "fn"=>103, "ft"=>104, "fdc"=>105, "fm"=>106, "efm"=>107, "x"=>108, "xo"=>109, "xk"=>110, "xq"=>111, "xt"=>112, "xta"=>113, "xop"=>114, "xot"=>115, "xnt"=>116, "xdc"=>117, "add"=>118, "bk"=>119, "dc"=>120, "k"=>121, "lit"=>122, "nd"=>123, "ord"=>124, "pn"=>125, "addpn"=>126, "png"=>127, "qt"=>128, "sig"=>129, "sls"=>130, "tl"=>131, "wl"=>132, "ta"=>133, "pl"=>134, "wj"=>135, "em"=>136, "bd"=>137, "it"=>138, "bdit"=>139, "no"=>140, "sc"=>141, "sup"=>142, "pb"=>143, "fig"=>144, "ndx"=>145, "rb"=>146, "pro"=>147, "w"=>148, "wg"=>149, "wh"=>150, "wa"=>151, "qt-s"=>152, "qt1-s"=>152, "qt2-s"=>152, "qt3-s"=>152, "qt4-s"=>152, "qt5-s"=>152, "qt-e"=>153, "qt1-e"=>153, "qt2-e"=>153, "qt3-e"=>153, "qt4-e"=>153, "qt5-e"=>153, "ts"=>154, "ts-s"=>155, "ts-e"=>156, "t-s"=>157, "t-e"=>158, "vid"=>159, "list-s"=>160, "list-e"=>161, "table-s"=>162, "table-e"=>163, "ef"=>164, "fs"=>165, "ex"=>166, "esb"=>167, "esbe"=>168, "cat"=>169, "periph"=>170, "p1"=>171, "p2"=>172, "k1"=>173, "k2"=>174, "pdi"=>175, "pde"=>176, "wr"=>177, "ps"=>178, "jmp"=>179, "ref"=>180, };
 
 
 
@@ -3459,7 +3579,7 @@ pub fn get_marker_list_from_text(text: &str, include_initial_text: bool, _verify
                     iy += 1;
                     if iy < text_len {
                         let start = iy;
-                        while iy < text_len && bytes[iy] != b' ' && bytes[iy] != b'*' && bytes[iy] != b'\\' {
+                        while iy < text_len && !matches!(bytes[iy], b' ' | b'*' | b'\\' | b'|') { // A milestone can have | straight after the marker, e.g., \vid|MRK 4:26\*
                             iy += 1;
                         }
                         marker = &text[start..iy];
@@ -3477,7 +3597,7 @@ pub fn get_marker_list_from_text(text: &str, include_initial_text: bool, _verify
                     }
                 } else if c1 != b' ' && c1 != b'*' && c1 != b'\\' {
                     let start = iy;
-                    while iy < text_len && bytes[iy] != b' ' && bytes[iy] != b'*' && bytes[iy] != b'\\' {
+                    while iy < text_len && !matches!(bytes[iy], b' ' | b'*' | b'\\' | b'|') {
                         iy += 1;
                     }
                     marker = &text[start..iy];
@@ -3611,7 +3731,7 @@ mod tests {
 
     #[test]
     fn test_usfm_3_1_1_markers() {
-        // New or changed in USFM 3.1 and 3.1.1 (see Documentation/USFM3.1.1Compliance.md)
+        // New or changed in USFM 3.1 and 3.1.1 (see Documentation/USFM3Compliance.md)
         for marker in ["ipc", "mi1", "mi2", "mi3", "po", "lit", "qd", "p1", "p2", "k1", "k2", "esbe"] {
             assert!(is_newline_marker(marker), "{marker} should be a newline marker");
         }
@@ -3635,6 +3755,26 @@ mod tests {
         assert!(get_character_markers_list(false, true, true, true).contains(&"+th12*".to_string()));
         assert!(get_character_markers_list(false, false, false, true).contains(&"qt5-s".to_string()));
         assert!(USFM_BIBLE_PARAGRAPH_MARKERS.contains(&"qd") && !USFM_ALL_SECTION_HEADING_MARKERS.contains(&"qc"));
+    }
+
+    #[test]
+    fn test_usfm_3_2_markers() {
+        // New in USFM 3.1.2 and 3.2 (see Documentation/USFM3Compliance.md)
+        for marker in ["pl", "ta", "wl", "vid", "list-s", "list-e", "table-s", "table-e"] {
+            assert!(is_internal_marker(marker), "{marker} should be an internal marker");
+            assert!(!is_newline_marker(marker), "{marker} shouldn't be a newline marker");
+        }
+        for marker in ["ts-s", "ts-e", "t-s", "qt1-s"] { // Milestones don't start a new paragraph
+            assert!(is_internal_marker(marker) && !is_newline_marker(marker), "{marker} should be an internal marker");
+        }
+        assert!(is_newline_marker("ts")); // Used by unfoldingWord on its own line
+        assert!(!is_valid_marker("vid-s") && !is_valid_marker("list") && !is_valid_marker("table"));
+        assert_eq!(get_marker_version_added("wl"), Some("3.1.2"));
+        assert_eq!(get_marker_version_added("vid"), Some("3.1.2"));
+        assert_eq!(get_marker_version_added("list-s"), Some("3.2"));
+        assert_eq!(get_marker_version_added("table-e"), Some("3.2"));
+        let list = get_marker_list_from_text(r"Text \vid|MRK 4:26\*more \wl amen|he\wl*", false, false);
+        assert_eq!(list.iter().map(|info| info.marker.unwrap()).collect::<Vec<_>>(), ["vid", "wl", "wl"]);
     }
 
     #[test]

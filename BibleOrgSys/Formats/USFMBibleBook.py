@@ -28,6 +28,7 @@ CHANGELOG:
                 and multi-line \\qa acrostic headings, and lines starting with nested \\+ markers
     2026-12-17 Handle unbalanced uW \\zaln alignment markers (e.g., ULT 2SA 23:8, NEH 2:13) instead of crashing
                 (They're only repaired if mission critical)
+    2026-12-17 Keep self-closed milestones at the start of a line (e.g., \\ts-s\\*, \\vid|MRK 4:26\\*) instead of crashing
 """
 from typing import Any
 import os
@@ -43,10 +44,10 @@ import usfm_markers_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-17' # by Opus5.5
+LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFMBibleBook"
 PROGRAM_NAME = "USFM Bible book handler"
-PROGRAM_VERSION = '0.72'
+PROGRAM_VERSION = '0.73'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -56,6 +57,7 @@ TABLE_CELL_MARKER_RE = re.compile( r't[hc][rc]?\d*(-\d+)?$' ) # th, th1, thr2, t
 NEWLINE_CLOSING_MARKER_RE = re.compile( r'\\([a-z][a-z0-9]*)\*' ) # e.g., \\lit* (which isn't valid USFM)
 ALIGNMENT_END = '\\zaln-e\\*'
 ALIGNMENT_TOKEN_RE = re.compile( r'((?:\\zaln-e ?\\\*)+|\\zaln-e|\\zaln-s[^\\]*(?:\\\*)?|\\v \d+)' ) # Consecutive end markers are a single token
+LEADING_MILESTONES_RE = re.compile( r'(?:\\(?!ts\\|zaln-)[a-z][a-z0-9-]*\s*(?:\|[^\\]*)?\\\*\s*)+' ) # e.g., \\qt-s |who="Pilate"\\* or \\list-e\\*\\table-s\\*
 LEFTOVER_ALIGNMENT_RE = re.compile( r'\\zaln-s[^\\]*(?:\\\*)?|\\zaln-e(?: ?\\\*)?' )
 
 
@@ -598,6 +600,25 @@ class USFMBibleBook( BibleBook ):
                 prevMarker, prevText = originalBook.lines[ix-1]
                 originalBook.lines[ix-1] = (prevMarker, f"{prevText.rstrip()} \\{nestedMarker}{'' if nestedMarker.endswith('*') else ' '}{nestedText}")
                 del originalBook.lines[ix]
+
+        # Self-closed milestones (e.g., \\ts-s\\*, \\vid|MRK 4:26\\*, \\list-s\\*) don't start a new paragraph even if they're at the start of a line,
+        #   so put them at the end of the previous line (along with any following text, unless it starts with a newline marker)
+        # (\\ts\\* and \\zaln-…\\* milestones are handled separately below)
+        for ix in range( len(originalBook.lines)-1, 0, -1 ): # backwards, so consecutive lines all get joined
+            marker, text = originalBook.lines[ix]
+            if not marker or ( '\\*' not in marker and '\\*' not in text ): continue
+            line = f"\\{marker}{'' if marker.endswith('*') else ' '}{text}"
+            match = LEADING_MILESTONES_RE.match( line )
+            if not match: continue
+            milestones, remainder = match.group(), line[match.end():]
+            nextMarkerMatch = re.match( r'\\([a-z][a-z0-9]*)(?: |$)', remainder )
+            if nextMarkerMatch and usfm_markers_py.is_newline_marker( nextMarkerMatch.group(1) ):
+                originalBook.lines[ix] = (nextMarkerMatch.group(1), remainder[nextMarkerMatch.end():])
+                remainder = ''
+            else: del originalBook.lines[ix]
+            prevMarker, prevText = originalBook.lines[ix-1]
+            prevSpace = '' if not prevText or prevText[-1]==' ' or prevMarker.endswith('*') else ' '
+            originalBook.lines[ix-1] = (prevMarker, f"{prevText}{prevSpace}{milestones if remainder else milestones.rstrip()}{remainder}")
 
         # Pre-check for uW alignment encoding in this file (it's not in FRT, etc.)
         gotUWEncoding = False
