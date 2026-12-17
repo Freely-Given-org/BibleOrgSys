@@ -124,8 +124,6 @@ nav ul li {
 
   h3.introductionSectionHeading1 { color:brown; } /* is1 */
   h3.introductionSectionHeading2 { color:brown; } /* is2 */
-  h3.introductionSectionHeading3 { color:brown; } /* is3 */
-  h3.introductionSectionHeading4 { color:brown; } /* is4 */
 
   h3.introductionOutlineTitle {} /* iot */
 
@@ -165,7 +163,6 @@ nav ul li {
   p.indentedProseParagraph1 { margin-left:2em; } /* pi1 */
   p.indentedProseParagraph2 { margin-left:4em; } /* pi2 */
   p.indentedProseParagraph3 { margin-left:4em; } /* pi3 */
-  p.indentedProseParagraph4 { margin-left:4em; } /* pi4 */
 
   p.flushLeftParagraph {} /* m */
   p.indentedFlushLeftParagraph { margin-left:2em; } /* mi */
@@ -183,7 +180,6 @@ nav ul li {
   p.hangingProseParagraph1 { padding-left:2em; text-indent:-2em; } /* ph1 */
   p.hangingProseParagraph2 { padding-left:4em; text-indent:-2em; } /* ph2 */
   p.hangingProseParagraph3 { padding-left:6em; text-indent:-2em; } /* ph3 */
-  p.hangingProseParagraph4 { padding-left:8em; text-indent:-2em; } /* ph4 */
 
 
   /* These are paragraphs used for poetry, and each should be successively more indented */
@@ -198,7 +194,6 @@ nav ul li {
   p.embeddedPoetryParagraph1 { margin-left:3em; text-indent:-1em; margin-right:2em; } /* qm1 */
   p.embeddedPoetryParagraph2 { margin-left:5em; text-indent:-1em; margin-right:3em; } /* qm2 */
   p.embeddedPoetryParagraph3 { margin-left:7em; text-indent:-1em; margin-right:4em; } /* qm3 */
-  p.embeddedPoetryParagraph4 { margin-left:8em; text-indent:-1em; margin-right:5em; } /* qm4 */
 
 
   /* In the endnotes */

@@ -50,10 +50,10 @@ from bible_organisational_system import parseOsis
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.75'
+PROGRAM_VERSION = '0.76'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -3862,7 +3862,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
     HEADING_DIV_RANKS = { 'ms1':1,'ms2':2,'ms3':3, 's1':4,'s2':5,'s3':6,'s4':7, } # Headings that open a <div>
     INTRO_HEADING_DIV_RANKS = { 'is1':1,'is2':2, } # Introduction headings that open a <div>
     OSIS_EXTRAS_HANDLED_MARKERS = ('v~','XXXp~','c~','d', 'li1','li2','li3','li4', 'lim1','lim2','lim3','lim4', 'lf','lh', 'ili1','ili2', 'tr','cd',
-                                    'mt1','mt2','mt3','mt4', 'mte1','mte2','mte3','mte4', 'imt1','imt2','imt3','imt4', 'imte1','imte2','imte3','imte4',
+                                    'mt1','mt2','mt3','mt4', 'mte1','mte2', 'imt1','imt2','imt3','imt4', 'imte1','imte2',
                                     'is1','is2', 'iot', 'io1','io2','io3','io4', 'mr','r','sr','sp','qa','cl',) \
                                     + OSIS_PARAGRAPH_MARKERS + OSIS_POETRY_MARKERS + OSIS_INTRO_PARAGRAPH_MARKERS + tuple(HEADING_DIV_RANKS)
 
@@ -4271,7 +4271,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
             if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie',):
                 ignoredMarkers.add( marker )
             elif marker in ('headers','chapters','v='): pass # BOS nesting and pre-heading markers not needed here
-            elif marker in ('mt1','mt2','mt3','mt4', 'mte1','mte2','mte3','mte4',):
+            elif marker in ('mt1','mt2','mt3','mt4', 'mte1','mte2',):
                 if text: writerObject.writeLineOpenClose( 'title', checkOSISText( processXRefsAndFootnotes( text, extras ), 'title' ), [('type','main'),('level',marker[-1]),('canonical',"false")] )
             elif marker == 'intro':
                 openElement( marker, 'div', [('type',"introduction"),('canonical',"false")] )
@@ -4279,7 +4279,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                 closeImplicitDivs( 1 if marker=='is1' else 2, intro=True )
                 if canOpenDiv( marker ): openElement( marker, 'div', ('type', "section" if marker=='is1' else "subSection") )
                 if text: writerObject.writeLineOpenClose( 'title', checkOSISText( processXRefsAndFootnotes( text, extras ), 'title' ) ) # Introduction section heading
-            elif marker in ('imt1','imt2','imt3','imt4', 'imte1','imte2','imte3','imte4', ):
+            elif marker in ('imt1','imt2','imt3','imt4', 'imte1','imte2', ):
                 if text: writerObject.writeLineOpenClose( 'title', checkOSISText( processXRefsAndFootnotes( text, extras ), 'title' ), ('level',marker[-1]) ) # Introduction heading
                 else: logging.error( f"toOSIS: {toOSISGlobals['verseRef']} Have a blank {marker} field—ignoring it" )
             elif marker in OSIS_INTRO_PARAGRAPH_MARKERS: # These don't have BOS end markers
@@ -4348,7 +4348,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                 elif marker[0] == 'm': logging.info( f"toOSIS: {toOSISGlobals['verseRef']} Blank {marker} section heading encountered" )
             elif marker=='mr':
                 makeRoomForTitle()
-                if openStack and openStack[-1][0] not in ('ms1','ms2','ms3','ms4'): logging.error( f"toOSIS: Didn't expect major reference 'mr' marker after {toOSISGlobals['verseRef']}" )
+                if openStack and openStack[-1][0] not in ('ms1','ms2','ms3'): logging.error( f"toOSIS: Didn't expect major reference 'mr' marker after {toOSISGlobals['verseRef']}" )
                 if text: writerObject.writeLineOpenClose( 'title', checkOSISText( processXRefsAndFootnotes( text, extras ), 'title' ), ('type',"scope") )
             elif marker == 'd':
                 flag = '\\' in text or extras # Set this flag if the text already contains XML formatting

@@ -89,10 +89,10 @@ from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisational
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MyBibleBible"
 PROGRAM_NAME = "MyBible Bible format handler"
-PROGRAM_VERSION = '0.25'
+PROGRAM_VERSION = '0.26'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -937,10 +937,10 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
             #if marker not in theWordIgnoredIntroMarkers and '¬' not in marker and marker not in BOS_CUSTOM_NESTING_MARKERS: # don't need added markers here either
                 #if   marker in ('mt1','mte1',): composedLine += '<TS1>'+adjustLine(BBB,C,V,text)+'<Ts><pb/>'
                 #elif marker in ('mt2','mte2',): composedLine += '<TS2>'+adjustLine(BBB,C,V,text)+'<Ts><pb/>'
-                #elif marker in ('mt3','mte3',): composedLine += '<TS3>'+adjustLine(BBB,C,V,text)+'<Ts><pb/>'
-                #elif marker in ('mt4','mte4',): composedLine += '<TS3>'+adjustLine(BBB,C,V,text)+'<Ts><pb/>'
+                #elif marker in ('mt3',): composedLine += '<TS3>'+adjustLine(BBB,C,V,text)+'<Ts><pb/>'
+                #elif marker in ('mt4',): composedLine += '<TS3>'+adjustLine(BBB,C,V,text)+'<Ts><pb/>'
                 #elif marker=='ms1': composedLine += '<TS2>'+adjustLine(BBB,C,V,text)+'<Ts><pb/>'
-                #elif marker in ('ms2','ms3','ms4'): composedLine += '<TS3>'+adjustLine(BBB,C,V,text)+'<Ts><pb/>'
+                #elif marker in ('ms2','ms3'): composedLine += '<TS3>'+adjustLine(BBB,C,V,text)+'<Ts><pb/>'
                 #elif marker=='mr': composedLine += '<TS3>'+adjustLine(BBB,C,V,text)+'<Ts><pb/>'
                 #else:
                     #logging.warning( f"toMyBible.handleIntroduction: doesn't handle {BBB} {marker!r} yet" )
@@ -1013,7 +1013,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
 
             if marker == 'ms1':
                 pass #composedLine += '<TS2>'+adjustLine(BBB,C,V,text)+'<Ts><pb/>'
-            elif marker in ('ms2','ms3','ms4'):
+            elif marker in ('ms2','ms3'):
                 pass #composedLine += '<TS3>'+adjustLine(BBB,C,V,text)+'<Ts><pb/>'
             elif marker == 's1':
                 if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
@@ -1032,7 +1032,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                 #if text:
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'm', repr(text), verseData )
                     #composedLine += '<pb/>'+adjustLine(BBB,C,V,text)
-                    #if ourGlobals['pi1'] or ourGlobals['pi2'] or ourGlobals['pi3'] or ourGlobals['pi4'] or ourGlobals['pi5'] or ourGlobals['pi6'] or ourGlobals['pi7']:
+                    #if ourGlobals['pi1'] or ourGlobals['pi2'] or ourGlobals['pi3']:
                         #composedLine += '<pb/>'
                     #else: composedLine += '<pb/>'
                 #else: # there is text
@@ -1049,8 +1049,6 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
             elif marker in ( 'pi2', ):
                 assert not text
             elif marker in ( 'pi3', 'pmc', ):
-                assert not text
-            elif marker in ( 'pi4', ):
                 assert not text
             elif marker in ( 'pc', ):
                 assert not text
@@ -1076,7 +1074,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                     ourGlobals['lastLine'] += '<pb/>' # append the new quotation paragraph marker to the previous line
                 else: composedLine += '<pb/>'
                 #composedLine += '~^~line<PI3>'+adjustLine(BBB,C,V,text)
-            elif marker in ( 'q4', 'qm4', ):
+            elif marker in ( 'q4', ):
                 assert not text
                 if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
                     ourGlobals['lastLine'] += '<pb/>' # append the new quotation paragraph marker to the previous line

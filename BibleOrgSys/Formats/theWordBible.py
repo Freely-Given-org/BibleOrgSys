@@ -70,10 +70,10 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
 SHORT_PROGRAM_NAME = "theWordBible"
 PROGRAM_NAME = "theWord Bible format handler"
-PROGRAM_VERSION = '0.59'
+PROGRAM_VERSION = '0.60'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -344,9 +344,9 @@ def theWordFileCompare( filename1, filename2, folder1=None, folder2=None, printF
 
 # These next three functions are used both by theWord and MySword exports
 theWordIgnoredIntroMarkers = OFTEN_IGNORED_USFM_HEADER_MARKERS + [
-    'imt1','imt2','imt3','imt4', 'imte1','imte2','imte3','imte4', 'is1','is2','is3','is4',
-    'ip','ipi','im','imi','ipq','imq','ipr', 'iq1','iq2','iq3','iq4', 'ib', 'ili1','ili2',
-    'iot','io1','io2','io3','io4', 'ir','iex','iqt', 'ie', ]
+    'imt1','imt2','imt3','imt4', 'imte1','imte2', 'is1','is2',
+    'ip','ipi','im','imi','ipq','imq','ipr', 'iq1','iq2','iq3', 'ib', 'ili1','ili2',
+    'iot','io1','io2','io3','io4', 'iex','iqt', 'ie', ]
 
 def theWordHandleIntroduction( BBB:BookCode, bookData, ourGlobals ):
     """
@@ -372,10 +372,10 @@ def theWordHandleIntroduction( BBB:BookCode, bookData, ourGlobals ):
         if marker not in theWordIgnoredIntroMarkers and '¬' not in marker and marker not in BOS_CUSTOM_NESTING_MARKERS: # don't need end markers here either
             if marker in ('mt1','mte1'): composedLine += '<TS1>'+theWordAdjustLine(BBB,intC,intV,text,ourGlobals)+'<Ts>'
             elif marker in ('mt2','mte2'): composedLine += '<TS2>'+theWordAdjustLine(BBB,intC,intV,text,ourGlobals)+'<Ts>'
-            elif marker in ('mt3','mte3'): composedLine += '<TS3>'+theWordAdjustLine(BBB,intC,intV,text,ourGlobals)+'<Ts>'
-            elif marker in ('mt4','mte4'): composedLine += '<TS3>'+theWordAdjustLine(BBB,intC,intV,text,ourGlobals)+'<Ts>'
+            elif marker == 'mt3': composedLine += '<TS3>'+theWordAdjustLine(BBB,intC,intV,text,ourGlobals)+'<Ts>'
+            elif marker == 'mt4': composedLine += '<TS3>'+theWordAdjustLine(BBB,intC,intV,text,ourGlobals)+'<Ts>'
             elif marker=='ms1': composedLine += '<TS2>'+theWordAdjustLine(BBB,intC,intV,text,ourGlobals)+'<Ts>'
-            elif marker in ('ms2','ms3','ms4'): composedLine += '<TS3>'+theWordAdjustLine(BBB,intC,intV,text,ourGlobals)+'<Ts>'
+            elif marker in ('ms2','ms3'): composedLine += '<TS3>'+theWordAdjustLine(BBB,intC,intV,text,ourGlobals)+'<Ts>'
             elif marker=='mr': composedLine += '<TS3>'+theWordAdjustLine(BBB,intC,intV,text,ourGlobals)+'<Ts>'
             else:
                 logging.warning( f"theWordHandleIntroduction: doesn't handle {BBB} {marker!r} yet" )
@@ -623,7 +623,7 @@ def resettheWordMargins( ourGlobals, setKey=None ) -> None:
     """
     #nonlocal ourGlobals
     #was = ourGlobals['pi1']
-    ourGlobals['pi1'] = ourGlobals['pi2'] = ourGlobals['pi3'] = ourGlobals['pi4'] = ourGlobals['pi5'] = ourGlobals['pi6'] = ourGlobals['pi7'] = False
+    ourGlobals['pi1'] = ourGlobals['pi2'] = ourGlobals['pi3'] = False
     ourGlobals['title'] = False # not sure yet if we need this one
     if setKey: ourGlobals[setKey] = True
     #if was and not ourGlobals['pi1']:
@@ -1203,8 +1203,8 @@ class theWordBible( Bible ):
 
 THEWORD_HEADING_FORMATS = { # USFM marker: (start tags, end tags)
     'mt1':('<TS1>','<Ts>'), 'mte1':('<TS1>','<Ts>'), 'mt2':('<TS2>','<Ts>'), 'mte2':('<TS2>','<Ts>'),
-    'mt3':('<TS3>','<Ts>'), 'mte3':('<TS3>','<Ts>'), 'mt4':('<TS3>','<Ts>'), 'mte4':('<TS3>','<Ts>'),
-    'ms1':('<TS2>','<Ts>'), 'ms2':('<TS3>','<Ts>'), 'ms3':('<TS3>','<Ts>'), 'ms4':('<TS3>','<Ts>'), 'mr':('<TS3>','<Ts>'),
+    'mt3':('<TS3>','<Ts>'), 'mt4':('<TS3>','<Ts>'),
+    'ms1':('<TS2>','<Ts>'), 'ms2':('<TS3>','<Ts>'), 'ms3':('<TS3>','<Ts>'), 'mr':('<TS3>','<Ts>'),
     's1':('<TS1>','<Ts>'), 's2':('<TS2>','<Ts>'), 's3':('<TS3>','<Ts>'), 's4':('<TS3>','<Ts>'), 'sr':('<TS3>','<Ts>'), 'd':('<TS3>','<Ts>'),
     'sd1':('<TS3>','<Ts>'), 'sd2':('<TS3>','<Ts>'), 'sd3':('<TS3>','<Ts>'), 'sd4':('<TS3>','<Ts>'),
     'qa':('<TS3><i>','</i><Ts>'), 'r':('<TS3><i>','</i><Ts>'),
@@ -1212,11 +1212,11 @@ THEWORD_HEADING_FORMATS = { # USFM marker: (start tags, end tags)
 THEWORD_PARAGRAPH_FORMATS = { # USFM marker: (break tag, indent tag)
     'p':('<CM>',''), 'b':('<CM>',''), 'pmo':('<CM>',''), 'po':('<CM>',''), 'lh':('<CM>',''), 'lf':('<CM>',''),
     'm':('<CL>',''), 'nb':('',''),
-    'pi1':('<CM>','<PI>'), 'pi2':('<CM>','<PI2>'), 'pi3':('<CM>','<PI3>'), 'pi4':('<CM>','<PI4>'),
+    'pi1':('<CM>','<PI>'), 'pi2':('<CM>','<PI2>'), 'pi3':('<CM>','<PI3>'),
     'pmc':('<CM>','<PI3>'), 'pc':('<CM>','<PI5>'), 'pr':('<CM>','<PI6>'), 'pmr':('<CM>','<PI6>'), 'cls':('<CM>','<PI6>'),
     'mi':('<CM>','<PI7>'), 'pm':('<CM>','<PI7>'),
     'q1':('<CI>','<PI>'), 'qm1':('<CI>','<PI>'), 'q2':('<CI>','<PI2>'), 'qm2':('<CI>','<PI2>'),
-    'q3':('<CI>','<PI3>'), 'qm3':('<CI>','<PI3>'), 'q4':('<CI>','<PI4>'), 'qm4':('<CI>','<PI4>'),
+    'q3':('<CI>','<PI3>'), 'qm3':('<CI>','<PI3>'), 'q4':('<CI>','<PI4>'),
     'qr':('<CI>','<PI6>'), 'qc':('<CI>','<PI5>'), 'qd':('<CI>','<PI>'),
     'li1':('<CI>','<PI>• '), 'li2':('<CI>','<PI2>• '), 'li3':('<CI>','<PI3>• '), 'li4':('<CI>','<PI4>• '),
     'lim1':('<CI>','<PI>• '), 'lim2':('<CI>','<PI2>• '),
