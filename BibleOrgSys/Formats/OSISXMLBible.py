@@ -53,7 +53,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.71'
+PROGRAM_VERSION = '0.72'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -68,6 +68,53 @@ EXTENSIONS_TO_IGNORE = ( 'ASC', 'BAK', 'BAK2', 'BAK3', 'BAK4', 'BBLX', 'BC', 'CC
 # Get the data tables that we need for proper checking
 ISOLanguages = ISO_639_3_Languages().loadData()
 
+
+
+def findOSISBookCodeInFilename( filename:str ) -> str|None:
+    """
+    Returns the OSIS book code (e.g., 'Gen', '1John') that the filename seems to be for, or None.
+
+    The OSIS codes are mixed case, so the comparison ignores case.
+    A filename stem that is exactly a code wins,
+        otherwise the longest code found in the filename
+        (so '1John.xml' is 1John not John, and 'Zeph.xml' is Zeph not Eph).
+    """
+    filenameUpper = filename.upper()
+    stemUpper = os.path.splitext( filenameUpper )[0]
+    bestCode = None
+    for osisBkCode in bos_books_codes_py.get_all_osis_book_codes():
+        osisBkCodeUpper = osisBkCode.upper()
+        if osisBkCodeUpper == stemUpper: return osisBkCode
+        if osisBkCodeUpper in filenameUpper \
+        and (bestCode is None or len(osisBkCode) > len(bestCode)):
+            bestCode = osisBkCode
+    return bestCode
+# end of findOSISBookCodeInFilename
+
+
+def looksLikeOSISXMLFile( filename:str, folderName ) -> bool:
+    """
+    Returns True if the file starts with an XML declaration followed by an <osis element.
+    """
+    firstLines = BibleOrgSysGlobals.peekIntoFile( filename, folderName, numLines=3 )
+    if not firstLines or len(firstLines)<2: return False
+    if not firstLines[0].lstrip( '﻿' ).startswith( ('<?xml version="1.0"', "<?xml version='1.0'") ):
+        return False
+    return any( '<osis' in line for line in firstLines[1:] )
+# end of looksLikeOSISXMLFile
+
+
+def _isOneBibleInBookFiles( osisFilenames:list[str], bookFilenames:list[str], folderName ) -> bool:
+    """
+    Returns True if the OSIS files found in a folder are one Bible split into book files,
+        e.g., the WLC (morphhb) Gen.xml, Exod.xml, … which also has a VerseMap.xml.
+
+    Other files are allowed only if they aren't OSIS themselves.
+    """
+    if sum( 1 for filename in osisFilenames if filename in bookFilenames ) < 2: return False
+    return all( filename in bookFilenames or not looksLikeOSISXMLFile( filename, folderName )
+                    for filename in osisFilenames )
+# end of _isOneBibleInBookFiles
 
 
 def OSISXMLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=False, autoLoadBooks:bool=False ) -> 'bool | OSISXMLBible | int | None':
@@ -116,30 +163,23 @@ def OSISXMLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool
             if ignore: continue
             if not somethingUpperExt[1:] in EXTENSIONS_TO_IGNORE: # Compare without the first dot
                 foundFiles.append( something )
-                for osisBkCode in bos_books_codes_py.get_all_osis_book_codes():
-                    # osisBkCodes are all UPPERCASE
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'obc', osisBkCode, upperFilename )
-                    if osisBkCode in somethingUpper:
-                        foundBookFiles.append( something ); break
+                if findOSISBookCodeInFilename( something ):
+                    foundBookFiles.append( something )
     #dPrint( 'Never', DEBUGGING_THIS_MODULE, 'OSIS ff', foundFiles, foundBookFiles )
 
     # See if there's an OSIS project here in this folder
     numFound = 0
     looksHopeful = False
     lastFilenameFound = None
+    osisFilenamesFound = []
     for thisFilename in sorted( foundFiles ):
         if strictCheck or BibleOrgSysGlobals.strictCheckingFlag:
-            firstLines = BibleOrgSysGlobals.peekIntoFile( thisFilename, givenFolderName, numLines=3 )
-            if not firstLines or len(firstLines)<2: continue
-            if not ( firstLines[0].startswith( '<?xml version="1.0"' ) or firstLines[0].startswith( "<?xml version='1.0'" ) ) \
-            and not ( firstLines[0].startswith( '\ufeff<?xml version="1.0"' ) or firstLines[0].startswith( "\ufeff<?xml version='1.0'" ) ): # same but with BOM
-                #dPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"OSISa (unexpected) first line was {firstLines} in {thisFilename}" )
+            if not looksLikeOSISXMLFile( thisFilename, givenFolderName ):
                 continue
-            if '<osis' not in firstLines[1] and '<osis' not in firstLines[2]:
-                continue
+        osisFilenamesFound.append( thisFilename )
         lastFilenameFound = thisFilename
         numFound += 1
-    if numFound>1 and numFound==len(foundBookFiles): # Assume they are all book files
+    if numFound>1 and _isOneBibleInBookFiles( osisFilenamesFound, foundBookFiles, givenFolderName ):
         lastFilenameFound = None
         numFound = 1
     if numFound:
@@ -173,31 +213,24 @@ def OSISXMLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool
                     if ignore: continue
                     if not somethingUpperExt[1:] in EXTENSIONS_TO_IGNORE: # Compare without the first dot
                         foundSubfiles.append( something )
-                        for osisBkCode in bos_books_codes_py.get_all_osis_book_codes():
-                            # osisBkCodes are all UPPERCASE
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'obc', osisBkCode, upperFilename )
-                            if osisBkCode in somethingUpper:
-                                foundSubBookFiles.append( something ); break
+                        if findOSISBookCodeInFilename( something ):
+                            foundSubBookFiles.append( something )
         except PermissionError: pass # can't read folder, e.g., system folder
         #dPrint( 'Never', DEBUGGING_THIS_MODULE, 'OSIS fsf', foundSubfiles, foundSubBookFiles )
 
         # See if there's an OSIS project here in this folder
+        subOSISFilenames = []
         for thisFilename in sorted( foundSubfiles ):
             if strictCheck or BibleOrgSysGlobals.strictCheckingFlag:
-                firstLines = BibleOrgSysGlobals.peekIntoFile( thisFilename, tryFolderName, numLines=2 )
-                if not firstLines or len(firstLines)<2: continue
-                if not ( firstLines[0].startswith( '<?xml version="1.0"' ) or firstLines[0].startswith( "<?xml version='1.0'" ) ) \
-                and not ( firstLines[0].startswith( '\ufeff<?xml version="1.0"' ) or firstLines[0].startswith( "\ufeff<?xml version='1.0'" ) ): # same but with BOM
-                    #dPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"OSISb (unexpected) first line was {firstLines} in {thisFilename}" )
+                if not looksLikeOSISXMLFile( thisFilename, tryFolderName ):
                     continue
-                if '<osis' not in firstLines[1]:
-                    continue
-            foundProjects.append( (tryFolderName, thisFilename) )
-            lastFilenameFound = thisFilename
-            numFound += 1
-    if numFound>1 and numFound==len(foundSubBookFiles): # Assume they are all book files
-        lastFilenameFound = None
-        numFound = 1
+            subOSISFilenames.append( thisFilename )
+        if len(subOSISFilenames)>1 and _isOneBibleInBookFiles( subOSISFilenames, foundSubBookFiles, tryFolderName ):
+            foundProjects.append( (tryFolderName, None) ) # One Bible in book files
+        else:
+            for thisFilename in subOSISFilenames:
+                foundProjects.append( (tryFolderName, thisFilename) )
+    numFound = len( foundProjects )
     if numFound:
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, "OSISXMLBibleFileCheck foundProjects", numFound, foundProjects )
@@ -313,16 +346,10 @@ class OSISXMLBible( Bible ):
                         self.possibleFilenames.append( filename )
                         foundBBB = None
                         upperFilename = filename.upper()
-                        for osisBkCode in bos_books_codes_py.get_all_osis_book_codes():
-                            # osisBkCodes are all UPPERCASE
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'obc', osisBkCode, upperFilename )
-                            if osisBkCode in upperFilename:
-                                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"OSISXMLBible.__init__ found {osisBkCode!r} in {upperFilename!r}" )
-                                if 'JONAH' in upperFilename and osisBkCode=='NAH': continue # Handle bad choice
-                                if 'ZEPH' in upperFilename and osisBkCode=='EPH': continue # Handle bad choice
-                                assert not foundBBB # Don't expect duplicates
-                                BBB = bos_books_codes_py.osis_book_code_to_bos_book_code( osisBkCode, strict=True )
-                                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  FoundBBB1 = {foundBBB!r}" )
+                        osisBkCode = findOSISBookCodeInFilename( filename )
+                        if osisBkCode:
+                            foundBBB = bos_books_codes_py.osis_book_code_to_bos_book_code( osisBkCode, strict=True )
+                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  FoundBBB1 = {foundBBB!r}" )
                         if not foundBBB: # Could try a USFM/Paratext book code -- what writer creates these???
                             for bkCode in bos_books_codes_py.get_all_usfm_abbreviations( to_upper=True ):
                                 # returned bkCodes are all UPPERCASE
