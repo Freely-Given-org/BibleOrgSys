@@ -1715,7 +1715,7 @@ def introduceProgram( theirName:str, theirPROGRAM_NAME_VERSION:str, theirLastMod
     if (DEBUGGING_THIS_MODULE) or verbosityLevel >= 2:
         vPrint( 'Normal', DEBUGGING_THIS_MODULE, """  This program comes with ABSOLUTELY NO WARRANTY.
   It is free software, and you are welcome to redistribute it under certain conditions.
-  See the license in file 'gpl-3.0.txt' for more details.
+  See the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/ for more details.
   """ )
 # end of BibleOrgSysGlobals.introduceProgram function
 
