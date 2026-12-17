@@ -52,6 +52,26 @@ class HTMLExportTestCase(unittest.TestCase):
                           '<span class="geographicName">Eden</span>', '<span class="ordinal">1st</span>', 'Custom end.' ):
             self.assertIn( expected, html )
         self.assertNotIn( '16a', html ) # The published verse number isn't repeated in the text
+        # Table rows
+        compactHTML = ''.join( line.strip() for line in html.split('\n') )
+        self.assertIn( '<table><tr><th>Day</th><th class="tableCellRight">Count</th></tr>'
+                       '<tr><td>One</td><td class="tableCellRight"><span class="emphasis">1</span></td></tr></table>', compactHTML )
+
+    def test_HTML5TableWithVerse(self) -> None:
+        sourceFolder = self.tempFolder.joinpath( 'tableSource' )
+        sourceFolder.mkdir()
+        sourceFolder.joinpath( '04NUMTEST.SFM' ).write_text( '\\id NUM\n\\c 7\n\\p\n\\v 1 Intro.\n\\tr \\th1 Day \\thr2 Count\n'
+                    '\\tr \\tc1 \\v 2 One \\tcr2 \\em 1\\em*\\f + \\ft Note.\\f*\n\\p\n\\v 3 After.\n', encoding='utf-8' )
+        bible = USFMBible( sourceFolder, givenAbbreviation='TEST' )
+        bible.load()
+        outputFolder = self.tempFolder.joinpath( 'tableHTML' )
+        self.assertTrue( bible.toHTML5( outputFolder ) )
+        html = next( outputFolder.joinpath( 'Website' ).glob( '*NUM.html' ) ).read_text( encoding='utf-8' )
+        compactHTML = ''.join( line.strip() for line in html.split('\n') )
+        # The verse inside the table row stays in its cell, and the paragraph after the table is outside it
+        self.assertIn( '<tr><td><span class="verse" id="C7V2">', compactHTML )
+        self.assertIn( 'One</span></td><td class="tableCellRight"><span class="emphasis">1</span><a class="footnoteLinkSymbol"', compactHTML )
+        self.assertIn( '</td></tr></table><p class="proseParagraph"><span class="verse" id="C7V3">', compactHTML )
 
     def test_BibleDoor(self) -> None:
         outputFolder = self.tempFolder.joinpath( 'bd' )

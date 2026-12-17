@@ -525,6 +525,87 @@ fn format_html_verse_text(
     text
 }
 
+/// Table cell markers, e.g., \\th1, \\tcr2, \\tc1-2
+static TABLE_CELL_MARKER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\(t[hc][rc]?\d+(?:-\d+)? ?)").unwrap());
+/// The same, after their backslash is replaced (so they survive format_html_verse_text)
+static TABLE_CELL_PLACEHOLDER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\x1et([hc])([rc]?)\d+(?:-\d+)? ?").unwrap());
+
+/// What's open in an HTML table
+#[derive(Default)]
+struct Html5TableState {
+    have_open_table: bool,
+    have_open_row: bool,
+    open_cell: Option<&'static str>, // "th" or "td"
+}
+
+/// Format the text of a table row (or of a verse inside a table row) and write it as table cells
+///   (the text before the first cell marker continues the open cell)
+fn write_html_table_cells(
+    writer: &mut crate::ml_writer::MlWriter,
+    bbb: &str, c: &str, v: &str,
+    text: &str,
+    extras: Option<&crate::entry_extras::InternalBibleExtraList>,
+    globals: &mut Html5Globals,
+    table: &mut Html5TableState,
+    have_open_verse: &mut bool,
+) {
+    // The cell markers keep their length (so the extras still fit) but lose their backslash while the text is formatted
+    let placeholder_text = TABLE_CELL_MARKER_RE.replace_all(text, "\u{1e}${1}");
+    let formatted = format_html_verse_text(bbb, c, v, &placeholder_text, extras, globals);
+    let mut last_end = 0;
+    let mut pending: Option<(&'static str, &'static str)> = None; // The cell tag and alignment class waiting for its text
+    let write_text = |writer: &mut crate::ml_writer::MlWriter, table: &mut Html5TableState, have_open_verse: &mut bool,
+                          cell: Option<(&'static str, &'static str)>, cell_text: &str| {
+        if let Some((tag, class)) = cell { // Start a new cell
+            if *have_open_verse {
+                let _ = writer.write_line_close("span");
+                *have_open_verse = false;
+            }
+            if let Some(open_tag) = table.open_cell.take() {
+                let _ = writer.write_line_close(open_tag);
+            }
+            let attribs: &[(&str, &str)] = if class.is_empty() { &[] } else { &[("class", class)] };
+            let _ = writer.write_line_open(tag, Some(attribs), None);
+            table.open_cell = Some(tag);
+        } else if table.open_cell.is_none() && !cell_text.trim().is_empty() { // Text without a cell marker
+            let _ = writer.write_line_open("td", None, None);
+            table.open_cell = Some("td");
+        }
+        let cell_text = cell_text.trim_end();
+        if !cell_text.is_empty() {
+            let _ = writer.write_line_text(cell_text, None);
+        }
+    };
+    for caps in TABLE_CELL_PLACEHOLDER_RE.captures_iter(&formatted) {
+        let whole = caps.get(0).unwrap();
+        write_text(writer, table, have_open_verse, pending, &formatted[last_end..whole.start()]);
+        let tag = if &caps[1] == "h" { "th" } else { "td" };
+        let class = match &caps[2] { "r" => "tableCellRight", "c" => "tableCellCentre", _ => "" };
+        pending = Some((tag, class));
+        last_end = whole.end();
+    }
+    write_text(writer, table, have_open_verse, pending, &formatted[last_end..]);
+}
+
+/// Close whatever is open in the table (including the table itself)
+fn close_html_table(writer: &mut crate::ml_writer::MlWriter, table: &mut Html5TableState, have_open_verse: &mut bool) {
+    if *have_open_verse {
+        let _ = writer.write_line_close("span");
+        *have_open_verse = false;
+    }
+    if let Some(tag) = table.open_cell.take() {
+        let _ = writer.write_line_close(tag);
+    }
+    if table.have_open_row {
+        let _ = writer.write_line_close("tr");
+        table.have_open_row = false;
+    }
+    if table.have_open_table {
+        let _ = writer.write_line_close("table");
+        table.have_open_table = false;
+    }
+}
+
 fn get_ip_html_class(marker: &str) -> &'static str {
     match marker {
         "ip" => "introductionParagraph",
@@ -771,6 +852,7 @@ pub fn export_to_html5(
             let mut have_open_verse = false;
             let mut have_open_list = HashMap::new();
             let mut got_vp: Option<String> = None;
+            let mut table = Html5TableState::default();
             let mut c = "-1".to_string();
             let mut v = "-1".to_string();
 
@@ -786,6 +868,11 @@ pub fn export_to_html5(
 
                 if USFM_PRECHAPTER_MARKERS.contains(&marker) {
                     v = (v.parse::<i32>().unwrap_or(0) + 1).to_string();
+                }
+
+                // A table continues through verses inside its rows, but anything else ends it
+                if table.have_open_table && !matches!(marker, "tr" | "v" | "v~" | "vp#") {
+                    close_html_table(&mut writer, &mut table, &mut have_open_verse);
                 }
 
                 if OFTEN_IGNORED_USFM_HEADER_MARKERS.contains(&marker) || marker == "ie" {
@@ -1021,6 +1108,40 @@ pub fn export_to_html5(
                         have_open_paragraph = false;
                     }
                     let _ = writer.write_line_open_close("p", " ", Some(&[("class", "blankParagraph")]));
+                } else if marker == "tr" {
+                    if have_open_list_item {
+                        let _ = writer.write_line_close("span");
+                        have_open_list_item = false;
+                    }
+                    if have_open_verse && !table.have_open_row {
+                        let _ = writer.write_line_close("span");
+                        have_open_verse = false;
+                    }
+                    if have_open_paragraph {
+                        let _ = writer.write_line_close("p");
+                        have_open_paragraph = false;
+                    }
+                    if table.have_open_row { // Close the previous row
+                        if have_open_verse {
+                            let _ = writer.write_line_close("span");
+                            have_open_verse = false;
+                        }
+                        if let Some(tag) = table.open_cell.take() {
+                            let _ = writer.write_line_close(tag);
+                        }
+                        let _ = writer.write_line_close("tr");
+                    }
+                    if !table.have_open_table {
+                        let _ = writer.write_line_open("table", None, None);
+                        table.have_open_table = true;
+                    }
+                    let _ = writer.write_line_open("tr", None, None);
+                    table.have_open_row = true;
+                    write_html_table_cells(&mut writer, bbb, &c, &v, text, extras, &mut globals, &mut table, &mut have_open_verse);
+                } else if marker == "v~" && table.have_open_row {
+                    if !text.is_empty() || has_extras {
+                        write_html_table_cells(&mut writer, bbb, &c, &v, text, extras, &mut globals, &mut table, &mut have_open_verse);
+                    }
                 } else if matches!(marker, "v~") {
                     if !have_open_paragraph {
                         let _ = writer.write_line_open("p", Some(&[("class", "unknownParagraph")]), None);
@@ -1041,6 +1162,7 @@ pub fn export_to_html5(
                 }
             }
 
+            close_html_table(&mut writer, &mut table, &mut have_open_verse);
             if have_open_list_item {
                 let _ = writer.write_line_close("span");
             }
