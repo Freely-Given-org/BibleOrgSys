@@ -36,7 +36,7 @@ Python library for processing Bibles in various formats
 
 ## Getting started
 
-BibleOrgSys requires Python 3.13+ and uses [uv](https://docs.astral.sh/uv/) for project management.
+BibleOrgSys requires Python 3.12+ and uses [uv](https://docs.astral.sh/uv/) for project management.
 
 ```bash
 # Clone and set up
@@ -183,6 +183,19 @@ Eventually the BibleOrgSys became the basis for the Freely-Given.org [Bible Drop
 2. The --single (-1) flag is given, then only a single CPU core will be used. This is commonly used for debugging (and is also forced on by the --debug flag) so that progress and warning & error messages are output to the console in a sensible order in order to track down where a fault is occurring.
 3. The `-2` through `-9` flags cap the number of processes at the smaller of the given number and the normal calculated `maxProcesses`. For example, `-4` allows up to four processes, or fewer if the normal limit is lower. Choose only one of `-1` through `-9`; `--debug` still forces a single process.
 4. Don't select the `fork` start method (`multiprocessing.set_start_method('fork')`) in programs that use BibleOrgSys, and use an `if __name__ == '__main__':` guard so that `forkserver` and `spawn` work. Since the Rust extension was added, `fork` can deadlock a worker: it was observed in December 2026 with Python 3.14 on Linux, probably because the Rust code's threads or locks don't survive being forked. For example, `BibleWriter.doAllExports()` then waits until its timeout (at least 60 seconds) and, instead of `True`, records the timeout in seconds as the result of every export. Python 3.14's default (`forkserver`) and `spawn` both work. (Older BibleOrgSys versions, up to late 2023, needed `fork` because their workers relied on inherited module state.)
+
+## Licence
+
+BibleOrgSys and its Rust packages are licensed under the [Mozilla Public License 2.0](https://github.com/Freely-Given-org/BibleOrgSys/blob/main/LICENSE).
+
+Some of the data files in `BibleOrgSys/DataFiles/` came from other projects, and keep their own licences:
+
+| Files | Source | Licence |
+|---|---|---|
+| `iso_639.xml`, `iso_639_3.xml`, `iso_639_5.xml`, `iso_15924.xml`, and the `DerivedFiles/iso_639_3_Languages_Tables` files made from them | Lists of language and script names, copyright of the authors named in each XML file | [LGPL 2.1 or later](https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html) |
+| `VersificationMappings/Copenhagen/`, and the BibleOrgSys adaptations of it in `VersificationMappings/` | [Copenhagen Alliance versification specification](https://github.com/Copenhagen-Alliance/versification-specification) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+
+The JSON files in `VersificationMappings/` that have a `dataLicense` field state their own licence there (a few are CC0 1.0). See the [versification mappings README](https://github.com/Freely-Given-org/BibleOrgSys/blob/main/BibleOrgSys/DataFiles/VersificationMappings/README.md) for the full attribution.
 
 ## To Do
 
