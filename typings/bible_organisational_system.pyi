@@ -695,6 +695,10 @@ class DiscoveryResults:
         ...
 
     @property
+    def internallyMatchedFiles(self) -> list[tuple[str, str]]:
+        ...
+
+    @property
     def unusedFilenames(self) -> list[str]:
         ...
 
