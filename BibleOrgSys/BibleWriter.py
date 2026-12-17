@@ -307,14 +307,14 @@ class BibleWriter( InternalBible ):
 
 
     def toBOSJSONBible( self, outputFolderpath:Path|None=None, sourceURL:str|None=None,
-                                                                licenceString:str|None=None ):
+                                                                licenceString:str|None=None ) -> bool:
         """
-        Saves the Python book objects as json files
-            then the Bible object (less books)
+        Saves each book's processed lines and chapter/verse index as a BBB.json file
+            then the Bible metadata
             and a version info file
             plus a zipped version of everything for downloading.
 
-        Note: This can add up to a couple of GB if discovery data is included!
+        See Formats/JSONBible.py for the file layout.
         """
         from BibleOrgSys.Formats.JSONBible import createBOSJSONBible
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
@@ -324,11 +324,7 @@ class BibleWriter( InternalBible ):
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_JSONBible_Export/' )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        if sourceURL is None: sourceURL = "Source: (unknown)"
-        if licenceString is None: licenceString = "Licence: (unknown)"
-        controlDict = {}
-
-        return createBOSJSONBible( self, outputFolderpath, controlDict )
+        return createBOSJSONBible( self, outputFolderpath, sourceURL, licenceString )
     # end of BibleWriter.toBOSJSONBible
 
 
