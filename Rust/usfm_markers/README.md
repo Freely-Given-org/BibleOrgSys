@@ -20,6 +20,7 @@ It's a tab-separated file with one header line. Fields that contain quotes or li
 | printed | `Yes` or `No` |
 | closed | `No`, `Always`, `Optional`, or `Self` (for milestones, which end with `\*`) |
 | occursIn | A brief description of the context where the marker can be used |
+| versionAdded | The USFM version that added the marker, e.g., `3.0` or `3.1.1`, or blank if that's not known (see below) |
 | deprecated | `Yes` or `No` |
 | description | (Optional) More information about how the marker is recommended to be used |
 
@@ -28,9 +29,13 @@ Notes:
 - `v`: USFM3 considers this to be a 'character' marker, but BOS needs it to be a `Newline` marker.
 - `toc1`, `toca1`, etc. are listed individually (not as numbered markers), because each one has a different meaning.
 - `h1`, `h2`, and `h3` (deprecated), and `p1`, `p2`, `k1`, and `k2` (peripherals) are also listed individually.
+- `versionAdded` comes from the 'Added' field on each marker's page in the [USFM 3.2 documentation](https://docs.usfm.bible/usfm/3.2/). It's used to find markers that are newer than the version in a file's `\usfm` line.
+  - Versions before 3.0 are only a guide, because the marker pages and the [release notes](https://docs.usfm.bible/usfm/latest/release-notes.html) don't always agree. (That doesn't affect the checks, because `\usfm` was only added in 3.0.)
+  - `periph` is blank because its page says 3.0, but it was already in USFM 2.4.
+  - `mi` is an old marker, but its numbered levels (`mi1` to `mi3`) were added in 3.1. That's handled in `lib.src.rs`.
 - `fn` wasn't in the USFM 2.4 document, but was found in NET08 in Paratext 7.5.
 
-See also [USFM3.1.1Compliance.md](../../Documentation/USFM3.1.1Compliance.md).
+See also [USFM3Compliance.md](../../Documentation/USFM3Compliance.md).
 
 # To test
 

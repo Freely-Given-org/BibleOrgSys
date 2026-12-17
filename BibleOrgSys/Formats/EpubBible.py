@@ -35,6 +35,7 @@ import multiprocessing
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
+from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 import bos_books_codes_py
@@ -44,10 +45,10 @@ from BibleOrgSys.Formats.ZefaniaXMLBible import escapeXMLText, convertUSFMCharac
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-16' # by RJH
+LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "EpubBible"
 PROGRAM_NAME = "EPub Bible format handler"
-PROGRAM_VERSION = '0.10'
+PROGRAM_VERSION = '0.11'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -152,8 +153,8 @@ def EpubBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=Fa
 EPUB_XHTML_TAGS = ('span','i','b','em','sup')
 # USFM character markers to (tag, openString, closeString) -- other markers just keep their text
 EPUB_STYLES:dict[str,tuple[str,str,str]] = {
-    **{ marker:('i',f'<i class="{marker}">','</i>') for marker in ('add','addpn','it','sig','tl','bk','qt','iqt','rq','qs','dc') },
-    **{ marker:('b',f'<b class="{marker}">','</b>') for marker in ('bd','k') },
+    **{ marker:('i',f'<i class="{marker}">','</i>') for marker in ('add','addpn','it','sig','tl','wl','bk','qt','iqt','rq','qs','dc') },
+    **{ marker:('b',f'<b class="{marker}">','</b>') for marker in ('bd','k','pl') },
     **{ marker:('span',f'<span class="{marker}">','</span>') for marker in ('bdit','sc','nd','wj','no','pn','qac','ior','lik','liv','liv1','liv2','liv3','litl') },
     'em':('em','<em>','</em>'),
     'ca':('span','<span class="ca">(',')</span>'), 'va':('span','<span class="va">(',')</span>'),
@@ -479,8 +480,9 @@ def createEpubBible( BibleObject, outputFolderpath:Path, controlDict:dict ) -> b
         haveTitle = False
         entries = list( bkData._processedLines )
         for entryIndex,entry in enumerate( entries ): # Process internal Bible data lines
-            marker, text = entry.getMarker(), entry.getAdjustedText()
-            extras = [(extra.getType(),extra.getIndex(),extra.getText()) for extra in (entry.getExtras() or ())]
+            marker = entry.getMarker()
+            text, extras = removeMilestonesAndAttributes( entry.getAdjustedText(), entry.getExtras() )
+            extras = [(extra.getType(),extra.getIndex(),extra.getText()) for extra in (extras or ())]
             if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker == 'v=':
                 continue # Just ignore added markers — not needed here
             headingMatch = EPUB_HEADING_RE.fullmatch( marker )
@@ -496,7 +498,7 @@ def createEpubBible( BibleObject, outputFolderpath:Path, controlDict:dict ) -> b
                     if laterMarker in ('c','v'): break
                     if laterMarker == 'c#': displayNumber = laterEntry.getAdjustedText().strip() or C
                     elif laterMarker == 'cl': ownLabel = True
-                    elif laterMarker == 'c~': alternateNumber = makeHTML( laterEntry.getAdjustedText(), [] )
+                    elif laterMarker == 'c~': alternateNumber = makeHTML( removeMilestonesAndAttributes( laterEntry.getAdjustedText() )[0], [] )
                 if alternateNumber: alternateNumber = f' {alternateNumber}'
                 idAttribute = makeID( chapterID )
                 if idAttribute:

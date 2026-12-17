@@ -30,16 +30,16 @@ from bible_organisational_system import (
 )
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
-from bible_organisational_system import InternalBibleExtra, InternalBibleExtraList
+from bible_organisational_system import InternalBibleExtraList
 
 
 ESCAPE_MAP = { '&':'&amp;', '"':'&quot;', '<':'&lt;', '>':'&gt;' } # Must match the Rust escapeCharacters
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH (Rust conversion)
+LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MLWriter"
 PROGRAM_NAME = "XML/HTML Writer"
-PROGRAM_VERSION = '0.50'
+PROGRAM_VERSION = '0.52'
 PROGRAM_NAME_VERSION = f'{PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -194,7 +194,7 @@ class MLWriter:
         for extra in extras:
             ix = extra.getIndex()
             newIx = ix + shiftAt[min(ix,len(rawTextString))]
-            adjExtras.append( InternalBibleExtra( extra.getType(), newIx, extra.getFullText(), extra.getCleanText() ) )
+            adjExtras.append( extra.withIndex( newIx ) )
         return escapedText, adjExtras
     # end of MLWriter.escape_characters_with_extras static function
 
@@ -350,6 +350,8 @@ class MLWriter:
     def validate( self, schemaFilepath:Path|str ) -> tuple:
         """
         Validate the just closed file against the given schema (pathname or URL).
+
+        Returns a 3-tuple: the xmllint return code (or 1 if xmllint isn't installed), program output, and error output.
         """
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Running MLWriter.validate( {schemaFilepath} ) on {self._outputType} file {self._outputFilePath}…" )
@@ -366,7 +368,7 @@ class MLWriter:
                 errorMsg = f"MLWriter.validate is unable to open {parameters[0]!r}"
                 logging.error( errorMsg )
                 if self.haltOnErrors: raise Exception( errorMsg )
-                return None
+                return 1, '', f'{self._filename}: {errorMsg}\n' # So that callers don't think that the file was validated
             checkProgramOutputString = checkProgramErrorOutputString = ''
             if checkProgramOutputBytes: checkProgramOutputString = f"{self._filename}:\n{checkProgramOutputBytes.decode( encoding='utf-8', errors='replace' )}"
             if checkProgramErrorOutputBytes:

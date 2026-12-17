@@ -49,4 +49,4 @@ jobs:
           uv run python Tests/test_OET-RV_HAG_indexes.py
           # Building the Rust code regenerates these files, so fail if the committed ones were out of date
           git diff --exit-code -- Rust/bos_books_codes/src/lib.rs Rust/usfm_markers/src/lib.rs
-          uv run pytest -v Tests/test_BibleBookOrders.py Tests/test_BibleBookOrdersData.py Tests/test_BibleBooksCodesData.py Tests/test_USFMMarkersData.py
+          uv run pytest -v Tests/test_BibleBookOrders.py Tests/test_BibleBookOrdersData.py Tests/test_BibleBooksCodesData.py Tests/test_USFMMarkersData.py Tests/test_USFMVersionCheck.py Tests/test_USFMMilestones.py

@@ -5,7 +5,7 @@ use ::usfm_markers::{
     is_deprecated_marker, is_compulsory_marker, is_numberable_marker,
     is_nesting_marker, is_printed, get_marker_closure_type, get_marker_content_type,
     to_raw_marker, to_standard_marker, get_valid_marker_level, marker_occurs_in, get_marker_english_name, 
-    get_marker_description, get_occurs_in_list, get_typical_note_sets,
+    get_marker_version_added, get_newer_markers, get_marker_description, get_occurs_in_list, get_typical_note_sets,
     remove_usfm_character_field, replace_usfm_character_fields, get_marker_list_from_text,
     get_internal_markers_list, get_character_markers_list, get_note_markers_list,
     get_newline_markers_list,
@@ -176,6 +176,22 @@ fn get_marker_description_py(marker: &str) -> PyResult<Option<&'static str>> {
     Ok(get_marker_description(marker))
 }
 
+/// Returns the USFM version that added the marker, e.g., "3.0" (or None if that's not known).
+#[pyfunction]
+#[pyo3(name = "get_marker_version_added")]
+fn get_marker_version_added_py(marker: &str) -> PyResult<Option<&'static str>> {
+    Ok(get_marker_version_added(marker))
+}
+
+/// Finds the markers in the USFM text that were added after the given USFM version.
+///
+/// Returns a list of (marker, count, version_added) tuples in the order that they first appear.
+#[pyfunction]
+#[pyo3(name = "get_newer_markers")]
+fn get_newer_markers_py(text: &str, version: &str) -> PyResult<Vec<(String, usize, &'static str)>> {
+    Ok(get_newer_markers(text, version).into_iter().map(|m| (m.marker, m.count, m.version_added)).collect())
+}
+
 /// Returns a list of strings which marker_occurs_in can return.
 #[pyfunction]
 #[pyo3(name = "get_occurs_in_list")]
@@ -278,6 +294,8 @@ fn usfm_markers_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(marker_occurs_in_py, m)?)?;
     m.add_function(wrap_pyfunction!(get_marker_english_name_py, m)?)?;
     m.add_function(wrap_pyfunction!(get_marker_description_py, m)?)?;
+    m.add_function(wrap_pyfunction!(get_marker_version_added_py, m)?)?;
+    m.add_function(wrap_pyfunction!(get_newer_markers_py, m)?)?;
     m.add_function(wrap_pyfunction!(get_occurs_in_list_py, m)?)?;
     m.add_function(wrap_pyfunction!(remove_usfm_character_field_py, m)?)?;
     m.add_function(wrap_pyfunction!(replace_usfm_character_fields_py, m)?)?;

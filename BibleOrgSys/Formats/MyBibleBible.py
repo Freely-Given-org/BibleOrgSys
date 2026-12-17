@@ -84,14 +84,15 @@ import bos_books_codes_py
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
+from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MyBibleBible"
 PROGRAM_NAME = "MyBible Bible format handler"
-PROGRAM_VERSION = '0.24'
+PROGRAM_VERSION = '0.25'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -871,8 +872,9 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                 ( ('wj',), '<J>','</J>' ),
                 ( ('ca','va',), '(',')' ),
                 ( ('bdit',), '<b><i>','</i></b>' ),
-                ( ('bd','em','k',), '<b>','</b>' ),
-                ( ('it','rq','bk','dc','qs','sig','sls','tl',), '<i>','</i>' ),
+                ( ('bd','em','k','pl',), '<b>','</b>' ),
+                ( ('it','rq','bk','dc','qs','sig','sls','tl','wl',), '<i>','</i>' ),
+                ( ('ta','rb',), '','' ),
                 ( ('nd','sc',), '','' ),
                 #( ('f',), '<n>','</n>' ),
                 ( ('str',), '<S>','</S>' ),
@@ -975,6 +977,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
         #if BBB=='MAT' and C==4 and 14<V<18: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, ourGlobals, verseData )
         for verseDataEntry in verseData:
             marker, text = verseDataEntry.getMarker(), verseDataEntry.getFullText()
+            text, _ = removeMilestonesAndAttributes( text )
             if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS: continue # Just ignore added markers -- not needed here
             if marker in ('c','c#','cl','cp','rem',): lastMarker = marker; continue  # ignore all of these for this
             if marker == 'v=': continue # The (non-printed) verse number that a following section heading belongs to

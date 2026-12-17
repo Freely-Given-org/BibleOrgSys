@@ -1,15 +1,45 @@
-# USFM/USX 3.1.1 compliance
+# USFM/USX 3.1 to 3.2 compliance
 
-Checked 15-12-2026 against:
+3.1 and 3.1.1 checked 15-12-2026, and 3.1.2 and 3.2 checked 17-12-2026, against:
 
-- the [USFM 3.1.1 release notes](https://docs.usfm.bible/usfm/3.1.1/release-notes.html), which include the 3.1 summary of updates;
-- the USX 3.1.1 grammar (`grammar/usx.rnc` at tag `3.1.1` in the `usfm-bible/tcdocs` repository).
+- the [USFM release notes](https://docs.usfm.bible/usfm/latest/release-notes.html), which include the 3.1 summary of updates;
+- the USX 3.1.1 and 3.2 grammars (`grammar/usx.rnc` in the `usfm-bible/tcdocs` repository).
 
 Every paragraph, character, note, milestone and cell style that the grammar lists is now a valid marker in `Rust/usfm_markers/USFM3Markers_Tables.tsv`, and each has the right type (paragraph, character or note).
 
-`Rust/usfm_markers/lib.src.rs` has a test for the new markers (`test_usfm_3_1_1_markers`).
+`Rust/usfm_markers/lib.src.rs` has tests for the new markers (`test_usfm_3_1_1_markers` and `test_usfm_3_2_markers`). `Tests/test_USFMMilestones.py` tests loading and exporting milestones and attributes.
+
+The table's `versionAdded` column gives the USFM version that added each marker. `doCheckUSFMVersion` in `InternalBibleBook.py` uses it to warn about markers that are newer than the file's `\usfm` version.
 
 Status key: ✅ supported, ⚠️ partly supported (see notes), ❌ not supported.
+
+## 3.2 changes
+
+| Change | Status | Notes |
+|---|---|---|
+| Milestones for the start and end of a list or table (`list-s`, `list-e`, `table-s`, `table-e`) | ✅ | Kept when loading, and exported to USFM3, ESFM and USX3 (as `<ms>`). BOS doesn't use them to work out where lists and tables are. The USX 3.2 grammar doesn't list these as `<ms>` styles, so a strict validator may reject them. |
+| Optional `<list>` element in USX | ⚠️ | Loads as `\list-s\*` … `\list-e\*` around its contents. Exported as `<ms>` milestones, not as `<list>`. |
+| Attributes at the start of a paragraph, e.g., `\ip |aid="author"| The author…` | ❌ | Not interpreted, so the attribute ends up in the text. |
+| Anchors and inline referencing | ❌ | They use the paragraph attributes above. |
+| Explicit Unicode values in USFM | ❌ | Not interpreted. |
+| `*` wildcard attributes and the `standalone` category in `markers.ext` | n/a | BOS doesn't read Paratext stylesheet extension files. |
+| `v` not allowed in heading and other non-verse paragraphs | ⚠️ | Not checked. |
+
+## 3.1.2 changes
+
+| Change | Status | Notes |
+|---|---|---|
+| New character types `wl` (foreign word), `pl` (paragraph label) and `ta` (text alternatives) | ✅ | Exported as: `wl` in italics (like `tl`), `pl` in bold, and `ta` as just its main text. USFM2 doesn't have them, so `wl` becomes `tl`, and only the text of the others is kept. |
+| `lang` attribute on `tl` and `wl`, and `a-…` attributes on `ta` | ✅ | Kept in USFM3, ESFM and USX3 (as XML attributes). Removed from other exports. |
+| `vid` milestone (the current reference) | ✅ | Kept in USFM3, ESFM and USX3 (`<ms style="vid" ref="…"/>`). BOS doesn't use it to change the current chapter and verse. The `h` attribute of a USX `<para>` isn't loaded. |
+| New `cell` and `attribute` marker categories | n/a | These only affect `markers.ext`. |
+
+## Milestones and attributes
+
+- A milestone doesn't start a new paragraph. One at the beginning of a line is moved to the end of the line before it, along with any text that follows it.
+- The exceptions are unfoldingWord's `\ts\*` and `\zaln-…` markers, which are handled as before.
+- Milestones and attributes are kept in the full and adjusted text of each entry, but not in the clean text.
+- Exports for readers (HTML, ODF, TeX, e-Sword, etc.) don't include them. `removeMilestonesAndAttributes` in `BibleOrgSys/Internals/InlineMarkup.py` does that.
 
 ## 3.1.1 changes
 
@@ -62,7 +92,7 @@ Status key: ✅ supported, ⚠️ partly supported (see notes), ❌ not supporte
   - `po`, `qc`, `qd`, `lit` and `mi#` added to the Bible paragraph lists;
   - `ipc` added to the introduction lists;
   - `qc` removed from the section heading list (it's a centred poetry paragraph).
-- `usfm_markers` is now 0.4.0.
+- That was `usfm_markers` 0.4.0. The 3.1.2 and 3.2 markers were added in 0.6.0.
 
 ## Decisions where BOS differs from the USX grammar
 
@@ -70,8 +100,9 @@ Status key: ✅ supported, ⚠️ partly supported (see notes), ❌ not supporte
 - `qa` (acrostic heading) is in OtherPara. BOS treats it as a heading.
 - Unknown paragraph markers are kept (with a warning) in normal and strict modes. Only mission-critical mode guesses a replacement marker or drops the line.
 
-## Known limitations (not 3.1.1 specific)
+## Known limitations (not specific to these versions)
 
 - Sidebars (`esb` … `esbe`, and USX `<sidebar>`) load, but aren't nested. A section heading inside a sidebar stays open after `esbe`.
-- Tables (`tr`) aren't nested.
+- Tables (`tr`) aren't nested, and the USX3 export of table rows isn't valid XML (the cells aren't closed).
+- The USFX export of a footnote isn't valid XML if there's a character marker inside it.
 - USX files with invalid XML (e.g. NRSV 2 Esdras, which has a duplicate attribute) can't be loaded.

@@ -77,10 +77,10 @@ import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-15' # by RJH
+LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBible"
 PROGRAM_NAME = "Internal Bible handler"
-PROGRAM_VERSION = '0.96'
+PROGRAM_VERSION = '0.97'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1857,7 +1857,7 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
 
         # Set up
         errors = {}; errors['ByBook'] = {}; errors['ByCategory'] = {}
-        for category in ('Priority Errors','Load Errors','Fix Text Errors','Validation Errors','Versification Errors',):
+        for category in ('Priority Errors','Load Errors','Fix Text Errors','USFM Version Errors','Validation Errors','Versification Errors',):
             errors['ByCategory'][category] = [] # get these in a logical order (remember: they might not all occur for each book)
         for category in ('SFMs','Characters','Words','Headings','Introduction','Notes','Controls',): # get these in a logical order
             errors['ByCategory'][category] = {}
@@ -2310,6 +2310,7 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
                     categoryCommentDict = { 'Priority Errors': 'Errors that the program thinks are most important',
                                             'Load Errors': 'Errors discovered when loading the USFM files',
                                             'Fix Text Errors': 'Errors found in the actual text',
+                                            'USFM Version Errors': 'Markers that were added to USFM after the version that the file uses',
                                             'Versification Errors': 'Errors with the chapter and verse numbers',
                                             'USFMs': 'Errors to do with the Unified Standard Format Markers',
                                             'Validation Errors': 'Errors found on detailed checking of the USFMs',

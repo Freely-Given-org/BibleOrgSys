@@ -5,6 +5,8 @@ use pyo3::types::{PyDict, PySet};
 use std::collections::HashMap;
 use std::path::Path;
 use crate::cv_index_bindings::PyInternalBibleEntryList;
+use crate::extras_bindings::PyInternalBibleExtraList;
+use bos_internals::inline_markup::{remove_milestones_and_attributes, remove_milestones_and_attributes_with_extras};
 use bos_internals::export::{export_to_text, export_to_html5};
 
 /// Python-accessible wrapper for `export_to_text`.
@@ -118,4 +120,22 @@ pub fn py_export_to_html5<'py>(
     let py_unhandled = PySet::new(py, &unhandled)?;
     
     Ok((py_ignored, py_unhandled))
+}
+
+/// Remove milestones and attributes (except those of word fields) from the text of a line and from inside its notes,
+///     and adjust the indexes of the extras to suit.
+#[pyfunction]
+#[pyo3(name = "removeMilestonesAndAttributes", signature = (text, extras=None))]
+pub fn py_remove_milestones_and_attributes<'py>(
+    py: Python<'py>,
+    text: &str,
+    extras: Option<Bound<'py, PyInternalBibleExtraList>>,
+) -> PyResult<(String, Option<Bound<'py, PyInternalBibleExtraList>>)> {
+    let Some(extras) = extras else { return Ok((remove_milestones_and_attributes(text, true).into_owned(), None)); };
+    let (new_text, new_extras) = remove_milestones_and_attributes_with_extras(text, &extras.borrow().inner);
+    let new_extras = match new_extras {
+        Some(inner) => Bound::new(py, PyInternalBibleExtraList { inner })?,
+        None => extras,
+    };
+    Ok((new_text.into_owned(), Some(new_extras)))
 }

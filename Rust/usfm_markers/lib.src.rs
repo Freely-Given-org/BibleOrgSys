@@ -8,6 +8,7 @@
 
 use phf::phf_map;
 use compact_str::{CompactString, format_compact};
+use std::collections::HashMap;
 use std::error::Error;
 use std::fmt;
 
@@ -262,6 +263,73 @@ pub fn is_note_marker(marker: &str) -> bool {
 /// Returns True if the given marker is deprecated.
 pub fn is_deprecated_marker(marker: &str) -> bool {
     get_array_index(marker).map(|idx| USFM_MARKER_ARRAY[idx].deprecated).unwrap_or(false)
+}
+
+/// Returns the USFM version that added the marker, e.g., "3.0", or None if that's not known.
+///
+/// Most markers that are older than USFM 2.0 are given as "1.0".
+pub fn get_marker_version_added(marker: &str) -> Option<&'static str> {
+    // mi is an old marker, but its numbered levels were only added in USFM 3.1
+    if matches!(marker, "mi1" | "mi2" | "mi3") { return Some("3.1"); }
+    get_array_index(marker).ok().and_then(|idx| USFM_MARKER_ARRAY[idx].version_added)
+}
+
+/// Converts a USFM version number like "3.1" or "3.1.2" to numbers that can be compared.
+///
+/// Early versions like "2.05" came before "2.1", so they're handled as 2.0.5.
+/// Returns None if the text doesn't start with a version number.
+pub fn parse_usfm_version(version: &str) -> Option<(u8, u8, u8)> {
+    let mut parts = version.split_whitespace().next()?.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor_str = parts.next().unwrap_or("0");
+    if minor_str.len() == 2 && minor_str.starts_with('0') {
+        return Some((major, 0, minor_str.parse().ok()?));
+    }
+    Some((major, minor_str.parse().ok()?, parts.next().unwrap_or("0").parse().ok()?))
+}
+
+/// A marker that was added to USFM after the version that was asked about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewerMarker {
+    pub marker: String,
+    /// How many times the marker is used (not counting closing markers)
+    pub count: usize,
+    pub version_added: &'static str,
+}
+
+/// Finds the markers in the USFM text that were added after the given USFM version,
+///     e.g., \\ref in a file that says it's \\usfm 3.0.
+///
+/// The results are in the order that the markers first appear.
+/// Unknown markers, and markers where we don't know the version, are ignored.
+/// Returns an empty list if the version isn't a valid version number.
+pub fn get_newer_markers(text: &str, version: &str) -> Vec<NewerMarker> {
+    let Some(wanted_version) = parse_usfm_version(version) else { return Vec::new() };
+    let bytes = text.as_bytes();
+
+    // Count each different marker first, so that we only need to look each one up once
+    let mut counts: Vec<(&str, usize)> = Vec::new();
+    let mut indexes: HashMap<&str, usize> = HashMap::new();
+    let mut ix = 0;
+    while let Some(offset) = text[ix..].find('\\') {
+        ix += offset + 1;
+        if bytes.get(ix) == Some(&b'\\') { ix += 1; continue; } // It's an escaped backslash
+        if bytes.get(ix) == Some(&b'+') { ix += 1; } // It's a nested marker
+        let start = ix;
+        while bytes.get(ix).is_some_and(|b| b.is_ascii_lowercase()) { ix += 1; }
+        if ix == start { continue; }
+        while bytes.get(ix).is_some_and(|b| b.is_ascii_digit()) { ix += 1; }
+        if bytes.get(ix) == Some(&b'-') && matches!(bytes.get(ix+1), Some(b's' | b'e')) { ix += 2; } // It's a milestone
+        if bytes.get(ix) == Some(&b'*') { continue; } // It's a closing marker
+        let index = *indexes.entry(&text[start..ix]).or_insert_with(|| { counts.push((&text[start..ix], 0)); counts.len() - 1 });
+        counts[index].1 += 1;
+    }
+
+    counts.into_iter().filter_map(|(marker, count)| {
+        let version_added = get_marker_version_added(marker)?;
+        (parse_usfm_version(version_added)? > wanted_version)
+            .then(|| NewerMarker { marker: marker.to_string(), count, version_added })
+    }).collect()
 }
 
 /// Returns True if the given marker is compulsory.
@@ -748,7 +816,7 @@ pub fn get_marker_list_from_text(text: &str, include_initial_text: bool, _verify
                     iy += 1;
                     if iy < text_len {
                         let start = iy;
-                        while iy < text_len && bytes[iy] != b' ' && bytes[iy] != b'*' && bytes[iy] != b'\\' {
+                        while iy < text_len && !matches!(bytes[iy], b' ' | b'*' | b'\\' | b'|') { // A milestone can have | straight after the marker, e.g., \vid|MRK 4:26\*
                             iy += 1;
                         }
                         marker = &text[start..iy];
@@ -766,7 +834,7 @@ pub fn get_marker_list_from_text(text: &str, include_initial_text: bool, _verify
                     }
                 } else if c1 != b' ' && c1 != b'*' && c1 != b'\\' {
                     let start = iy;
-                    while iy < text_len && bytes[iy] != b' ' && bytes[iy] != b'*' && bytes[iy] != b'\\' {
+                    while iy < text_len && !matches!(bytes[iy], b' ' | b'*' | b'\\' | b'|') {
                         iy += 1;
                     }
                     marker = &text[start..iy];
@@ -900,7 +968,7 @@ mod tests {
 
     #[test]
     fn test_usfm_3_1_1_markers() {
-        // New or changed in USFM 3.1 and 3.1.1 (see Documentation/USFM3.1.1Compliance.md)
+        // New or changed in USFM 3.1 and 3.1.1 (see Documentation/USFM3Compliance.md)
         for marker in ["ipc", "mi1", "mi2", "mi3", "po", "lit", "qd", "p1", "p2", "k1", "k2", "esbe"] {
             assert!(is_newline_marker(marker), "{marker} should be a newline marker");
         }
@@ -924,6 +992,65 @@ mod tests {
         assert!(get_character_markers_list(false, true, true, true).contains(&"+th12*".to_string()));
         assert!(get_character_markers_list(false, false, false, true).contains(&"qt5-s".to_string()));
         assert!(USFM_BIBLE_PARAGRAPH_MARKERS.contains(&"qd") && !USFM_ALL_SECTION_HEADING_MARKERS.contains(&"qc"));
+    }
+
+    #[test]
+    fn test_usfm_3_2_markers() {
+        // New in USFM 3.1.2 and 3.2 (see Documentation/USFM3Compliance.md)
+        for marker in ["pl", "ta", "wl", "vid", "list-s", "list-e", "table-s", "table-e"] {
+            assert!(is_internal_marker(marker), "{marker} should be an internal marker");
+            assert!(!is_newline_marker(marker), "{marker} shouldn't be a newline marker");
+        }
+        for marker in ["ts-s", "ts-e", "t-s", "qt1-s"] { // Milestones don't start a new paragraph
+            assert!(is_internal_marker(marker) && !is_newline_marker(marker), "{marker} should be an internal marker");
+        }
+        assert!(is_newline_marker("ts")); // Used by unfoldingWord on its own line
+        assert!(!is_valid_marker("vid-s") && !is_valid_marker("list") && !is_valid_marker("table"));
+        assert_eq!(get_marker_version_added("wl"), Some("3.1.2"));
+        assert_eq!(get_marker_version_added("vid"), Some("3.1.2"));
+        assert_eq!(get_marker_version_added("list-s"), Some("3.2"));
+        assert_eq!(get_marker_version_added("table-e"), Some("3.2"));
+        let list = get_marker_list_from_text(r"Text \vid|MRK 4:26\*more \wl amen|he\wl*", false, false);
+        assert_eq!(list.iter().map(|info| info.marker.unwrap()).collect::<Vec<_>>(), ["vid", "wl", "wl"]);
+    }
+
+    #[test]
+    fn test_version_added() {
+        assert_eq!(get_marker_version_added("p"), Some("1.0"));
+        assert_eq!(get_marker_version_added("lim"), Some("3.0"));
+        assert_eq!(get_marker_version_added("lim2"), Some("3.0"));
+        assert_eq!(get_marker_version_added("qt1-s"), Some("3.0"));
+        assert_eq!(get_marker_version_added("ref"), Some("3.1"));
+        assert_eq!(get_marker_version_added("mi"), Some("1.0"));
+        assert_eq!(get_marker_version_added("mi2"), Some("3.1"));
+        assert_eq!(get_marker_version_added("fn"), None); // Not known
+        assert_eq!(get_marker_version_added("xyz"), None);
+        for entry in USFM_MARKER_ARRAY.iter() { // Make sure that we can use all the versions in the table
+            assert!(entry.version_added.is_none_or(|v| parse_usfm_version(v).is_some()), "{}", entry.marker);
+        }
+    }
+
+    #[test]
+    fn test_parse_usfm_version() {
+        assert_eq!(parse_usfm_version("3.0"), Some((3, 0, 0)));
+        assert_eq!(parse_usfm_version("3"), Some((3, 0, 0)));
+        assert_eq!(parse_usfm_version(" 3.1.2 extra"), Some((3, 1, 2)));
+        assert!(parse_usfm_version("2.05") < parse_usfm_version("2.1"));
+        assert!(parse_usfm_version("2.1") < parse_usfm_version("2.3"));
+        for bad in ["", "three", "3.x", "v3.0"] { assert_eq!(parse_usfm_version(bad), None, "{bad:?}"); }
+    }
+
+    #[test]
+    fn test_get_newer_markers() {
+        let found = |text: &str, version: &str| get_newer_markers(text, version).into_iter()
+            .map(|m| (m.marker, m.count, m.version_added)).collect::<Vec<_>>();
+        let text = "\\id GEN\n\\toca1 Título\n\\p\n\\v 1 \\qt1-s |who=\"God\"\\*A \\add \\+sup b\\+sup*\\add* \\sup c\\sup*\\qt1-e\\*\n\\p \\ref Gen 1\\ref*\n\\mi2 ÷";
+        assert_eq!(found(text, "2.5"), [("toca1".to_string(), 1, "3.0"), ("qt1-s".to_string(), 1, "3.0"), ("sup".to_string(), 2, "3.0"),
+            ("qt1-e".to_string(), 1, "3.0"), ("ref".to_string(), 1, "3.1"), ("mi2".to_string(), 1, "3.1")]);
+        assert_eq!(found(text, "3.0"), [("ref".to_string(), 1, "3.1"), ("mi2".to_string(), 1, "3.1")]);
+        assert!(found(text, "3.1").is_empty());
+        assert!(found(text, "unknown").is_empty());
+        assert!(found("Escaped \\\\ref, unknown \\zref and \\xyz, \\fn, end \\", "1.0").is_empty());
     }
 
     #[test]

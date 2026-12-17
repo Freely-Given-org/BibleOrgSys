@@ -38,10 +38,11 @@ See the supplied ReadMe.txt for more details.
 
   <header>
     <work>
-      <version>0.10</version>
-      <date>2010-12-01</date>
+      <version>0.11</version>
+      <date>2026-12-17</date>
       <title>New Revised Standard Bible with Apocrypha book order</title>
       <contributor role="com">Robert Hunt</contributor>
+      <identifier type="URL">https://www.cambridge.org/us/files/5314/5207/7560/New_Revised_Standard_Version_Apocrypha.pdf</identifier>
       <rights>Public Domain</rights>
     </work>
   </header>
@@ -91,42 +92,43 @@ See the supplied ReadMe.txt for more details.
   <book id="43">WIS</book>
   <book id="44">SIR</book>
   <book id="45">BAR</book>
-  <book id="46">PAZ</book>
-  <book id="47">SUS</book>
-  <book id="48">BEL</book>
-  <book id="49">MA1</book>
-  <book id="50">MA2</book>
-  <book id="51">GES</book>
-  <book id="52">MAN</book>
-  <book id="53">PSS</book>
-  <book id="54">MA3</book>
-  <book id="55">LES</book>
-  <book id="56">MA4</book>
-  <book id="57">MAT</book>
-  <book id="58">MRK</book>
-  <book id="59">LUK</book>
-  <book id="60">JHN</book>
-  <book id="61">ACT</book>
-  <book id="62">ROM</book>
-  <book id="63">CO1</book>
-  <book id="64">CO2</book>
-  <book id="65">GAL</book>
-  <book id="66">EPH</book>
-  <book id="67">PHP</book>
-  <book id="68">COL</book>
-  <book id="69">TH1</book>
-  <book id="70">TH2</book>
-  <book id="71">TI1</book>
-  <book id="72">TI2</book>
-  <book id="73">TIT</book>
-  <book id="74">PHM</book>
-  <book id="75">HEB</book>
-  <book id="76">JAM</book>
-  <book id="77">PE1</book>
-  <book id="78">PE2</book>
-  <book id="79">JN1</book>
-  <book id="80">JN2</book>
-  <book id="81">JN3</book>
-  <book id="82">JDE</book>
-  <book id="83">REV</book>
+  <book id="46">LJE</book>
+  <book id="47">PAZ</book>
+  <book id="48">SUS</book>
+  <book id="49">BEL</book>
+  <book id="50">MA1</book>
+  <book id="51">MA2</book>
+  <book id="52">GES</book>
+  <book id="53">MAN</book>
+  <book id="54">PS2</book>
+  <book id="55">MA3</book>
+  <book id="56">LES</book>
+  <book id="57">MA4</book>
+  <book id="58">MAT</book>
+  <book id="59">MRK</book>
+  <book id="60">LUK</book>
+  <book id="61">JHN</book>
+  <book id="62">ACT</book>
+  <book id="63">ROM</book>
+  <book id="64">CO1</book>
+  <book id="65">CO2</book>
+  <book id="66">GAL</book>
+  <book id="67">EPH</book>
+  <book id="68">PHP</book>
+  <book id="69">COL</book>
+  <book id="70">TH1</book>
+  <book id="71">TH2</book>
+  <book id="72">TI1</book>
+  <book id="73">TI2</book>
+  <book id="74">TIT</book>
+  <book id="75">PHM</book>
+  <book id="76">HEB</book>
+  <book id="77">JAM</book>
+  <book id="78">PE1</book>
+  <book id="79">PE2</book>
+  <book id="80">JN1</book>
+  <book id="81">JN2</book>
+  <book id="82">JN3</book>
+  <book id="83">JDE</book>
+  <book id="84">REV</book>
 </BibleBookOrderSystem>

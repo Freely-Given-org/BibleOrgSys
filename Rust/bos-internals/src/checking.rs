@@ -187,7 +187,7 @@ pub fn validate_processed_markers(
 
         if !text.is_empty() && text.contains('\\') {
             static MARKER_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-                regex::Regex::new(r"\\(\+?[a-z1-4]{1,6})").unwrap()
+                regex::Regex::new(r"\\(\+?[a-z][a-z0-9]*(?:-[se])?)").unwrap()
             });
 
             for cap in MARKER_RE.captures_iter(text) {
@@ -466,7 +466,7 @@ pub fn do_check_sfms(
         if !text.is_empty() && text.contains('\\') {
             let mut hierarchy = Vec::new();
             static INT_MARKER_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-                regex::Regex::new(r"\\(\+?[a-z1-4]{1,6}\*?)").unwrap()
+                regex::Regex::new(r"\\(\+?[a-z][a-z0-9]*(?:-[se])?\*?)").unwrap()
             });
 
             for cap in INT_MARKER_RE.captures_iter(text) {
@@ -491,6 +491,7 @@ pub fn do_check_sfms(
                     }
                 }
             }
+            hierarchy.retain(|open_marker| bos_markers::get_marker_closure_type(open_marker) == bos_markers::MarkerClosureType::Always);
             if !hierarchy.is_empty() {
                 results.internal_marker_errors.push(format!("{} These markers {:?} appear not to be closed", line_location, hierarchy));
             }
@@ -860,7 +861,7 @@ pub fn do_check_notes(
                 
                 // Extract markers from extra_text
                 static EXTRA_INT_MARKER_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-                    regex::Regex::new(r"\\(\+?[a-z1-4]{1,6}\*?)").unwrap()
+                    regex::Regex::new(r"\\(\+?[a-z][a-z0-9]*(?:-[se])?\*?)").unwrap()
                 });
                 for cap in EXTRA_INT_MARKER_RE.captures_iter(extra_text) {
                     let int_marker = cap.get(1).unwrap().as_str();
@@ -1022,6 +1023,24 @@ mod tests {
     use std::fs;
     use crate::processing::{process_lines, ProcessLinesOptions};
     use bos_books_codes::is_valid_bos_book_code;
+
+    #[test]
+    fn test_milestones_and_new_character_markers_are_not_errors() {
+        let check = |text: &str| {
+            let raw_lines = vec![
+                ("id".to_string(), "MRK".to_string()), ("c".to_string(), "1".to_string()), ("p".to_string(), String::new()),
+                ("v".to_string(), format!("1 {text}")),
+            ];
+            let entries = process_lines(raw_lines, "MRK", "Test", &ProcessLinesOptions::default());
+            let mut errors = validate_processed_markers(&entries, "MRK", "Test", true).validation_errors;
+            errors.retain(|error| !error.contains("Unexpected \"v~\"")); // That's reported for all verse text
+            errors.extend(do_check_sfms(&entries, "MRK", "Test", &DiscoveryFlags::default(), true).internal_marker_errors);
+            errors
+        };
+        let errors = check(r#"\qt-s |who="Jesus"\*The \ta color|a-uk="colour"\ta* of \wl amen|he\wl*.\qt-e\* \ts-s\*"#);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(check(r"The \wl amen of it").len(), 1); // Not closed
+    }
 
     #[test]
     fn test_oet_lv_checking() {

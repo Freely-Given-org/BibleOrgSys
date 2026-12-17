@@ -9,6 +9,7 @@ use rayon::prelude::*;
 use regex::Regex;
 use std::sync::LazyLock;
 
+use crate::inline_markup::remove_milestones_and_attributes;
 use crate::bos_markers::{ExtraType, is_end_marker};
 use crate::entry::{InternalBibleEntry, InternalBibleExtra};
 use crate::entry_extras::InternalBibleExtraList;
@@ -192,7 +193,7 @@ pub fn line_fix_and_move_extras_out(
     final_adj.push_str(&adj_text[last_pos..]);
 
     // 5. Generate clean text by removing all markers
-    let mut final_clean = final_adj.trim_start().to_string();
+    let mut final_clean = remove_milestones_and_attributes(&final_adj, false).trim_start().to_string();
     // Custom ESFM markers such as \z2hilite exceed six characters. Consume the
     // complete marker name so its tail cannot become part of a word or word ID.
     static MARKER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\\+?[a-z0-9]+(?:\*| )?").unwrap());
@@ -555,6 +556,15 @@ mod tests {
         assert_eq!(chars[..extras[0].index()].iter().collect::<String>(), "¶ He said, “Behold,");
         assert_eq!(extras[1].index(), 29);
         assert_eq!(chars[..extras[1].index()].iter().collect::<String>(), "¶ He said, “Behold, I come.” ");
+    }
+
+    #[test]
+    fn test_milestones_and_attributes_not_in_clean_text() {
+        let text = r#"\qt-s |who="Jesus"\*The \ta color|a-uk="colour"\ta*"#;
+        let (adj_text, clean_text, _extras) = line_fix_and_move_extras_out(
+            text, "1", "1", "TST", "v~", &ProcessLinesOptions::default(), &mut Vec::new());
+        assert_eq!(adj_text, text); // They're kept here, so that they can be exported again
+        assert_eq!(clean_text, "The color");
     }
 
     #[test]

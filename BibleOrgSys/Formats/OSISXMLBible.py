@@ -41,6 +41,7 @@ from BibleOrgSys.Reference.ISO_639_3_Languages import ISO_639_3_Languages
 from BibleOrgSys.Bible import Bible, BibleBook
 from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKERS, OFTEN_IGNORED_USFM_HEADER_MARKERS
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
+from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBibleBook import InternalBibleExtraList
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
@@ -49,10 +50,10 @@ from bible_organisational_system import parseOsis
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-15' # by RJH
+LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.70'
+PROGRAM_VERSION = '0.71'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -3670,8 +3671,8 @@ OSIS_CHARACTER_MARKERS:dict[str,tuple[str,str]] = {
     'bk':('<reference type="x-bookName">','</reference>'), 'ior':('<reference>','</reference>'),
     'rq':('<reference>','</reference>'), 'ref':('<reference>','</reference>'), 'xt':('<reference>','</reference>'),
     'nd':('<divineName>','</divineName>'), 'pn':('<name>','</name>'), 'png':('<name type="geographic">','</name>'),
-    'wj':('<q who="Jesus" marker="">','</q>'), 'sig':('<signed>','</signed>'), 'tl':('<foreign>','</foreign>'),
-    'it':('<hi type="italic">','</hi>'), 'bd':('<hi type="bold">','</hi>'), 'bdit':('<hi type="bold"><hi type="italic">','</hi></hi>'),
+    'wj':('<q who="Jesus" marker="">','</q>'), 'sig':('<signed>','</signed>'), 'tl':('<foreign>','</foreign>'), 'wl':('<foreign>','</foreign>'),
+    'it':('<hi type="italic">','</hi>'), 'bd':('<hi type="bold">','</hi>'), 'pl':('<hi type="bold">','</hi>'), 'bdit':('<hi type="bold"><hi type="italic">','</hi></hi>'),
     'em':('<hi type="emphasis">','</hi>'), 'sc':('<hi type="small-caps">','</hi>'), 'sup':('<hi type="super">','</hi>'),
     'ord':('<hi type="super">','</hi>'), 'no':('<hi type="normal">','</hi>'), 'qac':('<hi type="acrostic">','</hi>'),
     'k':('<seg type="keyword">','</seg>'), 'qt':('<seg type="otPassage">','</seg>'), 'qs':('<seg type="x-selah">','</seg>'),
@@ -3699,7 +3700,6 @@ OSIS_NOTE_WRAPPERS:dict[str,str] = { # These can contain other note markers
 OSIS_NOTE_MARKER_RE = re.compile( r'\\(\+?)([a-z][a-z0-9]*)(?:(\*)| ?)' ) # A space after an opening marker isn't part of the text
 USFM_TABLE_CELL_RE = re.compile( r'\\(t[hc])([rc]?)\d+(?:-\d+)? ?' ) # e.g., \th1 \tcr2 \tc3-4 (OSIS has no column spans)
 USFM_CHARACTER_MARKER_RE = re.compile( r'\\(\+?)([a-z][a-z0-9]*)(\*|\s|$)' )
-USFM_MILESTONE_RE = re.compile( r'\\(?:qt[1-5]?|ts|t)-[se]\s*(?:\|[^\\]*)?\\\*|\\ts\\\*' ) # e.g., \qt-s |who="Pilate"\*
 
 
 def convertUSFMCharacterMarkersToOSIS( text:str, context:str='p', location:str='' ) -> str:
@@ -4252,6 +4252,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
         C, V = '-1', '-1' # So first/id line starts at -1:0
         for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
             marker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
+            text, extras = removeMilestonesAndAttributes( text, extras )
             if marker != 'tr' and openStack and openStack[-1][1] == 'table': closeTop() # USFM tables don't have end markers
             if marker in USFM_PRECHAPTER_MARKERS:
                 if BibleObject.doExtraChecking:

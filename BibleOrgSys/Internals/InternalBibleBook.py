@@ -70,6 +70,7 @@ from BibleOrgSys.Reference.VerseReferences import SimpleVerseKey
 import bos_books_codes_py
 from bible_organisational_system import processLines, ProcessLinesOptions, ObjectType, checkNoteOrigins, \
                                             getBOSNestingMarkers
+import usfm_markers_py
 from usfm_markers_py import to_standard_marker, get_newline_markers_list, is_newline_marker, \
                             USFM_ALL_TITLE_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, \
                             USFM_ALL_SECTION_HEADING_MARKERS, \
@@ -77,13 +78,15 @@ from usfm_markers_py import to_standard_marker, get_newline_markers_list, is_new
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-12' # by RJH
+LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBibleBook"
 PROGRAM_NAME = "Internal Bible book handler"
-PROGRAM_VERSION = '1.0.5'
+PROGRAM_VERSION = '1.0.6'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
+
+LAST_USFM2_VERSION = '2.5' # The \usfm marker (giving the version number) was only added in USFM 3.0
 
 # Formats where the \fr and \xo fields of notes are expected to give the chapter:verse of the note
 USFM_FAMILY_OBJECT_TYPES = ('USFM','USFM2','USFM3','ESFM','USX','USFX')
@@ -1589,6 +1592,35 @@ class InternalBibleBook:
     # end of InternalBibleBook.doCheckAddedUnits
 
 
+    def doCheckUSFMVersion( self ) -> None:
+        """
+        Checks for markers that were added to USFM after the version given in the \\usfm line,
+            e.g., a \\ref marker (added in USFM 3.1) in a file that says it's \\usfm 3.0.
+
+        A USFM file without a \\usfm line is assumed to be USFM2.
+        Other formats are only checked if they have a \\usfm line.
+        (USFM2BibleBook has already checked USFM2 files when it loaded them.)
+
+        NOTE: \\mi1 (added in USFM 3.1) isn't noticed here, because it's already been changed to \\mi.
+        """
+        if self.objectTypeString == 'USFM2': return
+
+        declaredVersion, textLines = None, []
+        for entry in self._processedLines:
+            marker, fullText = entry.getMarker(), entry.getFullText() or ''
+            if marker == 'usfm' and declaredVersion is None: declaredVersion = fullText.strip()
+            if '¬' in marker or marker in BOS_ALL_CUSTOM_MARKERS: textLines.append( fullText ) # e.g., v~ has the verse text
+            else: textLines.append( f'\\{marker} {fullText}' )
+        if declaredVersion is None and self.objectTypeString != 'USFM': return
+
+        for marker,count,versionAdded in usfm_markers_py.get_newer_markers( '\n'.join( textLines ), declaredVersion or LAST_USFM2_VERSION ):
+            errorString = f"'\\{marker}' marker needs USFM {versionAdded} but " \
+                            + ( f"file says \\usfm {declaredVersion}" if declaredVersion else "file has no \\usfm line" )
+            self.checkResultsDictionary.setdefault( 'USFM Version Errors', [] ).append( f"{self.BBB} {errorString} (found {count:,})" )
+            self.addPriorityError( 75, '-1', '0', errorString )
+    # end of InternalBibleBook.doCheckUSFMVersion
+
+
     def doCheckSFMs( self, discoveryDict ) -> None:
         """
         Runs a number of comprehensive checks on the USFM codes in this Bible book.
@@ -1706,6 +1738,7 @@ class InternalBibleBook:
 
         # Call the consolidated check which uses Rust
         self.doCheckSFMs( discoveryDict )
+        self.doCheckUSFMVersion()
 
         if self.checkAddedUnitsFlag:
             if typicalAddedUnitData is None: # Get our recommendations for added units

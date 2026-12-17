@@ -46,7 +46,7 @@ ALLOWED_VALUES = {
     'deprecated': YES_NO,
     }
 COLUMN_NAMES = [ 'nameEnglish', 'marker', 'compulsory', 'level', 'highestNumberSuffix', 'nests', 'hasContent',
-                    'printed', 'closed', 'occursIn', 'deprecated', 'description' ]
+                    'printed', 'closed', 'occursIn', 'versionAdded', 'deprecated', 'description' ]
 
 with open( RUST_FOLDERPATH.joinpath( TSV_FILENAME ), 'rt', encoding='utf-8', newline='' ) as tsvFile:
     reader = csv.DictReader( tsvFile, delimiter='\t' )
@@ -74,6 +74,7 @@ def test_row_values( row ) -> None:
     assert { name:row[name] for name,values in ALLOWED_VALUES.items() if row[name] not in values } == {}
     assert re.fullmatch( '[a-z]+[0-9]?(-[se])?', row['marker'] )
     assert re.fullmatch( 'None|[1-9][0-9]?', row['highestNumberSuffix'] )
+    assert re.fullmatch( r'([1-9]\.[0-9]{1,2}(\.[1-9])?)?', row['versionAdded'] ) # Blank if it's not known
     for name in ('nameEnglish', 'description'): assert row[name] == row[name].strip()
     assert row['nameEnglish']
 
@@ -103,4 +104,5 @@ def test_compiled_markers_match_table( row ) -> None:
     assert usfm_markers_py.is_printed( marker ) == (row['printed'] == 'Yes')
     assert usfm_markers_py.get_marker_content_type( marker ) == row['hasContent'][0]
     assert usfm_markers_py.get_marker_closure_type( marker ) == row['closed'][0]
+    assert usfm_markers_py.get_marker_version_added( marker ) == (row['versionAdded'] or None)
 # end of test_USFMMarkersData.py

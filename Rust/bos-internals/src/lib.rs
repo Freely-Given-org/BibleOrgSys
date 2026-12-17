@@ -88,6 +88,7 @@ pub mod entry_lists;
 pub mod entry_extras;
 pub mod error;
 pub mod indexes;
+pub mod inline_markup;
 pub mod io;
 pub mod bos_markers;
 pub mod marker_ids;

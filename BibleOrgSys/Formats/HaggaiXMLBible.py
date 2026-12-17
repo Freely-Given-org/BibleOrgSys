@@ -65,14 +65,15 @@ from BibleOrgSys.Formats.OSISXMLBible import OSIS_NOTE_ELEMENTS, OSIS_NOTE_WRAPP
 from BibleOrgSys.Formats.ZefaniaXMLBible import escapeXMLText, convertUSFMCharacterMarkersToZefania, \
                                     ZEFANIA_NOTE_PLACEHOLDER, ZEFANIA_SUPERSCRIPT_MARKERS, getZefaniaStyleMarker, cleanZefaniaText
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
+from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, InternalBibleExtraList
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-15' # by RJH
+LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "HaggaiBible"
 PROGRAM_NAME = "Haggai XML Bible format handler"
-PROGRAM_VERSION = '0.40'
+PROGRAM_VERSION = '0.41'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -730,8 +731,8 @@ class HaggaiXMLBible( Bible ):
 HAGGAI_ITALIC, HAGGAI_BOLD = ('STYLE','<STYLE fs="italic">','</STYLE>'), ('STYLE','<STYLE fs="bold">','</STYLE>')
 # USFM character markers to Haggai STYLE elements -- other markers just keep their text
 HAGGAI_STYLES:dict[str,tuple[str,str,str]] = {
-    'add':HAGGAI_ITALIC, 'addpn':HAGGAI_ITALIC, 'it':HAGGAI_ITALIC, 'sig':HAGGAI_ITALIC, 'tl':HAGGAI_ITALIC, 'bk':HAGGAI_ITALIC, 'qt':HAGGAI_ITALIC,
-    'em':('STYLE','<STYLE fs="emphasis">','</STYLE>'), 'bd':HAGGAI_BOLD, 'k':HAGGAI_BOLD,
+    'add':HAGGAI_ITALIC, 'addpn':HAGGAI_ITALIC, 'it':HAGGAI_ITALIC, 'sig':HAGGAI_ITALIC, 'tl':HAGGAI_ITALIC, 'wl':HAGGAI_ITALIC, 'bk':HAGGAI_ITALIC, 'qt':HAGGAI_ITALIC,
+    'em':('STYLE','<STYLE fs="emphasis">','</STYLE>'), 'bd':HAGGAI_BOLD, 'pl':HAGGAI_BOLD, 'k':HAGGAI_BOLD,
     'bdit':('STYLE','<STYLE fs="bold"><STYLE fs="italic">','</STYLE></STYLE>'),
     'sc':('STYLE','<STYLE fs="small-caps">','</STYLE>'), 'nd':('STYLE','<STYLE fs="divineName">','</STYLE>'),
     'wj':('STYLE','<STYLE id="cl:wordsOfJesus">','</STYLE>'), # Haggai has no colours, so use an external class
@@ -973,6 +974,7 @@ def createHaggaiXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, v
                                                     + ([('bsname',OSISAbbrev)] if OSISAbbrev else []) )
         for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
             marker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
+            text, extras = removeMilestonesAndAttributes( text, extras )
             if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=':
                 continue # Just ignore added markers — not needed here
             toHagGlobals['verseRef'] = f'{BBB} {C}:{verse[0] if verse else lastVerseNumber}'

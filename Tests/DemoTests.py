@@ -391,25 +391,6 @@ def doAll( testType:str, failures:list[str], failureDetails:list[str],
         failureDetails.append( f"{moduleName}: {formatFailureDetails( err )}" )
 
 
-    moduleName = 'USFM2MarkersConverter'
-    try:
-        from BibleOrgSys.Reference.Converters import USFM2MarkersConverter
-        doTest( moduleName, USFM2MarkersConverter )
-    except KeyboardInterrupt: interrupted=True; return
-    except (ImportError, SyntaxError) as err:
-        print( f"{moduleName} import failed!" )
-        failures.append( f"{moduleName} import" )
-        failureDetails.append( f"{moduleName}: {formatFailureDetails( err )}" )
-    moduleName = 'USFM2Markers'
-    try:
-        from BibleOrgSys.Reference import USFM2Markers
-        doTest( moduleName, USFM2Markers )
-    except KeyboardInterrupt: interrupted=True; return
-    except (ImportError, SyntaxError) as err:
-        print( f"{moduleName} import failed!" )
-        failures.append( f"{moduleName} import" )
-        failureDetails.append( f"{moduleName}: {formatFailureDetails( err )}" )
-
     moduleName = 'USFMFilenames'
     try:
         from BibleOrgSys.InputOutput import USFMFilenames

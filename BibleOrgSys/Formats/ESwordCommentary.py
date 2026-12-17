@@ -49,16 +49,17 @@ import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Formats.ESwordBible import eSwordRTFToTheWord, theWordLineToESwordRTF, rtfEscapeText
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-15' # by RJH
+LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "e-SwordCommentary"
 PROGRAM_NAME = "e-Sword Commentary format handler"
-PROGRAM_VERSION = '0.10'
+PROGRAM_VERSION = '0.11'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -503,7 +504,7 @@ def composeESwordCommentaryBook( BibleObject, BBB:BookCode, includeText:bool, ou
         key = ('B',) if C is None else ('C',C) if V is None else ('V',C,V)
         stored = collected.setdefault( key, {'paragraphs':[], 'notes':[]} )
         paragraphs = stored['paragraphs']
-        text = entry.getAdjustedText() or ''
+        text, extras = removeMilestonesAndAttributes( entry.getAdjustedText() or '', entry.getExtras() )
         strC, strV = str(C if C is not None else -1), V or '0'
 
         if key == ('B',) or includeText:
@@ -519,7 +520,7 @@ def composeESwordCommentaryBook( BibleObject, BBB:BookCode, includeText:bool, ou
             elif is_newline_marker( marker ):
                 paragraphs.append( theWordText )
 
-        for extra in entry.getExtras() or ():
+        for extra in extras or ():
             if extra.getType() in ('fn','en','xr'):
                 noteRTF = eSwordNoteToRTF( BBB, strC, strV, extra, text, ourGlobals )
                 if noteRTF: stored['notes'].append( noteRTF )
