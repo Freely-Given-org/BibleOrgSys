@@ -4,13 +4,29 @@ build-backend = "maturin"
 
 [project]
 name = "bibleorgsys-rust"
+description = "Rust internals for the Bible Organisational System (BibleOrgSys)"
+readme = "README.md"
+license = "MPL-2.0"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Robert Hunt", email = "Freely.Given.org+BOS@gmail.com" },
+]
+keywords = ["Bible", "Scripture", "USFM", "ESFM", "index"]
 dynamic = ["version"]  # Tells Python to look elsewhere for the version
 requires-python = ">=3.12"
 classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Religion",
+    "Topic :: Religion",
+    "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Rust",
     "Programming Language :: Python :: Implementation :: CPython",
-    "Programming Language :: Python :: Implementation :: PyPy",
 ]
+
+[project.urls]
+Homepage = "https://Freely-Given.org/Software/BibleOrganisationalSystem/"
+Source = "https://github.com/Freely-Given-org/BibleOrgSys"
 
 [tool.maturin]
 features = ["pyo3/extension-module"]

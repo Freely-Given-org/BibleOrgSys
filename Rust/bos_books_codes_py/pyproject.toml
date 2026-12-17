@@ -4,13 +4,29 @@ build-backend = "maturin"
 
 [project]
 name = "bos_books_codes_py"
+description = "Bible books codes from the Bible Organisational System (BibleOrgSys), with conversions to and from other systems"
+readme = "README.md"
+license = "MPL-2.0"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Robert Hunt", email = "Freely.Given.org+BOS@gmail.com" },
+]
+keywords = ["Bible", "Scripture", "books", "codes", "USFM", "OSIS"]
 requires-python = ">=3.12"
 classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Religion",
+    "Topic :: Religion",
+    "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Rust",
     "Programming Language :: Python :: Implementation :: CPython",
-    "Programming Language :: Python :: Implementation :: PyPy",
 ]
 dynamic = ["version"]
+
+[project.urls]
+Homepage = "https://Freely-Given.org/Software/BibleOrganisationalSystem/"
+Source = "https://github.com/Freely-Given-org/BibleOrgSys"
 
 [tool.uv]
 exclude-newer = "7 days"

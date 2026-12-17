@@ -51,6 +51,16 @@ build-backend = "hatchling.build"
 [tool.hatch.metadata]
 allow-direct-references = true
 
+[tool.hatch.build.targets.sdist]
+# Leave out the test data (about 290 MB), and the Rust sources (each Rust package has its own sdist).
+# pyproject.toml, README.md, and LICENSE are always included.
+include = ["/BibleOrgSys"]
+artifacts = [
+    "BibleOrgSys/DataFiles/DerivedFiles/**",
+    "BibleOrgSys/DistributedFiles/**",
+    "BibleOrgSys/DataFiles/VersificationMappings/**",
+]
+
 [tool.hatch.build.targets.wheel]
 packages = ["BibleOrgSys"]
 # These are already inside the package. Mark them as artifacts so they remain

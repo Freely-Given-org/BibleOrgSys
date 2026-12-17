@@ -61,7 +61,7 @@ The project includes a Rust extension (`bibleorgsys-rust`) built with [maturin](
 
 ### Using BibleOrgSys from another project
 
-BibleOrgSys won't import without its three Rust extension packages: `bibleorgsys-rust` (`Rust/bible_organisational_system`), `bos_books_codes_py` (`Rust/bos_books_codes_py`) and `usfm_markers_py` (`Rust/usfm_markers_py`). They aren't on PyPI, so a program that uses a frozen copy of BibleOrgSys (for example, a `git archive` export added to `sys.path`) needs wheels built from that same commit:
+BibleOrgSys won't import without its three Rust extension packages: `bibleorgsys-rust` (`Rust/bible_organisational_system`), `bos_books_codes_py` (`Rust/bos_books_codes_py`) and `usfm_markers_py` (`Rust/usfm_markers_py`). A program that uses a frozen copy of BibleOrgSys (for example, a `git archive` export added to `sys.path`) needs wheels built from that same commit:
 
 ```bash
 for p in bos_books_codes_py usfm_markers_py bible_organisational_system; do
@@ -77,6 +77,8 @@ bibleorgsys-rust = { path = "wheels/bibleorgsys_rust-0.5.0-cp312-abi3-manylinux_
 ```
 
 Rebuild and reinstall the wheels whenever that copy of BibleOrgSys is updated, as the Python code and Rust extensions must match. Also see [Multiprocessing modes](#multiprocessing-modes) about the `fork` start method.
+
+See [Publishing.md](https://github.com/Freely-Given-org/BibleOrgSys/blob/main/Documentation/Publishing.md) for how the packages are published to PyPI.
 
 ### Generating Python type stubs
 
