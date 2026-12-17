@@ -816,18 +816,26 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                     noteBits = adjNote.split( '\\' )
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "noteBits", noteBits )
                     newNote = ''
-                    for noteBit in noteBits:
+                    for n,noteBit in enumerate( noteBits ):
                         if noteBit in ( '+ ', '- ', '* ', '*  ', ): pass # Just ignore these -- '*  ' is for WEB
+                        elif n==0 and re.fullmatch( r'\S{1,4} *', noteBit ): pass # Just ignore other callers
                         elif noteBit.startswith( '+ ' ): newNote += (' ' if newNote else '') + noteBit[2:]
                         elif noteBit.rstrip().isdigit(): pass # Just ignore footnote digits
                         elif noteBit.startswith( 'fr ' ): pass # Just ignore the origin markers (since we'll see the footnotes inline anyway)
-                        elif noteBit.startswith( 'ft ' ): newNote += (' ' if newNote else '') + noteBit[3:]
+                        elif noteBit.startswith( 'ft ' ): newNote += (' ' if newNote and not newNote[-1].isspace() else '') + noteBit[3:]
                         elif noteBit.startswith( 'fq ' ): newNote += '<i>' + noteBit[3:] + '</i>'
                         elif noteBit.startswith( 'fqa ' ): newNote += '<i>' + noteBit[4:] + '</i>'
                         elif noteBit.startswith( 'nd ' ): newNote += noteBit[3:]
                         elif noteBit.startswith( 'add ' ): newNote += noteBit[4:]
                         elif noteBit.startswith( '+wj ' ): newNote += '<J>' + noteBit[4:]
                         elif noteBit.startswith( '+wj*' ): newNote += '</J>' + noteBit[4:]
+                        elif noteBit.startswith( ('fl ','fk ') ): newNote += '<i>' + noteBit[3:] + '</i>' # Label or keyword
+                        elif noteBit.startswith( ('fw ','fv ') ): newNote += noteBit[3:] # Witness or verse number
+                        elif noteBit.startswith( 'fdc ' ): newNote += (' ' if newNote and not newNote[-1].isspace() else '') + noteBit[4:]
+                        elif noteBit.startswith( 'fp ' ): newNote += (' ' if newNote and not newNote[-1].isspace() else '') + noteBit[3:] # Paragraph (MyBible notes are one line)
+                        elif noteBit.startswith( 'fm ' ): pass # Just ignore the reference mark (it points to another note)
+                        elif re.match( r'\+?[a-z]+[1-9]?\*', noteBit ): newNote += noteBit[noteBit.index('*')+1:] # Any other closing marker
+                        elif re.match( r'\+[a-z]+[1-9]? ', noteBit ): newNote += noteBit[noteBit.index(' ')+1:] # Keep the text of other nested character markers
                         else:
                             logging.error( f"MyBible adjustLine: {self.abbreviation if self.abbreviation else self.name} {noteBit[:3]!r} footnote field not handled properly yet." )
                             newNote += '[[' + noteBit[3:] + ']]'
@@ -1154,16 +1162,17 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                         #if composedLine: # don't bother writing blank (unfinished?) verses
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toMyBible: Writing", BBB, nBBB, C, V, marker, repr(line) )
                             #sqlObject.execute( 'INSERT INTO "Bible" VALUES(?,?,?,?)', (nBBB,C,V,composedLine) )
-                        # Stay one line behind (because paragraph indicators get appended to the previous line)
-                        if ourGlobals['lastBCV'] is not None \
-                        and ourGlobals['lastLine']: # don't bother writing blank (unfinished?) verses
-                            try:
-                                sqlObject.execute( 'INSERT INTO verses VALUES(?,?,?,?)', \
-                                (ourGlobals['lastBCV'][0],ourGlobals['lastBCV'][1],ourGlobals['lastBCV'][2],ourGlobals['lastLine']) )
-                            except Exception as e:
-                                logging.critical( f"MyBible: error using {ourGlobals}: {e}" )
-                                raise e # again
-                            #lineCount += 1
+                    # Stay one line behind (because paragraph indicators get appended to the previous line)
+                    #   but write it even if this verse is missing, else it gets lost
+                    if ourGlobals['lastBCV'] is not None \
+                    and ourGlobals['lastLine']: # don't bother writing blank (unfinished?) verses
+                        try:
+                            sqlObject.execute( 'INSERT INTO verses VALUES(?,?,?,?)', \
+                            (ourGlobals['lastBCV'][0],ourGlobals['lastBCV'][1],ourGlobals['lastBCV'][2],ourGlobals['lastLine']) )
+                        except Exception as e:
+                            logging.critical( f"MyBible: error using {ourGlobals}: {e}" )
+                            raise e # again
+                        #lineCount += 1
                     ourGlobals['lastLine'] = composedLine
                 ourGlobals['lastBCV'] = (nBBB,C,V)
                 V += 1
