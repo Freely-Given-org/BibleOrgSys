@@ -2643,7 +2643,10 @@
         "Authorised King James Bible"
       ],
       "languageCode": "en",
-      "recommendedAlternativeAbbreviation": "KJB"
+      "recommendedAlternativeAbbreviation": "KJB",
+      "derivedFrom": [
+        "KJB"
+      ]
     },
     "KTK_translation": {
       "referenceAbbreviation": "KTK",
@@ -3633,7 +3636,7 @@
         "William Tyndale"
       ],
       "derivedFrom": [
-        "EGNT"
+        "ENTG-3"
       ],
       "includesBooks": [
         "MAT",
@@ -3939,7 +3942,7 @@
       "usesText": [
         "EL-1",
         "NTG",
-        "ENTG"
+        "ENTG-4"
       ],
       "url": [
         "https://en.wikipedia.org/wiki/Erasmus",
@@ -3967,7 +3970,7 @@
       "derivedFrom": [
         "LUT",
         "VUL",
-        "TYN"
+        "TYN-1526"
       ],
       "includesBooks": [
         "GEN",
@@ -4223,7 +4226,7 @@
       ],
       "derivedFrom": [
         "CB",
-        "TYN"
+        "TYN-1526"
       ],
       "includesBooks": [
         "GEN",
@@ -4460,11 +4463,9 @@
       "translator": [
         "Robert Estienne"
       ],
-      "derivedFrom": [
-        "SNTG-1"
-      ],
       "usesText": [
-        "NTG"
+        "NTG",
+        "SNTG-1"
       ],
       "url": [
         "https://en.wikipedia.org/wiki/Robert_Estienne",
@@ -4482,12 +4483,10 @@
       "translator": [
         "Robert Estienne"
       ],
-      "derivedFrom": [
+      "usesText": [
+        "NTG",
         "SNTG-2",
         "ENTG-3"
-      ],
-      "usesText": [
-        "NTG"
       ],
       "url": [
         "https://en.wikipedia.org/wiki/Robert_Estienne",
@@ -4505,11 +4504,9 @@
       "translator": [
         "Robert Estienne"
       ],
-      "derivedFrom": [
-        "SNTG-3"
-      ],
       "usesText": [
-        "NTG"
+        "NTG",
+        "SNTG-3"
       ],
       "url": [
         "https://en.wikipedia.org/wiki/Robert_Estienne",
@@ -4524,11 +4521,9 @@
       ],
       "languageCode": "grc",
       "publicationDate": "???",
-      "derivedFrom": [
-        "SNTG-4"
-      ],
       "usesText": [
-        "NTG"
+        "NTG",
+        "SNTG-4"
       ],
       "url": [
         "https://en.wikipedia.org/wiki/Theodore_Beza",
@@ -4543,11 +4538,9 @@
       ],
       "languageCode": "grc",
       "publicationDate": "???",
-      "derivedFrom": [
-        "BNTG-1"
-      ],
       "usesText": [
-        "NTG"
+        "NTG",
+        "BNTG-1"
       ],
       "url": [
         "https://en.wikipedia.org/wiki/Theodore_Beza",
@@ -4562,11 +4555,9 @@
       ],
       "languageCode": "grc",
       "publicationDate": "???",
-      "derivedFrom": [
-        "BNTG-2"
-      ],
       "usesText": [
-        "NTG"
+        "NTG",
+        "BNTG-2"
       ],
       "url": [
         "https://en.wikipedia.org/wiki/Theodore_Beza",
@@ -4581,11 +4572,9 @@
       ],
       "languageCode": "grc",
       "publicationDate": "???",
-      "derivedFrom": [
-        "BNTG-3"
-      ],
       "usesText": [
-        "NTG"
+        "NTG",
+        "BNTG-3"
       ],
       "url": [
         "https://en.wikipedia.org/wiki/Theodore_Beza",
@@ -4600,11 +4589,9 @@
       ],
       "languageCode": "grc",
       "publicationDate": "???",
-      "derivedFrom": [
-        "BNTG-4"
-      ],
       "usesText": [
-        "NTG"
+        "NTG",
+        "BNTG-4"
       ],
       "url": [
         "https://en.wikipedia.org/wiki/Theodore_Beza",
@@ -4619,11 +4606,9 @@
       ],
       "languageCode": "grc",
       "publicationDate": "???",
-      "derivedFrom": [
-        "BNTG-5"
-      ],
       "usesText": [
-        "NTG"
+        "NTG",
+        "BNTG-5"
       ],
       "url": [
         "https://en.wikipedia.org/wiki/Theodore_Beza",
@@ -4638,11 +4623,9 @@
       ],
       "languageCode": "grc",
       "publicationDate": "???",
-      "derivedFrom": [
-        "BNTG-6"
-      ],
       "usesText": [
-        "NTG"
+        "NTG",
+        "BNTG-6"
       ],
       "url": [
         "https://en.wikipedia.org/wiki/Theodore_Beza",
@@ -4657,11 +4640,9 @@
       ],
       "languageCode": "grc",
       "publicationDate": "???",
-      "derivedFrom": [
-        "BNTG-7"
-      ],
       "usesText": [
-        "NTG"
+        "NTG",
+        "BNTG-7"
       ],
       "url": [
         "https://en.wikipedia.org/wiki/Theodore_Beza",
@@ -4676,11 +4657,9 @@
       ],
       "languageCode": "grc",
       "publicationDate": "???",
-      "derivedFrom": [
-        "BNTG-8"
-      ],
       "usesText": [
-        "NTG"
+        "NTG",
+        "BNTG-8"
       ],
       "url": [
         "https://en.wikipedia.org/wiki/Theodore_Beza",
@@ -4695,11 +4674,9 @@
       ],
       "languageCode": "grc",
       "publicationDate": "???",
-      "derivedFrom": [
-        "BNTG-9"
-      ],
       "usesText": [
-        "NTG"
+        "NTG",
+        "BNTG-9"
       ],
       "url": [
         "https://en.wikipedia.org/wiki/Theodore_Beza",
@@ -4714,11 +4691,9 @@
       ],
       "languageCode": "grc",
       "publicationDate": "???",
-      "derivedFrom": [
-        "BNTG-10"
-      ],
       "usesText": [
-        "NTG"
+        "NTG",
+        "BNTG-10"
       ],
       "url": [
         "https://en.wikipedia.org/wiki/Theodore_Beza",
@@ -4741,7 +4716,7 @@
         "William Whittingham"
       ],
       "derivedFrom": [
-        "TYN"
+        "TYN-1526"
       ],
       "includesBooks": [
         "MAT",
@@ -4800,7 +4775,7 @@
         "Willian Cole"
       ],
       "derivedFrom": [
-        "TYN",
+        "TYN-1526",
         "GenB-NT"
       ],
       "includesBooks": [
@@ -5171,7 +5146,7 @@
       "booksNamesSystem": "eng_traditional",
       "derivedFrom": [
         "BNTG-9",
-        "TYN",
+        "TYN-1526",
         "BB",
         "KJB"
       ],
@@ -9248,7 +9223,10 @@
       "versificationSystem": "Unknown",
       "punctuationSystem": "English",
       "bookOrderSystem": "EuropeanBible",
-      "booksNamesSystem": "eng_traditional"
+      "booksNamesSystem": "eng_traditional",
+      "derivedFrom": [
+        "KJB"
+      ]
     },
     "ESV_revision": {
       "referenceAbbreviation": "ESV",
