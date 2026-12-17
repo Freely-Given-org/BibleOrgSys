@@ -15,7 +15,7 @@
 Checks that USFM3Markers_Tables.tsv (the master list of USFM markers) is valid,
     and that the Rust source and the installed usfm_markers_py package are up to date with it.
 
-The columns are described in Rust/usfm_markers/README.md.
+The columns are described in Rust/usfm_markers/DEVELOPING.md.
 """
 import csv
 import re
@@ -105,4 +105,10 @@ def test_compiled_markers_match_table( row ) -> None:
     assert usfm_markers_py.get_marker_content_type( marker ) == row['hasContent'][0]
     assert usfm_markers_py.get_marker_closure_type( marker ) == row['closed'][0]
     assert usfm_markers_py.get_marker_version_added( marker ) == (row['versionAdded'] or None)
+
+
+def test_all_newline_markers() -> None:
+    expected = [marker for row in ROWS if row['level']=='Newline' for marker in [row['marker']] + numberedMarkers( row )]
+    assert usfm_markers_py.USFM_ALL_NEWLINE_MARKERS == expected
+    assert usfm_markers_py.USFM_ALL_MARKERS == expected # The old name still works
 # end of test_USFMMarkersData.py

@@ -1,7 +1,6 @@
 //WARNINGS_GO_HERE
 
-//! Module handling USFM3Markers.
-//! See http://ubsicap.github.io/usfm/
+#![doc = include_str!("../README.md")]
 // Converted from Python to Rust by Gemini AI, May 2026 by RJH.
 
 #![allow(non_snake_case)]
@@ -67,31 +66,6 @@ pub static USFM_PRECHAPTER_MARKERS: &[&str] = &[
     "iq","iq1","iq2","iq3",
     "iot", "io","io1","io2","io3","io4", "ili","ili1","ili2",
     "iex","iqt", "ie"
-];
-
-pub static USFM_ALL_MARKERS: &[&str] = &[
-    "id","usfm","ide", "sts","h", "toc1","toc2","toc3", "cl¤", "rem",
-    "mt","mt1","mt2","mt3","mt4", "mte","mte1","mte2",
-    "imt","imt1","imt2","imt3","imt4", "imte","imte1","imte2",
-    "is","is1","is2", "ip","ipi", "im","imi", "ipq","imq","ipr","ipc",
-    "iq","iq1","iq2","iq3",
-    "iot", "io","io1","io2","io3","io4", "ili","ili1","ili2",
-    "iex","iqt", "ie",
-
-    "ms","ms1","ms2","ms3", "mr","sr",
-    "s","s1","s2","s3","s4","qa",
-    "r","d","sp",
-
-    "p","po","pc","pr", "m","mi","mi1","mi2","mi3", "pm","pmo","pmc","pmr", "cls", "lit",
-    "pi","pi1","pi2","pi3", "ph","ph1","ph2","ph3",
-    "q","q1","q2","q3","q4", "qr","qc","qd", "qm","qm1","qm2","qm3",
-    "li","li1","li2","li3","li4",
-    "b","nb",
-
-    "c","ca","cl", "cp",
-    "v","rem",
-
-    "periph",
 ];
 
 /// Markers that contain printable Scripture text or related content.
@@ -206,6 +180,7 @@ pub static XREF_SETS: &[&[&str]] = &[
 
 //STATIC_STRUCTS_GO_HERE
 
+/// The error when a marker isn't valid.
 #[derive(Debug, PartialEq)]
 pub enum LookupError<'a> {
     MarkerNotFound(&'a str),
@@ -229,8 +204,6 @@ fn get_array_index(marker: &str) -> Result<usize, LookupError<'_>> {
         .ok_or_else(|| LookupError::MarkerNotFound(marker))
 }
 
-/// Returns True if the given marker is valid.
-#[inline]
 /// Returns the numbered form of a numberable marker,
 ///     e.g., q + 2 gives q2, but milestones put the number before the -s/-e, e.g., qt-s + 1 gives qt1-s.
 pub fn numbered_form(marker: &str, number: impl std::fmt::Display) -> CompactString {
@@ -239,6 +212,8 @@ pub fn numbered_form(marker: &str, number: impl std::fmt::Display) -> CompactStr
     else { format_compact!("{marker}{number}") }
 }
 
+/// Returns True if the given marker is valid, e.g., `q1` (without the backslash).
+#[inline]
 pub fn is_valid_marker(marker: &str) -> bool {
     USFM_MARKER_MAP.contains_key(marker)
 }
@@ -719,7 +694,7 @@ pub fn remove_usfm_character_field(marker: &str, original_text: &str, closed_fla
 ///     3/ The replacement text for the closing marker
 /// Parameter 2 is the original text.
 ///
-/// Produces warning messages if the opening and close markers don't match.
+/// Doesn't check that the opening and closing markers match.
 ///
 /// Returns the adjusted text.
 pub fn replace_usfm_character_fields(replacements: &[(&[&str], &str, &str)], original_text: &str) -> CompactString {
@@ -989,6 +964,13 @@ mod tests {
         assert!(!is_deprecated_marker("pr")); // Restored in USFM 3.0
         assert!(is_deprecated_marker("ph"));
         assert!(get_newline_markers_list("Combined").contains(&"mi3".to_string()));
+        assert_eq!(USFM_ALL_NEWLINE_MARKERS, get_newline_markers_list("Combined"));
+        for marker in ["h1", "lh", "lim4", "sd", "tr", "ts", "v"] {
+            assert!(USFM_ALL_NEWLINE_MARKERS.contains(&marker), "{marker} should be in USFM_ALL_NEWLINE_MARKERS");
+        }
+        for marker in ["ca", "iqt", "cl¤"] {
+            assert!(!USFM_ALL_NEWLINE_MARKERS.contains(&marker), "{marker} shouldn't be in USFM_ALL_NEWLINE_MARKERS");
+        }
         assert!(get_character_markers_list(false, true, true, true).contains(&"+th12*".to_string()));
         assert!(get_character_markers_list(false, false, false, true).contains(&"qt5-s".to_string()));
         assert!(USFM_BIBLE_PARAGRAPH_MARKERS.contains(&"qd") && !USFM_ALL_SECTION_HEADING_MARKERS.contains(&"qc"));

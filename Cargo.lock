@@ -162,7 +162,7 @@ dependencies = [
 
 [[package]]
 name = "bos_books_codes"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "compact_str",
  "criterion",
@@ -1342,7 +1342,7 @@ dependencies = [
 
 [[package]]
 name = "usfm_markers"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "compact_str",
  "phf",
@@ -1350,7 +1350,7 @@ dependencies = [
 
 [[package]]
 name = "usfm_markers_py"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "compact_str",
  "pyo3",

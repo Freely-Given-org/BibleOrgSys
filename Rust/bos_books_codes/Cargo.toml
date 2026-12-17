@@ -1,24 +1,25 @@
 [package]
 name = "bos_books_codes"
-version = "0.6.4"
-edition = '2024'
+version = "0.7.0"
+edition = "2024"
 build = "build.rs"
 authors = ["Robert <Freely.Given.org+BOSBC@gmail.com>"]
 license = "MPL-2.0"
-description = """
-A library that handles 3-character Bible Books Codes from BibleOrgSys/BOS, as well as several other Bible books codes systems.
-"""
+description = "Bible books codes, with conversions between BibleOrgSys (BOS), USFM, USX, OSIS, SBL, and other systems"
 readme = "README.md"
 homepage = "https://Freely-Given.org/Software/BibleOrganisationalSystem/"
 repository = "https://github.com/Freely-Given-org/BibleOrgSys"
-keywords = ["BibleOrgSys", "books", "codes", "USFM", "OSIS"]
-categories = ["command-line-utilities", "text-processing", "data-structures"]
+keywords = ["bible", "books", "codes", "usfm", "osis"]
+categories = ["text-processing", "data-structures"]
+# The published crate only needs the generated src/lib.rs, so it can be built without Python (and by docs.rs)
+#  (Cargo warns that it's ignoring build.rs, which is what we want)
+exclude = ["build.rs", "build_static_tables.py", "lib.src.rs", "*.tsv", "results_summary.txt", "benches/README.txt", "DEVELOPING.md"]
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
 phf = { version = "0.13.1", features = ["macros"] }
-compact_str = { version = "0.9.0", features = ["rkyv"] }
+compact_str = "0.9.0" # Not from the workspace, because that adds rkyv which isn't needed here
 
 [dev-dependencies]
 criterion = "0.7.0"

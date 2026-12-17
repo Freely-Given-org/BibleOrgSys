@@ -1,4 +1,6 @@
-# Publishing to PyPI
+# Publishing
+
+## PyPI
 
 BibleOrgSys is four packages on PyPI. `bibleorgsys` can't be installed without the other three, so they must be published first.
 
@@ -9,7 +11,7 @@ BibleOrgSys is four packages on PyPI. `bibleorgsys` can't be installed without t
 | `usfm_markers_py` | `Rust/usfm_markers_py` | `publish-rust-packages.yml` | Running it by hand | `pypi-usfm_markers_py` |
 | `bibleorgsys` | (top level) | `publish.yml` | Publishing a GitHub release | (none) |
 
-## Setting up PyPI (once only)
+### Setting up PyPI (once only)
 
 The workflows use [trusted publishing](https://docs.pypi.org/trusted-publishers/), so there are no passwords or tokens to store.
 
@@ -18,7 +20,7 @@ The workflows use [trusted publishing](https://docs.pypi.org/trusted-publishers/
 
 GitHub creates the environments when the workflow first publishes. To have to approve each upload, create them beforehand (Settings → Environments) and add a required reviewer.
 
-## Making a release
+### Making a PyPI release
 
 PyPI versions can't be replaced once they're uploaded, so test first.
 
@@ -29,3 +31,14 @@ PyPI versions can't be replaced once they're uploaded, so test first.
 5. Publish a GitHub release for a tag on `main`. `publish.yml` first installs the new `bibleorgsys` with its dependencies from PyPI, and stops without uploading if that fails. If PyPI just hadn't caught up with step 4 yet, re-run the failed job.
 
 GitHub uses the workflow file from the tagged commit, so the tag must include the current `publish.yml`.
+
+## crates.io
+
+`bos_books_codes` and `usfm_markers` are also on [crates.io](https://crates.io/), for Rust programmers who don't use BOS. They're published by hand, and don't depend on each other.
+
+1. Increase the version in the crate's `Cargo.toml`, and commit everything. (Before 1.0, increase the middle number if the change could break programs that use it.)
+2. Test the package without uploading it. It warns that it's ignoring `build.rs`, which is correct.
+
+        cargo publish --dry-run -p bos_books_codes
+
+3. Run `cargo login` if you haven't before, with a token from <https://crates.io/settings/tokens>. Then publish with the same command but without `--dry-run`. Published versions can't be replaced or deleted, only yanked.

@@ -13,7 +13,7 @@ use ::usfm_markers::{
     USFM_INTRODUCTION_PARAGRAPH_MARKERS, USFM_ALL_INTRODUCTION_MARKERS,
     USFM_ALL_SECTION_HEADING_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS,
     USFM_ALL_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKERS,
-    USFM_ALL_MARKERS, USFM_PRINTABLE_MARKERS,
+    USFM_ALL_NEWLINE_MARKERS, USFM_PRINTABLE_MARKERS,
 };
 
 /// Returns a list of all possible internal markers.
@@ -315,7 +315,8 @@ fn usfm_markers_py(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("USFM_BIBLE_PARAGRAPH_MARKERS", PyList::new(m.py(), USFM_BIBLE_PARAGRAPH_MARKERS)?)?;
     m.add("USFM_ALL_BIBLE_PARAGRAPH_MARKERS", PyList::new(m.py(), USFM_ALL_BIBLE_PARAGRAPH_MARKERS)?)?;
     m.add("USFM_PRECHAPTER_MARKERS", PyList::new(m.py(), USFM_PRECHAPTER_MARKERS)?)?;
-    m.add("USFM_ALL_MARKERS", PyList::new(m.py(), USFM_ALL_MARKERS)?)?;
+    m.add("USFM_ALL_NEWLINE_MARKERS", PyList::new(m.py(), USFM_ALL_NEWLINE_MARKERS)?)?;
+    m.add("USFM_ALL_MARKERS", PyList::new(m.py(), USFM_ALL_NEWLINE_MARKERS)?)?; // The old name (before v0.7.0) for USFM_ALL_NEWLINE_MARKERS
     m.add("USFM_PRINTABLE_MARKERS", PyList::new(m.py(), USFM_PRINTABLE_MARKERS)?)?;
 
     Ok(())
