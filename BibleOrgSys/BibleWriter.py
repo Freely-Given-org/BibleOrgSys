@@ -115,6 +115,19 @@ PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
 
+# HTML classes for the character markers that __formatHTMLVerseText doesn't handle individually
+#   (keep these in step with format_html_verse_text in Rust/bos-internals/src/export.rs and with ControlFiles/BibleBook.css)
+HTML_OTHER_CHARACTER_CLASSES = ( ('em','emphasis'), ('no','normal'), ('sup','superscript'), ('ord','ordinal'),
+                ('pn','properName'), ('png','geographicName'), ('addpn','addedProperName'),
+                ('dc','deuterocanonical'), ('sls','secondaryLanguageSource'), ('qt','quotedText'), ('qac','acrosticCharacter'),
+                ('wg','greekWord'), ('wh','hebrewWord'), ('wa','aramaicWord'), ('pro','pronunciation'),
+                ('lik','listKey'), ('liv','listValue'), ('liv1','listValue'), ('liv2','listValue'), ('liv3','listValue'), ('litl','listTotal'),
+                ('jmp','link'), ('xt','crossReferenceTarget'), ('ndx','indexEntry') )
+HTML_VP_RE = re.compile( r'\\vp [^\\]*\\vp\*' )
+HTML_CHARACTER_MARKER_RE = re.compile( r'\\\+?([a-z][a-z0-9]*)(?:\*| )' )
+HTML_TABLE_CELL_RE = re.compile( r'\\t[hc][rc]?\d+(?:-\d+)? ?' ) # e.g., \\th1, \\tcr2, \\tc1-2
+HTML_TABLE_CELL_PLACEHOLDER_RE = re.compile( r'\x1et([hc])([rc]?)\d+(?:-\d+)? ?' )
+
 MAX_PSEUDO_USFM_INDENT_LEVEL = 16 # Nested lists can have verses at each level, e.g., chapters c s1 list li1 v list li2 v list li3 v list li4 v (15)
 
 # toODF timeouts (Linux) for each book, in case LibreOffice locks up:
@@ -2256,6 +2269,24 @@ class BibleWriter( InternalBible ):
         text = text.replace( '\\sc ', '<span class="smallCaps">' ).replace( '\\sc*', '</span>' )
         text = text.replace( '\\+sc ', '<span class="smallCaps">' ).replace( '\\+sc*', '</span>' )
 
+        # Other character markers (in their plain and nested forms)
+        for marker,HTMLClass in HTML_OTHER_CHARACTER_CLASSES:
+            if f'\\{marker}' in text or f'\\+{marker}' in text:
+                text = text.replace( f'\\{marker} ', f'<span class="{HTMLClass}">' ).replace( f'\\{marker}*', '</span>' ) \
+                            .replace( f'\\+{marker} ', f'<span class="{HTMLClass}">' ).replace( f'\\+{marker}*', '</span>' )
+        if '\\vp ' in text: # The published verse number is already shown with the verse number
+            text = HTML_VP_RE.sub( '', text )
+        if '\\' in text: # Any other character markers just show their text
+            ignoredMarkers = set()
+            def removeCharacterMarker( match:re.Match ) -> str:
+                if match.group(1)[0] in 'fx' or match.group(1) in ('ef','ex'):
+                    return match.group(0) # Leave note markers for the error message below
+                ignoredMarkers.add( match.group(1) )
+                return ''
+            text = HTML_CHARACTER_MARKER_RE.sub( removeCharacterMarker, text )
+            for marker in sorted( ignoredMarkers ):
+                logger.warning( f"formatHTMLVerseText: Ignored unexpected '\\{marker}' marker at {BBB} {C}:{V}" )
+
         if '\\' in text:
             logger.error( f"formatHTMLVerseText programming error: unprocessed code in {C!r} from {V!r} at {text} {givenText}:{BBB}" )
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
@@ -3883,8 +3914,17 @@ class BibleWriter( InternalBible ):
                         if BibleOrgSysGlobals.debugFlag: thisHTML += '\n'
                     if not tableOpen:
                         thisHTML += '<table>'; tableOpen = True
-                    # TODO: Finish this e.g., '\th1 Me kabuhalan \th2 Me pangulu \tc3 Kasuluhan' '\tc1 Huda \tc2 Naasun \tc3 74,600'
-                    thisHTML += f'<tr><tc>{text}</tc></tr>'
+                    # e.g., '\th1 Me kabuhalan \th2 Me pangulu \tc3 Kasuluhan' '\tc1 Huda \tc2 Naasun \tc3 74,600'
+                    # The cell markers keep their length (so the extras still fit) but lose their backslash while the text is formatted
+                    rowHTML = BibleWriter.__formatHTMLVerseText( BBB, C, V,
+                                    HTML_TABLE_CELL_RE.sub( lambda match: '\x1e'+match.group(0)[1:], text ), extras, BDGlobals )
+                    cellBits = HTML_TABLE_CELL_PLACEHOLDER_RE.split( rowHTML ) # Gives leading text, then (h/c, alignment, cell text) for each cell
+                    thisHTML += '<tr>'
+                    for cellIndex in range( 1, len(cellBits), 3 ):
+                        cellType, cellAlignment, cellText = 'th' if cellBits[cellIndex]=='h' else 'td', cellBits[cellIndex+1], cellBits[cellIndex+2].strip()
+                        cellClass = ' class="tableCellRight"' if cellAlignment=='r' else ' class="tableCellCentre"' if cellAlignment=='c' else ''
+                        thisHTML += f'<{cellType}{cellClass}>{cellText}</{cellType}>'
+                    thisHTML += '</tr>'
                 elif marker == 'b':
                     if vOpen: lastHTML += '</span>'; vOpen = False
                     if tableOpen: lastHTML += '</table>'; tableOpen = False

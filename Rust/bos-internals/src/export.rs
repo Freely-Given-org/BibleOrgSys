@@ -176,7 +176,21 @@ struct Html5Globals {
     footnote_html5: Vec<String>,
     endnote_html5: Vec<String>,
     xref_html5: Vec<String>,
+    unhandled_markers: HashSet<String>,
 }
+
+/// HTML classes for the character markers that format_html_verse_text doesn't handle individually
+///   (keep these in step with HTML_OTHER_CHARACTER_CLASSES in BibleOrgSys/BibleWriter.py and with ControlFiles/BibleBook.css)
+static HTML_OTHER_CHARACTER_CLASSES: &[(&str, &str)] = &[
+    ("em", "emphasis"), ("no", "normal"), ("sup", "superscript"), ("ord", "ordinal"),
+    ("pn", "properName"), ("png", "geographicName"), ("addpn", "addedProperName"),
+    ("dc", "deuterocanonical"), ("sls", "secondaryLanguageSource"), ("qt", "quotedText"), ("qac", "acrosticCharacter"),
+    ("wg", "greekWord"), ("wh", "hebrewWord"), ("wa", "aramaicWord"), ("pro", "pronunciation"),
+    ("lik", "listKey"), ("liv", "listValue"), ("liv1", "listValue"), ("liv2", "listValue"), ("liv3", "listValue"), ("litl", "listTotal"),
+    ("jmp", "link"), ("xt", "crossReferenceTarget"), ("ndx", "indexEntry"),
+];
+static HTML_VP_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\vp [^\\]*\\vp\*").unwrap());
+static HTML_CHARACTER_MARKER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\\+?([a-z][a-z0-9]*)(?:\*| )").unwrap());
 
 fn live_cv(cv: &str) -> String {
     let mut cv = cv.trim();
@@ -486,6 +500,28 @@ fn format_html_verse_text(
     text = text.replace("\\sc ", "<span class=\"smallCaps\">").replace("\\sc*", "</span>");
     text = text.replace("\\+sc ", "<span class=\"smallCaps\">").replace("\\+sc*", "</span>");
 
+    // Other character markers (in their plain and nested forms)
+    for (marker, class) in HTML_OTHER_CHARACTER_CLASSES {
+        if text.contains(&format!("\\{marker}")) || text.contains(&format!("\\+{marker}")) {
+            text = text.replace(&format!("\\{marker} "), &format!("<span class=\"{class}\">")).replace(&format!("\\{marker}*"), "</span>");
+            text = text.replace(&format!("\\+{marker} "), &format!("<span class=\"{class}\">")).replace(&format!("\\+{marker}*"), "</span>");
+        }
+    }
+    if text.contains("\\vp ") { // The published verse number is already shown with the verse number
+        text = HTML_VP_RE.replace_all(&text, "").into_owned();
+    }
+    if text.contains('\\') { // Any other character markers just show their text
+        text = HTML_CHARACTER_MARKER_RE.replace_all(&text, |caps: &regex::Captures| {
+            let marker = &caps[1];
+            if marker.starts_with('f') || marker.starts_with('x') || marker == "ef" || marker == "ex" {
+                caps[0].to_string() // Leave note markers alone
+            } else {
+                globals.unhandled_markers.insert(marker.to_string());
+                String::new()
+            }
+        }).into_owned();
+    }
+
     text
 }
 
@@ -726,6 +762,7 @@ pub fn export_to_html5(
                 footnote_html5: Vec::new(),
                 endnote_html5: Vec::new(),
                 xref_html5: Vec::new(),
+                unhandled_markers: HashSet::new(),
             };
 
             let mut have_open_section = false;
@@ -1028,6 +1065,7 @@ pub fn export_to_html5(
             let _ = writer.write_line_close("html");
             let _ = writer.close(false);
 
+            local_unhandled.extend(globals.unhandled_markers);
             (local_ignored, local_unhandled)
         })
         .collect();

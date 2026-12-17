@@ -282,6 +282,26 @@ nav ul li {
   span.signature {}
   span.keyword { border-bottom:1px dotted; } /* Dotted underline in text */
   span.glossaryKeyword { font-weight:bold; }
+  span.emphasis { font-style:italic; }
+  span.normal { font-style:normal; font-weight:normal; }
+  span.superscript, span.ordinal { vertical-align:super; font-size:0.8em; }
+  span.properName {}
+  span.geographicName {}
+  span.addedProperName { color:grey; }
+  span.deuterocanonical {}
+  span.secondaryLanguageSource { font-style:italic; }
+  span.quotedText { font-style:italic; }
+  span.acrosticCharacter { font-weight:bold; }
+  span.greekWord, span.hebrewWord, span.aramaicWord {}
+  span.pronunciation {}
+  span.listKey { font-weight:bold; }
+  span.listValue {}
+  span.listTotal { font-weight:bold; }
+  span.link {}
+  span.crossReferenceTarget {}
+  span.indexEntry {}
+  th.tableCellRight, td.tableCellRight { text-align:right; }
+  th.tableCellCentre, td.tableCellCentre { text-align:center; }
 
   /* More character formatting of regular text */
   /* Unknown semantics - hard formatting (not recommended but some texts have it) */
