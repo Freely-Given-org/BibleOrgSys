@@ -79,10 +79,10 @@ from BibleOrgSys.Reference.BookCode import BookCode, internBookCodes
 from typing import Self
 
 
-LAST_MODIFIED_DATE = '2026-11-04' # by Claude
+LAST_MODIFIED_DATE = '2026-12-18' # by Claude
 SHORT_PROGRAM_NAME = "BibleVersificationSystems"
 PROGRAM_NAME = "Bible Versification Systems handler"
-PROGRAM_VERSION = '0.70'
+PROGRAM_VERSION = '0.71'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -172,10 +172,11 @@ class BibleVersificationSystems:
                         logging.warning( f"Bible versification systems are already loaded -- your given filepath of {XMLFolder!r} was ignored" )
                     bvsc = BibleVersificationSystemsConverter()
                     bvsc.loadSystems( XMLFolder )
-                    self.__DataDict = bvsc.importDataToPython() # Get the various dictionaries organised for quick lookup
+                    # Copy it, because the converter is a singleton and we add the mapping systems to our copy below
+                    self.__DataDict = dict( bvsc.importDataToPython() ) # Get the various dictionaries organised for quick lookup
             else:
                 from BibleOrgSys.Reference.Converters.BibleVersificationSystemsConverter import BibleVersificationSystemsConverter
-                self.__DataDict = BibleVersificationSystemsConverter().loadSystems(XMLFolder).importDataToPython()
+                self.__DataDict = dict( BibleVersificationSystemsConverter().loadSystems(XMLFolder).importDataToPython() ) # Copy it (see above)
             self.__addMappingSystems()
         return self # So this command can be chained after the object creation
         #     # See if we can load from the pickle file (faster than loading from the XML)
@@ -593,7 +594,7 @@ class BibleVersificationSystems:
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
                 dPrint( 'Quiet', DEBUGGING_THIS_MODULE, errorSummary )
 
-        if BibleOrgSysGlobals.commandLineArguments.export and not systemMatchCount: # Write a new file
+        if getattr( BibleOrgSysGlobals.commandLineArguments, 'export', False ) and not systemMatchCount: # Write a new file
             outputFilepath = BibleOrgSysGlobals.BOS_DATAFILES_FOLDERPATH.joinpath( 'ScrapedFiles/', "BibleVersificationSystem_"+thisSystemName + '.xml' )
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
                 vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Writing {len(versificationSchemeToCheck)} books to {outputFilepath}…" )

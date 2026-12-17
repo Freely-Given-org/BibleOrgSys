@@ -268,7 +268,7 @@ class BibleOrganisationalSystemTests(unittest.TestCase):
         for badBBB,C in (('XYZ','1'),('Gen','1'), ):
             self.assertRaises( KeyError, self.bos.getNumVerses, badBBB, C )
         for BBB,badC in (('GEN','0'),('GEN','51'), ):
-            self.assertRaises( KeyError, self.bos.getNumVerses, BBB, badC )
+            self.assertEqual( self.bos.getNumVerses(BBB,badC), 0 ) # Missing chapters have no verses
     # end of test_3210_getNumVerses
 
     def test_3220_isSingleChapterBook( self ) -> None:
