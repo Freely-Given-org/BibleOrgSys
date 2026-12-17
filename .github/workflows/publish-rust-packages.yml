@@ -1,0 +1,217 @@
+name: Publish Rust packages
+
+# Builds the three Rust-based Python packages that bibleorgsys needs, and (only if asked to) uploads them to PyPI.
+# Documentation/Publishing.md describes how to make a release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Upload to PyPI (only from main). Leave off to just test the builds."
+        type: boolean
+        default: false
+  pull_request:
+    # Only test the builds when the packaging changes
+    paths:
+      - .github/workflows/publish-rust-packages.yml
+      - Cargo.toml
+      - Cargo.lock
+      - pyproject.toml
+      - Rust/**/Cargo.toml
+      - Rust/**/pyproject.toml
+      - Rust/**/build.rs
+      - Rust/**/build_static_tables.py
+      - Tests/smokeTestInstalledPackages.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-rust-packages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sdist:
+    name: Build sdists
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      # The sdists use these as they are, so fail if the committed ones are out of date
+      - name: Check generated Rust files
+        run: |
+          (cd Rust/bos_books_codes && python build_static_tables.py)
+          (cd Rust/usfm_markers && python build_static_tables.py)
+          git diff --exit-code -- Rust/bos_books_codes/src/lib.rs Rust/usfm_markers/src/lib.rs
+
+      - name: Build sdists
+        run: |
+          python -m pip install "maturin>=1.9,<2.0" twine
+          for package in bible_organisational_system bos_books_codes_py usfm_markers_py; do
+            (cd "Rust/$package" && maturin sdist --out "$GITHUB_WORKSPACE/dist")
+          done
+          twine check --strict dist/*
+
+      - name: Save sdists
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages-sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  wheels:
+    name: Build wheels (${{ matrix.name }})
+    needs: sdist
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each one runs on its own kind of processor, so that the wheels can be tested
+        include:
+          - { name: linux-x86_64, runner: ubuntu-latest, target: x86_64-unknown-linux-gnu }
+          - { name: linux-aarch64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          - { name: macos-x86_64, runner: macos-15-intel, target: x86_64-apple-darwin }
+          - { name: macos-arm64, runner: macos-latest, target: aarch64-apple-darwin }
+          - { name: windows-x86_64, runner: windows-latest, target: x86_64-pc-windows-msvc }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Only for the smoke test: the wheels are built from the sdists, which proves that the sdists are complete
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Fetch sdists
+        uses: actions/download-artifact@v8
+        with:
+          name: packages-sdist
+          path: sdists
+
+      - name: Unpack sdists
+        run: |
+          for package in bibleorgsys_rust bos_books_codes_py usfm_markers_py; do
+            mkdir -p "unpacked/$package"
+            tar -xzf sdists/$package-*.tar.gz -C "unpacked/$package" --strip-components=1
+          done
+
+      # --strip leaves out the debugging information, which makes the wheels several times smaller
+      # (--locked would fail because the sdists' Cargo.lock still lists the rest of the workspace, but the locked versions are used)
+      - name: Build bibleorgsys-rust
+        uses: PyO3/maturin-action@v1
+        with:
+          working-directory: unpacked/bibleorgsys_rust
+          target: ${{ matrix.target }}
+          manylinux: "2_28"
+          args: --release --strip --out ../../dist
+
+      - name: Build bos_books_codes_py
+        uses: PyO3/maturin-action@v1
+        with:
+          working-directory: unpacked/bos_books_codes_py
+          target: ${{ matrix.target }}
+          manylinux: "2_28"
+          args: --release --strip --out ../../dist
+
+      - name: Build usfm_markers_py
+        uses: PyO3/maturin-action@v1
+        with:
+          working-directory: unpacked/usfm_markers_py
+          target: ${{ matrix.target }}
+          manylinux: "2_28"
+          args: --release --strip --out ../../dist
+
+      - name: Test wheels
+        run: |
+          python -m pip install --no-index --find-links dist bibleorgsys-rust bos_books_codes_py usfm_markers_py
+          python -I Tests/smokeTestInstalledPackages.py
+
+      - name: Save wheels
+        uses: actions/upload-artifact@v7
+        with:
+          name: packages-${{ matrix.name }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  test-bibleorgsys:
+    name: Test with bibleorgsys (Python ${{ matrix.python-version }})
+    needs: wheels
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.15"]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Fetch wheels
+        uses: actions/download-artifact@v8
+        with:
+          name: packages-linux-x86_64
+          path: dist
+
+      # pip doesn't use [tool.uv.sources], so this is what someone installing from PyPI will get
+      - name: Install and test bibleorgsys
+        run: |
+          python -m pip install build
+          python -m build --outdir dist
+          python -m pip install dist/*.whl
+          python -I Tests/smokeTestInstalledPackages.py bibleorgsys
+
+  publish:
+    name: Publish ${{ matrix.package }}
+    needs: test-bibleorgsys
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: bibleorgsys-rust, files: bibleorgsys_rust }
+          - { package: bos_books_codes_py, files: bos_books_codes_py }
+          - { package: usfm_markers_py, files: usfm_markers_py }
+    # PyPI doesn't allow two pending publishers with the same repository, workflow, and environment,
+    # so each package needs its own environment
+    environment:
+      name: pypi-${{ matrix.package }}
+      url: https://pypi.org/project/${{ matrix.package }}/
+    permissions:
+      id-token: write
+    steps:
+      - name: Fetch packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: packages-*
+          path: all
+          merge-multiple: true
+
+      - name: Select ${{ matrix.package }}
+        run: |
+          mkdir dist
+          mv all/${{ matrix.files }}-* dist/
+          ls -l dist
+          # One sdist and five wheels
+          test "$(ls dist | wc -l)" -eq 6
+
+      # Versions that are already on PyPI are skipped, because the packages don't always change together
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
+          skip-existing: true

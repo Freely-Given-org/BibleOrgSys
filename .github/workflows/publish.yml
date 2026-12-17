@@ -1,21 +1,23 @@
 name: Publish Python package
 
+# Uploads bibleorgsys to PyPI when a GitHub release is published.
+# The Rust packages that it needs must be published first: see Documentation/Publishing.md.
+
 on:
   release:
     types: [published]
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
-  publish:
-    name: Build and publish package
+  build:
+    name: Build and test package
     runs-on: ubuntu-latest
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.release.tag_name }}
 
@@ -26,6 +28,37 @@ jobs:
 
       - name: Build package
         run: uv build
+
+      # This fails if the Rust packages aren't on PyPI yet, and then nothing is uploaded.
+      # It uses pip because uv would use the settings in pyproject.toml (i.e., the local sources and exclude-newer).
+      - name: Test installing package with its dependencies from PyPI
+        run: |
+          uv venv --seed --python 3.12 "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --only-binary :all: dist/*.whl
+          "$RUNNER_TEMP/venv/bin/python" -I Tests/smokeTestInstalledPackages.py bibleorgsys
+
+      - name: Save package
+        uses: actions/upload-artifact@v7
+        with:
+          name: bibleorgsys
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish package
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Fetch package
+        uses: actions/download-artifact@v8
+        with:
+          name: bibleorgsys
+          path: dist/
 
       - name: Publish package to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1

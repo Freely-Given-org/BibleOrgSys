@@ -1,16 +1,32 @@
 [build-system]
-requires = ["maturin>=1.0,<2.0"]
+requires = ["maturin>=1.9,<2.0"]
 build-backend = "maturin"
 
 [project]
 name = "usfm_markers_py"
+description = "USFM marker information from the Bible Organisational System (BibleOrgSys)"
+readme = "README.md"
+license = "MPL-2.0"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Robert Hunt", email = "Freely.Given.org+BOS@gmail.com" },
+]
+keywords = ["Bible", "Scripture", "USFM", "markers"]
 dynamic = ["version"]  # Tells Python to look elsewhere for the version
-requires-python = ">=3.8"
+requires-python = ">=3.12"
 classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Religion",
+    "Topic :: Religion",
+    "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Rust",
     "Programming Language :: Python :: Implementation :: CPython",
-    "Programming Language :: Python :: Implementation :: PyPy",
 ]
+
+[project.urls]
+Homepage = "https://Freely-Given.org/Software/BibleOrganisationalSystem/"
+Source = "https://github.com/Freely-Given-org/BibleOrgSys"
 
 [tool.uv]
 exclude-newer = "7 days"

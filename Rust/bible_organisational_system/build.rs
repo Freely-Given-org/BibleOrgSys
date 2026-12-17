@@ -11,6 +11,11 @@ fn main() {
     // Re-run when source changes
     println!("cargo::rerun-if-changed=src");
 
+    // The stubs are only kept in the repository, so don't download and run rylai when building from an sdist
+    if !output_dir.is_dir() {
+        return;
+    }
+
     let status = Command::new("uvx")
         .args(["rylai", &crate_root, "-o"])
         .arg(&output_dir)
