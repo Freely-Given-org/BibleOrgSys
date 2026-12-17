@@ -39,7 +39,7 @@ ESCAPE_MAP = { '&':'&amp;', '"':'&quot;', '<':'&lt;', '>':'&gt;' } # Must match 
 LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MLWriter"
 PROGRAM_NAME = "XML/HTML Writer"
-PROGRAM_VERSION = '0.51'
+PROGRAM_VERSION = '0.52'
 PROGRAM_NAME_VERSION = f'{PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -350,6 +350,8 @@ class MLWriter:
     def validate( self, schemaFilepath:Path|str ) -> tuple:
         """
         Validate the just closed file against the given schema (pathname or URL).
+
+        Returns a 3-tuple: the xmllint return code (or 1 if xmllint isn't installed), program output, and error output.
         """
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Running MLWriter.validate( {schemaFilepath} ) on {self._outputType} file {self._outputFilePath}…" )
@@ -366,7 +368,7 @@ class MLWriter:
                 errorMsg = f"MLWriter.validate is unable to open {parameters[0]!r}"
                 logging.error( errorMsg )
                 if self.haltOnErrors: raise Exception( errorMsg )
-                return None
+                return 1, '', f'{self._filename}: {errorMsg}\n' # So that callers don't think that the file was validated
             checkProgramOutputString = checkProgramErrorOutputString = ''
             if checkProgramOutputBytes: checkProgramOutputString = f"{self._filename}:\n{checkProgramOutputBytes.decode( encoding='utf-8', errors='replace' )}"
             if checkProgramErrorOutputBytes:

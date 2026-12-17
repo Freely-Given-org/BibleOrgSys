@@ -1159,7 +1159,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
     validationResults = ( 0, '', '', ) # xmllint result code, program output, error output
     for BBB,bookData in self.books.items():
         bookResults = writeUSXBook( BBB, bookData )
-        if validationSchema:
+        if validationSchema and bookResults: # No results if the book couldn't be written
             if bookResults[0] > validationResults[0]: validationResults = ( bookResults[0], validationResults[1], validationResults[2], )
             if bookResults[1]: validationResults = ( validationResults[0], f'{validationResults[1]}{bookResults[1]}', validationResults[2], )
             if bookResults[2]: validationResults = ( validationResults[0], validationResults[1], f'{validationResults[2]}{bookResults[2]}', )

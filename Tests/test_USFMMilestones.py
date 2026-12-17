@@ -123,6 +123,15 @@ def test_USX3_export_and_reload( sampleBible, tmp_path ) -> None:
         for name,value in attributes.items(): assert f'{name}="{value}"' in adjustedText
 
 
+def test_USX3_export_without_xmllint( sampleBible, tmp_path, monkeypatch ) -> None:
+    """ The export must still work if the validation program isn't installed, but mustn't say that the file is valid. """
+    def missingProgram( *args, **kwargs ): raise FileNotFoundError
+    monkeypatch.setattr( 'subprocess.Popen', missingProgram )
+    returnCode, _output, errorOutput = sampleBible.toUSXXML( tmp_path )
+    assert returnCode != 0 and 'xmllint' in errorOutput
+    ET.parse( next( tmp_path.rglob( '*.usx' ) ) )
+
+
 def test_USFM2_export( sampleBible, tmp_path ) -> None:
     """ USFM2 doesn't have milestones, or \\wl, \\ta, \\pl. """
     sampleBible.toUSFM2( tmp_path )
