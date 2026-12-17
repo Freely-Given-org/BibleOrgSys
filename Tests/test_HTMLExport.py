@@ -73,6 +73,38 @@ class HTMLExportTestCase(unittest.TestCase):
         self.assertIn( 'One</span></td><td class="tableCellRight"><span class="emphasis">1</span><a class="footnoteLinkSymbol"', compactHTML )
         self.assertIn( '</td></tr></table><p class="proseParagraph"><span class="verse" id="C7V3">', compactHTML )
 
+    def test_HTML5Nesting(self) -> None:
+        """
+        Check that the elements in the HTML5 export are always properly closed and nested.
+        """
+        sourceFolder = self.tempFolder.joinpath( 'nestingSource' )
+        sourceFolder.mkdir()
+        sourceFolder.joinpath( '18JOBTEST.SFM' ).write_text( '\\id JOB\n\\mt1 Job\n\\is1 Introduction\n\\ip Some introduction.\n'
+                    '\\ili1 First item\n\\ili1 Second item\n\\ip More introduction.\n\\ib\n\\ie\n'
+                    '\\c 3\n\\s1 Heading\n\\p\n\\v 1 Prose \\pro pronunciation\\pr* text.\n\\sp Job\n\\v 2 Job answered:\n'
+                    '\\li1\n\\v 3 A list item.\n\\li2\n\\v 4 A second level item.\n\\d A title\n\\v 5 After the title.\n'
+                    '\\q1\n\\v 6 Poetry \\wj unclosed\n\\b\n\\mte1 The end\n', encoding='utf-8' )
+        bible = USFMBible( sourceFolder, givenAbbreviation='TEST' )
+        bible.load()
+        outputFolder = self.tempFolder.joinpath( 'nestingHTML' )
+        self.assertTrue( bible.toHTML5( outputFolder ) )
+        html = next( outputFolder.joinpath( 'Website' ).glob( '*JOB.html' ) ).read_text( encoding='utf-8' )
+
+        from html.parser import HTMLParser
+        VOID_ELEMENTS = ('meta','link','img','br','hr')
+        openElements, problems = [], []
+        class NestingChecker( HTMLParser ):
+            def handle_starttag( self, tag, attrs ):
+                if tag == 'p' and 'p' in openElements: problems.append( f"<p> inside <p> at {self.getpos()}" )
+                if tag not in VOID_ELEMENTS: openElements.append( tag )
+            def handle_endtag( self, tag ):
+                if openElements and openElements[-1] == tag: openElements.pop()
+                else: problems.append( f"</{tag}> at {self.getpos()} with {openElements[-3:]} open" )
+        NestingChecker().feed( html )
+        self.assertEqual( problems, [] )
+        self.assertEqual( openElements, [] )
+        self.assertIn( 'Prose <span class="pronunciation">pronunciation text.</span>', html ) # Closed at the end of the verse
+
     def test_BibleDoor(self) -> None:
         outputFolder = self.tempFolder.joinpath( 'bd' )
         self.bible._toBibleDoorJSONCHTML( outputFolder )

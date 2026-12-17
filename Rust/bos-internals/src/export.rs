@@ -522,7 +522,39 @@ fn format_html_verse_text(
         }).into_owned();
     }
 
-    text
+    balance_html_spans(&text)
+}
+
+static HTML_SPAN_TAG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<span[ >]|</span>").unwrap());
+
+/// Make sure the spans in the formatted text of one line are closed in that line
+///   (so that the verse and paragraph elements around them nest properly),
+///   e.g., where a character marker isn't closed in the source (or is closed by an invalid marker).
+/// Unmatched closing tags are removed, and any spans still open are closed at the end.
+fn balance_html_spans(text: &str) -> String {
+    if !text.contains("<span") && !text.contains("</span>") {
+        return text.to_string();
+    }
+    let mut result = String::with_capacity(text.len() + 14);
+    let mut depth = 0usize;
+    let mut last_end = 0;
+    for tag in HTML_SPAN_TAG_RE.find_iter(text) {
+        if tag.as_str() == "</span>" {
+            result.push_str(&text[last_end..tag.start()]);
+            if depth > 0 {
+                depth -= 1;
+                result.push_str("</span>");
+            } // else drop the unmatched closing tag
+            last_end = tag.end();
+        } else {
+            depth += 1;
+        }
+    }
+    result.push_str(&text[last_end..]);
+    for _ in 0..depth {
+        result.push_str("</span>");
+    }
+    result
 }
 
 /// Table cell markers, e.g., \\th1, \\tcr2, \\tc1-2
@@ -850,11 +882,34 @@ pub fn export_to_html5(
             let mut have_open_paragraph = false;
             let mut have_open_list_item = false;
             let mut have_open_verse = false;
-            let mut have_open_list = HashMap::new();
+            let mut open_list: Option<String> = None; // The class of the open list paragraph
             let mut got_vp: Option<String> = None;
             let mut table = Html5TableState::default();
             let mut c = "-1".to_string();
             let mut v = "-1".to_string();
+
+            // Close what's open (innermost first) so that the HTML elements nest properly
+            //   (the flags are always kept right, even where a caller immediately opens something new)
+            macro_rules! close_verse { () => { #[allow(unused_assignments)] {
+                if have_open_verse {
+                    let _ = writer.write_line_close("span");
+                    have_open_verse = false;
+                }
+            } } }
+            macro_rules! close_blocks { () => { #[allow(unused_assignments)] { // Closes the verse, list item, list and paragraph
+                close_verse!();
+                if have_open_list_item {
+                    let _ = writer.write_line_close("span");
+                    have_open_list_item = false;
+                }
+                if open_list.take().is_some() {
+                    let _ = writer.write_line_close("p");
+                }
+                if have_open_paragraph {
+                    let _ = writer.write_line_close("p");
+                    have_open_paragraph = false;
+                }
+            } } }
 
             for entry in entry_list.iter() {
                 let marker = entry.marker();
@@ -878,10 +933,7 @@ pub fn export_to_html5(
                 if OFTEN_IGNORED_USFM_HEADER_MARKERS.contains(&marker) || marker == "ie" {
                     local_ignored.insert(marker.to_string());
                 } else if matches!(marker, "mt1" | "mt2" | "mt3" | "mt4" | "imt1" | "imt2" | "imt3" | "imt4") {
-                    if have_open_paragraph {
-                        let _ = writer.write_line_close("p");
-                        have_open_paragraph = false;
-                    }
+                    close_blocks!();
                     let t_class = if marker.starts_with("mt") { "mainTitle" } else { "introductionMainTitle" };
                     let marker_char = marker.chars().nth(2).unwrap_or('1');
                     let class_name = format!("{}{}", t_class, marker_char);
@@ -889,20 +941,14 @@ pub fn export_to_html5(
                         let _ = writer.write_line_open_close("h1", text, Some(&[("class", &class_name)]));
                     }
                 } else if matches!(marker, "is1" | "is2") {
-                    if have_open_paragraph {
-                        let _ = writer.write_line_close("p");
-                        have_open_paragraph = false;
-                    }
+                    close_blocks!();
                     if !text.is_empty() {
                         let marker_char = marker.chars().nth(2).unwrap_or('1');
                         let class_name = format!("introductionSectionHeading{}", marker_char);
                         let _ = writer.write_line_open_close("h3", text, Some(&[("class", &class_name)]));
                     }
                 } else if matches!(marker, "ip" | "ipi" | "ipq" | "ipr" | "im" | "imi" | "imq" | "iq1" | "iq2" | "iq3" | "iex") {
-                    if have_open_paragraph {
-                        let _ = writer.write_line_close("p");
-                        have_open_paragraph = false;
-                    }
+                    close_blocks!();
                     if !have_open_section {
                         let _ = writer.write_line_open("section", Some(&[("class", "regularSection")]), None);
                         have_open_section = true;
@@ -913,32 +959,25 @@ pub fn export_to_html5(
                         let _ = writer.write_line_open_close("p", &formatted, Some(&[("class", class_name)]));
                     }
                 } else if marker == "iot" {
-                    if have_open_paragraph {
-                        let _ = writer.write_line_close("p");
-                        have_open_paragraph = false;
-                    }
+                    close_blocks!();
                     if !text.is_empty() {
                         let _ = writer.write_line_open_close("h3", text, Some(&[("class", "introductionOutlineTitle")]));
                     }
                 } else if matches!(marker, "io1" | "io2" | "io3" | "io4") {
+                    close_blocks!();
                     if !text.is_empty() {
                         let marker_char = marker.chars().nth(2).unwrap_or('1');
                         let class_name = format!("introductionOutlineEntry{}", marker_char);
                         let _ = writer.write_line_open_close("p", &live_local(text), Some(&[("class", &class_name)]));
                     }
                 } else if marker == "ib" {
+                    close_blocks!();
                     let _ = writer.write_line_open_close("p", " ", Some(&[("class", "introductionBlankParagraph")]));
                 } else if marker == "periph" {
-                    if have_open_paragraph {
-                        let _ = writer.write_line_close("p");
-                        have_open_paragraph = false;
-                    }
+                    close_blocks!();
                     let _ = writer.write_line_open_close("p", " ", Some(&[("class", "peripheralContent")]));
                 } else if matches!(marker, "mte1" | "mte2" | "imte1" | "imte2") {
-                    if have_open_paragraph {
-                        let _ = writer.write_line_close("p");
-                        have_open_paragraph = false;
-                    }
+                    close_blocks!();
                     if !text.is_empty() {
                         let marker_char = marker.chars().nth(3).unwrap_or('1');
                         let class_name = format!("endTitle{}", marker_char);
@@ -956,6 +995,7 @@ pub fn export_to_html5(
                 } else if marker == "c#" {
                     c = text.to_string();
                     if !have_open_paragraph {
+                        close_blocks!();
                         let _ = writer.write_line_open("p", Some(&[("class", "unknownParagraph")]), None);
                         have_open_paragraph = true;
                     }
@@ -964,8 +1004,11 @@ pub fn export_to_html5(
                 } else if marker == "vp#" {
                     got_vp = Some(text.to_string());
                 } else if marker == "v" {
-                    if have_open_verse {
-                        let _ = writer.write_line_close("span");
+                    close_verse!();
+                    if !have_open_paragraph && !have_open_list_item && !table.have_open_row {
+                        close_blocks!();
+                        let _ = writer.write_line_open("p", Some(&[("class", "unknownParagraph")]), None);
+                        have_open_paragraph = true;
                     }
                     v = text.to_string();
                     let mut display_v = v.clone();
@@ -984,28 +1027,14 @@ pub fn export_to_html5(
                         let _ = writer.write_line_open_close("span", "&nbsp;", Some(&[("class", "verseNumberPostspace")]));
                     }
                 } else if matches!(marker, "ms1" | "ms2" | "ms3") {
-                    if have_open_verse {
-                        let _ = writer.write_line_close("span");
-                        have_open_verse = false;
-                    }
-                    if have_open_paragraph {
-                        let _ = writer.write_line_close("p");
-                        have_open_paragraph = false;
-                    }
+                    close_blocks!();
                     if !text.is_empty() {
                         let marker_char = marker.chars().nth(2).unwrap_or('1');
                         let class_name = format!("majorSectionHeading{}", marker_char);
                         let _ = writer.write_line_open_close("h2", text, Some(&[("class", &class_name)]));
                     }
                 } else if matches!(marker, "s1" | "s2" | "s3" | "s4") {
-                    if have_open_verse {
-                        let _ = writer.write_line_close("span");
-                        have_open_verse = false;
-                    }
-                    if have_open_paragraph {
-                        let _ = writer.write_line_close("p");
-                        have_open_paragraph = false;
-                    }
+                    close_blocks!();
                     if marker == "s1" {
                         if have_open_section {
                             let _ = writer.write_line_close("section");
@@ -1020,14 +1049,7 @@ pub fn export_to_html5(
                         let _ = writer.write_line_open_close("h3", &formatted, Some(&[("class", &class_name)]));
                     }
                 } else if matches!(marker, "r" | "sr" | "mr") {
-                    if have_open_verse {
-                        let _ = writer.write_line_close("span");
-                        have_open_verse = false;
-                    }
-                    if have_open_paragraph {
-                        let _ = writer.write_line_close("p");
-                        have_open_paragraph = false;
-                    }
+                    close_blocks!();
                     if !have_open_section {
                         let _ = writer.write_line_open("section", Some(&[("class", "regularSection")]), None);
                         have_open_section = true;
@@ -1047,11 +1069,13 @@ pub fn export_to_html5(
                         let _ = writer.write_line_open_close("p", &resolved, Some(&[("class", r_class)]));
                     }
                 } else if marker == "d" {
+                    close_blocks!();
                     if !text.is_empty() || has_extras {
                         let formatted = format_html_verse_text(bbb, &c, &v, text, extras, &mut globals);
                         let _ = writer.write_line_open_close("p", &formatted, Some(&[("class", "descriptiveTitle")]));
                     }
                 } else if marker == "sp" {
+                    close_blocks!();
                     if !text.is_empty() {
                         let _ = writer.write_line_open_close("p", text, Some(&[("class", "speaker")]));
                     }
@@ -1060,23 +1084,7 @@ pub fn export_to_html5(
                     "p" | "po" | "m" | "pmo" | "pm" | "pmc" | "pmr" | "pi1" | "pi2" | "pi3" | "mi" | "mi2" | "mi3" | "cls" | "pc" | "pr" | "ph1" | "ph2" | "ph3" | "lit" |
                     "q1" | "q2" | "q3" | "q4" | "qr" | "qc" | "qd" | "qm1" | "qm2" | "qm3"
                 ) {
-                    if have_open_list_item {
-                        let _ = writer.write_line_close("span");
-                        have_open_list_item = false;
-                    }
-                    for lx in &["4", "3", "2", "1"] {
-                        if let Some(true) = have_open_list.get(*lx) {
-                            let _ = writer.write_line_close("p");
-                            have_open_list.insert(lx.to_string(), false);
-                        }
-                    }
-                    if have_open_verse {
-                        let _ = writer.write_line_close("span");
-                        have_open_verse = false;
-                    }
-                    if have_open_paragraph {
-                        let _ = writer.write_line_close("p");
-                    }
+                    close_blocks!();
                     let class_name = get_pq_html_class(marker);
                     let _ = writer.write_line_open("p", Some(&[("class", class_name)]), None);
                     have_open_paragraph = true;
@@ -1086,10 +1094,16 @@ pub fn export_to_html5(
                     let m = marker.chars().nth(m_idx).unwrap_or('1').to_string();
                     let p_class = if is_li { format!("list{}", m) } else { format!("introductionList{}", m) };
                     let i_class = if is_li { format!("listItem{}", m) } else { format!("introductionListItem{}", m) };
-                    
-                    if !have_open_list.get(&m).copied().unwrap_or(false) {
+
+                    close_verse!();
+                    if have_open_list_item {
+                        let _ = writer.write_line_close("span");
+                        have_open_list_item = false;
+                    }
+                    if open_list.as_deref() != Some(p_class.as_str()) {
+                        close_blocks!();
                         let _ = writer.write_line_open("p", Some(&[("class", &p_class)]), None);
-                        have_open_list.insert(m.clone(), true);
+                        open_list = Some(p_class.clone());
                     }
                     if is_li {
                         let _ = writer.write_line_open("span", Some(&[("class", &i_class)]), None);
@@ -1099,33 +1113,13 @@ pub fn export_to_html5(
                         let _ = writer.write_line_open_close("span", &formatted, Some(&[("class", &i_class)]));
                     }
                 } else if marker == "b" {
-                    if have_open_verse {
-                        let _ = writer.write_line_close("span");
-                        have_open_verse = false;
-                    }
-                    if have_open_paragraph {
-                        let _ = writer.write_line_close("p");
-                        have_open_paragraph = false;
-                    }
+                    close_blocks!();
                     let _ = writer.write_line_open_close("p", " ", Some(&[("class", "blankParagraph")]));
                 } else if marker == "tr" {
-                    if have_open_list_item {
-                        let _ = writer.write_line_close("span");
-                        have_open_list_item = false;
-                    }
-                    if have_open_verse && !table.have_open_row {
-                        let _ = writer.write_line_close("span");
-                        have_open_verse = false;
-                    }
-                    if have_open_paragraph {
-                        let _ = writer.write_line_close("p");
-                        have_open_paragraph = false;
-                    }
-                    if table.have_open_row { // Close the previous row
-                        if have_open_verse {
-                            let _ = writer.write_line_close("span");
-                            have_open_verse = false;
-                        }
+                    if !table.have_open_row {
+                        close_blocks!();
+                    } else { // Close the previous row
+                        close_verse!();
                         if let Some(tag) = table.open_cell.take() {
                             let _ = writer.write_line_close(tag);
                         }
@@ -1143,7 +1137,7 @@ pub fn export_to_html5(
                         write_html_table_cells(&mut writer, bbb, &c, &v, text, extras, &mut globals, &mut table, &mut have_open_verse);
                     }
                 } else if matches!(marker, "v~") {
-                    if !have_open_paragraph {
+                    if !have_open_paragraph && !have_open_list_item {
                         let _ = writer.write_line_open("p", Some(&[("class", "unknownParagraph")]), None);
                         have_open_paragraph = true;
                     }
@@ -1163,20 +1157,7 @@ pub fn export_to_html5(
             }
 
             close_html_table(&mut writer, &mut table, &mut have_open_verse);
-            if have_open_list_item {
-                let _ = writer.write_line_close("span");
-            }
-            for lx in &["4", "3", "2", "1"] {
-                if let Some(true) = have_open_list.get(*lx) {
-                    let _ = writer.write_line_close("p");
-                }
-            }
-            if have_open_verse {
-                let _ = writer.write_line_close("span");
-            }
-            if have_open_paragraph {
-                let _ = writer.write_line_close("p");
-            }
+            close_blocks!();
             if have_open_section {
                 let _ = writer.write_line_close("section");
             }
@@ -1201,4 +1182,18 @@ pub fn export_to_html5(
     }
 
     Ok((final_ignored, final_unhandled))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::balance_html_spans;
+
+    #[test]
+    fn test_balance_html_spans() {
+        assert_eq!(balance_html_spans("plain"), "plain");
+        assert_eq!(balance_html_spans("<span class=\"a\">x</span> y"), "<span class=\"a\">x</span> y");
+        // Unclosed spans are closed at the end, and unmatched closing tags are removed
+        assert_eq!(balance_html_spans("<span class=\"a\">x <span class=\"b\">y"), "<span class=\"a\">x <span class=\"b\">y</span></span>");
+        assert_eq!(balance_html_spans("x</span> <span>y</span></span>z"), "x <span>y</span>z");
+    }
 }
