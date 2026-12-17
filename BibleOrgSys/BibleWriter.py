@@ -2996,9 +2996,9 @@ class BibleWriter( InternalBible ):
         paragraphMarkers = USFM_ALL_TITLE_MARKERS + USFM_ALL_SECTION_HEADING_MARKERS \
                                 + USFM_ALL_BIBLE_PARAGRAPH_MARKERS \
                                 + ['r','d','ms1','mr','sr','sp','ib','b','nb','cl¤','tr']
+        if 'discoveryResults' not in self.__dict__: self.discover() # We need to know which books have section headings
         for BBB,bookObject in self.books.items():
-            try: haveSectionHeadingsForBook = self.discoveryResults[BBB]['haveSectionHeadings']
-            except AttributeError: haveSectionHeadingsForBook = False
+            haveSectionHeadingsForBook = self.discoveryResults[BBB]['haveSectionHeadings']
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "\nhaveSectionHeadingsForBook", BBB, haveSectionHeadingsForBook ) #, self.discoveryResults[BBB] )
             needToSaveByChapter = not haveSectionHeadingsForBook \
                                   or not bos_books_codes_py.continues_through_chapters(BBB)
@@ -3037,7 +3037,7 @@ class BibleWriter( InternalBible ):
                 if (BBB=='FRT' and pseudoMarker=='is1') \
                 or pseudoMarker == 's1' \
                 or (pseudoMarker == 'c' \
-                    and ((C == 'I' or needToSaveByChapter) \
+                    and ((C in ('I','0') or needToSaveByChapter) \
                         or (BBB=='PRO' and cleanText in ('11','12','13','14','15','16','17','18','19','20','21','22','26','27','28','29')))
                     ):
                     if currentText: # start a new section
@@ -3046,9 +3046,10 @@ class BibleWriter( InternalBible ):
                             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
                                 vPrint( 'Never', DEBUGGING_THIS_MODULE, "Saving at s1 section heading" )
                         elif pseudoMarker=='c':
-                            assert C=='I' or needToSaveByChapter or BBB=='PRO'
+                            assert C in ('I','0') or needToSaveByChapter or BBB=='PRO'
                             if DEBUGGING_THIS_MODULE:
                                 if C=='I': vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Saving at first chapter after intro" )
+                                elif C=='0': vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Saving chapter zero" )
                                 elif needToSaveByChapter: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Saving by chapter" )
                                 elif BBB=='PRO': vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Saving PROVERBS chapter" )
                                 else: assert False, "We want to stop here"
@@ -3996,8 +3997,8 @@ class BibleWriter( InternalBible ):
 
 
         # Start of main code for _toBibleDoorJSONCHTML
-        try: haveAnySectionHeadings = True if self.discoveryResults['ALL']['haveSectionHeadings']>0 else False
-        except AttributeError: haveAnySectionHeadings = False
+        if 'discoveryResults' not in self.__dict__: self.discover()
+        haveAnySectionHeadings = self.discoveryResults['ALL']['haveSectionHeadings'] > 0
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, haveAnySectionHeadings, BBB ) #, self.discoveryResults[BBB] )
         writeBDHeader()
 
