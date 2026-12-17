@@ -53,7 +53,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.74'
+PROGRAM_VERSION = '0.75'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -2361,6 +2361,11 @@ class OSISXMLBible( Bible ):
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
                 vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Loading a book group…" )
             self.haveBook = False
+            if not any( element.tag == OSISXMLBible.OSISNameSpace+'div' for element in div ) \
+            and any( element.tag == OSISXMLBible.OSISNameSpace+'chapter' for element in div ):
+                # Some OSIS Bibles have no book divs: the books just follow each other in the group, separated by chapter elements
+                self.validateAndExtractBookDiv( bookList, div, loadErrors )
+                return
             for element in div:
                 if element.tag == OSISXMLBible.OSISNameSpace+'title':
                     location = f"title of {mainDivType} div"
@@ -2397,7 +2402,7 @@ class OSISXMLBible( Bible ):
                 '' for an endMilestone
                 'chapter' + chapter number string for a container
             """
-            nonlocal BBB, USFMAbbreviation, USFMNumber #, bookResults, USFMResults
+            nonlocal BBB, USFMAbbreviation, USFMNumber, thisBook
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"validateChapterElement at {locationDescription} with {chapterMilestone} and {verseMilestone}" )
             assert isinstance( bookList, list )
 
@@ -2473,46 +2478,10 @@ class OSISXMLBible( Bible ):
                                 vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Multiple alternatives for OSIS {cmBBB!r}: {mainDivOsisID} (Choosing the first one)" )
                             cmBBB = cmBBB[0]
                         if cmBBB and cmBBB != BBB: # We've started on a new book
-                            #if BBB and ( len(bookResults)>20 or len(USFMResults)>20 ): # Save the previous book
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "here MAGIC", cmBBB, BBB, repr(chapterMilestone), len(thisBook._rawLines) )
-                            if BBB and len(thisBook._rawLines) > 5: # Save the previous book
-                                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, verseMilestone )
-                                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                                    vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Saving previous {self.abbreviation+' ' if self.abbreviation else ''}{BBB} book into results…" )
-                                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, mainDivOsisID, "results", BBB, bookResults[:10], "…" )
-                                # Remove the last titles
-                                #lastBookResult = bookResults.pop()
-                                #if lastBookResult[0]!='sectionTitle':
-                                    #lastBookResult = None
-                                #lastUSFMResult = USFMResults.pop()
-                                #if lastUSFMResult[0]!='s':
-                                    #lastUSFMResult = None
-                                lastLineTuple = thisBook._rawLines.pop()
-                                if BibleOrgSysGlobals.debugFlag: assert len(lastLineTuple) == 2
-                                if lastLineTuple[0] != 's':
-                                    thisBook._rawLines.append( lastLineTuple ) # No good -- put it back
-                                    lastLineTuple = None
-                                #if bookResults: self.bkData[BBB] = bookResults
-                                #if USFMResults: self.USFMBooks[BBB] = USFMResults
-                                self.stashBook( thisBook )
-                                #bookResults, USFMResults = [], []
-                                #if lastBookResult:
-                                    #lastBookResultList = list( lastBookResult )
-                                    #lastBookResultList[0] = 'mainTitle'
-                                    #adjBookResult = tuple( lastBookResultList )
-                                    ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, lastBookResultList )
-                                #if lastUSFMResult:
-                                    #lastUSFMResultList = list( lastUSFMResult )
-                                    #lastUSFMResultList[0] = 'mt1'
-                                    ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, lastUSFMResultList )
-                                    #adjSFMResult = tuple( lastUSFMResultList )
-                                if lastLineTuple:
-                                    thisBook.addLine( 'id', (USFMAbbreviation if USFMAbbreviation else mainDivOsisID).upper() + f" converted to USFM from OSIS by {PROGRAM_NAME} V{PROGRAM_VERSION}" )
-                                    thisBook.addLine( 'h', USFMAbbreviation if USFMAbbreviation else mainDivOsisID )
-                                    thisBook.addLine( 'mt1', lastLineTuple[1] ) # Change from s to mt1
-                                chapterMilestone = verseMilestone = ''
-                                foundH = False
+                            # Move any final section heading of the previous book to be the main title of the new one
+                            movedTitle = None
+                            if len(thisBook._rawLines) > 5 and thisBook._rawLines[-1][0] == 's1':
+                                movedTitle = thisBook._rawLines.pop()[1]
                             BBB = cmBBB[0] if isinstance( cmBBB, list) else cmBBB # It can be a list like: ['EZR', 'EZN']
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "23f4 BBB is", BBB )
                             USFMAbbreviation = bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB )
@@ -2530,6 +2499,9 @@ class OSISXMLBible( Bible ):
                             bookList.append( (thisBook,loadErrors.copy()) )
                             loadErrors.clear()
                             self.haveBook = True
+                            thisBook.addLine( 'id', (USFMAbbreviation if USFMAbbreviation else bits[0]).upper() + f" converted to USFM from OSIS by {PROGRAM_NAME} V{PROGRAM_VERSION}" )
+                            thisBook.addLine( 'h', USFMAbbreviation if USFMAbbreviation else bits[0] )
+                            if movedTitle: thisBook.addLine( 'mt1', movedTitle )
                         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
                             vPrint( 'Verbose', DEBUGGING_THIS_MODULE, "validateChapterElement bookList", len(bookList), [bkLE[0].BBB for bkLE in bookList] )
                         bookList[-1][0].addLine( 'c', bits[1] )
@@ -3015,8 +2987,12 @@ class OSISXMLBible( Bible ):
             logging.warning( f"Incomplete mainDivType {mainDivType!r} and mainDivOsisID {mainDivOsisID!r} attributes in main div element" )
             loadErrors.append( f"Incomplete mainDivType {mainDivType!r} and mainDivOsisID {mainDivOsisID!r} attributes in main div element" )
             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-        if mainDivType=='book':
-            # This is a single book
+        if mainDivType=='bookGroup': # A book group without book divs -- start with the book of the first chapter
+            firstChapter = div.find( OSISXMLBible.OSISNameSpace+'chapter' )
+            firstChapterID = firstChapter.get('osisID') or firstChapter.get('sID') or '' if firstChapter is not None else ''
+            mainDivOsisID = firstChapterID.split('.')[0]
+        if mainDivType in ('book','bookGroup'):
+            # This is a single book (or the first book of a group)
             if len(mainDivOsisID)>3 and mainDivOsisID[-1] in ('1','2','3') and mainDivOsisID[-2]=='.': # Fix a bug in the Snowfall USFM to OSIS software
                 logging.critical( f"Fixing single-book bug in OSIS {mainDivOsisID!r} book ID" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
@@ -3051,12 +3027,6 @@ class OSISXMLBible( Bible ):
                 haveBook = True
             thisBook.addLine( 'id', (USFMAbbreviation if USFMAbbreviation else mainDivOsisID).upper() + f" converted to USFM from OSIS by {PROGRAM_NAME} V{PROGRAM_VERSION}" )
             thisBook.addLine( 'h', USFMAbbreviation if USFMAbbreviation else mainDivOsisID )
-        #elif mainDivType=='bookGroup':
-            ## This is all the books lumped in together into one big div
-            #if BibleOrgSysGlobals.debugFlag: assert mainDivCanonical == 'true'
-            ## We have to set BBB when we get a chapter reference
-            #dPrint( 'Info', DEBUGGING_THIS_MODULE, "  Loading a book group…" )
-            #self.haveBook = False
         else:
             logging.critical( f"What kind of OSIS book div is this? {repr(mainDivType)} {repr(mainDivOsisID)} {repr(mainDivCanonical)}" )
             loadErrors.append( f"What kind of OSIS book div is this? {repr(mainDivType)} {repr(mainDivOsisID)} {repr(mainDivCanonical)}" )
@@ -3381,24 +3351,6 @@ class OSISXMLBible( Bible ):
                 location = f"chapter of {mainDivType} div"
                 chapterMilestone = validateChapterElement( bookList, element, chapterMilestone, verseMilestone, location )
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "BBB is", BBB )
-                if chapterMilestone and mainDivType=='bookGroup':
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "cm", chapterMilestone )
-                    OSISBookID = chapterMilestone.split('.')[0]
-                    try:
-                        newBBB = bos_books_codes_py.osis_book_code_to_bos_book_code( OSISBookID )
-                    except KeyError:
-                        logging.critical( f"{OSISBookID!r} is not a valid OSIS book identifier" )
-                        if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-                    if newBBB and isinstance( newBBB, list ): # There must be multiple alternatives for BBB from the OSIS one
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Multiple alternatives for OSIS {newBBB!r}: {mainDivOsisID} (Choosing the first one)" )
-                        newBBB = newBBB[0]
-                    if newBBB != BBB:
-                        BBB = newBBB
-                        USFMAbbreviation = bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB )
-                        USFMNumber = bos_books_codes_py.bos_book_code_to_usfm_num_str( BBB )
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-                            vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  Loading {self.abbreviation+' ' if self.abbreviation else ''}{BBB}…" )
                 if chapterMilestone.startswith('chapterContainer.'): # it must have been a container -- process the subelements
                     OSISChapterID = chapterMilestone[17:] # Remove the 'chapterContainer.' prefix
                     chapterBits = OSISChapterID.split( '.' )

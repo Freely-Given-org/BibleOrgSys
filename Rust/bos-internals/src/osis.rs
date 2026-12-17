@@ -974,7 +974,11 @@ impl<'a> BookConverter<'a> {
 
 /// Converts a book div into one (or occasionally more) books
 fn convert_book_div(cx: &Context, div: &Elem) -> Vec<Book> {
-    let mut osis_id = div.get("osisID").unwrap_or("");
+    let mut osis_id = if div.get("type") == Some("bookGroup") { // a book group without book divs: start with the book of the first chapter
+        div.children.iter().find(|el| el.tag == "chapter")
+            .and_then(|el| el.attr("osisID").or(el.attr("sID")))
+            .map_or("", |id| id.split('.').next().unwrap_or(""))
+    } else { div.get("osisID").unwrap_or("") };
     if osis_id.len() > 3 && osis_id.ends_with(['1', '2', '3']) && osis_id[..osis_id.len() - 1].ends_with('.') {
         osis_id = &osis_id[..osis_id.len() - 2]; // Fix a bug in the Snowfall USFM to OSIS software (change 1Kgs.1 to 1Kgs)
     }
@@ -1074,7 +1078,13 @@ pub fn parse_osis_str(content: &str) -> Result<OsisParseResults, BosError> {
     let mut book_divs: Vec<&Elem> = Vec::new();
     for el in elements.filter(|el| el.tag == "div") {
         match el.get("type") {
-            Some("bookGroup") => book_divs.extend(el.children.iter().filter(|sub| sub.tag == "div" && sub.get("type") == Some("book"))),
+            Some("bookGroup") => {
+                let group_books = el.children.iter().filter(|sub| sub.tag == "div" && sub.get("type") == Some("book"));
+                let count_before = book_divs.len();
+                book_divs.extend(group_books);
+                // Some OSIS Bibles have no book divs: the books just follow each other in the group, separated by chapter elements
+                if book_divs.len() == count_before && el.children.iter().any(|sub| sub.tag == "chapter") { book_divs.push(el); }
+            }
             Some("book") => book_divs.push(el),
             _ => {}
         }
@@ -1130,6 +1140,18 @@ mod tests {
         assert!(lines[0].1.starts_with("GEN converted to USFM from OSIS"), "{lines:?}");
         assert_eq!(lines[1], line("h", "Gen"));
         assert_eq!(lines[2], line("c", "1"));
+    }
+
+    #[test]
+    fn book_group_without_book_divs_is_split_at_chapters() {
+        let results = parse_osis_str(&wrap(r#"<div type="bookGroup" canonical="true"><title>Law</title>
+          <chapter osisID="Gen.1" canonical="true"/><verse sID="Gen.1.1" osisID="Gen.1.1"/>In the beginning.<p>¶</p>
+          <title>Out of Egypt</title><chapter osisID="Exod.1" canonical="true"/><verse sID="Exod.1.1" osisID="Exod.1.1"/>These are the names.</div>"#)).unwrap();
+        let bbbs: Vec<&str> = results.books.iter().map(|(bbb, _)| bbb.as_str()).collect();
+        assert_eq!(bbbs, ["GEN", "EXO"]);
+        let exodus = &results.books[1].1;
+        assert_eq!(&exodus[2..], &[line("mt1", "Out of Egypt"), line("c", "1"), line("v", "1 These are the names.")]);
+        assert_eq!(results.books[0].1.iter().filter(|(marker, _)| marker == "c").count(), 1);
     }
 
     #[test]
