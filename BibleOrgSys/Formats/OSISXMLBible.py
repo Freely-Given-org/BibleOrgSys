@@ -53,7 +53,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.73'
+PROGRAM_VERSION = '0.74'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -942,7 +942,7 @@ class OSISXMLBible( Bible ):
         hasReading = bool( (element.text and element.text.strip()) or len(element) ) # Can be empty, e.g., WLC ketiv without a qere
         if hasReading:
             thisBook.appendToLastLine( '\\fqa ' if thisBook._rawLines[-1][1].endswith( ' ' ) else ' \\fqa ' )
-        if element.text: thisBook.appendToLastLine( element.text )
+        if element.text and element.text.strip(): thisBook.appendToLastLine( clean(element.text).lstrip() ) # Skip any XML formatting whitespace
         for subelement in element:
             if subelement.tag == OSISXMLBible.OSISNameSpace+'w':
                 # Inside a note, load only the word itself:
@@ -967,7 +967,10 @@ class OSISXMLBible( Bible ):
                 logging.error( f"3dxm Unprocessed {verseMilestone!r} subelement ({subelement.tag}) in {subelement.text} at {location}" )
                 loadErrors.append( f"Unprocessed {verseMilestone!r} subelement ({subelement.tag}) in {subelement.text} at {location} (3dxm)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-        if hasReading: thisBook.appendToLastLine( '\\fqa*' )
+        if hasReading:
+            lastMarker, lastText = thisBook._rawLines[-1]
+            thisBook._rawLines[-1] = (lastMarker, lastText.rstrip(' ')) # e.g., after the tail of the last word
+            thisBook.appendToLastLine( '\\fqa*' )
         if element.tail and element.tail.strip(): thisBook.appendToLastLine( clean(element.tail) )
     # end of validateRDG
 
@@ -1305,7 +1308,7 @@ class OSISXMLBible( Bible ):
                 elif noteType == 'variant':
                     thisBook.appendToLastLine( f'\\fq {clean(catchWordText)}' )
                     BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation+" at "+verseMilestone, 'fh37', loadErrors )
-                elif noteType == 'alternative':
+                elif noteType in ('alternative','study','exegesis','x-index'): # e.g., KJV study notes
                     thisBook.appendToLastLine( f'\\fq {clean(catchWordText)}' )
                     BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation+" at "+verseMilestone, 'fh38', loadErrors )
                 else:
@@ -1313,7 +1316,7 @@ class OSISXMLBible( Bible ):
                         vPrint( 'Never', DEBUGGING_THIS_MODULE, f"{noteType!r} note not handled FG35" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
                 if catchWordTail:
-                    thisBook.appendToLastLine( f'\\fq* {clean(catchWordTail)}' ) # Do we need the space
+                    thisBook.appendToLastLine( f'\\fq* {clean(catchWordTail).lstrip()}' ) # Do we need the space
             elif subelement.tag == OSISXMLBible.OSISNameSpace+'hi':
                 sublocation = "validateCrossReferenceOrFootnote: hi of " + locationDescription
                 self.validateHighlight( thisBook, subelement, sublocation, verseMilestone, loadErrors ) # Also handles the tail

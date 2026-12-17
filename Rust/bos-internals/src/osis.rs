@@ -1,599 +1,1155 @@
-//! OSIS XML Bible format parser with parallel processing support.
+//! OSIS XML Bible format parser.
+//!
+//! The file is read into a light element tree (each element keeps its text and tail,
+//!     like Python's ElementTree), then each book div is converted (in parallel)
+//!     into BOS raw lines with inline USFM character formatting,
+//!     e.g., `\w word|strong="H1234"\w*` and `\f + \fq ketiv\fq* \fqa qere\fqa*\f*`.
+//!
+//! The conversion follows the Python OSISXMLBible loader (__loadFile and its validate… functions)
+//!     so that both produce the same raw lines.
 
-use std::fs::File;
-use std::io::Read;
-use std::path::Path;
 use std::collections::HashMap;
-use quick_xml::Reader;
-use quick_xml::events::Event;
-use quick_xml::events::attributes::Attributes;
-use crate::bos_markers::normalize_marker;
-use crate::error::BosError;
+use std::fs;
+use std::path::Path;
+
+use quick_xml::{Reader, XmlVersion};
+use quick_xml::encoding::Decoder;
+use quick_xml::events::{BytesStart, Event};
 use rayon::prelude::*;
+
+use crate::error::{BosError, ParseError};
 
 /// Results of OSIS parsing.
 pub struct OsisParseResults {
+    /// Header metadata, using the same keys as the Python loader, e.g., 'Rights', 'Identifier'
     pub metadata: HashMap<String, String>,
-    pub books: HashMap<String, Vec<(String, String)>>,
+    /// (BBB, raw lines) in the order that they occur in the file
+    pub books: Vec<(String, Vec<(String, String)>)>,
 }
+
+/// Markers that addLine doesn't standardise (from InternalBibleBook.py)
+const BOS_CUSTOM_CONTENT_MARKERS: [&str; 7] = ["c~", "c#", "v=", "v~", "XXXp~", "cl¤", "vp#"];
+
+// --------------------------------------------------------------------------------------------
+// Element tree
+// --------------------------------------------------------------------------------------------
 
 #[derive(Debug, Default)]
-struct ParserState {
-    current_bbb: Option<String>,
-    current_c: Option<String>,
-    current_v: Option<String>,
-    raw_lines: Vec<(String, String)>,
-    current_marker: Option<String>,
-    current_text: String,
-    tag_stack: Vec<String>,
-    lg_level: Option<String>,
+struct Elem {
+    /// Local name (without any namespace prefix)
+    tag: String,
+    /// Unprefixed attribute names are stored as-is, others keep their prefix, e.g., 'xml:lang'
+    attrs: Vec<(String, String)>,
+    text: Option<String>,
+    tail: Option<String>,
+    children: Vec<Elem>,
 }
 
-pub fn parse_osis<P: AsRef<Path>>(path: P) -> Result<OsisParseResults, BosError> {
-    let mut file = File::open(&path).map_err(BosError::Io)?;
-    let mut content = String::new();
-    file.read_to_string(&mut content).map_err(BosError::Io)?;
-
-    // 1. Find book boundaries for parallel processing
-    let book_slices = find_book_slices(&content);
-
-    // 2. Parse header metadata
-    let metadata = parse_header(&content);
-
-    // 3. Parse books in parallel
-    let books: HashMap<String, Vec<(String, String)>> = book_slices.par_iter()
-        .map(|(bbb, slice)| {
-            let lines = parse_osis_slice(slice, Some(bbb));
-            (bbb.clone(), lines)
-        })
-        .collect();
-
-    // 4. Fallback to single-threaded if no book divs found
-    if books.is_empty() {
-        let lines_map = parse_osis_single_threaded(&content);
-        return Ok(OsisParseResults {
-            metadata,
-            books: lines_map,
-        });
+impl Elem {
+    /// Return the attribute value (even if it's empty)
+    fn get(&self, name: &str) -> Option<&str> {
+        self.attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
     }
+
+    /// Return the attribute value if it's not empty (i.e., Python truthiness)
+    fn attr(&self, name: &str) -> Option<&str> {
+        self.get(name).filter(|v| !v.is_empty())
+    }
+
+    /// All the text inside this element (but not its tail), like Python's itertext()
+    fn itertext(&self, out: &mut String) {
+        if let Some(text) = &self.text { out.push_str(text); }
+        for child in &self.children {
+            child.itertext(out);
+            if let Some(tail) = &child.tail { out.push_str(tail); }
+        }
+    }
+}
+
+fn make_elem(start: &BytesStart, decoder: Decoder) -> Result<Elem, BosError> {
+    let tag = String::from_utf8_lossy(start.local_name().as_ref()).into_owned();
+    let mut attrs = Vec::new();
+    for attr in start.attributes().with_checks(false) {
+        let attr = attr.map_err(|e| xml_error(&e))?;
+        let key = String::from_utf8_lossy(attr.key.as_ref()).into_owned();
+        if key == "xmlns" || key.starts_with("xmlns:") { continue; } // ElementTree doesn't list these
+        let value = attr.decoded_and_normalized_value(XmlVersion::Implicit1_0, decoder).map_err(|e| xml_error(&e))?.into_owned();
+        attrs.push((key, value));
+    }
+    Ok(Elem { tag, attrs, ..Default::default() })
+}
+
+fn xml_error(err: &dyn std::fmt::Display) -> BosError {
+    BosError::Parse(ParseError::Generic(format!("OSIS XML error: {err}")))
+}
+
+fn attach(stack: &mut [Elem], root: &mut Option<Elem>, elem: Elem) {
+    if let Some(parent) = stack.last_mut() {
+        parent.children.push(elem);
+    } else if root.is_none() {
+        *root = Some(elem);
+    }
+}
+
+fn add_text(stack: &mut [Elem], text: &str) {
+    if let Some(top) = stack.last_mut() {
+        let slot = match top.children.last_mut() {
+            Some(last_child) => &mut last_child.tail,
+            None => &mut top.text,
+        };
+        slot.get_or_insert_with(String::new).push_str(text);
+    }
+}
+
+/// Parse the XML into an element tree and return the root element.
+fn parse_tree(content: &str) -> Result<Elem, BosError> {
+    let mut reader = Reader::from_str(content);
+    let mut stack: Vec<Elem> = Vec::new();
+    let mut root = None;
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) => stack.push(make_elem(&e, reader.decoder())?),
+            Ok(Event::Empty(e)) => {
+                let elem = make_elem(&e, reader.decoder())?;
+                attach(&mut stack, &mut root, elem);
+            }
+            Ok(Event::End(_)) => {
+                if let Some(elem) = stack.pop() { attach(&mut stack, &mut root, elem); }
+            }
+            Ok(Event::Text(t)) => {
+                let text = t.xml10_content().map_err(|e| xml_error(&e))?;
+                add_text(&mut stack, &text);
+            }
+            Ok(Event::CData(t)) => {
+                let text = t.xml10_content().map_err(|e| xml_error(&e))?;
+                add_text(&mut stack, &text);
+            }
+            Ok(Event::GeneralRef(r)) => {
+                if r.is_char_ref() {
+                    if let Ok(Some(c)) = r.resolve_char_ref() {
+                        add_text(&mut stack, c.encode_utf8(&mut [0; 4]));
+                    }
+                } else {
+                    let name = r.decode().map_err(|e| xml_error(&e))?;
+                    let text = match name.as_ref() {
+                        "amp" => "&".to_string(),
+                        "lt" => "<".to_string(),
+                        "gt" => ">".to_string(),
+                        "quot" => "\"".to_string(),
+                        "apos" => "'".to_string(),
+                        other => format!("&{other};"),
+                    };
+                    add_text(&mut stack, &text);
+                }
+            }
+            Ok(Event::Eof) => break,
+            Ok(_) => {} // Comments, processing instructions, the XML declaration, DOCTYPE
+            Err(e) => return Err(xml_error(&e)),
+        }
+    }
+    root.ok_or_else(|| xml_error(&"no root element"))
+}
+
+// --------------------------------------------------------------------------------------------
+// Text helpers (matching the Python loader)
+// --------------------------------------------------------------------------------------------
+
+/// Like Python's clean(): drop trailing newlines, turn tabs and newlines into spaces,
+///     and reduce multiple spaces to one. (Leading and trailing spaces are kept.)
+fn clean(text: &str) -> String {
+    let text = text.trim_end_matches(['\n', '\r']);
+    let mut result = String::with_capacity(text.len());
+    let mut last_was_space = false;
+    for c in text.chars() {
+        let c = if matches!(c, '\t' | '\n' | '\r') { ' ' } else { c };
+        if c == ' ' {
+            if last_was_space { continue; }
+            last_was_space = true;
+        } else {
+            last_was_space = false;
+        }
+        result.push(c);
+    }
+    result
+}
+
+/// clean() for an optional text or tail (None gives an empty string)
+fn cl(text: &Option<String>) -> String {
+    text.as_deref().map(clean).unwrap_or_default()
+}
+
+/// True if there's some text that isn't just whitespace
+fn has_content(text: &Option<String>) -> bool {
+    text.as_deref().is_some_and(|t| !t.trim().is_empty())
+}
+
+fn starts_with_digit(text: &str) -> bool {
+    text.chars().next().is_some_and(char::is_numeric)
+}
+
+// --------------------------------------------------------------------------------------------
+// Book lines
+// --------------------------------------------------------------------------------------------
+
+struct Book {
+    bbb: String,
+    lines: Vec<(String, String)>,
+}
+
+impl Book {
+    fn new(bbb: &str) -> Self {
+        Book { bbb: bbb.to_string(), lines: Vec::new() }
+    }
+
+    /// Like InternalBibleBook.addLine()
+    fn add_line(&mut self, marker: &str, text: &str) {
+        let marker = if BOS_CUSTOM_CONTENT_MARKERS.contains(&marker) { marker }
+                     else { usfm_markers::to_standard_marker(marker).unwrap_or(marker) };
+        self.lines.push((marker.to_string(), text.to_string()));
+    }
+
+    /// Like InternalBibleBook.appendToLastLine()
+    ///     (including inserting a space if text would be joined straight onto a verse number)
+    fn append(&mut self, additional: &str) {
+        if additional.is_empty() { return; }
+        if self.lines.is_empty() { self.add_line("p", ""); } // Shouldn't happen
+        let (marker, text) = self.lines.last_mut().unwrap();
+        if let (Some(last), Some(first)) = (text.chars().last(), additional.chars().next())
+        && !" *“‘(⌊—/־".contains(last) && !" .,?!;:”’\u{2003})⌋/\\|־".contains(first)
+        && marker == "v" && text.chars().all(|c| c.is_ascii_digit()) {
+            text.push(' ');
+        }
+        text.push_str(additional);
+    }
+
+    fn last_text(&self) -> &str {
+        self.lines.last().map(|(_, text)| text.as_str()).unwrap_or("")
+    }
+}
+
+// --------------------------------------------------------------------------------------------
+// Inline (character-level) elements
+// --------------------------------------------------------------------------------------------
+
+/// Header information that the conversion needs
+struct Context {
+    /// From <workPrefix path="//w/@lemma" osisWork="Strong"/>, e.g., 'w/@lemma' -> 'Strong'
+    work_prefixes: HashMap<String, String>,
+}
+
+fn divine_name(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
+    book.append(&format!("\\nd {}", cl(&el.text)));
+    for sub in &el.children {
+        if sub.tag == "w" { word(cx, book, sub, vm); }
+    }
+    book.append("\\nd*");
+    if has_content(&el.tail) { book.append(&cl(&el.tail)); }
+}
+
+fn seg(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
+    let marker = match el.get("type") {
+        None | Some("verseNumber") => Some("fv"),
+        Some("keyword") => Some("fk"),
+        Some("otPassage") => Some("qt"),
+        Some(_) => None, // e.g., x-small, x-large, x-paseq, section (no USFM marker for these)
+    };
+    match marker {
+        Some(marker) => book.append(&format!("\\{marker} {}", cl(&el.text))),
+        None if el.get("type") == Some("section") => book.append(&format!(" {} ", cl(&el.text))),
+        None => book.append(&cl(&el.text)),
+    }
+    for sub in &el.children {
+        if sub.tag == "divineName" { divine_name(cx, book, sub, vm); }
+    }
+    if let Some(marker) = marker { book.append(&format!("\\{marker}*")); }
+    book.append(&cl(&el.tail));
+}
+
+fn word(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
+    book.append(&format!("\\w {}", cl(&el.text)));
+    for sub in &el.children {
+        match sub.tag.as_str() {
+            "divineName" => divine_name(cx, book, sub, vm),
+            "seg" => seg(cx, book, sub, vm),
+            _ => {}
+        }
+    }
+    let with_prefix = |path: &str, value: &str| match cx.work_prefixes.get(path) {
+        Some(prefix) => format!("{prefix}:{value}"),
+        None => value.to_string(),
+    };
+    let mut lemma = el.get("lemma").map(|v| with_prefix("w/@lemma", v));
+    let morph = el.get("morph").map(|v| with_prefix("w/@morph", v));
+    let mut gloss = el.get("gloss").map(str::to_string);
+
+    let mut attributes: Vec<(&str, String)> = Vec::new();
+    if let Some(l) = lemma.as_deref().filter(|l| l.starts_with("strong:") || l.starts_with("Strong:")) {
+        if l.len() > 7 {
+            attributes.push(("strong", l[7..].to_string()));
+            lemma = None; // we've used it
+        }
+    } else if let Some(g) = gloss.as_deref().filter(|g| g.starts_with("s:") && g.len() > 2) {
+        let strong = g[2..].to_string();
+        book.append(&format!("\\str {strong}\\str*"));
+        attributes.push(("strong", strong));
+        gloss = None; // we've used it
+    }
+    for (name, value) in [("lemma", lemma), ("x-morph", morph),
+                          ("x-wType", el.get("type").map(str::to_string)),
+                          ("x-src", el.get("src").map(str::to_string)),
+                          ("x-gloss", gloss),
+                          ("x-cantillationLevel", el.get("n").map(str::to_string))] {
+        if let Some(value) = value.filter(|v| !v.is_empty()) { attributes.push((name, value)); }
+    }
+    if !attributes.is_empty() {
+        let joined: Vec<String> = attributes.iter().map(|(name, value)| format!("{name}=\"{value}\"")).collect();
+        book.append(&format!("|{}", joined.join(" ")));
+    }
+    book.append("\\w*");
+    book.append(&cl(&el.tail));
+}
+
+fn highlight(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
+    let marker = match el.get("type") {
+        Some("italic") => Some("it"),
+        Some("bold") => Some("bd"),
+        Some("emphasis") => Some("em"),
+        Some("small-caps") => Some("sc"),
+        Some("super") => Some("ord"),
+        Some("normal") => Some("no"),
+        _ => None, // Keep the text (even though we don't know the formatting)
+    };
+    match marker {
+        Some(marker) => book.append(&format!("\\{marker} {}\\{marker}*", cl(&el.text))),
+        None => book.append(&cl(&el.text)),
+    }
+    for sub in &el.children {
+        match sub.tag.as_str() {
+            "hi" => highlight(cx, book, sub, vm),
+            "note" => note(cx, book, sub, vm),
+            _ => {}
+        }
+    }
+    if has_content(&el.tail) { book.append(&cl(&el.tail)); }
+}
+
+/// A reading is loaded as \fqa (and any open \fq catchword is closed first)
+fn rdg(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
+    let last_text = book.last_text();
+    let open_fq = last_text.rfind("\\fq ");
+    if open_fq.is_some() && open_fq > last_text.rfind("\\fq*") { book.append("\\fq*"); }
+    let has_reading = has_content(&el.text) || !el.children.is_empty();
+    if has_reading {
+        book.append(if book.last_text().ends_with(' ') { "\\fqa " } else { " \\fqa " });
+    }
+    if has_content(&el.text) { book.append(cl(&el.text).trim_start()); } // Skip any XML formatting whitespace
+    for sub in &el.children {
+        match sub.tag.as_str() {
+            "w" => {
+                let mut rdg_word = String::new();
+                sub.itertext(&mut rdg_word);
+                let mut rdg_word = clean(&rdg_word);
+                if !rdg_word.is_empty() {
+                    if book.last_text().ends_with('׀') { rdg_word.insert(0, ' '); } // Paseq is spaced as in the verse text
+                    book.append(&rdg_word);
+                }
+                book.append(&cl(&sub.tail));
+            }
+            "seg" => {
+                if sub.get("type") == Some("x-paseq") && !book.last_text().ends_with(' ') { book.append(" "); }
+                seg(cx, book, sub, vm);
+            }
+            "hi" => highlight(cx, book, sub, vm),
+            _ => {}
+        }
+    }
+    if has_reading {
+        if let Some((_, text)) = book.lines.last_mut() { text.truncate(text.trim_end_matches(' ').len()); } // e.g., after the tail of the last word
+        book.append("\\fqa*");
+    }
+    if has_content(&el.tail) { book.append(&cl(&el.tail)); }
+}
+
+fn proper_name(book: &mut Book, el: &Elem) {
+    book.append(&format!("\\pn {}\\pn*", cl(&el.text)));
+    if has_content(&el.tail) { book.append(&cl(&el.tail)); }
+}
+
+fn trans_change(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
+    book.append(&format!("\\add {}", cl(&el.text)));
+    for sub in &el.children {
+        match sub.tag.as_str() {
+            "w" => word(cx, book, sub, vm),
+            "divineName" => divine_name(cx, book, sub, vm),
+            "name" => proper_name(book, sub),
+            "note" => note(cx, book, sub, vm),
+            "seg" => seg(cx, book, sub, vm),
+            _ => {}
+        }
+    }
+    book.append(&format!("\\add*{}", cl(&el.tail)));
+}
+
+/// A cross-reference or footnote
+fn note(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
+    let note_n = el.attr("n");
+    let note_type = match el.attr("type") {
+        Some(note_type) => note_type,
+        None if el.attrs.is_empty() || note_n.is_some() => "footnote",
+        None => "crossReference",
+    };
+    let open_field = match note_type {
+        "crossReference" => {
+            book.append(&format!("\\x {}", note_n.unwrap_or("-")));
+            Some("x")
+        }
+        "footnote" | "study" | "translation" | "variant" | "alternative" | "exegesis" => {
+            book.append(&format!("\\f {} ", note_n.unwrap_or("+")));
+            Some("f")
+        }
+        "x-index" => {
+            book.append(&format!("\\f {} ", note_n.unwrap_or("~")));
+            Some("f")
+        }
+        "x-strongsMarkup" => {
+            book.append(&format!("\\str {} ", note_n.unwrap_or("+ ")));
+            Some("str")
+        }
+        _ => None,
+    };
+
+    let note_text = el.text.as_deref().map(clean);
+    let has_note_text = note_text.as_deref().is_some_and(|t| !t.trim().is_empty());
+    if has_note_text {
+        let note_text = note_text.as_deref().unwrap();
+        match note_type {
+            "crossReference" => book.append(&format!("\\xt {note_text}")),
+            "footnote" => {
+                if note_text.contains(':') && starts_with_digit(note_text) { // Probably starts with a chapter:verse reference
+                    let trimmed = note_text.trim_start();
+                    let split_at = trimmed.find(char::is_whitespace).unwrap_or(trimmed.len());
+                    let rest = trimmed[split_at..].trim_start();
+                    let (mut source_text, footnote_text) = if rest.is_empty() { (note_text.to_string(), "") }
+                                                           else { (trimmed[..split_at].to_string(), rest) };
+                    if !source_text.ends_with(' ') { source_text.push(' '); }
+                    book.append(&format!("\\fr {source_text}"));
+                    book.append(&format!("\\ft {footnote_text}"));
+                } else {
+                    book.append(&format!("\\ft {note_text}"));
+                }
+            }
+            "exegesis" | "study" | "translation" | "x-index" | "x-strongsMarkup" => book.append(&format!("\\ft {note_text}")),
+            _ => {}
+        }
+    }
+
+    for sub in &el.children {
+        match sub.tag.as_str() {
+            "reference" => {
+                let mut reference_text = sub.text.as_deref().unwrap_or("").trim().to_string();
+                let reference_tail = sub.tail.as_deref().unwrap_or("").trim();
+                let reference_type = sub.get("type");
+                if !reference_text.is_empty() && reference_type.is_none() // Maybe we can infer the anchor reference
+                && vm.matches('.').count() == 2 { // Something like Gen.1.3
+                    let mut anchor = vm.split_once('.').unwrap().1.to_string(); // Just get the verse reference like "1.3"
+                    if note_type == "crossReference" {
+                        if has_note_text {
+                            let note_text = note_text.as_deref().unwrap();
+                            if note_text.contains(&anchor) || note_text.contains(&anchor.replace('.', ":"))
+                            || (starts_with_digit(note_text) && (note_text.contains(':') || note_text.contains('.')) && note_text.contains('-')) {
+                                anchor = note_text.to_string();
+                            }
+                        }
+                        book.append(&format!("\\xo {anchor}"));
+                        continue;
+                    } else if note_type == "footnote" {
+                        book.add_line("v~", &anchor); // There's no USFM for this
+                    }
+                }
+                match (note_type, reference_type) {
+                    ("crossReference", Some("source")) => book.append(&format!("\\xt {reference_text}")),
+                    ("crossReference", None) if sub.get("osisRef").is_some() => book.append(&format!("\\xt {}", clean(&reference_text))),
+                    ("footnote", Some("source")) => {
+                        if !reference_text.ends_with(' ') { reference_text.push(' '); }
+                        book.append(&format!("\\fr {}", clean(&reference_text)));
+                    }
+                    ("translation", Some("source")) => {
+                        if !reference_text.ends_with(' ') { reference_text.push(' '); }
+                        book.append(&format!("\\fr {reference_text}"));
+                    }
+                    ("translation", None) => {
+                        match &note_text {
+                            Some(nt) if !nt.is_empty() => book.append(&format!("\\fr {reference_text} \\ft {nt}")),
+                            _ => {
+                                if !reference_text.is_empty() && !reference_text.ends_with(' ') { reference_text.push(' '); }
+                                book.append(&format!("\\fr {reference_text}"));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                for sub2 in &sub.children { // Can have nested references in some OSIS files
+                    match sub2.tag.as_str() {
+                        "reference" => book.append(&format!("\\xo {}", sub2.text.as_deref().unwrap_or(""))),
+                        "foreign" => book.append(&format!("\\tl {}\\tl*", cl(&sub2.text))),
+                        "seg" => seg(cx, book, sub2, vm),
+                        _ => {}
+                    }
+                }
+                if !reference_tail.is_empty() {
+                    let field = if note_type == "crossReference" { "xt" } else { "ft" };
+                    book.append(&format!("\\{field} {}", clean(reference_tail)));
+                }
+            }
+            "q" => {
+                let q_text = sub.text.as_deref().unwrap_or("").trim().replace('\n', "\\fp ");
+                book.append(&format!("\\fq {q_text}"));
+                for sub2 in &sub.children {
+                    if sub2.tag == "transChange" { trans_change(cx, book, sub2, vm); }
+                }
+                if has_content(&sub.tail) { book.append(&format!("\\ft {}", cl(&sub.tail))); }
+            }
+            "catchWord" => {
+                match note_type {
+                    "footnote" => {
+                        book.append(&format!("\\fq {}", cl(&sub.text)));
+                        for sub2 in &sub.children { // Can have nested catchWords in some (horrible) OSIS files
+                            if sub2.tag == "catchWord" {
+                                book.append(&format!("\\fq {}", sub2.text.as_deref().unwrap_or("")));
+                            }
+                        }
+                    }
+                    "translation" | "variant" | "alternative" | "study" | "exegesis" | "x-index" => // e.g., KJV study notes
+                        book.append(&format!("\\fq {}", cl(&sub.text))),
+                    _ => {}
+                }
+                if sub.tail.as_deref().is_some_and(|t| !t.is_empty()) {
+                    book.append(&format!("\\fq* {}", cl(&sub.tail).trim_start()));
+                }
+            }
+            "hi" => highlight(cx, book, sub, vm),
+            "rdg" => rdg(cx, book, sub, vm),
+            "divineName" => divine_name(cx, book, sub, vm),
+            "name" => proper_name(book, sub),
+            "seg" => seg(cx, book, sub, vm),
+            "transChange" => trans_change(cx, book, sub, vm),
+            _ => {} // e.g., nested notes and foreign aren't loaded
+        }
+    }
+    if let Some(open_field) = open_field { book.append(&format!("\\{open_field}*")); }
+    book.append(&cl(&el.tail));
+}
+
+// --------------------------------------------------------------------------------------------
+// Verses and titles
+// --------------------------------------------------------------------------------------------
+
+/// Handles a verse element and returns the new verse milestone:
+///     the OSIS verse ID string for a start milestone,
+///     '' for an end milestone,
+///     'verseContainer.' + verse number for a container,
+///     'verseContents#' + verse number + '#' + verse text for a verse contained within <verse>…</verse>
+fn verse_element(book: &mut Book, el: &Elem) -> String {
+    let osis_id = el.attr("osisID");
+    let s_id = el.attr("sID");
+    let e_id = el.attr("eID");
+    if el.children.is_empty() && (s_id.is_some() || e_id.is_some()) { // it's a milestone
+        let verse_milestone = match (s_id, osis_id, e_id) {
+            (Some(s_id), Some(_), None) => s_id,
+            _ => return String::new(), // An end milestone (or something we can't handle)
+        };
+        if let Some((first, second)) = verse_milestone.split_once('-') { // Something like Jas.1.7-Jas.1.8
+            let bits1: Vec<&str> = first.split('.').collect();
+            let bits2: Vec<&str> = second.split('.').collect();
+            let v2 = if bits2.len() == 3 { bits2[2] } else { "999" };
+            book.add_line("v", &format!("{}-{v2}", bits1.get(2).unwrap_or(&"")));
+        } else {
+            let bits: Vec<&str> = verse_milestone.split('.').collect();
+            book.add_line("v", &format!("{} ", bits.get(2).unwrap_or(&"")));
+        }
+        book.append(&cl(&el.tail)); // This is the main text of the verse (follows the verse milestone)
+        verse_milestone.to_string()
+    } else { // not a milestone -- it's a verse container
+        let Some(osis_id) = osis_id else { return String::new(); };
+        let verse_number = osis_id.split('.').nth(2).unwrap_or("");
+        match &el.text {
+            Some(text) if !text.trim().is_empty() => format!("verseContents#{verse_number}#{text}"),
+            _ => format!("verseContainer.{verse_number}"),
+        }
+    }
+}
+
+fn title(cx: &Context, book: &mut Book, el: &Elem, cm: &str, vm: &str) {
+    let mut vm = vm.to_string(); // Any verse milestone here doesn't get passed back
+    let title_text = cl(&el.text);
+    if !title_text.is_empty() {
+        if !cm.is_empty() {
+            if el.attr("type") == Some("parallel") {
+                book.add_line("sr", &title_text);
+            } else if el.attr("canonical") == Some("true") {
+                book.add_line("d", &title_text);
+            } else { // let's guess that it's a section heading
+                book.add_line(&format!("s{}", el.attr("level").unwrap_or("")), &title_text);
+            }
+        } else { // must be in the introduction if it's before all chapter milestones
+            book.add_line("imt", &title_text);
+        }
+    }
+    for sub in &el.children {
+        match sub.tag.as_str() {
+            "title" => { // section reference(s)
+                let sub_text = cl(&sub.text);
+                if !sub_text.is_empty() {
+                    let marker = if !cm.is_empty() { "sr".to_string() }
+                                 else { format!("mt{}", sub.attr("level").unwrap_or("")) };
+                    book.add_line(&marker, &sub_text);
+                }
+                for sub2 in &sub.children {
+                    if sub2.tag == "reference" {
+                        book.add_line("r", &format!("{}{}", cl(&sub2.text), cl(&sub2.tail)));
+                    }
+                }
+            }
+            "hi" => highlight(cx, book, sub, &vm),
+            "note" => note(cx, book, sub, &vm),
+            "w" => word(cx, book, sub, &vm), // Probably a canonical Psalm title
+            "abbr" => book.append(&format!("{}{}", sub.text.as_deref().unwrap_or(""), sub.tail.as_deref().unwrap_or(""))),
+            "transChange" => trans_change(cx, book, sub, &vm),
+            "foreign" => {
+                if vm.contains("Ps") { book.add_line("qa", sub.text.as_deref().unwrap_or("")); }
+            }
+            "verse" => vm = verse_element(book, sub),
+            "seg" => seg(cx, book, sub, &vm),
+            _ => {}
+        }
+    }
+}
+
+// --------------------------------------------------------------------------------------------
+// Book divisions
+// --------------------------------------------------------------------------------------------
+
+fn lookup_bbb(osis_code: &str) -> Option<&'static str> {
+    bos_books_codes::osis_book_code_to_bos_book_code(osis_code, false).ok()
+}
+
+fn id_line_text(abbreviation: &str) -> String {
+    format!("{} converted to USFM from OSIS by BOS Rust OSIS parser V{}",
+            abbreviation.to_uppercase(), env!("CARGO_PKG_VERSION"))
+}
+
+/// Converts one book div (in the same way as Python's validateAndExtractBookDiv)
+struct BookConverter<'a> {
+    cx: &'a Context,
+    books: Vec<Book>,
+    bbb: String,
+    /// The current chapter milestone (or 'chapterContainer.' + OSIS chapter ID)
+    cm: String,
+    /// The current verse milestone
+    vm: String,
+}
+
+impl<'a> BookConverter<'a> {
+    fn book(&mut self) -> &mut Book {
+        self.books.last_mut().expect("book converter always has a book")
+    }
+
+    fn start_book(&mut self, bbb: &str, osis_id: &str) {
+        let abbreviation = bos_books_codes::bos_book_code_to_usfm_abbrev(bbb).ok().flatten().unwrap_or(osis_id);
+        let mut book = Book::new(bbb);
+        book.add_line("id", &id_line_text(abbreviation));
+        book.add_line("h", abbreviation);
+        self.books.push(book);
+        self.bbb = bbb.to_string();
+    }
+
+    /// Handles a chapter element and updates the chapter milestone
+    fn chapter(&mut self, el: &Elem) {
+        let osis_id = el.attr("osisID");
+        let s_id = el.attr("sID");
+        let e_id = el.attr("eID");
+        if !el.children.is_empty() || (s_id.is_none() && e_id.is_none() && osis_id.is_none()) {
+            self.cm = format!("chapterContainer.{}", osis_id.unwrap_or(""));
+            return;
+        }
+        match (osis_id, s_id, e_id) {
+            (Some(_), Some(s_id), None) => self.cm = s_id.to_string(),
+            (None, None, Some(e_id)) => if self.cm == e_id { self.cm.clear(); },
+            (Some(osis_id), None, None) => self.cm = osis_id.to_string(), // some OSIS formats use this
+            _ => {}
+        }
+        if self.cm.is_empty() { return; }
+        let Some(osis_id) = osis_id else { return; };
+        let bits: Vec<&str> = osis_id.split('.').collect();
+        if let Some(cm_bbb) = lookup_bbb(bits[0])
+        && cm_bbb != self.bbb { // We've started on a new book
+            // Move any final section heading of the previous book to be the main title of the new one
+            let moved_title = match self.books.last_mut() {
+                Some(previous) if previous.lines.len() > 5 && previous.lines.last().is_some_and(|(m, _)| m == "s1") =>
+                    previous.lines.pop().map(|(_, text)| text),
+                _ => None,
+            };
+            self.start_book(cm_bbb, bits[0]);
+            if let Some(moved_title) = moved_title { self.book().add_line("mt1", &moved_title); }
+            self.vm.clear();
+        }
+        let chapter_number = bits.get(1).copied().unwrap_or("");
+        self.book().add_line("c", chapter_number);
+    }
+
+    fn verse(&mut self, el: &Elem) {
+        self.vm = verse_element(self.books.last_mut().unwrap(), el);
+    }
+
+    fn title(&mut self, el: &Elem) {
+        title(self.cx, self.books.last_mut().unwrap(), el, &self.cm, &self.vm);
+    }
+
+    fn note(&mut self, el: &Elem) { note(self.cx, self.books.last_mut().unwrap(), el, &self.vm); }
+    fn word(&mut self, el: &Elem) { word(self.cx, self.books.last_mut().unwrap(), el, &self.vm); }
+    fn highlight(&mut self, el: &Elem) { highlight(self.cx, self.books.last_mut().unwrap(), el, &self.vm); }
+    fn divine_name(&mut self, el: &Elem) { divine_name(self.cx, self.books.last_mut().unwrap(), el, &self.vm); }
+    fn trans_change(&mut self, el: &Elem) { trans_change(self.cx, self.books.last_mut().unwrap(), el, &self.vm); }
+    fn seg(&mut self, el: &Elem) { seg(self.cx, self.books.last_mut().unwrap(), el, &self.vm); }
+
+    fn line_break(&mut self) { self.book().add_line("m", ""); }
+
+    fn milestone(&mut self, el: &Elem) {
+        self.book().add_line("p", "");
+        if has_content(&el.tail) { self.book().append(&cl(&el.tail)); }
+    }
+
+    fn table(&mut self, el: &Elem) {
+        self.book().add_line("tr", " ");
+        self.book().append(&cl(&el.tail));
+    }
+
+    fn line_group(&mut self, el: &Elem) {
+        for sub in &el.children {
+            match sub.tag.as_str() {
+                "l" => {
+                    let level = sub.attr("level").unwrap_or("1");
+                    let text = sub.text.as_deref().map(clean).unwrap_or_default();
+                    self.book().add_line(&format!("q{level}"), &text);
+                    for sub2 in &sub.children {
+                        match sub2.tag.as_str() {
+                            "verse" => self.verse(sub2),
+                            "note" => self.note(sub2),
+                            "divineName" => self.divine_name(sub2),
+                            "hi" => self.highlight(sub2),
+                            "w" => self.word(sub2),
+                            _ => {}
+                        }
+                    }
+                }
+                "divineName" => self.divine_name(sub),
+                "verse" => self.verse(sub),
+                _ => {}
+            }
+        }
+        if el.tail.as_deref().is_some_and(|t| !t.is_empty()) { // This is the main text of the verse (outside of the quotation indents)
+            let tail = cl(&el.tail);
+            self.book().add_line("m", &tail);
+        }
+    }
+
+    fn list(&mut self, el: &Elem, level: usize) {
+        for sub in &el.children {
+            if sub.tag != "item" { continue; }
+            let marker = if !self.cm.is_empty() { format!("li{level}") } else { format!("io{level}") }; // No chapter so we're in the introduction
+            if has_content(&sub.text) { self.book().add_line(&marker, &cl(&sub.text)); }
+            for sub2 in &sub.children {
+                match sub2.tag.as_str() {
+                    "verse" => self.verse(sub2),
+                    "note" => self.note(sub2),
+                    "hi" => self.highlight(sub2),
+                    "list" => self.list(sub2, level + 1),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn paragraph(&mut self, el: &Elem) {
+        let paragraph_code: Option<String> = el.attr("type").map(|t| t.chars().skip(2).collect());
+        let contents = match &el.text {
+            Some(text) if !text.is_empty() => clean(text), // A new paragraph in the middle of a verse, e.g., James 3:5b
+            _ => String::new(),
+        };
+        let marker = match paragraph_code.as_deref() {
+            Some(code) if usfm_markers::USFM_BIBLE_PARAGRAPH_MARKERS.contains(&code) => code.to_string(),
+            _ if !self.cm.is_empty() => "p".to_string(),
+            _ => "ip".to_string(), // Must be in the introduction
+        };
+        self.book().add_line(&marker, &contents);
+        let mut just_finished_lg = false;
+        for sub in &el.children {
+            match sub.tag.as_str() {
+                "chapter" => self.chapter(sub), // A chapter break within a paragraph (relatively rare)
+                "verse" => {
+                    if just_finished_lg { self.book().add_line("m", ""); } // Have a verse straight after a LG (without an intervening p)
+                    self.verse(sub);
+                }
+                "note" => self.note(sub),
+                "lg" => self.line_group(sub),
+                "reference" => {
+                    if sub.get("type") == Some("x-bookName") {
+                        let text = format!("\\bk {}\\bk*", cl(&sub.text));
+                        self.book().append(&text);
+                    }
+                    if has_content(&sub.tail) { self.book().append(&cl(&sub.tail)); }
+                }
+                "hi" => self.highlight(sub),
+                "lb" => self.line_break(),
+                "w" => self.word(sub),
+                "signed" => {
+                    let text = format!("\\sg {}\\sg*", cl(&sub.text));
+                    self.book().append(&text);
+                }
+                "divineName" => self.divine_name(sub),
+                "name" => proper_name(self.book(), sub),
+                "seg" => self.seg(sub),
+                "transChange" => self.trans_change(sub),
+                "foreign" => {
+                    let text = format!("\\tl {}\\tl*", cl(&sub.text));
+                    self.book().append(&text);
+                }
+                _ => {}
+            }
+            if matches!(sub.tag.as_str(), "verse" | "note" | "lg" | "reference" | "hi" | "lb") {
+                just_finished_lg = sub.tag == "lg";
+            }
+        }
+        if has_content(&el.tail) { self.book().append(&cl(&el.tail)); }
+    }
+
+    fn closer(&mut self, el: &Elem) {
+        let text = format!("\\cls {}", cl(&el.text));
+        self.book().append(&text);
+        for sub in &el.children {
+            if sub.tag == "p" { self.paragraph(sub); }
+        }
+        let text = format!("\\cls*{}", cl(&el.tail));
+        self.book().append(&text);
+    }
+
+    /// A div inside the book div, e.g., a section or an introduction
+    fn sub_div(&mut self, el: &Elem) {
+        for sub in &el.children {
+            match sub.tag.as_str() {
+                "chapter" => self.chapter(sub),
+                "verse" => self.verse(sub),
+                "title" => self.title(sub), // section heading
+                "p" => self.paragraph(sub), // Most scripture data occurs in here
+                "list" => self.list(sub, 1),
+                "lg" => self.line_group(sub),
+                "div" => {
+                    for sub2 in &sub.children {
+                        match sub2.tag.as_str() {
+                            "title" => self.title(sub2),
+                            "p" => self.paragraph(sub2),
+                            "lg" => self.line_group(sub2),
+                            "list" => self.list(sub2, 1),
+                            "chapter" => self.chapter(sub2),
+                            "verse" => self.verse(sub2),
+                            "hi" => self.highlight(sub2),
+                            "lb" => self.line_break(),
+                            _ => {}
+                        }
+                    }
+                }
+                "lb" => self.line_break(),
+                "closer" => self.closer(sub),
+                "table" => self.table(sub),
+                "w" => self.word(sub),
+                "transChange" => self.trans_change(sub),
+                "milestone" => self.milestone(sub),
+                _ => {}
+            }
+        }
+    }
+
+    /// A <q> directly in the book div
+    fn quote(&mut self, el: &Elem) {
+        for sub in &el.children {
+            match sub.tag.as_str() {
+                "verse" => self.verse(sub),
+                "transChange" => self.trans_change(sub),
+                "note" => self.note(sub),
+                "w" => self.word(sub),
+                "p" => {
+                    let text = el.text.as_deref().unwrap_or("");
+                    self.book().add_line("p", if text == "¶" { "" } else { text });
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// A chapter element directly in the book div, which might be a container
+    fn top_level_chapter(&mut self, el: &Elem) {
+        self.chapter(el);
+        let Some(osis_chapter_id) = self.cm.strip_prefix("chapterContainer.").map(str::to_string) else { return; };
+        let chapter_number = osis_chapter_id.split('.').nth(1).unwrap_or("").to_string();
+        self.book().add_line("c", &chapter_number);
+        for sub in &el.children {
+            match sub.tag.as_str() {
+                "p" => self.paragraph(sub),
+                "title" => self.title(sub),
+                "w" => self.word(sub),
+                "transChange" => self.trans_change(sub),
+                "divineName" => self.divine_name(sub),
+                "milestone" => self.milestone(sub),
+                "q" => {
+                    for sub2 in &sub.children {
+                        match sub2.tag.as_str() {
+                            "w" => self.word(sub2),
+                            "transChange" => self.trans_change(sub2),
+                            "divineName" => self.divine_name(sub2),
+                            "milestone" => self.milestone(sub2),
+                            "verse" => self.verse(sub2),
+                            "note" => self.note(sub2),
+                            _ => {}
+                        }
+                    }
+                    self.book().add_line("q1", "");
+                }
+                "note" => self.note(sub),
+                "inscription" => {
+                    self.book().append("\\sc ");
+                    for sub2 in &sub.children {
+                        if sub2.tag == "w" { self.word(sub2); }
+                    }
+                    let text = format!("\\sc*{}", cl(&sub.tail));
+                    self.book().append(&text);
+                }
+                "verse" => {
+                    self.verse(sub);
+                    if let Some(verse_number) = self.vm.strip_prefix("verseContainer.").map(str::to_string) {
+                        self.book().add_line("v", &format!("{verse_number} "));
+                        for sub2 in &sub.children {
+                            match sub2.tag.as_str() {
+                                "w" => self.word(sub2),
+                                "seg" => self.seg(sub2),
+                                "note" => self.note(sub2),
+                                _ => {}
+                            }
+                        }
+                    } else if let Some(contents) = self.vm.strip_prefix("verseContents#").map(str::to_string) {
+                        let (verse_number, verse_text) = contents.split_once('#').unwrap_or((&contents, ""));
+                        let mut data = verse_number.to_string();
+                        if !verse_text.trim().is_empty() {
+                            data.push(' ');
+                            data.push_str(&verse_text.replace('\n', ""));
+                        }
+                        self.book().add_line("v", &data);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn convert(&mut self, div: &Elem) {
+        for el in &div.children {
+            match el.tag.as_str() {
+                "title" => self.title(el),
+                "div" => self.sub_div(el),
+                "p" => self.paragraph(el),
+                "q" => self.quote(el),
+                "chapter" => self.top_level_chapter(el),
+                "verse" => self.verse(el), // Some OSIS Bibles have verse milestones directly in the book div
+                "lg" => self.line_group(el),
+                "transChange" => self.trans_change(el),
+                "note" => self.note(el),
+                "lb" => self.line_break(),
+                "list" => self.list(el, 1),
+                "table" => self.table(el),
+                "w" => self.word(el),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Converts a book div into one (or occasionally more) books
+fn convert_book_div(cx: &Context, div: &Elem) -> Vec<Book> {
+    let mut osis_id = div.get("osisID").unwrap_or("");
+    if osis_id.len() > 3 && osis_id.ends_with(['1', '2', '3']) && osis_id[..osis_id.len() - 1].ends_with('.') {
+        osis_id = &osis_id[..osis_id.len() - 2]; // Fix a bug in the Snowfall USFM to OSIS software (change 1Kgs.1 to 1Kgs)
+    }
+    let bbb = lookup_bbb(osis_id).unwrap_or("XXA");
+    let mut converter = BookConverter { cx, books: Vec::new(), bbb: String::new(), cm: String::new(), vm: String::new() };
+    converter.start_book(bbb, osis_id);
+    converter.convert(div);
+    converter.books
+}
+
+// --------------------------------------------------------------------------------------------
+// Header and front matter
+// --------------------------------------------------------------------------------------------
+
+fn parse_header(header: &Elem, metadata: &mut HashMap<String, String>, work_prefixes: &mut HashMap<String, String>) {
+    for el in &header.children {
+        match el.tag.as_str() {
+            "work" => {
+                for sub in &el.children {
+                    let key = match sub.tag.as_str() {
+                        "version" => "Version",
+                        "creator" => "Creator",
+                        "contributor" => "Contributor",
+                        "subject" => "Subject",
+                        "description" => "Description",
+                        "format" => "Format",
+                        "type" => "Type",
+                        "identifier" => "Identifier",
+                        "source" => "Source",
+                        "publisher" => "Publisher",
+                        "scope" => "Scope",
+                        "coverage" => "Coverage",
+                        "refSystem" => "RefSystem",
+                        "language" => "Language",
+                        "rights" => "Rights",
+                        _ => continue,
+                    };
+                    if let Some(text) = &sub.text {
+                        let value = if key == "Publisher" { text.replace("&amp;", "&") } else { text.clone() };
+                        metadata.insert(key.to_string(), value);
+                    }
+                    if key == "Rights" && let Some(copyright_type) = sub.attr("type") {
+                        metadata.insert("CopyrightType".to_string(), copyright_type.to_string());
+                    }
+                }
+            }
+            "workPrefix" => {
+                if let (Some(path), Some(work)) = (el.get("path"), el.get("osisWork")) {
+                    work_prefixes.insert(path.chars().skip(2).collect(), work.to_string()); // Remove two leading slashes
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Front matter titles go into an FRT book
+fn convert_front_matter(cx: &Context, front: &Elem) -> Book {
+    let mut book = Book::new("FRT");
+    for el in &front.children {
+        if el.tag != "div" { continue; }
+        for sub in &el.children {
+            if sub.tag == "title" { title(cx, &mut book, sub, "FrontMatter", "FrontMatter"); }
+        }
+    }
+    book
+}
+
+// --------------------------------------------------------------------------------------------
+// Entry points
+// --------------------------------------------------------------------------------------------
+
+pub fn parse_osis<P: AsRef<Path>>(path: P) -> Result<OsisParseResults, BosError> {
+    let content = fs::read_to_string(&path).map_err(BosError::Io)?;
+    parse_osis_str(&content)
+}
+
+pub fn parse_osis_str(content: &str) -> Result<OsisParseResults, BosError> {
+    let root = parse_tree(content)?;
+    let text_element = if root.tag == "osisText" { &root }
+                       else { root.children.iter().find(|el| el.tag == "osisText").ok_or_else(|| xml_error(&"no osisText element"))? };
+
+    let mut metadata = HashMap::new();
+    let mut work_prefixes = HashMap::new();
+    let mut elements = text_element.children.iter().peekable();
+    if let Some(header) = elements.next_if(|el| el.tag == "header") {
+        parse_header(header, &mut metadata, &mut work_prefixes);
+    }
+    let cx = Context { work_prefixes };
+
+    let mut books: Vec<Book> = Vec::new();
+    if let Some(front) = elements.next_if(|el| el.tag == "div" && el.get("type") == Some("front")) {
+        books.push(convert_front_matter(&cx, front));
+    }
+
+    // Find the book divs (which might be inside book groups)
+    let mut book_divs: Vec<&Elem> = Vec::new();
+    for el in elements.filter(|el| el.tag == "div") {
+        match el.get("type") {
+            Some("bookGroup") => book_divs.extend(el.children.iter().filter(|sub| sub.tag == "div" && sub.get("type") == Some("book"))),
+            Some("book") => book_divs.push(el),
+            _ => {}
+        }
+    }
+    let converted: Vec<Vec<Book>> = book_divs.par_iter().map(|div| convert_book_div(&cx, div)).collect();
+    books.extend(converted.into_iter().flatten());
 
     Ok(OsisParseResults {
         metadata,
-        books,
+        books: books.into_iter().filter(|book| !book.lines.is_empty()).map(|book| (book.bbb, book.lines)).collect(),
     })
-}
-
-fn find_book_slices(content: &str) -> Vec<(String, &str)> {
-    let mut slices = Vec::new();
-    let mut start_indices = Vec::new();
-    
-    let mut pos = 0;
-    while let Some(start) = content[pos..].find("<div") {
-        let abs_start = pos + start;
-        let end_tag = content[abs_start..].find('>').map(|i| abs_start + i);
-        if let Some(abs_tag_end) = end_tag {
-            let tag_content = &content[abs_start..abs_tag_end];
-            if tag_content.contains("type=\"book\"") || tag_content.contains("type='book'") {
-                if let Some(id_pos) = tag_content.find("osisID=\"") {
-                    let id_start = id_pos + 8;
-                    if let Some(id_len) = tag_content[id_start..].find('"') {
-                        let osis_id = &tag_content[id_start..id_start + id_len];
-                        if let Ok(bbb) = bos_books_codes::osis_book_code_to_bos_book_code(osis_id, true) {
-                            start_indices.push((bbb.to_string(), abs_start));
-                        }
-                    }
-                }
-            }
-        }
-        pos = abs_start + 4;
-    }
-
-    for i in 0..start_indices.len() {
-        let (bbb, start) = &start_indices[i];
-        let end = if i + 1 < start_indices.len() {
-            start_indices[i + 1].1
-        } else {
-            content.len()
-        };
-        slices.push((bbb.clone(), &content[*start..end]));
-    }
-
-    slices
-}
-
-fn parse_header(content: &str) -> HashMap<String, String> {
-    let mut metadata = HashMap::new();
-    if let Some(start) = content.find("<header>") {
-        if let Some(end) = content[start..].find("</header>") {
-            let header_content = &content[start..start + end + 9];
-            let mut reader = Reader::from_str(header_content);
-            reader.config_mut().trim_text(true);
-            let mut buf = Vec::new();
-            let mut current_tag = String::new();
-            
-            loop {
-                match reader.read_event_into(&mut buf) {
-                    Ok(Event::Start(e)) => {
-                        current_tag = String::from_utf8_lossy(e.name().as_ref()).to_string();
-                    }
-                    Ok(Event::Text(e)) => {
-                        let decoded = e.decode().unwrap_or_default(); // 1. Decode the raw bytes into a string slice or Cow<str>
-                        let text = quick_xml::escape::unescape(&decoded)
-                            .map(|c| c.into_owned())
-                            .unwrap_or_default(); // 2. Unescape the decoded string using the standalone escape module
-                        if !current_tag.is_empty() {
-                            metadata.insert(current_tag.clone(), text);
-                        }
-                    }
-                    Ok(Event::End(_)) => {
-                        current_tag.clear();
-                    }
-                    Ok(Event::Eof) => break,
-                    _ => {}
-                }
-                buf.clear();
-            }
-        }
-    }
-    metadata
-}
-
-fn parse_osis_slice(slice: &str, initial_bbb: Option<&str>) -> Vec<(String, String)> {
-    let mut reader = Reader::from_str(slice);
-    reader.config_mut().trim_text(false); // We trim in handle_text() so that spaces in mixed note content are kept
-    let mut state = ParserState::default();
-    if let Some(bbb) = initial_bbb {
-        state.current_bbb = Some(bbb.to_string());
-    }
-    let mut buf = Vec::new();
-
-    loop {
-        match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).to_string();
-                state.tag_stack.push(name.clone());
-                match name.as_str() {
-                    "div" => handle_div_start(&mut state, e.attributes()),
-                    "chapter" => handle_chapter_start(&mut state, e.attributes()),
-                    "verse" => handle_verse_start(&mut state, e.attributes()),
-                    "p" => {
-                        flush_current_line(&mut state);
-                        state.current_marker = Some("p".to_string());
-                    }
-                    "lg" => {
-                        flush_current_line(&mut state);
-                        state.lg_level = None;
-                        for attr in e.attributes().flatten() {
-                            if attr.key.as_ref() == b"level" {
-                                state.lg_level = Some(String::from_utf8_lossy(&attr.value).to_string());
-                            }
-                        }
-                    }
-                    "l" => {
-                        flush_current_line(&mut state);
-                        let mut level = None;
-                        for attr in e.attributes().flatten() {
-                            if attr.key.as_ref() == b"level" {
-                                level = Some(String::from_utf8_lossy(&attr.value).to_string());
-                            }
-                        }
-                        let lg_lvl = state.lg_level.as_deref().unwrap_or("1");
-                        let lvl = level.as_deref().unwrap_or(lg_lvl);
-                        state.current_marker = Some(format!("q{}", lvl));
-                    }
-                    "q" => {
-                        flush_current_line(&mut state);
-                        let mut level = None;
-                        for attr in e.attributes().flatten() {
-                            if attr.key.as_ref() == b"level" {
-                                level = Some(String::from_utf8_lossy(&attr.value).to_string());
-                            }
-                        }
-                        let lvl = level.as_deref().unwrap_or("1");
-                        state.current_marker = Some(format!("q{}", lvl));
-                    }
-                    "w" => {
-                        flush_current_line(&mut state);
-                        state.current_marker = Some("w".to_string());
-                        handle_word_start(&mut state, e.attributes());
-                    }
-                    "note" => {
-                        flush_current_line(&mut state);
-                        handle_note_start(&mut state, e.attributes());
-                    }
-                    "hi" => {
-                        flush_current_line(&mut state);
-                        handle_hi_start(&mut state, e.attributes());
-                    }
-                    "divineName" => {
-                        flush_current_line(&mut state);
-                        state.current_marker = Some("nd".to_string());
-                    }
-                    "title" => {
-                        flush_current_line(&mut state);
-                        handle_title_start(&mut state, e.attributes());
-                    }
-                    _ => {}
-                }
-            }
-            Ok(Event::End(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).to_string();
-                state.tag_stack.pop();
-                match name.as_str() {
-                    "w" | "note" | "hi" | "divineName" | "q" | "l" | "p" => {
-                        let marker = state.current_marker.clone().unwrap_or_else(|| "XXXp~".to_string());
-                        let normalized = normalize_marker(&marker);
-                        flush_current_line(&mut state);
-                        state.raw_lines.push((format!("{}*", normalized), "".to_string()));
-                    }
-                    "title" => {
-                        flush_current_line(&mut state);
-                    }
-                    "verse" => {
-                        flush_current_line(&mut state);
-                        state.current_v = None;
-                    }
-                    "chapter" => {
-                        flush_current_line(&mut state);
-                        state.current_c = None;
-                    }
-                    _ => {}
-                }
-            }
-            Ok(Event::Empty(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).to_string();
-                match name.as_str() {
-                    "chapter" => handle_chapter_start(&mut state, e.attributes()),
-                    "verse" => handle_verse_start(&mut state, e.attributes()),
-                    _ => {}
-                }
-            }
-            Ok(Event::Text(e)) => {
-                let decoded = e.decode().unwrap_or_default(); // 1. Decode the raw bytes into a string slice or Cow<str>
-                let text = quick_xml::escape::unescape(&decoded)
-                    .map(|c| c.into_owned())
-                    .unwrap_or_default(); // 2. Unescape the decoded string using the standalone escape module
-                handle_text(&mut state, &text);
-            }
-            Ok(Event::Eof) => break,
-            _ => {}
-        }
-        buf.clear();
-    }
-    flush_current_line(&mut state);
-    state.raw_lines
-}
-
-fn parse_osis_single_threaded(content: &str) -> HashMap<String, Vec<(String, String)>> {
-    let mut reader = Reader::from_str(content);
-    reader.config_mut().trim_text(false); // We trim in handle_text() so that spaces in mixed note content are kept
-    let mut state = ParserState::default();
-    let mut buf = Vec::new();
-    let mut books = HashMap::new();
-
-    loop {
-        match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).to_string();
-                state.tag_stack.push(name.clone());
-                match name.as_str() {
-                    "div" => {
-                        let old_bbb = state.current_bbb.clone();
-                        handle_div_start(&mut state, e.attributes());
-                        if old_bbb != state.current_bbb {
-                             if let Some(old) = old_bbb {
-                                 flush_current_line(&mut state);
-                                 books.insert(old, std::mem::take(&mut state.raw_lines));
-                             }
-                        }
-                    }
-                    "chapter" => handle_chapter_start(&mut state, e.attributes()),
-                    "verse" => handle_verse_start(&mut state, e.attributes()),
-                    "p" => {
-                        flush_current_line(&mut state);
-                        state.current_marker = Some("p".to_string());
-                    }
-                    "lg" => {
-                        flush_current_line(&mut state);
-                        state.lg_level = None;
-                        for attr in e.attributes().flatten() {
-                            if attr.key.as_ref() == b"level" {
-                                state.lg_level = Some(String::from_utf8_lossy(&attr.value).to_string());
-                            }
-                        }
-                    }
-                    "l" => {
-                        flush_current_line(&mut state);
-                        let mut level = None;
-                        for attr in e.attributes().flatten() {
-                            if attr.key.as_ref() == b"level" {
-                                level = Some(String::from_utf8_lossy(&attr.value).to_string());
-                            }
-                        }
-                        let lg_lvl = state.lg_level.as_deref().unwrap_or("1");
-                        let lvl = level.as_deref().unwrap_or(lg_lvl);
-                        state.current_marker = Some(format!("q{}", lvl));
-                    }
-                    "q" => {
-                        flush_current_line(&mut state);
-                        let mut level = None;
-                        for attr in e.attributes().flatten() {
-                            if attr.key.as_ref() == b"level" {
-                                level = Some(String::from_utf8_lossy(&attr.value).to_string());
-                            }
-                        }
-                        let lvl = level.as_deref().unwrap_or("1");
-                        state.current_marker = Some(format!("q{}", lvl));
-                    }
-                    "w" => {
-                        flush_current_line(&mut state);
-                        state.current_marker = Some("w".to_string());
-                        handle_word_start(&mut state, e.attributes());
-                    }
-                    "note" => {
-                        flush_current_line(&mut state);
-                        handle_note_start(&mut state, e.attributes());
-                    }
-                    "hi" => {
-                        flush_current_line(&mut state);
-                        handle_hi_start(&mut state, e.attributes());
-                    }
-                    "divineName" => {
-                        flush_current_line(&mut state);
-                        state.current_marker = Some("nd".to_string());
-                    }
-                    "title" => {
-                        flush_current_line(&mut state);
-                        handle_title_start(&mut state, e.attributes());
-                    }
-                    _ => {}
-                }
-            }
-            Ok(Event::End(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).to_string();
-                state.tag_stack.pop();
-                match name.as_str() {
-                    "w" | "note" | "hi" | "divineName" | "q" | "l" | "p" => {
-                        let marker = state.current_marker.clone().unwrap_or_else(|| "XXXp~".to_string());
-                        let normalized = normalize_marker(&marker);
-                        flush_current_line(&mut state);
-                        state.raw_lines.push((format!("{}*", normalized), "".to_string()));
-                    }
-                    "title" => {
-                        flush_current_line(&mut state);
-                    }
-                    "verse" => {
-                        flush_current_line(&mut state);
-                        state.current_v = None;
-                    }
-                    "chapter" => {
-                        flush_current_line(&mut state);
-                        state.current_c = None;
-                    }
-                    _ => {}
-                }
-            }
-            Ok(Event::Empty(e)) => {
-                let name = String::from_utf8_lossy(e.name().as_ref()).to_string();
-                match name.as_str() {
-                    "chapter" => handle_chapter_start(&mut state, e.attributes()),
-                    "verse" => handle_verse_start(&mut state, e.attributes()),
-                    _ => {}
-                }
-            }
-            Ok(Event::Text(e)) => {
-                let decoded = e.decode().unwrap_or_default(); // 1. Decode the raw bytes into a string slice or Cow<str>
-                let text = quick_xml::escape::unescape(&decoded)
-                    .map(|c| c.into_owned())
-                    .unwrap_or_default(); // 2. Unescape the decoded string using the standalone escape module
-                handle_text(&mut state, &text);
-            }
-            Ok(Event::Eof) => break,
-            _ => {}
-        }
-        buf.clear();
-    }
-    flush_current_line(&mut state);
-    if let Some(bbb) = state.current_bbb {
-        books.insert(bbb, state.raw_lines);
-    }
-    books
-}
-
-fn handle_div_start(state: &mut ParserState, attrs: Attributes) {
-    let mut div_type = None;
-    let mut osis_id = None;
-
-    for attr in attrs.flatten() {
-        match attr.key.as_ref() {
-            b"type" => div_type = Some(String::from_utf8_lossy(&attr.value).to_string()),
-            b"osisID" => osis_id = Some(String::from_utf8_lossy(&attr.value).to_string()),
-            _ => {}
-        }
-    }
-
-    if div_type.as_deref() == Some("book") {
-        if let Some(id) = osis_id {
-            if let Ok(bbb) = bos_books_codes::osis_book_code_to_bos_book_code(&id, true) {
-                state.current_bbb = Some(bbb.to_string());
-                state.current_c = None;
-                state.current_v = None;
-            }
-        }
-    }
-}
-
-fn handle_chapter_start(state: &mut ParserState, attrs: Attributes) {
-    for attr in attrs.flatten() {
-        if attr.key.as_ref() == b"osisID" {
-            let val = String::from_utf8_lossy(&attr.value).to_string();
-            if let Some(pos) = val.find('.') {
-                let c = &val[pos+1..];
-                flush_current_line(state);
-                state.current_c = Some(c.to_string());
-                state.current_v = None;
-                state.raw_lines.push(("c".to_string(), c.to_string()));
-            }
-        }
-    }
-}
-
-fn handle_verse_start(state: &mut ParserState, attrs: Attributes) {
-    for attr in attrs.flatten() {
-        if attr.key.as_ref() == b"osisID" {
-            let val = String::from_utf8_lossy(&attr.value).to_string();
-            let parts: Vec<&str> = val.split('.').collect();
-            if parts.len() >= 3 {
-                let v = parts[2];
-                flush_current_line(state);
-                state.current_v = Some(v.to_string());
-                state.raw_lines.push(("v".to_string(), v.to_string()));
-            }
-        }
-    }
-}
-
-fn handle_word_start(state: &mut ParserState, attrs: Attributes) {
-    let mut lemma = None;
-    let mut morph = None;
-    for attr in attrs.flatten() {
-        match attr.key.as_ref() {
-            b"lemma" => lemma = Some(String::from_utf8_lossy(&attr.value).to_string()),
-            b"morph" => morph = Some(String::from_utf8_lossy(&attr.value).to_string()),
-            _ => {}
-        }
-    }
-    let mut attr_str = String::new();
-    if let Some(l) = lemma {
-        let clean_l = if l.starts_with("strong:") { &l[7..] } else { &l };
-        attr_str.push_str(&format!("|strong=\"{}\"", clean_l));
-    }
-    if let Some(m) = morph {
-        if !attr_str.is_empty() { attr_str.push(' '); }
-        attr_str.push_str(&format!("x-morph=\"{}\"", m));
-    }
-    state.current_text.push_str(&attr_str);
-}
-
-fn handle_note_start(state: &mut ParserState, attrs: Attributes) {
-    let mut note_type = None;
-    for attr in attrs.flatten() {
-        if attr.key.as_ref() == b"type" {
-            note_type = Some(String::from_utf8_lossy(&attr.value).to_string());
-        }
-    }
-    state.current_marker = Some(match note_type.as_deref() {
-        Some("crossReference") => "x".to_string(),
-        _ => "f".to_string(),
-    });
-}
-
-fn handle_hi_start(state: &mut ParserState, attrs: Attributes) {
-    let mut hi_type = None;
-    for attr in attrs.flatten() {
-        if attr.key.as_ref() == b"type" {
-            hi_type = Some(String::from_utf8_lossy(&attr.value).to_string());
-        }
-    }
-    state.current_marker = Some(match hi_type.as_deref() {
-        Some("italic") => "it".to_string(),
-        Some("bold") => "bd".to_string(),
-        Some("small-caps") => "sc".to_string(),
-        _ => "em".to_string(),
-    });
-}
-
-fn handle_title_start(state: &mut ParserState, attrs: Attributes) {
-    let mut title_type = None;
-    let mut level = None;
-    let mut canonical = None;
-
-    for attr in attrs.flatten() {
-        match attr.key.as_ref() {
-            b"type" => title_type = Some(String::from_utf8_lossy(&attr.value).to_string()),
-            b"level" => level = Some(String::from_utf8_lossy(&attr.value).to_string()),
-            b"canonical" => canonical = Some(String::from_utf8_lossy(&attr.value).to_string()),
-            _ => {}
-        }
-    }
-
-    let marker = if state.current_c.is_some() {
-        if title_type.as_deref() == Some("parallel") {
-            "sr".to_string()
-        } else if canonical.as_deref() == Some("true") {
-            "d".to_string()
-        } else if let Some(lvl) = level {
-            format!("s{}", lvl)
-        } else {
-            "s".to_string()
-        }
-    } else {
-        if title_type.as_deref() == Some("main") {
-            if let Some(lvl) = level {
-                format!("mt{}", lvl)
-            } else {
-                "mt".to_string()
-            }
-        } else {
-            if let Some(lvl) = level {
-                format!("imt{}", lvl)
-            } else {
-                "imt".to_string()
-            }
-        }
-    };
-
-    state.current_marker = Some(marker);
-}
-
-fn flush_current_line(state: &mut ParserState) {
-    if !state.current_text.is_empty() {
-        let marker = state.current_marker.take().unwrap_or_else(|| {
-            if state.current_v.is_some() { "v~".to_string() } else { "XXXp~".to_string() }
-        });
-        let normalized = normalize_marker(&marker);
-        let mut text = std::mem::take(&mut state.current_text);
-        text.truncate(text.trim_end().len()); // Note text can end with a space that preceded a following element
-        state.raw_lines.push((normalized.to_string(), text));
-    }
-}
-
-/// Adds element text to the current line.
-///
-/// Outside notes, text is trimmed (whitespace between elements is just XML formatting).
-/// Inside notes, the content can be mixed, e.g.,
-///     <note type="exegesis">WLC has this word divided as <rdg>הניס</rdg>.</note>
-/// so spaces next to inline elements are kept (but whitespace-only formatting text is still ignored).
-fn handle_text(state: &mut ParserState, text: &str) {
-    let cleaned = clean_text(text);
-    let trimmed = cleaned.trim();
-    if trimmed.is_empty() { return; }
-    if !state.tag_stack.iter().any(|tag| tag == "note") {
-        state.current_text.push_str(trimmed);
-        return;
-    }
-    let to_add = if state.current_text.is_empty() || state.current_text.ends_with(' ') {
-        cleaned.trim_start()
-    } else {
-        cleaned.as_str()
-    };
-    state.current_text.push_str(to_add);
-}
-
-fn clean_text(s: &str) -> String {
-    let mut result = s.replace('\t', " ").replace("\r\n", " ").replace('\n', " ").replace('\r', " ");
-    while result.contains("  ") {
-        result = result.replace("  ", " ");
-    }
-    result
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const JER_48_44: &str = r#"<div type="book" osisID="Jer"><chapter osisID="Jer.48"><verse osisID="Jer.48.44">
-          <w type="x-ketiv" lemma="d/5211" morph="HTd/Vqrmsa" id="24PtS">ה/ניס</w>
+    fn wrap(body: &str) -> String { wrap_with(body, "") }
+
+    fn wrap_with(body: &str, header_extra: &str) -> String {
+        format!(r#"<?xml version="1.0" encoding="UTF-8"?>
+<osis xmlns="http://www.bibletechnologies.net/2003/OSIS/namespace">
+  <osisText osisIDWork="Test" osisRefWork="Bible" xml:lang="en">
+    <header>
+      <work osisWork="Test"><title>Test</title><rights type="x-copyright">Public domain</rights></work>
+      {header_extra}
+    </header>
+    {body}
+  </osisText>
+</osis>"#)
+    }
+
+    fn lines_of(body: &str) -> Vec<(String, String)> { lines_of_with(body, "") }
+
+    fn lines_of_with(body: &str, header_extra: &str) -> Vec<(String, String)> {
+        let results = parse_osis_str(&wrap_with(body, header_extra)).unwrap();
+        assert_eq!(results.books.len(), 1, "{:?}", results.books);
+        results.books.into_iter().next().unwrap().1
+    }
+
+    const WLC_PREFIX: &str = r#"<workPrefix path="//w/@lemma" osisWork="Strong"/>"#;
+
+    fn line(marker: &str, text: &str) -> (String, String) { (marker.to_string(), text.to_string()) }
+
+    #[test]
+    fn header_metadata_and_book_start() {
+        let results = parse_osis_str(&wrap(r#"<div type="book" osisID="Gen"><chapter sID="Gen.1" osisID="Gen.1"/></div>"#)).unwrap();
+        assert_eq!(results.metadata.get("Rights").map(String::as_str), Some("Public domain"));
+        assert_eq!(results.metadata.get("CopyrightType").map(String::as_str), Some("x-copyright"));
+        let (bbb, lines) = &results.books[0];
+        assert_eq!(bbb, "GEN");
+        assert_eq!(lines[0].0, "id");
+        assert!(lines[0].1.starts_with("GEN converted to USFM from OSIS"), "{lines:?}");
+        assert_eq!(lines[1], line("h", "Gen"));
+        assert_eq!(lines[2], line("c", "1"));
+    }
+
+    #[test]
+    fn milestone_verses_keep_words_inline() {
+        let lines = lines_of(r#"<div type="book" osisID="Gen"><chapter sID="Gen.1" osisID="Gen.1"/>
+          <p><verse sID="Gen.1.1" osisID="Gen.1.1"/><w lemma="strong:H07225">In the beginning</w> <w lemma="strong:H0430" morph="x">God</w>.<verse eID="Gen.1.1"/></p>
+          <chapter eID="Gen.1"/></div>"#);
+        assert_eq!(&lines[2..], &[line("c", "1"), line("p", ""),
+            line("v", r#"1 \w In the beginning|strong="H07225"\w* \w God|strong="H0430" x-morph="x"\w*."#)]);
+    }
+
+    #[test]
+    fn work_prefix_is_applied_to_lemmas() {
+        let lines = lines_of_with(r#"<div type="book" osisID="Gen"><chapter osisID="Gen.1"/><verse sID="Gen.1.1" osisID="Gen.1.1"/><w lemma="b/7225" morph="HR/Ncfsa">בְּ/רֵאשִׁ֖ית</w></div>"#, WLC_PREFIX);
+        assert_eq!(lines.last().unwrap(), &line("v", r#"1 \w בְּ/רֵאשִׁ֖ית|strong="b/7225" x-morph="HR/Ncfsa"\w*"#));
+    }
+
+    #[test]
+    fn note_with_reading_becomes_fq_and_fqa() {
+        let lines = lines_of_with(r#"<div type="book" osisID="Jer"><chapter osisID="Jer.48"/><verse sID="Jer.48.44" osisID="Jer.48.44"/><w type="x-ketiv" lemma="d/5211" morph="HTd/Vqrmsa" id="24PtS">ה/ניס</w>
           <note type="exegesis">WLC has this word divided as <rdg>הניס</rdg>.</note>
           <note type="variant">
             <catchWord>הניס</catchWord>
@@ -601,16 +1157,30 @@ mod tests {
               <w lemma="d/5127" n="1.2.0.0" morph="HTd/Vqrmsa" id="24Rwm">הַ/נָּ֞ס</w>
             </rdg>
           </note>
-          <w lemma="m/6440" morph="HR/Ncbpc" id="24Vrx">מִ/פְּנֵ֤י</w>
-        </verse></chapter></div>"#;
+          <w lemma="m/6440" morph="HR/Ncbpc" id="24Vrx">מִ/פְּנֵ֤י</w></div>"#, WLC_PREFIX);
+        let verse = &lines.last().unwrap().1;
+        assert!(verse.contains(r"\f + \ft WLC has this word divided as \fqa הניס\fqa*.\f*"), "{verse}");
+        assert!(verse.contains(r"\f + \fq הניס\fq* \fqa הַ/נָּ֞ס\fqa*\f* \w"), "{verse}");
+        assert!(verse.ends_with(r#"\w מִ/פְּנֵ֤י|strong="m/6440" x-morph="HR/Ncbpc"\w*"#), "{verse}");
+        assert!(!verse.contains('\n'), "{verse}");
+    }
 
     #[test]
-    fn note_with_inline_rdg_keeps_spaces() {
-        let lines = parse_osis_slice(JER_48_44, Some("JER"));
-        assert!(lines.contains(&("f".to_string(), "WLC has this word divided as הניס.".to_string())), "{lines:?}");
-        // Whitespace-only formatting inside the variant note mustn't leak into the catchWord
-        assert!(lines.contains(&("f".to_string(), "הניס".to_string())), "{lines:?}");
-        // Nor create any extra lines
-        assert!(lines.iter().all(|(_, text)| text.trim() == text), "{lines:?}");
+    fn study_note_catchword_is_kept() {
+        let lines = lines_of(r#"<div type="book" osisID="Gen"><chapter osisID="Gen.1"/><verse sID="Gen.1.4" osisID="Gen.1.4"/>divided.<note type="study"><catchWord>the light from…</catchWord>: Heb. <rdg type="x-literal">between the light</rdg></note></div>"#);
+        assert_eq!(lines.last().unwrap(), &line("v", r"4 divided.\f + \fq the light from…\fq* : Heb. \fqa between the light\fqa*\f*"));
+    }
+
+    #[test]
+    fn cross_reference_and_poetry() {
+        let lines = lines_of(r#"<div type="book" osisID="Ps"><chapter osisID="Ps.1"/>
+          <lg><l level="1"><verse sID="Ps.1.1" osisID="Ps.1.1"/>Blessed<note type="crossReference" osisRef="Ps.1.1"><reference osisRef="Prov.4.14">Prov 4:14</reference></note> is</l><l level="2">the one</l></lg></div>"#);
+        assert_eq!(&lines[3..], &[line("q1", ""), line("v", r"1 Blessed\x -\xo 1.1\x* is"), line("q2", "the one")]);
+    }
+
+    #[test]
+    fn verse_number_never_joined_to_text() {
+        let lines = lines_of(r#"<div type="book" osisID="Gen"><chapter osisID="Gen.1"/><verse osisID="Gen.1.1" sID="Gen.1.1"/>In<verse eID="Gen.1.1"/></div>"#);
+        assert_eq!(lines.last().unwrap(), &line("v", "1 In"));
     }
 }
