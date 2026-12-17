@@ -86,15 +86,12 @@
 \newcommand{\BibleMainSectionHeading}[1]{\section*{\textcolor{headingColour}{#1}}}
 \newcommand{\BibleMainSectionHeadingTwo}[1]{\subsection*{\textcolor{headingColour}{#1}}}
 \newcommand{\BibleMainSectionHeadingThree}[1]{\subsection*{\textcolor{headingColour}{#1}}}
-\newcommand{\BibleMainSectionHeadingFour}[1]{\subsection*{\textcolor{headingColour}{#1}}}
 \newcommand{\BibleSectionHeading}[1]{\subsection*{\textcolor{headingColour}{#1}}}
 \newcommand{\BibleSectionHeadingTwo}[1]{\subsubsection*{\textcolor{headingColour}{#1}}}
 \newcommand{\BibleSectionHeadingThree}[1]{\subsubsection*{\textcolor{headingColour}{#1}}}
 \newcommand{\BibleSectionHeadingFour}[1]{\subsubsection*{\textcolor{headingColour}{#1}}}
 \newcommand{\BibleIntroSectionHeading}[1]{\subsection*{#1}}
 \newcommand{\BibleIntroSectionHeadingTwo}[1]{\subsubsection*{#1}}
-\newcommand{\BibleIntroSectionHeadingThree}[1]{\subsubsection*{#1}}
-\newcommand{\BibleIntroSectionHeadingFour}[1]{\subsubsection*{#1}}
 \newcommand{\BibleSectionReference}[1]{\par{\centering\emph{#1}\par}}
 \newcommand{\BibleSectionCrossReference}[1]{\par{\centering\emph{#1}\par}}
 \newcommand{\BibleDescriptiveTitle}[1]{\par{\noindent\emph{#1}\par}} % e.g., Psalm titles
@@ -120,16 +117,12 @@
 \newcommand{\BibleTitleFour}[1]{{\Large #1\par}}
 \newcommand{\BibleMainEndTitle}[1]{\par{\centering\Large #1\par}}
 \newcommand{\BibleEndTitleTwo}[1]{\par{\centering\large #1\par}}
-\newcommand{\BibleEndTitleThree}[1]{\par{\centering\large #1\par}}
-\newcommand{\BibleEndTitleFour}[1]{\par{\centering\large #1\par}}
 \newcommand{\BibleIntroTitle}[1]{\par{\centering\LARGE #1\par}}
 \newcommand{\BibleIntroTitleTwo}[1]{\par{\centering\Large #1\par}}
 \newcommand{\BibleIntroTitleThree}[1]{\par{\centering\large #1\par}}
 \newcommand{\BibleIntroTitleFour}[1]{\par{\centering\large #1\par}}
 \newcommand{\BibleIntroMainEndTitle}[1]{\par{\centering\Large #1\par}}
 \newcommand{\BibleIntroEndTitleTwo}[1]{\par{\centering\large #1\par}}
-\newcommand{\BibleIntroEndTitleThree}[1]{\par{\centering\large #1\par}}
-\newcommand{\BibleIntroEndTitleFour}[1]{\par{\centering\large #1\par}}
 
 
 % Paragraph styles
@@ -150,7 +143,6 @@
 \newcommand{\BibleParagraphStyleIQ}{\BibleParagraph{3em}{-1em}}
 \newcommand{\BibleParagraphStyleIQQ}{\BibleParagraph{3em}{0em}}
 \newcommand{\BibleParagraphStyleIQQQ}{\BibleParagraph{3em}{1em}}
-\newcommand{\BibleParagraphStyleIQQQQ}{\BibleParagraph{3em}{2em}}
 \newcommand{\BibleParagraphStyleIOT}{\BibleParagraph{0em}{0em}}
 \newcommand{\BibleParagraphStyleIO}{\BibleParagraph{1.5em}{0em}}
 \newcommand{\BibleParagraphStyleIOO}{\BibleParagraph{3em}{0em}}
@@ -172,11 +164,9 @@
 \newcommand{\BibleParagraphStylePI}{\BibleParagraph{1.5em}{1.5em}}
 \newcommand{\BibleParagraphStylePII}{\BibleParagraph{3em}{1.5em}}
 \newcommand{\BibleParagraphStylePIII}{\BibleParagraph{4.5em}{1.5em}}
-\newcommand{\BibleParagraphStylePIIII}{\BibleParagraph{6em}{1.5em}}
 \newcommand{\BibleParagraphStylePH}{\BibleParagraph{1.5em}{-1.5em}}
 \newcommand{\BibleParagraphStylePHH}{\BibleParagraph{3em}{-1.5em}}
 \newcommand{\BibleParagraphStylePHHH}{\BibleParagraph{4.5em}{-1.5em}}
-\newcommand{\BibleParagraphStylePHHHH}{\BibleParagraph{6em}{-1.5em}}
 \newcommand{\BibleParagraphStylePM}{\BibleParagraph{1.5em}{1.5em}}
 \newcommand{\BibleParagraphStylePMO}{\BibleParagraph{1.5em}{0em}}
 \newcommand{\BibleParagraphStylePMC}{\BibleParagraph{1.5em}{0em}}

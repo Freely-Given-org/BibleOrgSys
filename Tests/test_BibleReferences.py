@@ -52,7 +52,7 @@ class BibleReferencesTests( unittest.TestCase ):
         self.assertGreater( len(result), 20 )
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "\nSingle Reference (good)" )
         for goodRef in ("Mat 7:3","Mat.7:3","Mat. 7:3","Mt. 7:3","Mt.7:3","Jde 7","Jde. 7","Jde 1:7","Jde. 1:7","Job 8:4","Job. 8:4","Job8:4","Job  8:4","Lev. 8:4b", \
-                        "Mat.7:0","Mt. 7:3","1Cor 1:1","1 Cor 1:2", "II Cor 1:3", "IICor 1:4","ISA 1:5",):
+                        "Mt. 7:3","1Cor 1:1","1 Cor 1:2", "II Cor 1:3", "IICor 1:4","ISA 1:5",):
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Processing {goodRef!r} reference string…" )
             result = BSR.parseReferenceString( goodRef )
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, goodRef, " ", result )
@@ -69,7 +69,7 @@ class BibleReferencesTests( unittest.TestCase ):
             self.assertTrue( isinstance( result[5], str ) ) # Verse suffix
             self.assertTrue( 0 <= len(result[5]) <= 1 )
         for badRef in ("Mut 7:3","Mat.7777:3","Mat. 7:3333","Mta 7:3","Mt-7:3","Jde 77","Jde. 77","Jde 11:7","Jde. 2:7","Jab 8:4","Jobs. 8:4","Job88:4","Job  8:444","Lev. 8:4bc", \
-                        "Mat 0:3","Mat. 77:3","Mt. 7:93","M 7:3","Mit 7:3","Mit. 7:3","Mat. 7:3ab","Mat, 7:3","Mat. 7:3xyz5"):
+                        "Mat 0:3","Mat.7:0","Mat. 77:3","Mt. 7:93","M 7:3","Mit 7:3","Mit. 7:3","Mat. 7:3ab","Mat, 7:3","Mat. 7:3xyz5"):
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Processing {badRef!r} reference string…" )
             result = BSR.parseReferenceString( badRef )
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, badRef, " ", result )
@@ -109,7 +109,7 @@ class BibleReferencesTests( unittest.TestCase ):
         self.assertGreater( len(result), 20 )
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "\nSingle References (good)" )
         for goodRef in ("Mat 7:3","Mat.7:3","Mat. 7:3","Mt. 7:3","Mt.7:3","Jde 7","Jde. 7","Jde 1:7","Jde. 1:7","Job 8:4","Job. 8:4","Job8:4","Job  8:4","Lev. 8:4b", \
-                        "Mat.7:0","Mt. 7:3","1Cor 1:1","1 Cor 1:2", "II Cor 1:3", "IICor 1:4","ISA 1:5",):
+                        "Mt. 7:3","1Cor 1:1","1 Cor 1:2", "II Cor 1:3", "IICor 1:4","ISA 1:5",):
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Processing {goodRef!r} reference string…" )
             result = BSRs.parseReferenceString( goodRef )
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, goodRef, " ", result )
@@ -129,7 +129,7 @@ class BibleReferencesTests( unittest.TestCase ):
             self.assertTrue( isinstance( result[2][0][3], str ) ) # Verse suffix
             self.assertTrue( 0 <= len(result[2][0][3]) <= 1 )
         for badRef in ("Mut 7:3","Mat.7777:3","Mat. 7:3333","Mta 7:3","Mt-7:3","Jde 77","Jde. 77","Jde 11:7","Jde. 2:7","Jab 8:4","Jobs. 8:4","Job88:4","Job  8:444","Lev. 8:4bc", \
-                        "Mat 0:3","Mat. 77:3","Mt. 7:93","M 7:3","Mit 7:3","Mit. 7:3","Mat. 7:3ab","Mat, 7:3","Mat. 7:3xyz5"):
+                        "Mat 0:3","Mat.7:0","Mat. 77:3","Mt. 7:93","M 7:3","Mit 7:3","Mit. 7:3","Mat. 7:3ab","Mat, 7:3","Mat. 7:3xyz5"):
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Processing {badRef!r} reference string…" )
             result = BSRs.parseReferenceString( badRef )
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, badRef, " ", result )
@@ -187,7 +187,7 @@ class BibleReferencesTests( unittest.TestCase ):
         self.assertGreater( len(result), 20 )
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "\nSingle References (good)" )
         for goodRef in ("Mat 7:3","Mat.7:3","Mat. 7:3","Mt. 7:3","Mt.7:3","Jde 7","Jde. 7","Jde 1:7","Jde. 1:7","Job 8:4","Job. 8:4","Job8:4","Job  8:4","Lev. 8:4b", \
-                        "Mat.7:0","Mt. 7:3","1Cor 1:1","1 Cor 1:2", "II Cor 1:3", "IICor 1:4","ISA 1:5",):
+                        "Mt. 7:3","1Cor 1:1","1 Cor 1:2", "II Cor 1:3", "IICor 1:4","ISA 1:5",):
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Processing {goodRef!r} reference string…" )
             result = BRL.parseReferenceString( goodRef )
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, goodRef, " ", result )
@@ -207,7 +207,7 @@ class BibleReferencesTests( unittest.TestCase ):
             self.assertTrue( isinstance( result[2][0][3], str ) ) # Verse suffix
             self.assertTrue( 0 <= len(result[2][0][3]) <= 1 )
         for badRef in ("Mut 7:3","Mat.7777:3","Mat. 7:3333","Mta 7:3","Mt-7:3","Jde 77","Jde. 77","Jde 11:7","Jde. 2:7","Jab 8:4","Jobs. 8:4","Job88:4","Job  8:444","Lev. 8:4bc", \
-                        "Mat 0:3","Mat. 77:3","Mt. 7:93","M 7:3","Mit 7:3","Mit. 7:3","Mat. 7:3ab","Mat, 7:3","Mat. 7:3xyz5"):
+                        "Mat 0:3","Mat.7:0","Mat. 77:3","Mt. 7:93","M 7:3","Mit 7:3","Mit. 7:3","Mat. 7:3ab","Mat, 7:3","Mat. 7:3xyz5"):
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Processing {badRef!r} reference string…" )
             result = BRL.parseReferenceString( badRef )
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, badRef, " ", result )

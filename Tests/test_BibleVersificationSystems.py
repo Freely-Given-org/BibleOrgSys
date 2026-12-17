@@ -26,10 +26,10 @@ from BibleOrgSys.Reference.Converters import BibleVersificationSystemsConverter
 from BibleOrgSys.Reference import BibleVersificationSystems
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-18' # by RJH
 SHORT_PROGRAM_NAME = "test_BVS"
 PROGRAM_NAME = "Bible Versification Systems tests"
-PROGRAM_VERSION = '0.48'
+PROGRAM_VERSION = '0.49'
 PROGRAM_NAME_VERSION = f'{PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -96,7 +96,7 @@ class BibleVersificationSystemsTests(unittest.TestCase):
         # BibleOrgSysGlobals.addStandardOptionsAndProcess( parser )
         BibleOrgSysGlobals.preloadCommonData()
         # Create the BibleVersificationSystems object
-        self.bvss = BibleVersificationSystems.BibleVersificationSystems().loadData( os.path.join( sourceFolder, "DataFiles/VersificationSystems/" ) ) # Doesn't reload the XML unnecessarily :)
+        self.bvss = BibleVersificationSystems.BibleVersificationSystems().loadData() # Doesn't reload the XML unnecessarily :)
 
     def test_2010_str( self ) -> None:
         """ Test the __str__ function. """
@@ -133,8 +133,8 @@ class BibleVersificationSystemsTests(unittest.TestCase):
             results = self.bvss.getVersificationSystem( name )
             self.assertTrue( isinstance( results, dict ) )
             self.assertEqual( len(results), 4 ) # The dictionaries
-            self.assertTrue( isinstance( results['CV'], OrderedDict ) )
-            self.assertTrue( isinstance( results['omitted'], OrderedDict ) )
+            self.assertTrue( isinstance( results['CV'], dict ) )
+            self.assertTrue( isinstance( results['omitted'], dict ) )
             self.assertTrue( isinstance( results['combined'], dict ) )
             self.assertTrue( isinstance( results['reordered'], dict ) )
             self.assertFalse( None in results )
@@ -197,7 +197,7 @@ class BibleVersificationSystemTests(unittest.TestCase):
         for badBBB,C in (('XYZ','1'),('Gen','1'), ):
             self.assertRaises( KeyError, self.bvs.getNumVerses, badBBB, C )
         for BBB,badC in (('GEN','0'),('GEN','51'), ):
-            self.assertRaises( KeyError, self.bvs.getNumVerses, BBB, badC )
+            self.assertEqual( self.bvs.getNumVerses(BBB,badC), 0 ) # Missing chapters have no verses
     # end of test_3050_getNumVerses
 
     def test_3060_isSingleChapterBook( self ) -> None:

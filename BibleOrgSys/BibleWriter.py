@@ -109,10 +109,10 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUC
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '1.0.2'
+PROGRAM_VERSION = '1.0.3'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -195,20 +195,20 @@ ipHTMLClassDict = {'ip':'introductionParagraph', 'ipi':'introductionParagraphInd
                     'ipq':'introductionQuoteParagraph', 'ipr':'introductionRightAlignedParagraph', 'ipc':'introductionCenteredParagraph',
                     'im':'introductionFlushLeftParagraph', 'imi':'introductionIndentedFlushLeftParagraph',
                     'imq':'introductionFlushLeftQuoteParagraph',
-                    'iq1':'introductionPoetryParagraph1','iq2':'introductionPoetryParagraph2','iq3':'introductionPoetryParagraph3','iq4':'introductionPoetryParagraph4',
+                    'iq1':'introductionPoetryParagraph1','iq2':'introductionPoetryParagraph2','iq3':'introductionPoetryParagraph3',
                     'iex':'introductionExplanation', }
 pqHTMLClassDict = {'p':'proseParagraph', 'm':'flushLeftParagraph',
                     'pmo':'embeddedOpeningParagraph', 'pm':'embeddedParagraph', 'pmc':'embeddedClosingParagraph',
                     'pmr':'embeddedRefrainParagraph',
-                    'pi1':'indentedProseParagraph1','pi2':'indentedProseParagraph2','pi3':'indentedProseParagraph3','pi4':'indentedProseParagraph4',
+                    'pi1':'indentedProseParagraph1','pi2':'indentedProseParagraph2','pi3':'indentedProseParagraph3',
                     'mi':'indentedFlushLeftParagraph','mi2':'indentedFlushLeftParagraph2','mi3':'indentedFlushLeftParagraph3', 'cls':'closureParagraph',
                     'pc':'centeredProseParagraph', 'pr':'rightAlignedProseParagraph',
-                    'ph1':'hangingProseParagraph1','ph2':'hangingProseParagraph2','ph3':'hangingProseParagraph3','ph4':'hangingProseParagraph4',
+                    'ph1':'hangingProseParagraph1','ph2':'hangingProseParagraph2','ph3':'hangingProseParagraph3',
                     'po':'openingParagraph', 'lit':'liturgicalParagraph',
 
                     'q1':'poetryParagraph1','q2':'poetryParagraph2','q3':'poetryParagraph3','q4':'poetryParagraph4',
                     'qr':'rightAlignedPoetryParagraph', 'qc':'centeredPoetryParagraph', 'qd':'poetryNoteParagraph',
-                    'qm1':'embeddedPoetryParagraph1','qm2':'embeddedPoetryParagraph2','qm3':'embeddedPoetryParagraph3','qm4':'embeddedPoetryParagraph4', }
+                    'qm1':'embeddedPoetryParagraph1','qm2':'embeddedPoetryParagraph2','qm3':'embeddedPoetryParagraph3', }
 
 
 def killLibreOfficeServiceManager() -> None:
@@ -1343,7 +1343,7 @@ class BibleWriter( InternalBible ):
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, pseudoMarker, repr(ESFMLine) )
                     #if BBB=='GEN' and j > 20: assert False, "We want to stop here"
                     if ESFMLine: myFile.write( f'{ESFMLine}\n' )
-                    if pseudoMarker in BOS_NESTING_MARKERS: # or pseudoMarker in ('ms','ms1','ms2','ms3','ms4'):
+                    if pseudoMarker in BOS_NESTING_MARKERS: # or pseudoMarker in ('ms','ms1','ms2','ms3'):
                         indentLevel += 1
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, pseudoMarker, indentLevel )
             if indentLevel !=  0:
@@ -1454,7 +1454,7 @@ class BibleWriter( InternalBible ):
                     elif marker in ('mt1','mt2','mt3','mt4', 'imt1','imt2','imt3','imt4',):
                         if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                         myFile.write( f"\n{' '*((columnWidth-len(text))//2)}{text}\n" )
-                    elif marker in ('mte1','mte2','mte3','mte4', 'imte1','imte2','imte3','imte4',):
+                    elif marker in ('mte1','mte2', 'imte1','imte2',):
                         if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                         myFile.write( f"\n{' '*((columnWidth-len(text))//2)}{text}\n\n" )
                     elif marker == 'c':
@@ -1470,7 +1470,7 @@ class BibleWriter( InternalBible ):
                             gotVP = None
                         if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                         myFile.write( f"\n{text} " )
-                    elif marker in ('p','pi1','pi2','pi3','pi4', 's1','s2','s3','s4', 'ms1','ms2','ms3','ms4',): # Drop out these fields
+                    elif marker in ('p','pi1','pi2','pi3', 's1','s2','s3','s4', 'ms1','ms2','ms3',): # Drop out these fields
                         ignoredMarkers.add( marker )
                     elif text:
                         #if marker not in ('XXXp~','v~'): # The most common ones
@@ -1539,7 +1539,7 @@ class BibleWriter( InternalBible ):
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_VersePerLine_Export/' )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        VPL_PARAGRAPH_MARKERS = ('p','m','pi1','pi2','pi3','pi4','mi','po','pm','pmo','pc','pr','cls','ph1','ph2','ph3')
+        VPL_PARAGRAPH_MARKERS = ('p','m','pi1','pi2','pi3','mi','po','pm','pmo','pc','pr','cls','ph1','ph2','ph3')
         CHARACTER_MARKER_RE = re.compile( r'\\\+?[a-z][a-z0-9-]*(?:\*| ?)' ) # Opening markers include their following space
         ATTRIBUTES_RE = re.compile( r'\|[^\\|]*(?=\\\+?w[gha]?\*)' ) # e.g., the |strong="H1234" in \w word|strong="H1234"\w*
 
@@ -1918,11 +1918,11 @@ class BibleWriter( InternalBible ):
                         if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                         level = int( marker[-1] )
                         myFile.write( f"\n{'#'*level} {adjText}\n" )
-                    elif marker in ('mte1','mte2','mte3','mte4', 'imte1','imte2','imte3','imte4',):
+                    elif marker in ('mte1','mte2', 'imte1','imte2',):
                         if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                         level = int( marker[-1] )
                         myFile.write( f"\n{'#'*level} {adjText}\n\n" )
-                    elif marker in ('s1','s2','s3','s4', 'is1','is2','is3','is4', 'ms1','ms2','ms3','ms4', ):
+                    elif marker in ('s1','s2','s3','s4', 'is1','is2', 'ms1','ms2','ms3', ):
                         if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                         level = int( marker[-1] ) + 2 # so s1 becomes header #3
                         myFile.write( f"\n{'#'*level} {adjText}\n" )
@@ -2613,13 +2613,13 @@ class BibleWriter( InternalBible ):
                         writerObject.writeLineClose( 'p' ); haveOpenParagraph = False
                     tClass = 'mainTitle' if marker in ('mt1','mt2','mt3','mt4',) else 'introductionMainTitle'
                     if text: writerObject.writeLineOpenClose( 'h1', text, ('class',tClass+marker[2]) )
-                elif marker in ('is1','is2','is3','is4',):
+                elif marker in ('is1','is2',):
                     if haveOpenParagraph: writerObject.writeLineClose( 'p' ); haveOpenParagraph = False
                     #if not haveOpenParagraph:
                         #logger.warning( f"toHTML5: Have {marker} introduction section heading {text} outside a paragraph in {BBB}" )
                         #writerObject.writeLineOpen( 'p', ('class','unknownParagraph') ); haveOpenParagraph = True
                     if text: writerObject.writeLineOpenClose( 'h3', text, ('class','introductionSectionHeading'+marker[2]) )
-                elif marker in ('ip','ipi','ipq','ipr', 'im','imi','imq', 'iq1','iq2','iq3','iq4', 'iex', ):
+                elif marker in ('ip','ipi','ipq','ipr', 'im','imi','imq', 'iq1','iq2','iq3', 'iex', ):
                     if haveOpenParagraph:
                         logger.error( f"toHTML5: didn't expect {marker} field with paragraph still open at {BBB} {C}:{V}" )
                         writerObject.writeLineClose( 'p' ); haveOpenParagraph = False
@@ -2648,7 +2648,7 @@ class BibleWriter( InternalBible ):
                         assert BBB in ('FRT','INT','BAK','OTH',)
                         assert text and not extras
                     writerObject.writeLineOpenClose( 'p', ' ', ('class','peripheralContent') )
-                elif marker in ('mte1','mte2','mte3','mte4', 'imte1','imte2','imte3','imte4',):
+                elif marker in ('mte1','mte2', 'imte1','imte2',):
                     if haveOpenParagraph: writerObject.writeLineClose( 'p' ); haveOpenParagraph = False
                     if text: writerObject.writeLineOpenClose( 'h1', text, ('class','endTitle'+marker[3]) )
 
@@ -2690,7 +2690,7 @@ class BibleWriter( InternalBible ):
                         writerObject.writeLineOpenClose( 'span', V, ('class','verseNumber') )
                         writerObject.writeLineOpenClose( 'span', '&nbsp;', ('class','verseNumberPostspace') )
 
-                elif marker in ('ms1','ms2','ms3','ms4',):
+                elif marker in ('ms1','ms2','ms3',):
                     if haveOpenVerse: writerObject.writeLineClose( 'span' ); haveOpenVerse = False
                     if haveOpenParagraph: writerObject.writeLineClose( 'p' ); haveOpenParagraph = False
                     if text: writerObject.writeLineOpenClose( 'h2', text, ('class','majorSectionHeading'+marker[2]) )
@@ -2717,8 +2717,8 @@ class BibleWriter( InternalBible ):
                     if text or extras: writerObject.writeLineOpenClose( 'p', BibleWriter.__formatHTMLVerseText( BBB, C, V, text, extras, ourGlobals ), ('class','descriptiveTitle'), noTextCheck=haveExtraFormatting )
                 elif marker == 'sp': # speaker
                     if text: writerObject.writeLineOpenClose( 'p', text, ('class','speaker') )
-                elif marker in ('p','po','m','pmo','pm','pmc','pmr','pi1','pi2','pi3','pi4','mi','mi2','mi3','cls','pc','pr','ph1','ph2','ph3','ph4','lit',) \
-                or marker in ('q1','q2','q3','q4','qr','qc','qd','qm1','qm2','qm3','qm4',):
+                elif marker in ('p','po','m','pmo','pm','pmc','pmr','pi1','pi2','pi3','mi','mi2','mi3','cls','pc','pr','ph1','ph2','ph3','lit',) \
+                or marker in ('q1','q2','q3','q4','qr','qc','qd','qm1','qm2','qm3',):
                     if haveOpenListItem: writerObject.writeLineClose( 'span' ); haveOpenListItem = False
                     if haveOpenList:
                         for lx in ('4','3','2','1',): # Close any open lists
@@ -2764,7 +2764,7 @@ class BibleWriter( InternalBible ):
                         logger.critical( f"toHTML5: {self.abbreviation} lost extras in {marker} field in {BBB} {C}:{V}" )
                         if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
                     unhandledMarkers.add( marker )
-                if extras and marker not in ('v~','XXXp~','s1','s2','s3','s4','d', 'ip','ipi','ipq','ipr', 'im','imi','imq', 'iq1','iq2','iq3','iq4', 'iex',):
+                if extras and marker not in ('v~','XXXp~','s1','s2','s3','s4','d', 'ip','ipi','ipq','ipr', 'im','imi','imq', 'iq1','iq2','iq3', 'iex',):
                     logger.critical( f"toHTML5: extras not handled for {marker} at {BBB} {C}:{V}" )
                     if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
 
@@ -3698,7 +3698,7 @@ class BibleWriter( InternalBible ):
                         sectionBCV = (BBB,C,V)
                     tClass = 'mainTitle' if marker in ('mt1','mt2','mt3','mt4',) else 'introductionMainTitle'
                     thisHTML += f'<h1 class="{tClass}{marker[2]}">{text}</h1>'
-                elif marker in ('is1','is2','is3','is4',):
+                elif marker in ('is1','is2',):
                     if pOpen:
                         logger.warning( f"_toBibleDoorJSONCHTML: didn't expect {marker} field with paragraph still open at {BBB} {C}:{V}" )
                         thisHTML += '</p>'; pOpen = False
@@ -3718,7 +3718,7 @@ class BibleWriter( InternalBible ):
                         sOpen = sJustOpened = True
                         sectionBCV = (BBB,C,V)
                     thisHTML += f'<h2 class="introductionSectionHeading{marker[2]}">{text}</h2>'
-                elif marker in ('ip','ipi','ipq','ipr', 'im','imi','imq', 'iq1','iq2','iq3','iq4', 'iex', ):
+                elif marker in ('ip','ipi','ipq','ipr', 'im','imi','imq', 'iq1','iq2','iq3', 'iex', ):
                     for lx in ('4','3','2','1'): # Close any open lists
                         if listOpen and lx in listOpen and listOpen[lx]: thisHTML += '</p>'; del listOpen[lx]
                     if pOpen:
@@ -3765,7 +3765,7 @@ class BibleWriter( InternalBible ):
                         assert BBB in ('FRT','INT','BAK','OTH',)
                         assert text and not extras
                     thisHTML += f'<p class="peripheralContent">{text}</p>'
-                elif marker in ('mte1','mte2','mte3','mte4', 'imte1','imte2','imte3','imte4',):
+                elif marker in ('mte1','mte2', 'imte1','imte2',):
                     if pOpen:
                         if self.doExtraChecking: assert sOpen
                         thisHTML += '</p>'; pOpen = False
@@ -3837,7 +3837,7 @@ class BibleWriter( InternalBible ):
                     sJustOpened = False
                     lastC, lastV = C, V
 
-                elif marker in ('ms1','ms2','ms3','ms4',):
+                elif marker in ('ms1','ms2','ms3',):
                     if vOpen: lastHTML += '</span>'; vOpen = False
                     if pOpen: lastHTML += '</p>'; pOpen = False
                     if sOpen: lastHTML += '</section>'; sOpen = False
@@ -3889,8 +3889,8 @@ class BibleWriter( InternalBible ):
                 elif marker == 'sp': # speaker
                     thisHTML = f'<p class="speaker">{text}</p>'
 
-                elif marker in ('p','po','m','pmo','pm','pmc','pmr','pi1','pi2','pi3','pi4','mi','mi2','mi3','cls','pc','pr','ph1','ph2','ph3','ph4','lit',) \
-                or marker in ('q1','q2','q3','q4','qr','qc','qd','qm1','qm2','qm3','qm4',):
+                elif marker in ('p','po','m','pmo','pm','pmc','pmr','pi1','pi2','pi3','mi','mi2','mi3','cls','pc','pr','ph1','ph2','ph3','lit',) \
+                or marker in ('q1','q2','q3','q4','qr','qc','qd','qm1','qm2','qm3',):
                     for lx in ('4','3','2','1'): # Close any open lists
                         if listOpen and lx in listOpen and listOpen[lx]: thisHTML += '</p>'; del listOpen[lx]
                     if vOpen: lastHTML += '</span>'; vOpen = False
@@ -3977,7 +3977,7 @@ class BibleWriter( InternalBible ):
                         logger.critical( f"_toBibleDoorJSONCHTML: {self.abbreviation} lost extras in {marker} field in {BBB} {C}:{V}" )
                         if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
                     unhandledMarkers.add( marker )
-                if extras and marker not in ('v~','XXXp~','s1','s2','s3','s4','d', 'ip','ipi','ipq','ipr', 'im','imi','imq', 'iq1','iq2','iq3','iq4', 'iex',):
+                if extras and marker not in ('v~','XXXp~','s1','s2','s3','s4','d', 'ip','ipi','ipq','ipr', 'im','imi','imq', 'iq1','iq2','iq3', 'iex',):
                     logger.critical( f"_toBibleDoorJSONCHTML: extras not handled for {marker} at {BBB} {C}:{V}" )
                     if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
 
@@ -5756,7 +5756,7 @@ class BibleWriter( InternalBible ):
                     if accumulator: writer.write( f"{accumulator}\n" ); accumulator = ''
                     writer.write( f"$$ {bookCode} {C}:{text}\n" )
 
-                elif marker in ('mt1','mt2','mt3','mt4', 'mte1','mte2','mte3','mte4', 'ms1','ms2','ms3','ms4', ) \
+                elif marker in ('mt1','mt2','mt3','mt4', 'mte1','mte2', 'ms1','ms2','ms3', ) \
                 or marker in USFM_ALL_INTRODUCTION_MARKERS \
                 or marker in ('s1','s2','s3','s4', 'r','sr','mr', 'd','sp','cd','qa', 'cl','lit', ):
                     ignoredMarkers.add( marker )
@@ -5951,7 +5951,7 @@ class BibleWriter( InternalBible ):
                             V += char
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toDrupalBible V is now", repr(V) )
 
-                elif marker in ('mt1','mt2','mt3','mt4', 'mte1','mte2','mte3','mte4', 'ms1','ms2','ms3','ms4', ) \
+                elif marker in ('mt1','mt2','mt3','mt4', 'mte1','mte2', 'ms1','ms2','ms3', ) \
                 or marker in USFM_ALL_INTRODUCTION_MARKERS \
                 or marker in ('s1','s2','s3','s4', 'r','sr','mr', 'd','sp','cd','qa', 'cl','lit', ):
                     ignoredMarkers.add( marker )
@@ -6469,11 +6469,11 @@ class BibleWriter( InternalBible ):
 
                 if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie',): # Just ignore these lines
                     ignoredMarkers.add( marker )
-                elif marker in ('mt1','mt2','mt3','mt4','mte1','mte2','mte3','mte4',
-                                'imt1','imt2','imt3','imt4', 'imte1','imte2','imte3','imte4', 'periph',): # Simple headings
+                elif marker in ('mt1','mt2','mt3','mt4','mte1','mte2',
+                                'imt1','imt2','imt3','imt4', 'imte1','imte2', 'periph',): # Simple headings
                     #if textBuffer: textBuffer += '\n'
                     textBuffer += '\n\nHhH' + cleanText + '\n'
-                elif marker in ('s1','s2','s3','s4', 'is1','is2','is3','is4', 'ms1','ms2','ms3','ms4', 'sr',): # Simple headings
+                elif marker in ('s1','s2','s3','s4', 'is1','is2', 'ms1','ms2','ms3', 'sr',): # Simple headings
                     #if textBuffer: textBuffer += '\n'
                     textBuffer += '\n\nSsS' + cleanText + '\n'
                 elif marker in USFM_ALL_INTRODUCTION_MARKERS: # Drop the introduction
@@ -6509,16 +6509,16 @@ class BibleWriter( InternalBible ):
                     #textBuffer += '\n' + ' '*numSpaces + cleanText # Roughly centred
                     if lastMarker not in ('s1','s2','s3','s4',): textBuffer += '\n' # Section headings already have one at the end
                     textBuffer += 'RrR' + ' '*((maxLineCharacters+1-len(cleanText))//2) + cleanText + '\n' # Roughly centred
-                elif marker in ('p', 'pi1','pi2','pi3','pi4', 'q1','q2','q3','q4', 'm','mi','mi2','mi3','im','imi', 'ph1','ph2','ph3','ph4','pc',
-                                'li1','li2','li3','li4', 'ip','ipi', 'ili1','ili2' 'iex',):
+                elif marker in ('p', 'pi1','pi2','pi3', 'q1','q2','q3','q4', 'm','mi','mi2','mi3','im','imi', 'ph1','ph2','ph3','pc',
+                                'li1','li2','li3','li4', 'ip','ipi', 'ili1','ili2', 'iex',):
                     # Just put it on a new line
                     textBuffer += '\n'
-                    if marker not in ('m','mi','mi2','mi3','im','imi','ph1','ph2','ph3','ph4',): textBuffer += '  ' # Non-break spaces won't be lost later
+                    if marker not in ('m','mi','mi2','mi3','im','imi','ph1','ph2','ph3',): textBuffer += '  ' # Non-break spaces won't be lost later
                     if marker in ('li1','li2','li3','li4', 'ili1','ili2'): textBuffer += '• '
                     if marker in ('ipi','pi1','q1','ph1','mi','imi','li1','ili1',): textBuffer += '_I1_'
                     elif marker in ('pi2','q2','ph2','mi2','li2','ili2',): textBuffer += '_I2_'
                     elif marker in ('pi3','q3','ph3','mi3','li3'): textBuffer += '_I3_'
-                    elif marker in ('pi4','q4','ph4','li4'): textBuffer += '_I4_'
+                    elif marker in ('q4','li4'): textBuffer += '_I4_'
                     #if marker == 'q2': textBuffer += ' '
                     #elif marker == 'q3': textBuffer += '  '
                     if marker in ('ip','ipi','ili1','ili2'): textBuffer += cleanText
@@ -6694,27 +6694,27 @@ class BibleWriter( InternalBible ):
         ignoredMarkers, unhandledMarkers = set(), set()
 
         titleODFStyleDict = {'imt1':'Introduction Major Title 1', 'imt2':'Introduction Major Title 2', 'imt3':'Introduction Major Title 3', 'imt4':'Introduction Major Title 4',
-                          'imte1':'Introduction Major Title at Ending 1','imte2':'Introduction Major Title at Ending 2', 'imte3':'Introduction Major Title at Ending 3', 'imte4':'Introduction Major Title at Ending 4',
+                          'imte1':'Introduction Major Title at Ending 1','imte2':'Introduction Major Title at Ending 2',
                           'mt1':'Major Title 1','mt2':'Major Title 2', 'mt3':'Major Title 3', 'mt4':'Major Title 4',
-                          'mte1':'Major Title at Ending 1','mte2':'Major Title at Ending 2', 'mte3':'Major Title at Ending 3', 'mte4':'Major Title at Ending 4', }
+                          'mte1':'Major Title at Ending 1','mte2':'Major Title at Ending 2', }
         ipODFStyleDict = {'ip':'Introduction Paragraph', 'ipi':'Introduction Paragraph Indented', 'ipr':'Introduction Right Aligned Paragraph',
                         'im':'Introduction Flush Left Paragraph', 'imi':'Introduction Indented Flush Left Paragraph',
                         'iex':'Introduction Explanation', 'iot':'Introduction Outline Title',
                         'io1':'Introduction Outline Entry 1', 'io2':'Introduction Outline Entry 2', 'io3':'Introduction Outline Entry 3', 'io4':'Introduction Outline Entry 4',
-                        'iq1':'Introduction Poetry Paragraph 1','iq2':'Introduction Poetry Paragraph 2','iq3':'Introduction Poetry Paragraph 3','iq4':'Introduction Poetry Paragraph 4',
+                        'iq1':'Introduction Poetry Paragraph 1','iq2':'Introduction Poetry Paragraph 2','iq3':'Introduction Poetry Paragraph 3',
                         'ipq':'Introduction Quote Paragraph', 'imq':'Introduction Flush Left Quote Paragraph', }
 
         pqODFStyleDict = {'p':'Prose Paragraph', 'm':'Flush Left Paragraph',
                         'pmo':'Embedded Opening Paragraph', 'pm':'Embedded Paragraph', 'pmc':'Embedded Closing Paragraph',
                         'pmr':'Embedded Refrain Paragraph',
-                        'pi1':'Indented Prose Paragraph 1','pi2':'Indented Prose Paragraph 2','pi3':'Indented Prose Paragraph 3','pi4':'Indented Prose Paragraph 4',
+                        'pi1':'Indented Prose Paragraph 1','pi2':'Indented Prose Paragraph 2','pi3':'Indented Prose Paragraph 3',
                         'mi':'Indented Flush Left Paragraph', 'cls':'Closure Paragraph',
                         'pc':'Centered Prose Paragraph', 'pr':'Right Aligned Prose Paragraph',
-                        'ph1':'Hanging Prose Paragraph 1','ph2':'Hanging Prose Paragraph 2','ph3':'Hanging Prose Paragraph 3','ph4':'Hanging Prose Paragraph 4',
+                        'ph1':'Hanging Prose Paragraph 1','ph2':'Hanging Prose Paragraph 2','ph3':'Hanging Prose Paragraph 3',
 
                         'q1':'Poetry Paragraph 1','q2':'Poetry Paragraph 2','q3':'Poetry Paragraph 3','q4':'Poetry Paragraph 4',
                         'qr':'Right Aligned Poetry Paragraph', 'qc':'Centered Poetry Paragraph',
-                        'qm1':'Embedded Poetry Paragraph 1','qm2':'Embedded Poetry Paragraph 2','qm3':'Embedded Poetry Paragraph 3','qm4':'Embedded Poetry Paragraph 4'}
+                        'qm1':'Embedded Poetry Paragraph 1','qm2':'Embedded Poetry Paragraph 2','qm3':'Embedded Poetry Paragraph 3'}
 
         miscODFStyleDict = {'d':'Descriptive Title', 'sp':'Speaker Identification', 'cl':'Chapter Label', }
 
@@ -6903,14 +6903,6 @@ class BibleWriter( InternalBible ):
                 style.setParentStyle( 'Major Title at Ending' )
                 style.setPropertyValue( 'CharDiffHeight', -2 )
                 paragraphStyles.insertByName( 'Major Title at Ending 2', style )
-                style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
-                style.setParentStyle( 'Major Title at Ending' )
-                style.setPropertyValue( 'CharDiffHeight', -2 )
-                paragraphStyles.insertByName( 'Major Title at Ending 3', style )
-                style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
-                style.setParentStyle( 'Major Title at Ending' )
-                style.setPropertyValue( 'CharDiffHeight', -1 )
-                paragraphStyles.insertByName( 'Major Title at Ending 4', style )
 
                 # Section heading paragraph styles
                 style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
@@ -6922,9 +6914,6 @@ class BibleWriter( InternalBible ):
                 style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
                 style.setParentStyle( 'Major Section Heading' )
                 paragraphStyles.insertByName( 'Major Section Heading 3', style )
-                style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
-                style.setParentStyle( 'Major Section Heading' )
-                paragraphStyles.insertByName( 'Major Section Heading 4', style )
 
                 style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
                 style.setParentStyle( 'Section Heading' )
@@ -6938,6 +6927,9 @@ class BibleWriter( InternalBible ):
                 style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
                 style.setParentStyle( 'Section Heading' )
                 paragraphStyles.insertByName( 'Section Heading 4', style )
+                style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
+                style.setParentStyle( 'Section Heading' )
+                paragraphStyles.insertByName( 'Acrostic Heading', style )
 
                 style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
                 style.setParentStyle( 'Bible Paragraph' )
@@ -6999,9 +6991,6 @@ class BibleWriter( InternalBible ):
                 style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
                 style.setParentStyle( 'Indented Prose Paragraph' )
                 paragraphStyles.insertByName( 'Indented Prose Paragraph 3', style )
-                style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
-                style.setParentStyle( 'Indented Prose Paragraph' )
-                paragraphStyles.insertByName( 'Indented Prose Paragraph 4', style )
 
                 style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
                 style.setParentStyle( 'Prose Paragraph' )
@@ -7029,9 +7018,6 @@ class BibleWriter( InternalBible ):
                 style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
                 style.setParentStyle( 'Hanging Prose Paragraph' )
                 paragraphStyles.insertByName( 'Hanging Prose Paragraph 3', style )
-                style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
-                style.setParentStyle( 'Hanging Prose Paragraph' )
-                paragraphStyles.insertByName( 'Hanging Prose Paragraph 4', style )
 
                 style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
                 style.setParentStyle( 'Prose Paragraph' )
@@ -7077,9 +7063,6 @@ class BibleWriter( InternalBible ):
                 style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
                 style.setParentStyle( 'Embedded Poetry Paragraph' )
                 paragraphStyles.insertByName( 'Embedded Poetry Paragraph 3', style )
-                style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
-                style.setParentStyle( 'Embedded Poetry Paragraph' )
-                paragraphStyles.insertByName( 'Embedded Poetry Paragraph 4', style )
 
                 # List styles
                 style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
@@ -7138,14 +7121,6 @@ class BibleWriter( InternalBible ):
                 style.setParentStyle( 'Introduction Major Title at Ending' )
                 style.setPropertyValue( 'CharDiffHeight', -2 )
                 paragraphStyles.insertByName( 'Introduction Major Title at Ending 2', style )
-                style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
-                style.setParentStyle( 'Introduction Major Title at Ending' )
-                style.setPropertyValue( 'CharDiffHeight', -2 )
-                paragraphStyles.insertByName( 'Introduction Major Title at Ending 3', style )
-                style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
-                style.setParentStyle( 'Introduction Major Title at Ending' )
-                style.setPropertyValue( 'CharDiffHeight', -1 )
-                paragraphStyles.insertByName( 'Introduction Major Title at Ending 4', style )
 
                 style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
                 style.setParentStyle( 'Bible Heading' )
@@ -7156,12 +7131,6 @@ class BibleWriter( InternalBible ):
                 style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
                 style.setParentStyle( 'Introduction Section Heading' )
                 paragraphStyles.insertByName( 'Introduction Section Heading 2', style )
-                style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
-                style.setParentStyle( 'Introduction Section Heading' )
-                paragraphStyles.insertByName( 'Introduction Section Heading 3', style )
-                style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
-                style.setParentStyle( 'Introduction Section Heading' )
-                paragraphStyles.insertByName( 'Introduction Section Heading 4', style )
 
                 style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
                 style.setParentStyle( 'Introduction Paragraph' )
@@ -7182,9 +7151,6 @@ class BibleWriter( InternalBible ):
                 style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
                 style.setParentStyle( 'Introduction Poetry Paragraph' )
                 paragraphStyles.insertByName( 'Introduction Poetry Paragraph 3', style )
-                style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
-                style.setParentStyle( 'Introduction Poetry Paragraph' )
-                paragraphStyles.insertByName( 'Introduction Poetry Paragraph 4', style )
 
                 style = document.createInstance( 'com.sun.star.style.ParagraphStyle' )
                 style.setParentStyle( 'Introduction Paragraph' )
@@ -7808,16 +7774,16 @@ class BibleWriter( InternalBible ):
                 elif marker in titleODFStyleDict:
                     styleName = titleODFStyleDict[marker]
                     insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
-                elif marker in ('ms1','ms2','ms3','ms4',):
+                elif marker in ('ms1','ms2','ms3',):
                     styleName = f'Major Section Heading {marker[-1]}'
                     insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME ) # Not the paragraph style name, which isn't a character style
                     inTextParagraph = False
                 elif marker in ipODFStyleDict:
                     styleName = ipODFStyleDict[marker]
                     insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
-                elif marker in ('s1','s2','s3','s4', 'is1','is2','is3','is4', 'qa'):
+                elif marker in ('s1','s2','s3','s4', 'is1','is2', 'qa'):
                     if adjText or extras: #OEB has blank s fields
-                        if marker=='qa': styleName == 'Acrostic Heading'
+                        if marker=='qa': styleName = 'Acrostic Heading'
                         else:
                             styleName = 'Introduction ' if marker[0]=='i' else ''
                             styleName += f'Section Heading {marker[-1]}'
@@ -8027,14 +7993,14 @@ class BibleWriter( InternalBible ):
             try: shutil.copy( filepath, outputFolderpath )
             except FileNotFoundError: logger.warning( f"Unable to find TeX control file: {filepath}" )
         ipMarkerTranslate = { 'ip':'IP','ipi':'IPI', 'im':'IM','imi':'IMI', 'ipq':'IPQ','imq':'IMQ','ipr':'IPR', 'ipc':'IPC',
-                            'iq1':'IQ','iq2':'IQQ','iq3':'IQQQ','iq4':'IQQQQ',
+                            'iq1':'IQ','iq2':'IQQ','iq3':'IQQQ',
                             'iot':'IOT', 'io1':'IO', 'io2':'IOO', 'io3':'IOOO', 'io4':'IOOOO',
                             'iex':'IEX', }
         ipListMarkerTranslate = { 'ili1':'ILI','ili2':'ILII' }
         listMarkerTranslate = { 'li1':'LI','li2':'LII','li3':'LIII','li4':'LIIII', 'lh':'LH', 'lf':'LF', 'lim1':'LIM','lim2':'LIMM', }
         pMarkerTranslate = { 'p':'P','pc':'PC','pr':'PR', 'm':'M','mi':'MI', 'po':'PO', 'nb':'NB',
                             'pm':'PM','pmo':'PMO','pmc':'PMC','pmr':'PMR',
-                            'pi1':'PI','pi2':'PII','pi3':'PIII','pi4':'PIIII', 'ph1':'PH','ph2':'PHH','ph3':'PHHH','ph4':'PHHHH',
+                            'pi1':'PI','pi2':'PII','pi3':'PIII', 'ph1':'PH','ph2':'PHH','ph3':'PHHH',
                             'q1':'Q','q2':'QQ','q3':'QQQ','q4':'QQQQ', 'qr':'QR','qc':'QC','qd':'QD', 'qm1':'QM','qm2':'QMM','qm3':'QMMM',
                             'lit':'LIT', 'cls':'CLS', }
         cMarkerTranslate = { 'bk':'BK', 'add':'ADD', 'nd':'ND', 'wj':'WJ', 'sig':'SIG',
@@ -8049,12 +8015,12 @@ class BibleWriter( InternalBible ):
                             'fk':'BibleCharacterStyleKW', 'xk':'BibleCharacterStyleKW', 'fv':'BibleCharacterStyleSUP', }
         noteInternalMarkers = set( noteSpanTranslate ) | { marker for marker in cMarkersShownPlainly if marker[0] in 'fx' }
         imtMarkerTranslate = { 'imte1':'BibleIntroMainEndTitle', 'imt1':'BibleIntroTitle', 'imt2':'BibleIntroTitleTwo', 'imt3':'BibleIntroTitleThree', 'imt4':'BibleIntroTitleFour',
-                               'imte2':'BibleIntroEndTitleTwo', 'imte3':'BibleIntroEndTitleThree', 'imte4':'BibleIntroEndTitleFour', }
+                               'imte2':'BibleIntroEndTitleTwo', }
         mtMarkerTranslate = { 'mt1':'BibleMainTitle', 'mt2':'BibleTitleTwo', 'mt3':'BibleTitleThree', 'mt4':'BibleTitleFour', }
-        mteMarkerTranslate = { 'mte1':'BibleMainEndTitle', 'mte2':'BibleEndTitleTwo', 'mte3':'BibleEndTitleThree', 'mte4':'BibleEndTitleFour', }
-        sMarkerTranslate = { 'ms1':'BibleMainSectionHeading', 'ms2':'BibleMainSectionHeadingTwo', 'ms3':'BibleMainSectionHeadingThree', 'ms4':'BibleMainSectionHeadingFour',
+        mteMarkerTranslate = { 'mte1':'BibleMainEndTitle', 'mte2':'BibleEndTitleTwo', }
+        sMarkerTranslate = { 'ms1':'BibleMainSectionHeading', 'ms2':'BibleMainSectionHeadingTwo', 'ms3':'BibleMainSectionHeadingThree',
                              's1':'BibleSectionHeading', 's2':'BibleSectionHeadingTwo', 's3':'BibleSectionHeadingThree', 's4':'BibleSectionHeadingFour',
-                             'is1':'BibleIntroSectionHeading', 'is2':'BibleIntroSectionHeadingTwo', 'is3':'BibleIntroSectionHeadingThree', 'is4':'BibleIntroSectionHeadingFour', }
+                             'is1':'BibleIntroSectionHeading', 'is2':'BibleIntroSectionHeadingTwo', }
         otherHeadingTranslate = { 'r':'BibleSectionCrossReference', 'sr':'BibleSectionReference', 'mr':'BibleSectionReference',
                                   'd':'BibleDescriptiveTitle', 'qa':'BibleAcrosticHeading', 'sp':'BibleSpeaker', 'cd':'BibleChapterDescription',
                                   'sd1':'BibleSemanticDivision', 'sd2':'BibleSemanticDivision', 'sd3':'BibleSemanticDivision', 'sd4':'BibleSemanticDivision', }

@@ -1297,6 +1297,19 @@ def load_OET_RV_Haggai() -> ESFMBible|None:
     return EsfmBib
 # end of load_OET_RV_Haggai
 
+try: import pytest
+except ImportError: pytest = None # This file can also be run as a script without pytest
+if pytest is not None:
+    @pytest.fixture( scope='module' )
+    def thisBible() -> ESFMBible:
+        """ So that pytest can also run the two tests below. """
+        BibleOrgSysGlobals.setup( SHORT_PROGRAM_NAME, PROGRAM_VERSION, LAST_MODIFIED_DATE )
+        BibleOrgSysGlobals.preloadCommonData()
+        loadedESFMBible = load_OET_RV_Haggai()
+        assert loadedESFMBible
+        return loadedESFMBible
+    # end of thisBible
+
 def test_CV_index( thisBible:ESFMBible ) -> None:
     """
     63 index entries created from 188 data entries
@@ -1462,24 +1475,6 @@ def fullDemo() -> None:
 if __name__ == '__main__':
     from multiprocessing import set_start_method, freeze_support
     set_start_method('fork') # The default was changed on POSIX systems from 'fork' to 'forkserver' in Python3.14
-    freeze_support() # Multiprocessing support for frozen Windows executables
-
-    # Configure basic set-up
-    parser = BibleOrgSysGlobals.setup( SHORT_PROGRAM_NAME, PROGRAM_VERSION, LAST_MODIFIED_DATE )
-    # Export option allows the two indexes to be created as files in the current folder
-    BibleOrgSysGlobals.addStandardOptionsAndProcess( parser, exportAvailable=False ) # TODO: not implemented yet (save indexes to .txt files)
-
-    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-        vPrint( 'Normal', DEBUGGING_THIS_MODULE, PROGRAM_NAME_VERSION )
-
-    fullDemo()
-
-    BibleOrgSysGlobals.closedown( PROGRAM_NAME, PROGRAM_VERSION )
-# end of test_OET_RV_HAG_indexes.py
-
-if __name__ == '__main__':
-    from multiprocessing import set_start_method, freeze_support
-    # set_start_method('fork') # The default was changed on POSIX systems from 'fork' to 'forkserver' in Python3.14
     freeze_support() # Multiprocessing support for frozen Windows executables
 
     # Configure basic set-up

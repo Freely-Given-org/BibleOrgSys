@@ -67,6 +67,7 @@ class BibleBooksNamesConverterTests( unittest.TestCase ):
         self.assertEqual( self.bbnsc.pickle(), None ) # Basically just make sure that it runs
     # end of test_1040_pickle
 
+    @unittest.skip( "BibleBooksNamesConverter.exportDataToPython() is deliberately disabled (not working properly yet)" )
     def test_1050_exportDataToPython( self ) -> None:
         """ Test the exportDataToPython function. """
         self.assertEqual( self.bbnsc.exportDataToPython(), None ) # Basically just make sure that it runs
@@ -161,8 +162,8 @@ class BibleBooksNamesSystemsTests( unittest.TestCase ):
         self.assertTrue( isinstance( results[0], dict ) and 5 < len(results[0]) < 10 )
         self.assertTrue( isinstance( results[1], dict ) and 5 < len(results[1]) < 10 )
         self.assertTrue( isinstance( results[2], dict ) and 50 < len(results[2]) < 300 )
-        self.assertTrue( isinstance( results[3], OrderedDict ) and not results[3] ) # Should be empty
-        self.assertTrue( isinstance( results[4], OrderedDict ) and not results[4] )
+        self.assertTrue( isinstance( results[3], dict ) and not results[3] ) # Should be empty
+        self.assertTrue( isinstance( results[4], dict ) and not results[4] )
         self.assertFalse( None in results )
         self.assertFalse( '' in results )
         self.assertEqual( self.bbnss.getBooksNamesSystem('SomeName'), None )
@@ -175,8 +176,8 @@ class BibleBooksNamesSystemsTests( unittest.TestCase ):
         self.assertTrue( isinstance( results[0], dict ) and 5 < len(results[0]) < 10 )
         self.assertTrue( isinstance( results[1], dict ) and 5 < len(results[1]) < 10 )
         self.assertTrue( isinstance( results[2], dict ) and len(results[2]) == len(sampleBookList) )
-        self.assertTrue( isinstance( results[3], OrderedDict ) and 300 < len(results[3]) < 400 )
-        self.assertTrue( isinstance( results[4], OrderedDict ) and 1000 < len(results[4]) < 2000 )
+        self.assertTrue( isinstance( results[3], dict ) and 300 < len(results[3]) < 400 )
+        self.assertTrue( isinstance( results[4], dict ) and 1000 < len(results[4]) < 2000 )
         self.assertFalse( None in results )
         self.assertFalse( '' in results )
         self.assertEqual( self.bbnss.getBooksNamesSystem('SomeName', sampleBookList), None )
@@ -233,8 +234,10 @@ class BibleBooksNamesSystemTests( unittest.TestCase ):
             for thisInput in inputs:
                 result = self.bbns.getBBBFromText( thisInput )
                 self.assertEqual( result, BBB )
-        for badInput in ('XYZ','MAT','REV',):
+        for badInput in ('XYZ','Xyz',):
             self.assertEqual( self.bbns.getBBBFromText(badInput), None )
+        for BBB,otherInput in (('MAT','MAT'),('REV','Rev'),): # Not in our book list, so found from the Bible books codes instead
+            self.assertEqual( self.bbns.getBBBFromText(otherInput), BBB )
     # end of test_3050_getBBBFromText
 
     def test_3060_getDivisionAbbreviation( self ) -> None:

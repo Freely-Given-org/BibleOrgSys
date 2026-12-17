@@ -1,12 +1,6 @@
 //WARNINGS_GO_HERE
 
-//! BibleOrgSys uses a three-character book code to identify books.
-//! These reference abbreviations are nearly always represented as BBB in the program code,
-//! and in a sense, this is the center of the BibleOrgSys.
-//! The reference abbreviation (BBB) always starts with a letter, and letters are always UPPERCASE
-//! (e.g., 2 Corinthians is 'CO2', not '2Co').
-//! This was because early versions of HTML ID fields needed to start with a letter (not a digit),
-//! and most identifiers in computer languages still require that.
+#![doc = include_str!("../README.md")]
 // Converted from Python to Rust by Gemini AI, May 2026 by Gemini for RJH.
 // LAST_MODIFIED_DATE: 2026-05-19
 
@@ -23,8 +17,10 @@ use compact_str::{CompactString, format_compact};
 //STATIC_STRUCTS_GO_HERE
 
 
+/// The error when a code isn't in the requested system.
 #[derive(Debug, PartialEq)]
 pub enum LookupError<'a> {
+    /// The name of the system, and the code that wasn't found.
     AbbrevNotFound(&'a str, &'a str),
     // ValueIsNone(String),
 }
@@ -42,6 +38,7 @@ impl<'a> fmt::Display for LookupError<'a> {
 impl Error for LookupError<'_> {}
 
 
+/// Returns true if this is a BOS book code, e.g., `CO1`. (They're always UPPERCASE.)
 #[inline]
 pub fn is_valid_bos_book_code(bos_book_code: &str) -> bool {
     REFERENCE_ABBREVIATION_MAP.contains_key(bos_book_code)
@@ -75,16 +72,19 @@ pub fn get_bos_book_code_from_reference_number(reference_number: u16) -> Option<
         .map(|e| e.BOS_book_code)
 }
 
+/// Returns all the BOS book codes, including those for non-Biblical books and front and back matter.
 #[inline]
 pub fn get_all_bos_book_codes() -> &'static [&'static str] {
     ALL_REFERENCE_ABBREVIATIONS
 }
 
+/// Returns all the OSIS book codes, e.g., `1Cor`.
 #[inline]
 pub fn get_all_osis_book_codes() -> &'static [&'static str] {
     ALL_OSIS_ABBREVIATIONS
 }
 
+/// Returns all the USFM book codes, either in title case, e.g., `1Co`, or in UPPERCASE, e.g., `1CO`.
 pub fn get_all_usfm_abbreviations(to_upper: bool) -> Vec<CompactString> {
     if to_upper {
         ALL_USFM_ABBREVIATIONS.iter()
@@ -97,16 +97,19 @@ pub fn get_all_usfm_abbreviations(to_upper: bool) -> Vec<CompactString> {
     }
 }
 
+/// Returns the USFM code, USFM number, and BOS code for each book, e.g., `("Gen", "01", "GEN")`.
 #[inline]
 pub fn get_all_usfm_books_code_number_triples() -> &'static [(&'static str, &'static str, &'static str)] {
     USFM_CODE_NUMBER_TRIPLES
 }
 
+/// Returns the USFM code, USX number, and BOS code for each book, e.g., `("Gen", "001", "GEN")`.
 #[inline]
 pub fn get_all_usx_books_code_number_triples() -> &'static [(&'static str, &'static str, &'static str)] {
     USX_CODE_NUMBER_TRIPLES
 }
 
+/// Returns the USFM code, Bibledit number, and BOS code for each book, e.g., `("Gen", "1", "GEN")`.
 #[inline]
 pub fn get_all_bibledit_books_code_number_triples() -> &'static [(&'static str, &'static str, &'static str)] {
     BIBLEDIT_CODE_NUMBER_TRIPLES
@@ -133,7 +136,9 @@ pub fn get_sequence_list(my_list: Option<Vec<&str>>) -> Vec<&'static str> {
     }
 }
 
-// nr stands for "Not Recommended" (because ideally the proper versification functions should be used instead)
+/// Returns true for the 39 books of the Protestant Old Testament.
+///
+/// `_nr` means 'not recommended': use a proper versification system instead if you have one.
 pub fn is_old_testament_nr(bos_book_code: &str) -> bool {
     if let Ok(num) = get_reference_number(bos_book_code) {
         return 1 <= num && num <= 39;
@@ -141,7 +146,9 @@ pub fn is_old_testament_nr(bos_book_code: &str) -> bool {
     false
 }
 
-// nr stands for "Not Recommended" (because ideally the proper versification functions should be used instead)
+/// Returns true for the 27 books of the New Testament.
+///
+/// `_nr` means 'not recommended': use a proper versification system instead if you have one.
 pub fn is_new_testament_nr(bos_book_code: &str) -> bool {
     if let Ok(num) = get_reference_number(bos_book_code) {
         return 40 <= num && num <= 66;
@@ -149,77 +156,97 @@ pub fn is_new_testament_nr(bos_book_code: &str) -> bool {
     false
 }
 
-// nr stands for "Not Recommended" (because ideally the proper versification functions should be used instead)
+/// Returns true for 15 common deuterocanonical books.
+///
+/// `_nr` means 'not recommended': use a proper versification system instead if you have one.
 pub fn is_deuterocanon_nr(bos_book_code: &str) -> bool {
     matches!(bos_book_code, "TOB"|"JDT"|"ESG"|"WIS"|"SIR"|"BAR"|"LJE"|"PAZ"|"SUS"|"BEL"|"MA1"|"MA2"|"GES"|"LES"|"MAN")
 }
 
+/// Returns the CCEL (Christian Classics Ethereal Library) book number, e.g., `46` for `CO1`.
 pub fn get_ccel_number_str(bos_book_code: &str) -> Option<&'static str> {
     get_array_index(bos_book_code).ok()
         .and_then(|idx| BIBLE_BOOKS_CODES_ARRAY[idx].CCEL_number_str)
 }
 
+/// Returns a short abbreviation, e.g., `Ge` for `GEN`.
 pub fn get_short_abbreviation(bos_book_code: &str) -> Option<&'static str> {
     get_array_index(bos_book_code).ok()
         .and_then(|idx| BIBLE_BOOKS_CODES_ARRAY[idx].short_abbreviation)
 }
 
+/// Returns the SBL (Society of Biblical Literature) abbreviation, e.g., `1 Cor` for `CO1`.
 pub fn get_sbl_abbreviation(bos_book_code: &str) -> Option<&'static str> {
     get_array_index(bos_book_code).ok()
         .and_then(|idx| BIBLE_BOOKS_CODES_ARRAY[idx].SBL_abbreviation)
 }
 
+/// Returns the OSIS book code, e.g., `1Cor` for `CO1`.
 pub fn bos_to_osis_book_code(bos_book_code: &str) -> Option<&'static str> {
     get_array_index(bos_book_code).ok()
         .and_then(|idx| BIBLE_BOOKS_CODES_ARRAY[idx].OSIS_abbreviation)
 }
 
+/// Returns the Sword (CrossWire) book code, e.g., `1Cor` for `CO1`.
 pub fn bos_to_sword_book_code(bos_book_code: &str) -> Option<&'static str> {
     get_array_index(bos_book_code).ok()
         .and_then(|idx| BIBLE_BOOKS_CODES_ARRAY[idx].Sword_abbreviation)
 }
 
+/// Returns the two-character USFM book number, e.g., `47` for `CO1`.
+///
+/// Note that USFM skips 40, so `MAT` is `41`, and that some numbers contain a letter, e.g., `A0` for `FRT`.
 pub fn bos_book_code_to_usfm_num_str(bos_book_code: &str) -> Option<&'static str> {
     get_array_index(bos_book_code).ok()
         .and_then(|idx| BIBLE_BOOKS_CODES_ARRAY[idx].USFM_number_str)
 }
 
+/// Returns the three-digit USX book number, e.g., `046` for `CO1`.
 pub fn get_usx_num_str(bos_book_code: &str) -> Option<&'static str> {
     get_array_index(bos_book_code).ok()
         .and_then(|idx| BIBLE_BOOKS_CODES_ARRAY[idx].USX_number_str)
 }
 
+/// Returns the Unbound Bible book code, e.g., `46N` for `CO1`.
 pub fn get_unbound_bible_code(bos_book_code: &str) -> Option<&'static str> {
     get_array_index(bos_book_code).ok()
         .and_then(|idx| BIBLE_BOOKS_CODES_ARRAY[idx].Unbound_Code)
 }
 
+/// Returns the Bibledit book number, e.g., `46` for `CO1`.
 pub fn get_bibledit_num_str(bos_book_code: &str) -> Option<&'static str> {
     get_array_index(bos_book_code).ok()
         .and_then(|idx| BIBLE_BOOKS_CODES_ARRAY[idx].Bibledit_number_str)
 }
 
+/// Returns the BOS codes of books that might be used in place of this one, e.g., `EST`, `ESA`, and `ESC` for `ESG`.
+///
+/// Returns an empty list if there aren't any, or if the book code is invalid.
 pub fn get_possible_alternative_books(bos_book_code: &str) -> Vec<&'static str> {
     get_array_index(bos_book_code).ok()
         .map(|idx| BIBLE_BOOKS_CODES_ARRAY[idx].possible_alternative_books_codes.to_vec())
         .unwrap_or_default()
 }
 
+/// Returns the Logos Bible Software book number, e.g., `67` for `CO1`.
 pub fn get_logos_num_str(bos_book_code: &str) -> Option<&'static str> {
     get_array_index(bos_book_code).ok()
         .and_then(|idx| BIBLE_BOOKS_CODES_ARRAY[idx].Logos_number_str)
 }
 
+/// Returns the NET Bible book code, e.g., `1Co` for `CO1`.
 pub fn bos_to_net_bible_book_code(bos_book_code: &str) -> Option<&'static str> {
     get_array_index(bos_book_code).ok()
         .and_then(|idx| BIBLE_BOOKS_CODES_ARRAY[idx].NET_Bible_abbreviation)
 }
 
+/// Returns the Drupal Bible module book code, e.g., `1Co` for `CO1`.
 pub fn bos_to_drupal_book_code(bos_book_code: &str) -> Option<&'static str> {
     get_array_index(bos_book_code).ok()
         .and_then(|idx| BIBLE_BOOKS_CODES_ARRAY[idx].Drupal_Bible_abbreviation)
 }
 
+/// Returns the Byzantine text book code, e.g., `1CO` for `CO1`. (New Testament only)
 pub fn get_byzantine_abbreviation(bos_book_code: &str) -> Option<&'static str> {
     get_array_index(bos_book_code).ok()
         .and_then(|idx| BIBLE_BOOKS_CODES_ARRAY[idx].Byzantine_abbreviation)
@@ -240,6 +267,7 @@ pub fn get_expected_chapters_list(bos_book_code: &str) -> Vec<u16> {
     }
 }
 
+/// Returns the highest number of chapters that the book might have, or -1 if it doesn't have chapters or the book code is invalid.
 pub fn get_max_chapters(bos_book_code: &str) -> i16 {
     let list = get_expected_chapters_list(bos_book_code);
     if list.is_empty() {
@@ -249,6 +277,7 @@ pub fn get_max_chapters(bos_book_code: &str) -> i16 {
     }
 }
 
+/// Returns the BOS codes of all the books that only have one chapter, e.g., `JDE`.
 pub fn get_single_chapter_books_list() -> Vec<&'static str> {
     BIBLE_BOOKS_CODES_ARRAY.iter()
         .filter(|e| matches!(e.expected_num_chapters, OptionalNumberOrTwoNumbers::Number(1)))
@@ -256,6 +285,7 @@ pub fn get_single_chapter_books_list() -> Vec<&'static str> {
         .collect()
 }
 
+/// Returns the OSIS codes of all the books that only have one chapter, e.g., `Jude`.
 pub fn get_osis_single_chapter_books_list() -> Vec<&'static str> {
     BIBLE_BOOKS_CODES_ARRAY.iter()
         .filter(|e| matches!(e.expected_num_chapters, OptionalNumberOrTwoNumbers::Number(1)))
@@ -263,6 +293,7 @@ pub fn get_osis_single_chapter_books_list() -> Vec<&'static str> {
         .collect()
 }
 
+/// Returns true if the book only has one chapter, e.g., `JDE`.
 pub fn is_single_chapter_book(bos_book_code: &str) -> bool {
     if let Ok(idx) = get_array_index(bos_book_code) {
         return matches!(BIBLE_BOOKS_CODES_ARRAY[idx].expected_num_chapters, OptionalNumberOrTwoNumbers::Number(1));
@@ -270,6 +301,7 @@ pub fn is_single_chapter_book(bos_book_code: &str) -> bool {
     false
 }
 
+/// Returns true if the book is divided into chapters, i.e., false for front matter, etc.
 pub fn is_chapter_verse_book(bos_book_code: &str) -> bool {
     if let Ok(idx) = get_array_index(bos_book_code) {
         return !matches!(BIBLE_BOOKS_CODES_ARRAY[idx].expected_num_chapters, OptionalNumberOrTwoNumbers::None);
@@ -277,6 +309,7 @@ pub fn is_chapter_verse_book(bos_book_code: &str) -> bool {
     false
 }
 
+/// Returns the section where the book is usually placed, e.g., `OT`, `NT`, `DC` (deuterocanon), `FRT` (front matter), or `BAK` (back matter).
 pub fn get_typical_section(bos_book_code: &str) -> Option<&'static str> {
     get_array_index(bos_book_code).ok()
         .and_then(|idx| BIBLE_BOOKS_CODES_ARRAY[idx].typical_section)
@@ -305,6 +338,9 @@ pub fn bcv_reference_to_int(bbb: &str, c: &str, v: &str, s: Option<&str>) -> i32
     ((ref_num * 100 + int_c) * 150 + int_v) * 10 + int_s
 }
 
+/// Sorts a list of references into Biblical order, using [`bcv_reference_to_int`].
+///
+/// `get_parts` must return the BOS book code, chapter, verse, and optional verse segment (e.g., `a`) of an item.
 pub fn sort_bcv_references<T>(references: &mut [T], get_parts: impl Fn(&T) -> (&str, &str, &str, Option<&str>)) {
     references.sort_by_key(|r| {
         let (bbb, c, v, s) = get_parts(r);
@@ -320,11 +356,15 @@ pub fn continues_through_chapters(bos_book_code: &str) -> bool {
     !matches!(bos_book_code, "PSA" | "PS2" | "LAM")
 }
 
+/// Returns the name of the book in its original language, e.g., `Πρὸς Κορινθίους α` for `CO1`.
+///
+/// See [`get_english_name_nr`] for English names.
 pub fn get_book_name(bos_book_code: &str) -> Option<&'static str> {
     get_array_index(bos_book_code).ok()
         .map(|idx| BIBLE_BOOKS_CODES_ARRAY[idx].original_language_book_name)
 }
 
+/// Returns the complete table entry for the book.
 pub fn get_full_entry(bos_book_code: &str) -> Result<&'static BibleBooksCodesArrayEntry<'static>, LookupError<'_>> {
     let array_index = get_array_index(bos_book_code)?;
     Ok(&BIBLE_BOOKS_CODES_ARRAY[array_index])
@@ -334,7 +374,8 @@ pub fn get_full_entry(bos_book_code: &str) -> Result<&'static BibleBooksCodesArr
 /// Remember: These names are only intended as comments or for some basic module processing.
 /// They are not intended to be used for a proper international human interface.
 /// The first one in the list is supposed to be the more common.
-// nr stands for "Not Recommended" (because ideally the proper versification functions should be used instead)
+///
+/// `_nr` means 'not recommended': use names from a real versification or translation instead if you have them.
 pub fn get_english_name_nr(bos_book_code: &str) -> Option<&'static str> {
     get_array_index(bos_book_code).ok()
         .map(|idx| {
@@ -343,7 +384,9 @@ pub fn get_english_name_nr(bos_book_code: &str) -> Option<&'static str> {
         })
 }
 
-// nr stands for "Not Recommended" (because ideally the proper versification functions should be used instead)
+/// Returns all the English names for a book, with the most common one first, e.g., `Genesis` and `1 Moses`.
+///
+/// See the warnings at [`get_english_name_nr`].
 pub fn get_english_name_list_nr(bos_book_code: &str) -> Vec<&'static str> {
     if let Ok(idx) = get_array_index(bos_book_code) {
         BIBLE_BOOKS_CODES_ARRAY[idx].book_name_English_guide
@@ -455,6 +498,9 @@ pub fn tidy_bbb(bbb: &str, title_case: bool, allow_four_chars: bool, insert_char
     CompactString::new(bbb)
 }
 
+/// Returns the USFM book code in title case, e.g., `1Co` for `CO1`.
+///
+/// Returns `Ok(None)` for a valid BOS book code that USFM doesn't have, e.g., `SAM` (1 and 2 Samuel together).
 #[inline]
 pub fn bos_book_code_to_usfm_abbrev<'a>(
     bos_book_code: &str,
@@ -467,6 +513,9 @@ pub fn bos_book_code_to_usfm_abbrev<'a>(
         // .ok_or_else(|| Box::new(LookupError::ValueIsNone(bos_book_code.to_string())) as Box<dyn Error>)?)
 }
 
+/// Returns the BOS book code for a USFM book code, e.g., `CO1` for `1Co`.
+///
+/// USFM files use UPPERCASE codes like `1CO`, so set `strict` to false to ignore the case.
 #[inline]
 // NOTE: This code doesn't exactly match the original Python code which always did to_uppercase() and better handled when the result was multiple abbreviations.
 pub fn usfm_abbrev_to_bos_book_code<'a>(
@@ -486,6 +535,9 @@ pub fn usfm_abbrev_to_bos_book_code<'a>(
     }
 }
 
+/// Returns the BOS book code for an OSIS book code, e.g., `CO1` for `1Cor`.
+///
+/// If `strict` is false, this also ignores the case and accepts Sword book codes.
 #[inline]
 pub fn osis_book_code_to_bos_book_code<'a>(
     osis_book_code: &'a str,
@@ -505,6 +557,7 @@ pub fn osis_book_code_to_bos_book_code<'a>(
     }
 }
 
+/// Returns the BOS book code for a Drupal Bible module book code.
 #[inline]
 pub fn drupal_book_code_to_bos_book_code<'a>(
     drupal_book_code: &'a str,
@@ -516,6 +569,7 @@ pub fn drupal_book_code_to_bos_book_code<'a>(
     }
 }
 
+/// Returns the BOS book code for an Unbound Bible book code, e.g., `CO1` for `46N`.
 #[inline]
 pub fn unbound_code_to_bos_book_code<'a>(
     unbound_code: &'a str,
@@ -554,6 +608,7 @@ pub fn short_abbrev_to_bos_book_code<'a>(
     }
 }
 
+/// Returns the BOS book code for an SBL abbreviation, e.g., `CO1` for `1 Cor`. (Ignores the case.)
 #[inline]
 pub fn sbl_abbrev_to_bos_book_code<'a>(
     sbl_abbreviation: &'a str,
@@ -566,6 +621,7 @@ pub fn sbl_abbrev_to_bos_book_code<'a>(
     }
 }
 
+/// Returns the BOS book code for a NET Bible book code, e.g., `CO1` for `1Co`. (Ignores the case.)
 #[inline]
 pub fn net_bible_abbrev_to_bos_book_code<'a>(
     net_bible_abbreviation: &'a str,
@@ -578,6 +634,9 @@ pub fn net_bible_abbrev_to_bos_book_code<'a>(
     }
 }
 
+/// Returns the BOS book code for an English book name or abbreviation, e.g., `CO1` for `1 Corinthians` or `I Cor`.
+///
+/// This ignores the case and accepts thousands of variations.
 pub fn english_name_to_bos_book_code(english_name: &str,) -> Option<&'static str> {
     let adj_english_name = CompactString::from(english_name).to_uppercase();
     if let Some(&array_index) = ENGLISH_NAME_MAP.get(adj_english_name.as_str()) {

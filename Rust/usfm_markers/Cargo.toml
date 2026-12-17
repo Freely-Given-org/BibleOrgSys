@@ -1,10 +1,20 @@
 [package]
 name = "usfm_markers"
-version = "0.6.0"
-license = "MPL-2.0"
+version = "0.7.0"
 edition.workspace = true
 build = "build.rs"
+authors.workspace = true
+license = "MPL-2.0"
+description = "Lookup tables and helper functions for USFM (Unified Standard Format Markers) Bible markers"
+readme = "README.md"
+homepage = "https://Freely-Given.org/Software/BibleOrganisationalSystem/"
+repository = "https://github.com/Freely-Given-org/BibleOrgSys"
+keywords = ["bible", "usfm", "markers", "scripture"]
+categories = ["text-processing", "data-structures"]
+# The published crate only needs the generated src/lib.rs, so it can be built without Python (and by docs.rs)
+#  (Cargo warns that it's ignoring build.rs, which is what we want)
+exclude = ["build.rs", "build_static_tables.py", "lib.src.rs", "*.tsv", "DEVELOPING.md"]
 
 [dependencies]
 phf = { version = "0.13.1", features = ["macros"] }
-compact_str.workspace = true
+compact_str = "0.9.0" # Not from the workspace, because that adds rkyv which isn't needed here

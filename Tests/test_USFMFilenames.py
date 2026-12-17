@@ -25,9 +25,9 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.InputOutput import USFMFilenames
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-18' # by RJH
 PROGRAM_NAME = "USFM Filenames tests"
-PROGRAM_VERSION = '0.56'
+PROGRAM_VERSION = '0.57'
 PROGRAM_NAME_VERSION = f'{PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -54,8 +54,7 @@ class USFMFilenamesTests1( unittest.TestCase ):
 
     def test_020_len( self ) -> None:
         """ Test the __len__ function. """
-        result = len( self.UFns ) # Should be zero coz we haven't tried to get any lists yet
-        self.assertEqual( result, 0 )
+        self.assertGreater( len( self.UFns ), 2 ) # The folder is searched when the object is created
         junkResults = self.UFns.getConfirmedFilenameTuples()
         result = len( self.UFns )
         self.assertTrue( isinstance( result, int ) )
@@ -72,6 +71,7 @@ class USFMFilenamesTests1( unittest.TestCase ):
         self.assertTrue( 'dd' in result )
         self.assertTrue( 'lll' in result or 'LLL' in result )
         self.assertTrue( 'bbb' in result or 'BBB' in result )
+        self.assertEqual( result, 'LLLddBBB' )
     # end of test_030_getFilenameTemplate
 
     def test_040_getDerivedFilenameTuples( self ) -> None:
@@ -234,8 +234,7 @@ class USFMFilenamesTests2( unittest.TestCase ):
 
     def test_020_len( self ) -> None:
         """ Test the __len__ function. """
-        result = len( self.UFns ) # Should be zero coz we haven't tried to get any lists yet
-        self.assertEqual( result, 0 )
+        self.assertGreater( len( self.UFns ), 2 ) # The folder is searched when the object is created
         junkResults = self.UFns.getConfirmedFilenameTuples()
         result = len( self.UFns )
         self.assertTrue( isinstance( result, int ) )
@@ -252,6 +251,7 @@ class USFMFilenamesTests2( unittest.TestCase ):
         self.assertTrue( 'dd' in result )
         self.assertTrue( 'lll' in result or 'LLL' in result )
         self.assertTrue( 'bbb' in result or 'BBB' in result )
+        self.assertEqual( result, 'LLLddBBB' )
     # end of test_030_getFilenameTemplate
 
     def test_040_getDerivedFilenameTuples( self ) -> None:
@@ -313,7 +313,7 @@ class USFMFilenamesTests2( unittest.TestCase ):
         junkResults = self.UFns.getPossibleFilenameTuplesExt()
         results = self.UFns.getUnusedFilenames()
         self.assertTrue( isinstance( results, list ) )
-        self.assertEqual( len(results), 4 ) # Number of actual files found
+        self.assertEqual( len(results), 3 ) # Number of actual files found (all 26 books are matched)
         self.assertFalse( None in results )
         self.assertFalse( '' in results )
         for result in results:

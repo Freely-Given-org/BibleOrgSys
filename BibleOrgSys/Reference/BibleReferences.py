@@ -78,10 +78,10 @@ import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-18' # by RJH
 SHORT_PROGRAM_NAME = "BibleReferences"
 PROGRAM_NAME = "Bible References handler"
-PROGRAM_VERSION = '0.35'
+PROGRAM_VERSION = '0.36'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1442,7 +1442,7 @@ class BibleAnchorReference:
         self.isSingleChapterBook = bos_books_codes_py.is_single_chapter_book( BBB )
         self.allowedVerseSuffixes = ( 'a', 'b', 'c', 'd', 'e', )
         self.allowedCVSeparators = ( ':', '.', )
-        self.allowedVerseSeparators = ( ',', '-', )
+        self.allowedVerseSeparators = ( ',', ) # Not '-' coz that's a range bridge
         self.allowedBridgeCharacters = ( '-', )
         self.allowedChapterSeparators = ( ';', )
 
@@ -1868,20 +1868,40 @@ class BibleAnchorReference:
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  Parsing {adjAnchorString!r}" )
         haveErrors, haveWarnings, resultList = self.parseAnchorString( adjAnchorString, location )
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  From {resultList!r} got {anchorString} {haveErrors} {haveWarnings}" )
-        result = self.getReferenceList( expanded=True )
+        result = self.getReferenceList()
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  From {result!r} got {adjAnchorString}" )
-        for rBBB, rC, rV, rS in result:
-            assert rBBB == self.BBB
-            if rC == self.chapterString:
-                if rV == self.verseString: # the easy case -- an exact match
+
+        def getVerseNumber( verseString:str ) -> int|None:
+            """ Get the verse number (without any suffix) as an int. """
+            digits = ''
+            for char in verseString:
+                if not char.isdigit(): break
+                digits += char
+            return int(digits) if digits else None
+
+        # Our home verse(s) could be a single verse, a list, or a range, e.g., 17 or 17,18 or 17-19
+        homeVerseRanges = []
+        for verseBit in self.verseString.split( ',' ):
+            startV, finishV = (verseBit.split( '-', 1 ) + [verseBit])[:2]
+            startVint, finishVint = getVerseNumber( startV ), getVerseNumber( finishV )
+            if startVint is not None and finishVint is not None:
+                homeVerseRanges.append( (startVint, finishVint) )
+
+        for refTuple in result:
+            if len(refTuple) == 2: # it's a range, e.g., 12:17-19 or 12:17-13:2
+                (_sBBB, sC, sV, _sS), (_fBBB, fC, fV, _fS) = refTuple
+            else: (_sBBB, sC, sV, _sS) = (_fBBB, fC, fV, _fS) = refTuple
+            if not sC: sC = self.chapterString
+            if not fC: fC = sC
+            if not (sC.isdigit() and fC.isdigit() and self.chapterString.isdigit()) \
+            or not int(sC) <= int(self.chapterString) <= int(fC):
+                continue # it's not in our chapter
+            startVint = getVerseNumber( sV ) if sC == self.chapterString else 0
+            finishVint = getVerseNumber( fV ) if fC == self.chapterString else 999
+            if startVint is None or finishVint is None: continue
+            for homeStartVint, homeFinishVint in homeVerseRanges:
+                if startVint <= homeFinishVint and homeStartVint <= finishVint: # the ranges overlap
                     return True # We don't care about suffixes
-                # We could have been passed a list or a range
-                if '-' in self.verseString:
-                    bits = self.verseString.split( '-' )
-                    if rV in bits: return True
-                if ',' in self.verseString:
-                    bits = self.verseString.split( ',' )
-                    if rV in bits: return True
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
             vPrint( 'Never', DEBUGGING_THIS_MODULE, f"matchesAnchorString: {self.homeTuple} passed {anchorString!r}" )
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:

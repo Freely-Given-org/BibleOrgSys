@@ -73,6 +73,9 @@ impl PyDiscoveryResults {
     #[pyo3(name = "matchedFiles")]
     fn matched_files(&self) -> Vec<(String, String)> { self.inner.matched_files.clone() }
     #[getter]
+    #[pyo3(name = "internallyMatchedFiles")]
+    fn internally_matched_files(&self) -> Vec<(String, String)> { self.inner.internally_matched_files.clone() }
+    #[getter]
     #[pyo3(name = "unusedFilenames")]
     fn unused_filenames(&self) -> Vec<String> { self.inner.unused_filenames.clone() }
 
@@ -82,6 +85,7 @@ impl PyDiscoveryResults {
         dict.set_item("pattern", self.pattern())?;
         dict.set_item("fileExtension", self.file_extension())?;
         dict.set_item("matchedFiles", self.matched_files())?;
+        dict.set_item("internallyMatchedFiles", self.internally_matched_files())?;
         dict.set_item("unusedFilenames", self.unused_filenames())?;
         Ok(dict.into())
     }

@@ -27,10 +27,10 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH (Rust conversion)
+LAST_MODIFIED_DATE = '2026-12-18' # by RJH (Rust conversion)
 SHORT_PROGRAM_NAME = "USFMFilenames"
 PROGRAM_NAME = "USFM Bible filenames handler"
-PROGRAM_VERSION = '0.80'
+PROGRAM_VERSION = '0.81'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -53,7 +53,8 @@ class USFMFilenames:
         self.givenFolderName = givenFolderName
         self.pattern, self.fileExtension = '', ''
         self.fileList = []
-        self.lastTupleList = None
+        self._matchedFiles, self._internallyMatchedFiles = [], []
+        self.lastTupleList = None # The result of the last search
 
         if not os.access( self.givenFolderName, os.R_OK ):
             logging.critical( f"USFMFilenames: Given {self.givenFolderName!r} folder is unreadable" )
@@ -64,7 +65,8 @@ class USFMFilenames:
             results = discoverFilenames( str(givenFolderName), is_usx=False, options=options )
             self.pattern = results.pattern
             self.fileExtension = results.fileExtension
-            self.lastTupleList = results.matchedFiles
+            self._matchedFiles = self.lastTupleList = results.matchedFiles
+            self._internallyMatchedFiles = results.internallyMatchedFiles
             # For backward compatibility, fileList contains all recognized files
             self.fileList = [f for _, f in results.matchedFiles] + results.unusedFilenames
         except Exception as err:
@@ -91,9 +93,10 @@ class USFMFilenames:
 
     def __len__( self ) -> int:
         """
-        This method returns the last number of files found.
+        This method returns the number of files found by the last search.
+            (The first search is done when the object is created.)
 
-        @return: None (if no search done) or else the last number of USFM files found
+        @return: the last number of USFM files found (0 if the folder couldn't be searched)
         @rtype: int
         """
         if self.lastTupleList is None: return 0
@@ -103,7 +106,14 @@ class USFMFilenames:
 
     def getFilenameTemplate( self ) -> str:
         """
-        Returns a pattern/template for USFM filenames.
+        Returns a pattern/template for USFM filenames where
+                dd = digits of the book number
+                bbb = book code (lower or mixed case) or BBB = book code (UPPER CASE)
+                lll = language code (lower or mixed case) or LLL = language code (UPPER CASE)
+                * = any other character
+            e.g., LLLddBBB for XYZ01GEN.SFM
+
+        Returns an empty string if no template could be deduced.
         """
         return self.pattern
     # end of USFMFilenames.getFilenameTemplate
@@ -123,7 +133,8 @@ class USFMFilenames:
         Return a theoretical list of valid USFM filenames that match our filename template.
         """
         # For now, we return the same as confirmed because Rust discovery is already highly effective
-        return self.lastTupleList or []
+        self.lastTupleList = self._matchedFiles
+        return self.lastTupleList
     # end of USFMFilenames.getDerivedFilenameTuples
 
 
@@ -135,10 +146,12 @@ class USFMFilenames:
              options = DiscoveryOptions( strict_check=True )
              try:
                  results = discoverFilenames( str(self.givenFolderName), is_usx=False, options=options )
-                 self.lastTupleList = results.matchedFiles
+                 self._matchedFiles = results.matchedFiles
+                 self._internallyMatchedFiles = results.internallyMatchedFiles
              except Exception as err:
                  logging.error( f"USFMFilenames.getConfirmedFilenameTuples: Error in Rust discovery: {err}" )
-        return self.lastTupleList or []
+        self.lastTupleList = self._matchedFiles
+        return self.lastTupleList
     # end of USFMFilenames.getConfirmedFilenameTuples
 
 
@@ -146,17 +159,19 @@ class USFMFilenames:
         """
         Return a list of filename tuples just derived from the list of files in the folder.
         """
-        # With Rust discovery, we already have this in lastTupleList
-        return self.lastTupleList or []
+        # Same as confirmed, because Rust discovery has already matched these
+        self.lastTupleList = self._matchedFiles
+        return self.lastTupleList
     # end of USFMFilenames.getPossibleFilenameTuplesExt
 
 
     def getPossibleFilenameTuplesInt( self ) -> list:
         """
         Return a list of filename tuples which contain book codes internally on the \\id line.
+            (So this omits files which could only be matched by their filename.)
         """
-        # Already handled by Rust discovery
-        return self.lastTupleList or []
+        self.lastTupleList = self._internallyMatchedFiles
+        return self.lastTupleList
     # end of USFMFilenames.getPossibleFilenameTuplesInt
 
 
@@ -172,18 +187,20 @@ class USFMFilenames:
         # print( f"({len(possibleInt)}) {possibleInt=}")
 
         if len(possibleExt) >= len(confirmed) and len(possibleExt) >= len(possibleInt):
-            return possibleExt
-        if len(possibleInt) >= len(confirmed):
-            return possibleInt
-        return confirmed
+            self.lastTupleList = possibleExt
+        elif len(possibleInt) >= len(confirmed):
+            self.lastTupleList = possibleInt
+        else: self.lastTupleList = confirmed
+        return self.lastTupleList
     # end of USFMFilenames.getMaximumPossibleFilenameTuples
 
 
     def getUnusedFilenames( self ) -> list:
         """
         Return a list of filenames which didn't seem to be USFM files.
+            NOTE: This list depends on which of the above searches was done last.
         """
-        if self.lastTupleList is None: return []
+        if self.lastTupleList is None or not os.access( self.givenFolderName, os.R_OK ): return []
         folderFilenames = os.listdir( self.givenFolderName )
         matched = [f for _, f in self.lastTupleList]
         return [f for f in folderFilenames if f not in matched and os.path.isfile(os.path.join(self.givenFolderName, f))]

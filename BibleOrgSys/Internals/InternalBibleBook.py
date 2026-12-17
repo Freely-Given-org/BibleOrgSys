@@ -74,11 +74,11 @@ import usfm_markers_py
 from usfm_markers_py import to_standard_marker, get_newline_markers_list, is_newline_marker, \
                             USFM_ALL_TITLE_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, \
                             USFM_ALL_SECTION_HEADING_MARKERS, \
-                            USFM_BIBLE_PARAGRAPH_MARKERS, USFM_ALL_BIBLE_PARAGRAPH_MARKERS, USFM_ALL_MARKERS
+                            USFM_BIBLE_PARAGRAPH_MARKERS, USFM_ALL_BIBLE_PARAGRAPH_MARKERS, USFM_ALL_NEWLINE_MARKERS
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBibleBook"
 PROGRAM_NAME = "Internal Bible book handler"
 PROGRAM_VERSION = '1.0.8'
@@ -576,7 +576,7 @@ class InternalBibleBook:
                 self.badMarkers.append( marker )
                 self.badMarkerCounts.append( 1 )
         if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag:
-            assert marker in USFM_ALL_MARKERS or marker in BOS_CUSTOM_CONTENT_MARKERS, f"{marker=} {text=}"
+            assert marker in USFM_ALL_NEWLINE_MARKERS or marker in BOS_CUSTOM_CONTENT_MARKERS, f"{marker=} {text=}"
 
         if marker not in BOS_CUSTOM_CONTENT_MARKERS and not is_newline_marker( marker ):
             logging.warning( f"IBB.addLine: Not a NL marker: {marker}={text=}" )

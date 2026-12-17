@@ -23,13 +23,13 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 
 #from BibleOrgSys.Misc.singleton import singleton
 from BibleOrgSys.InputOutput import SFMFile
-from usfm_markers_py import USFM_ALL_MARKERS
+from usfm_markers_py import is_valid_marker, USFM_ALL_NEWLINE_MARKERS
 from typing import Self
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleStylesheets"
 PROGRAM_NAME = "Bible stylesheet handler"
-PROGRAM_VERSION = '0.17'
+PROGRAM_VERSION = '0.18'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -99,7 +99,6 @@ DEFAULT_STYLE_DICT = { # earliest entries have the highest priority
     'ms1': { 'font':f'{DEFAULT_FONTNAME} {HEADING_FONTSIZE} bold', 'foreground':HEADING_COLOUR, 'justify':'center', },
     'ms2': { 'font':f'{DEFAULT_FONTNAME} {HEADING_FONTSIZE} bold', 'foreground':HEADING_COLOUR, 'justify':'center', },
     'ms3': { 'font':f'{DEFAULT_FONTNAME} {HEADING_FONTSIZE} bold', 'foreground':HEADING_COLOUR, 'justify':'center', },
-    'ms4': { 'font':f'{DEFAULT_FONTNAME} {HEADING_FONTSIZE} bold', 'foreground':HEADING_COLOUR, 'justify':'center', },
     'cl': { 'font':f'{DEFAULT_FONTNAME} {HEADING_FONTSIZE} bold', 'foreground':HEADING_COLOUR, 'justify':'center', },
 # Other
     'd': { 'font':f'{DEFAULT_FONTNAME} {SUBHEADING_FONTSIZE} bold', 'foreground':SUBHEADING_COLOUR, },
@@ -116,11 +115,9 @@ DEFAULT_STYLE_DICT = { # earliest entries have the highest priority
     'iq1': { 'font':f'{DEFAULT_FONTNAME} {DEFAULT_FONTSIZE}', 'lmargin1':1*INDENT_SIZE, 'lmargin2':1*INDENT_SIZE, },
     'iq2': { 'font':f'{DEFAULT_FONTNAME} {DEFAULT_FONTSIZE}', 'lmargin1':2*INDENT_SIZE, 'lmargin2':2*INDENT_SIZE, },
     'iq3': { 'font':f'{DEFAULT_FONTNAME} {DEFAULT_FONTSIZE}', 'lmargin1':3*INDENT_SIZE, 'lmargin2':3*INDENT_SIZE, },
-    'iq4': { 'font':f'{DEFAULT_FONTNAME} {DEFAULT_FONTSIZE}', 'lmargin1':4*INDENT_SIZE, 'lmargin2':4*INDENT_SIZE, },
     '*iq1': { 'font':f'{DEFAULT_FONTNAME} {CURRENT_VERSE_FONTSIZE}', 'lmargin1':1*INDENT_SIZE, 'lmargin2':1*INDENT_SIZE, },
     '*iq2': { 'font':f'{DEFAULT_FONTNAME} {CURRENT_VERSE_FONTSIZE}', 'lmargin1':2*INDENT_SIZE, 'lmargin2':2*INDENT_SIZE, },
     '*iq3': { 'font':f'{DEFAULT_FONTNAME} {CURRENT_VERSE_FONTSIZE}', 'lmargin1':3*INDENT_SIZE, 'lmargin2':3*INDENT_SIZE, },
-    '*iq4': { 'font':f'{DEFAULT_FONTNAME} {CURRENT_VERSE_FONTSIZE}', 'lmargin1':4*INDENT_SIZE, 'lmargin2':4*INDENT_SIZE, },
 
 # The next two should theoretically never be used in formatted Bibles
 #  (because v~ fields should take on the previous paragraph tag)
@@ -146,11 +143,9 @@ DEFAULT_STYLE_DICT = { # earliest entries have the highest priority
     'pi1': { 'font':f'{DEFAULT_FONTNAME} {DEFAULT_FONTSIZE}', 'background':'pink', 'lmargin1':2*INDENT_SIZE, 'lmargin2':1*INDENT_SIZE, },
     'pi2': { 'font':f'{DEFAULT_FONTNAME} {DEFAULT_FONTSIZE}', 'background':'purple', 'lmargin1':3*INDENT_SIZE, 'lmargin2':3*INDENT_SIZE, },
     'pi3': { 'font':f'{DEFAULT_FONTNAME} {DEFAULT_FONTSIZE}', 'background':'green', 'lmargin1':4*INDENT_SIZE, 'lmargin2':3*INDENT_SIZE, },
-    'pi4': { 'font':f'{DEFAULT_FONTNAME} {DEFAULT_FONTSIZE}', 'background':'brown', 'lmargin1':5*INDENT_SIZE, 'lmargin2':4*INDENT_SIZE, },
     '*pi1': { 'font':f'{DEFAULT_FONTNAME} {CURRENT_VERSE_FONTSIZE}', 'background':'pink', 'lmargin1':2*INDENT_SIZE, 'lmargin2':1*INDENT_SIZE, },
     '*pi2': { 'font':f'{DEFAULT_FONTNAME} {CURRENT_VERSE_FONTSIZE}', 'background':'purple', 'lmargin1':3*INDENT_SIZE, 'lmargin2':2*INDENT_SIZE, },
     '*pi3': { 'font':f'{DEFAULT_FONTNAME} {CURRENT_VERSE_FONTSIZE}', 'background':'green', 'lmargin1':4*INDENT_SIZE, 'lmargin2':3*INDENT_SIZE, },
-    '*pi4': { 'font':f'{DEFAULT_FONTNAME} {CURRENT_VERSE_FONTSIZE}', 'background':'brown', 'lmargin1':5*INDENT_SIZE, 'lmargin2':4*INDENT_SIZE, },
 
 # Lists (for formatted view)
     'li1': { 'font':f'{DEFAULT_FONTNAME} {DEFAULT_FONTSIZE}', 'lmargin1':1*INDENT_SIZE, 'lmargin2':2*INDENT_SIZE, },
@@ -176,7 +171,6 @@ DEFAULT_STYLE_DICT = { # earliest entries have the highest priority
     'ms1#': { 'font':f'{DEFAULT_FONTNAME} {HEADING_FONTSIZE} bold', 'foreground':HEADING_COLOUR, },
     'ms2#': { 'font':f'{DEFAULT_FONTNAME} {HEADING_FONTSIZE} bold', 'foreground':HEADING_COLOUR, },
     'ms3#': { 'font':f'{DEFAULT_FONTNAME} {HEADING_FONTSIZE} bold', 'foreground':HEADING_COLOUR, },
-    'ms4#': { 'font':f'{DEFAULT_FONTNAME} {HEADING_FONTSIZE} bold', 'foreground':HEADING_COLOUR, },
     'cl#': { 'font':f'{DEFAULT_FONTNAME} {HEADING_FONTSIZE} bold', 'foreground':HEADING_COLOUR, },
 
 # Other (for unformatted view)
@@ -200,11 +194,9 @@ DEFAULT_STYLE_DICT = { # earliest entries have the highest priority
     'pi1#': { 'font':f'{DEFAULT_FONTNAME} {DEFAULT_FONTSIZE}', 'background':'pink', },
     'pi2#': { 'font':f'{DEFAULT_FONTNAME} {DEFAULT_FONTSIZE}', 'background':'purple', },
     'pi3#': { 'font':f'{DEFAULT_FONTNAME} {DEFAULT_FONTSIZE}', 'background':'green', },
-    'pi4#': { 'font':f'{DEFAULT_FONTNAME} {DEFAULT_FONTSIZE}', 'background':'brown', },
     '*pi1#': { 'font':f'{DEFAULT_FONTNAME} {CURRENT_VERSE_FONTSIZE}', 'background':'pink', },
     '*pi2#': { 'font':f'{DEFAULT_FONTNAME} {CURRENT_VERSE_FONTSIZE}', 'background':'purple', },
     '*pi3#': { 'font':f'{DEFAULT_FONTNAME} {CURRENT_VERSE_FONTSIZE}', 'background':'green', },
-    '*pi4#': { 'font':f'{DEFAULT_FONTNAME} {CURRENT_VERSE_FONTSIZE}', 'background':'brown', },
 
 # Lines without markers (continuation lines)
     '###': { 'font':f'{DEFAULT_FONTNAME} {DEFAULT_FONTSIZE}', 'foreground':'blue', },
@@ -294,7 +286,7 @@ class BibleStylesheet():
             if USFMMarker[0] == '*': USFMMarker = USFMMarker[1:] # Remove any leading asterisk for the check
             if USFMMarker[-1] == '#': USFMMarker = USFMMarker[:-1] # Remove any trailing hash for the check
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, USFMMarker )
-            assert USFMMarker in USFM_ALL_MARKERS or USFMMarker in BOS_ALL_CUSTOM_MARKERS, f"{USFMMarker=}"
+            assert is_valid_marker( USFMMarker ) or USFMMarker in BOS_ALL_CUSTOM_MARKERS, f"{USFMMarker=}"
     # end of BibleStylesheet.load
 
 
@@ -307,7 +299,7 @@ class BibleStylesheet():
         self.name = PTSS.name
         self.filepath = PTSS.filepath
         self.dataDict = {}
-        for marker in USFM_ALL_MARKERS:
+        for marker in USFM_ALL_NEWLINE_MARKERS + ['ca','iqt']: # These are the only two character markers we import
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, marker )
             try: PTFormatting = PTSS.getDict( marker )
             except KeyError: PTFormatting = None # Just ignore the error
@@ -422,7 +414,7 @@ class ParatextStylesheet():
     def validate( self ) -> None:
         for USFMMarker in self.dataDict:
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, USFMMarker )
-            if USFMMarker not in USFM_ALL_MARKERS:
+            if not is_valid_marker( USFMMarker ):
                 logging.warning( f"ParatextStylesheet validate: found unexpected {USFMMarker!r} marker" )
     # end of ParatextStylesheet.load
 

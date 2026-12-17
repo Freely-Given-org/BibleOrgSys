@@ -8,6 +8,7 @@ pub fn criterion_benchmark1(c: &mut Criterion) {
         b.iter(|| {
             usfm_abbrev_to_bos_book_code(
                 bos_book_code_to_usfm_abbrev(black_box("KI1")).unwrap().unwrap(),
+                true,
             )
         })
     });

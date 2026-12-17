@@ -89,7 +89,14 @@ class USXFilenames:
 
     def getFilenameTemplate( self ) -> str:
         """
-        Returns a pattern/template for USX filenames.
+        Returns a pattern/template for USX filenames where
+                ddd = digits of the book number
+                bbb = book code (lower or mixed case) or BBB = book code (UPPER CASE)
+                lll = language code (lower or mixed case) or LLL = language code (UPPER CASE)
+                * = any other character
+            e.g., dddBBB for 001GEN.usx
+
+        Returns an empty string if no template could be deduced.
         """
         return self.pattern
     # end of USXFilenames.getFilenameTemplate

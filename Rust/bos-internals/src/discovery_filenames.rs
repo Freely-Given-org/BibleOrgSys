@@ -57,9 +57,12 @@ pub struct DiscoveryOptions {
 #[derive(Debug, Clone, Default)]
 pub struct DiscoveryResults {
     pub folder: PathBuf,
+    /// Filename template, e.g., `LLLddBBB` -- see [`deduce_filename_template`].
     pub pattern: CompactString,
     pub file_extension: CompactString,
     pub matched_files: Vec<(String, String)>, // (BBB, filename)
+    /// The subset of files that were matched by the book code inside the file (not just by their filename).
+    pub internally_matched_files: Vec<(String, String)>, // (BBB, filename)
     pub unused_filenames: Vec<String>,
 }
 
@@ -145,6 +148,62 @@ pub fn get_code_from_usx_xml<P: AsRef<Path>>(path: P) -> Option<CompactString> {
     None
 }
 
+/// Find `needle` in `haystack` (ignoring ASCII case), returning the character index.
+fn find_chars(haystack: &[char], needle: &str) -> Option<usize> {
+    let needle: Vec<char> = needle.chars().collect();
+    if needle.is_empty() { return None; }
+    haystack.windows(needle.len())
+        .position(|window| window.iter().zip(&needle).all(|(h, n)| h.eq_ignore_ascii_case(n)))
+}
+
+/// Deduce a filename template from a filename stem, given the digits and the book code for that book.
+///
+/// In the template:
+/// - `d` = a digit of the book number (`dd` for USFM, `ddd` for USX)
+/// - `bbb` = book code (lower or mixed case) or `BBB` = book code (UPPER CASE)
+/// - `lll` = language code (lower or mixed case) or `LLL` = language code (UPPER CASE)
+/// - `*` = any other character (but if there's only one of them, it's included literally)
+///
+/// Returns `None` if the stem doesn't contain both the digits and the book code.
+fn deduce_filename_template(stem: &str, digits: &str, book_code: &str) -> Option<String> {
+    let chars: Vec<char> = stem.chars().collect();
+    let digits_index = find_chars(&chars, digits)?;
+    let digits_end = digits_index + digits.chars().count();
+    // Book codes can start with a digit, e.g., 1TI, so don't let the two overlap
+    let code_index = find_chars(&chars[digits_end..], book_code).map(|ix| ix + digits_end)
+        .or_else(|| find_chars(&chars[..digits_index], book_code))?;
+    let code_end = code_index + book_code.chars().count();
+
+    let is_upper = |part: &[char]| part.iter().any(|c| c.is_uppercase()) && !part.iter().any(|c| c.is_lowercase());
+
+    let mut template = vec!['*'; chars.len()];
+    template[digits_index..digits_end].fill('d');
+    template[code_index..code_end].fill(if is_upper(&chars[code_index..code_end]) { 'B' } else { 'b' });
+
+    // Paratext style filenames have the language code either first, e.g., XYZ01GEN, or last, e.g., 01GENXYZ
+    let language_range = if digits_index == 3 && code_index == digits_end && code_end == chars.len() {
+        Some(0..3)
+    } else if digits_index == 0 && code_index == digits_end && chars.len() >= code_end + 3 {
+        Some(code_end..chars.len())
+    } else {
+        None
+    };
+    if let Some(range) = language_range {
+        template[range.clone()].fill(if is_upper(&chars[range]) { 'L' } else { 'l' });
+    } else if template.iter().filter(|&&c| c == '*').count() == 1 {
+        let filler_index = template.iter().position(|&c| c == '*')?;
+        template[filler_index] = chars[filler_index];
+    }
+    Some(template.into_iter().collect())
+}
+
+/// Convert the map to a list of (BBB, filename) sorted by the book sequence number.
+fn sorted_by_sequence_number(bbb_to_file: &HashMap<String, String>) -> Vec<(String, String)> {
+    let mut matched: Vec<(String, String)> = bbb_to_file.iter().map(|(bbb, filename)| (bbb.clone(), filename.clone())).collect();
+    matched.sort_by_key(|(bbb, _)| bos_books_codes::get_sequence_number(bbb).unwrap_or(u16::MAX));
+    matched
+}
+
 /// Unified discovery for ESFM/USFM/USX files.
 pub fn discover_filenames<P: AsRef<Path>>(
     folder: P,
@@ -206,10 +265,10 @@ pub fn discover_filenames<P: AsRef<Path>>(
     }
 
     log::info!("Internal ID method matched {} files", bbb_to_file.len());
+    results.internally_matched_files = sorted_by_sequence_number(&bbb_to_file);
 
-    // 2. Pattern Deduction and External Mapping
+    // 2. File extension and External Mapping
     if !file_list.is_empty() {
-        // Try to deduce pattern from the first few matched files or just the file list
         let mut best_ext = CompactString::new("");
         let mut ext_counts = HashMap::new();
         for f in &file_list {
@@ -221,59 +280,6 @@ pub fn discover_filenames<P: AsRef<Path>>(
             best_ext = CompactString::from(ext);
         }
         results.file_extension = best_ext;
-
-        // Deduction logic for self.pattern
-        for filename in &file_list {
-            if file_to_bbb.contains_key(filename) {
-                // Deduce pattern from known mapping
-                let bbb = &file_to_bbb[filename];
-                let stem = Path::new(filename).file_stem().unwrap().to_string_lossy();
-                let upper_stem = stem.to_uppercase();
-                
-                // Port deduction logic from Python
-                // ... (simplified for now, focusing on triplets)
-                for entry in BIBLE_BOOKS_CODES_ARRAY.iter() {
-                    if entry.BOS_book_code == bbb {
-                        let digits = if is_usx { entry.USX_number_str } else { entry.USFM_number_str };
-                        let abbrev = entry.USFM_abbreviation;
-                        
-                        if let Some(d) = digits {
-                            if let Some(pos_d) = upper_stem.find(d) {
-                                let mut pat_chars: Vec<char> = stem.chars().map(|_| '*').collect();
-                                // Replace digits in pattern
-                                // Note: digits and abbrev are expected to be ASCII, so byte indices match char indices
-                                for i in pos_d..pos_d + d.len() {
-                                    if i < pat_chars.len() {
-                                        pat_chars[i] = 'd';
-                                    }
-                                }
-
-                                if let Some(a) = abbrev {
-                                    if let Some(pos_a) = upper_stem.find(&a.to_uppercase()) {
-                                        for i in pos_a..pos_a + a.len() {
-                                            if i < pat_chars.len() {
-                                                pat_chars[i] = 'b'; // We'll use 'b' for 'bbb'
-                                            }
-                                        }
-                                    }
-                                }
-                                
-                                // Convert back to string and refine (e.g. bbb instead of bbb, dd instead of dddd)
-                                let mut pat = pat_chars.into_iter().collect::<String>();
-                                while pat.contains("bb") { pat = pat.replace("bb", "b"); }
-                                pat = pat.replace('b', "bbb");
-                                while pat.contains("dd") { pat = pat.replace("dd", "d"); }
-                                pat = pat.replace('d', "dd");
-                                
-                                results.pattern = CompactString::from(pat);
-                                break;
-                            }
-                        }
-                    }
-                }
-                if !results.pattern.is_empty() { break; }
-            }
-        }
 
         // External mapping for remaining files
         for filename in &file_list {
@@ -313,13 +319,49 @@ pub fn discover_filenames<P: AsRef<Path>>(
     }
 
     // Final sorting by sequence number
-    let mut matched: Vec<(String, String)> = bbb_to_file.into_iter().collect();
-    matched.sort_by_key(|(bbb, _)| bos_books_codes::get_sequence_number(bbb).unwrap_or(u16::MAX));
+    results.matched_files = sorted_by_sequence_number(&bbb_to_file);
 
-    results.matched_files = matched;
+    // 3. Template deduction, from the first book whose filename contains both its number and its code
+    for (bbb, filename) in &results.matched_files {
+        let Some(entry) = BIBLE_BOOKS_CODES_ARRAY.iter().find(|entry| entry.BOS_book_code == bbb) else { continue };
+        let digits = if is_usx { entry.USX_number_str } else { entry.USFM_number_str };
+        let (Some(digits), Some(book_code)) = (digits, entry.USFM_abbreviation) else { continue };
+        let Some(stem) = Path::new(filename).file_stem().and_then(|stem| stem.to_str()) else { continue };
+        if let Some(template) = deduce_filename_template(stem, digits, book_code) {
+            results.pattern = CompactString::from(template);
+            break;
+        }
+    }
+
     results.unused_filenames = all_filenames.into_iter()
         .filter(|f| !file_to_bbb.contains_key(f))
         .collect();
 
     Ok(results)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_deduce_filename_template() {
+        for (stem, digits, book_code, expected) in [
+            ("XYZ01GEN", "01", "Gen", Some("LLLddBBB")), // Paratext style
+            ("xyz01gen", "01", "Gen", Some("lllddbbb")),
+            ("XYZ551TI", "55", "1Ti", Some("LLLddBBB")), // Book code starts with a digit
+            ("MBT111KI", "11", "1Ki", Some("LLLddBBB")),
+            ("01GENXYZ", "01", "Gen", Some("ddBBBLLL")),
+            ("01GENenglish", "01", "Gen", Some("ddBBBlllllll")),
+            ("001GEN", "001", "Gen", Some("dddBBB")), // USX
+            ("0532TH", "053", "2Th", Some("dddBBB")),
+            ("01-GEN", "01", "Gen", Some("dd-BBB")), // Single filler
+            ("02-GENeng-web", "02", "Gen", Some("dd*BBB*******")),
+            ("ā01GEN", "01", "Gen", Some("āddBBB")), // Not ASCII
+            ("XYZ02EXO", "41", "Mat", None), // Wrong id line
+            ("GEN", "01", "Gen", None),
+        ] {
+            assert_eq!(deduce_filename_template(stem, digits, book_code).as_deref(), expected, "{stem}");
+        }
+    }
 }
