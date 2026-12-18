@@ -127,6 +127,13 @@ pub fn line_fix_and_move_extras_out(
             Regex::new(r"\\(?:w\s+([^|]+)\|([^\\\*]+)\\w\*|\+w\s+([^|]+)\|([^\\\*]+)\\\+w\*)").unwrap()
         });
 
+        // Notes become extras themselves, so the words in them (e.g., the K and Q readings in UHB footnotes)
+        //     can't have their own \ww extras: they just keep the word (the attributes are still in the original text)
+        static NOTE_RE: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"\\f .*?\\f\*|\\fe .*?\\fe\*|\\x .*?\\x\*").unwrap()
+        });
+        let note_spans: Vec<(usize, usize)> = NOTE_RE.find_iter(&adj_text).map(|m| (m.start(), m.end())).collect();
+
         for cap in W_RE.captures_iter(&adj_text) {
             let full_match = cap.get(0).unwrap();
             new_adj.push_str(&adj_text[last_pos..full_match.start()]);
@@ -138,7 +145,9 @@ pub fn line_fix_and_move_extras_out(
             };
 
             new_adj.push_str(word);
-            new_adj.push_str(&format!("\\ww {}|{}\\ww*", word, attrs));
+            if !note_spans.iter().any(|&(start, end)| start < full_match.start() && full_match.end() <= end) {
+                new_adj.push_str(&format!("\\ww {}|{}\\ww*", word, attrs));
+            }
 
             last_pos = full_match.end();
         }
@@ -556,6 +565,19 @@ mod tests {
         assert_eq!(chars[..extras[0].index()].iter().collect::<String>(), "¶ He said, “Behold,");
         assert_eq!(extras[1].index(), 29);
         assert_eq!(chars[..extras[1].index()].iter().collect::<String>(), "¶ He said, “Behold, I come.” ");
+    }
+
+    #[test]
+    fn test_word_attributes_in_notes_dont_become_ww_extras() {
+        // As in UHB RUT 3:14
+        let mut errors = Vec::new();
+        let (adj_text, clean_text, extras) = line_fix_and_move_extras_out(
+            r#"\w at|strong="H4772"\w*\f + \ft K \+w feet|lemma="x" strong="H4772"\+w*\f* till"#,
+            "3", "14", "RUT", "v~", &ProcessLinesOptions::default(), &mut errors);
+        assert_eq!(adj_text, "at till");
+        assert_eq!(clean_text, "at till");
+        let extras: Vec<_> = extras.iter().map(|extra| (extra.extra_type(), extra.note_text().to_string())).collect();
+        assert_eq!(extras, vec![(ExtraType::WordWithAttributes, r#"at|strong="H4772""#.to_string()), (ExtraType::Footnote, "+ \\ft K feet".to_string())]);
     }
 
     #[test]
