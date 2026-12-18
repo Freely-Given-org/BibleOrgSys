@@ -51,6 +51,7 @@ CHANGELOG:
     2026-04-22 Fixed addVerse
     2026-05-20 Detect double-backslash in addLine()
     2026-10-30 Retrieve ranges starting inside a verse bridge and include each stored span only once.
+    2026-12-18 appendToLastLine() can be told that it's adding to the same word (e.g., the large letter in OSIS WLC DEU 6:4)
 """
 import os
 from pathlib import Path
@@ -81,7 +82,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBibleBook"
 PROGRAM_NAME = "Internal Bible book handler"
-PROGRAM_VERSION = '1.0.8'
+PROGRAM_VERSION = '1.0.9'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -607,10 +608,11 @@ class InternalBibleBook:
     # end of InternalBibleBook.addLine
 
 
-    def appendToLastLine( self, additionalText:str, expectedLastMarker:str|None=None ) -> None:
+    def appendToLastLine( self, additionalText:str, expectedLastMarker:str|None=None, joinWord:bool=False ) -> None:
         """
         Append some extra text to the previous line in self._rawLines
             Doesn't add any additional spaces.
+        Set joinWord if additionalText is meant to be part of the same word (so it's not a possible error).
             (Used by USXXMLBibleBook.py)
 
         No return value.
@@ -631,7 +633,7 @@ class InternalBibleBook:
 
         marker, text = self._rawLines[-1] # Get the current existing line
         insertSpace = False
-        if text and text[-1] not in ' *“‘(⌊—/־' \
+        if not joinWord and text and text[-1] not in ' *“‘(⌊—/־' \
         and additionalText[0] not in ' .,?!;:”’ )⌋/\\|־': # '|' starts \w attributes, e.g., from OSIS; Hebrew maqqef joins words
             if marker=='v' and text and text.isdigit(): # Must be a verse number
                 # TODO: Should we ALWAYS be inserting that space??? Probably better to fix at source

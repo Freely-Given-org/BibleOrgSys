@@ -55,7 +55,10 @@ class OSISBookFilesTestCase(unittest.TestCase):
     def test_findOSISBookCodeInFilename(self) -> None:
         for filename,expected in (('Gen.xml','Gen'), ('1Chr.xml','1Chr'), ('1John.xml','1John'),
                                     ('Jonah.xml','Jonah'), ('Zeph.xml','Zeph'), ('PS.XML','Ps'),
-                                    ('VerseMap.xml',None)):
+                                    ('VerseMap.xml',None),
+                                    # Full English book names, e.g., in the Sgaw Karen Bible
+                                    ('James.xml','Jas'), ('1Kings.xml','1Kgs'), ('Philemon.xml','Phlm'), ('Philippians.xml','Phil'),
+                                    ('SongOfSolomon.xml','Song'), ('Revelation.xml','Rev'), ('Matigsalug.osis.xml',None)):
             self.assertEqual( findOSISBookCodeInFilename( filename ), expected, filename )
 
     def test_bookFilesWithVerseMap(self) -> None:
@@ -78,6 +81,34 @@ class OSISBookFilesTestCase(unittest.TestCase):
     def test_wholeBibleBesideBookFilesIsNotMerged(self) -> None:
         folder = self.makeFolder( 'mixed', ('Gen','Exod'), {'wholeBible.xml':bookFileText('Gen')} )
         self.assertEqual( OSISXMLBibleFileCheck( folder ), 3 )
+
+
+    def makeNamedFolder( self, name:str, filenameCodePairs ) -> Path:
+        folder = self.tempFolder.joinpath( name )
+        folder.mkdir()
+        for filename,osisBkCode in filenameCodePairs:
+            folder.joinpath( filename ).write_text( bookFileText( osisBkCode ), encoding='utf-8' )
+        return folder
+
+    def test_bookFilesWithEnglishNames(self) -> None:
+        """ Like the Sgaw Karen Bible (which used to fail an assert) """
+        folder = self.makeNamedFolder( 'englishNames', (('Philippians.xml','Phil'), ('James.xml','Jas'), ('1Kings.xml','1Kgs'), ('Philemon.xml','Phlm'), ('Genesis.xml','Gen')) )
+        self.assertEqual( OSISXMLBibleFileCheck( folder ), 1 )
+        bible = OSISXMLBible( folder )
+        self.assertEqual( bible.possibleFilenames, ['Genesis.xml','1Kings.xml','Philippians.xml','Philemon.xml','James.xml'] )
+        self.assertEqual( bible.availableBBBs, {'GEN','KI1','PHP','PHM','JAM'} )
+        bible.loadBooks()
+        self.assertEqual( list( bible.books ), ['GEN','KI1','PHP','PHM','JAM'] )
+
+    def test_unrecognisedBookFilename(self) -> None:
+        """ The book is found inside the file instead. """
+        folder = self.makeNamedFolder( 'unrecognised', (('Gen.xml','Gen'), ('Exod.xml','Exod'), ('Mystery.xml','Ruth')) )
+        with self.assertLogs( level='WARNING' ) as logs:
+            bible = OSISXMLBible( folder )
+        self.assertTrue( any( 'Mystery.xml' in line for line in logs.output ), logs.output )
+        self.assertEqual( bible.possibleFilenames, ['Gen.xml','Exod.xml','Mystery.xml'] )
+        bible.loadBooks()
+        self.assertEqual( set( bible.books ), {'GEN','EXO','RUT'} )
 
 
 if __name__ == '__main__':
