@@ -608,6 +608,11 @@ pub fn do_check_speech_marks(
     results
 }
 
+/// Hebrew punctuation that can stand alone between words (or begin or end one),
+/// e.g., in the WLC: maqaf, paseq, sof pasuq and nun hafukha.
+/// (These characters are only used in Hebrew script, so we don't need to check the language.)
+pub const HEBREW_WORD_PUNCT_CHARS: &str = "\u{05BE}\u{05C0}\u{05C3}\u{05C6}";
+
 /// Port of `InternalBibleBook.doCheckWords`.
 pub fn do_check_words(
     entries: &InternalBibleEntryList,
@@ -649,10 +654,12 @@ pub fn do_check_words(
                 }
 
                 let mut word = raw_word.to_string();
-                while !word.is_empty() && leading_punct.contains(word.chars().next().unwrap()) {
+                while let Some(first) = word.chars().next() {
+                    if !leading_punct.contains(first) && !HEBREW_WORD_PUNCT_CHARS.contains(first) { break; }
                     word.remove(0);
                 }
-                while !word.is_empty() && trailing_punct.contains(word.chars().last().unwrap()) {
+                while let Some(last) = word.chars().last() {
+                    if !trailing_punct.contains(last) && !HEBREW_WORD_PUNCT_CHARS.contains(last) { break; }
                     word.pop();
                 }
 
@@ -667,6 +674,8 @@ pub fn do_check_words(
 
                     last_word = word;
                     last_raw_word = raw_word.to_string();
+                } else if raw_word.chars().any(|c| HEBREW_WORD_PUNCT_CHARS.contains(c)) {
+                    last_word.clear(); // A paseq often marks a deliberately repeated word, so it's not a possible error
                 }
             }
         }
@@ -1023,6 +1032,26 @@ mod tests {
     use std::fs;
     use crate::processing::{process_lines, ProcessLinesOptions};
     use bos_books_codes::is_valid_bos_book_code;
+
+    #[test]
+    fn test_standalone_hebrew_punctuation_is_not_a_word_error() {
+        let check = |text: &str| {
+            let raw_lines = vec![
+                ("id".to_string(), "GEN".to_string()), ("c".to_string(), "1".to_string()), ("p".to_string(), String::new()),
+                ("v".to_string(), format!("1 {text}")),
+            ];
+            let entries = process_lines(raw_lines, "GEN", "Test", &ProcessLinesOptions::default());
+            let options = CheckOptions::default();
+            do_check_words(&entries, "GEN", &options.leading_punct, &options.trailing_punct).word_errors
+        };
+        // Paseq, nun hafukha, maqaf and sof pasuq standing alone, or attached to the start or end of a word
+        assert_eq!(check("וַיֹּאמֶר ׀ אֱלֹהִים ׆ יְהִי ־ אוֹר ׃ ־עַל כֹּל׃ אֶחָד׀"), Vec::<String>::new());
+        assert_eq!(check("אוֹר ׀ אוֹר"), Vec::<String>::new());
+        assert_eq!(check("אוֹר אוֹר").len(), 1);
+        // But other unexpected characters are still reported
+        assert_eq!(check("אוֹר ¶אֶחָד").len(), 1);
+        assert_eq!(check("אור ׀ ¶אחד")[0], "GEN 1:1 Have unexpected character starting word \"¶אחד\"");
+    }
 
     #[test]
     fn test_milestones_and_new_character_markers_are_not_errors() {
