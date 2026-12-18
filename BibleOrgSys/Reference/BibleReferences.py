@@ -78,10 +78,10 @@ import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-18' # by RJH
+LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleReferences"
 PROGRAM_NAME = "Bible References handler"
-PROGRAM_VERSION = '0.36'
+PROGRAM_VERSION = '0.37'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1368,7 +1368,7 @@ class BibleReferenceList( BibleReferenceBase ):
                         if not self._BibleOrganisationalSystem.isValidBCVRef( startTuple, f"{BBB} {C}:{myV}{S}" ):
                             haveErrors = True
                         status, myV = 1, ''
-                    logging.error( f"Invalid {S!r} verse list/range given with {V} {BBB}:{C}{V}" )
+                    logging.error( f"Invalid {S!r} verse list/range given with {V} {BBB} {C}:{V}" )
                 elif status == 1: # Getting the end of a verse range
                     assert startTuple
                     if char.isdigit(): myV += char
@@ -1379,7 +1379,7 @@ class BibleReferenceList( BibleReferenceBase ):
                         verseList = self._BibleOrganisationalSystem.expandCVRange( startTuple, endTuple, bookOrderSystem=self._BibleOrganisationalSystem )
                         if verseList is not None: myList.extend( verseList )
                         status, myV = 0, ''
-            if status>0 or myV: logging.error( f"Invalid {S!r} verse list/range given with {V} {BBB}:{C}{V}" )
+            if status>0 or myV: logging.error( f"Invalid {S!r} verse list/range given with {V} {BBB} {C}:{V}" )
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "myList", myList )
 
         # Now see if we can find any of these references in our internal list

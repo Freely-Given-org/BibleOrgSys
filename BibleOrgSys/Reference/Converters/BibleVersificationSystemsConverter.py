@@ -30,10 +30,10 @@ import bos_books_codes_py
 from typing import Self
 
 
-LAST_MODIFIED_DATE = '2021-01-19' # by RJH
+LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleVersificationSystemsConverter"
 PROGRAM_NAME = "Bible Versification Systems converter"
-PROGRAM_VERSION = '0.51'
+PROGRAM_VERSION = '0.52'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -435,15 +435,15 @@ class BibleVersificationSystemsConverter:
             for systemName in versificationSystemDict:
                 exportPythonDict( myFile, versificationSystemDict[systemName]['CV'], systemName, "BBB referenceAbbreviation", "tuples containing (\"numChapters\", numChapters) then (chapterNumber, numVerses)" )
             myFile.write( f"}} # end of chapterVerseDict ({len(versificationSystemDict)} systems)\n\n" )
-            myFile.write( "omittedVersesDict = {{\n  # Key is versificationSystemName\n  # Fields are omittedVersesSystem\n" )
+            myFile.write( "omittedVersesDict = {\n  # Key is versificationSystemName\n  # Fields are omittedVersesSystem\n" )
             for systemName in versificationSystemDict:
                 exportPythonDict( myFile, versificationSystemDict[systemName]['omitted'], systemName, "BBB referenceAbbreviation", "tuples containing (chapterNumber, omittedVerseNumber)" )
             myFile.write( f"}} # end of omittedVersesDict ({len(versificationSystemDict)} systems)\n\n" )
-            myFile.write( "combinedVersesDict = {{\n  # Key is versificationSystemName\n  # Fields are combinedVersesSystem\n" )
+            myFile.write( "combinedVersesDict = {\n  # Key is versificationSystemName\n  # Fields are combinedVersesSystem\n" )
             for systemName in versificationSystemDict:
                 exportPythonDict( myFile, versificationSystemDict[systemName]['combined'], systemName, "BBB referenceAbbreviation", "tuples containing (chapterNumber, omittedVerseNumber)" )
             myFile.write( f"}} # end of combinedVersesDict ({len(versificationSystemDict)} systems)\n\n" )
-            myFile.write( "reorderedVersesDict = {{\n  # Key is versificationSystemName\n  # Fields are reorderedVersesSystem\n" )
+            myFile.write( "reorderedVersesDict = {\n  # Key is versificationSystemName\n  # Fields are reorderedVersesSystem\n" )
             for systemName in versificationSystemDict:
                 exportPythonDict( myFile, versificationSystemDict[systemName]['reordered'], systemName, "BBB referenceAbbreviation", "tuples containing (chapterNumber, omittedVerseNumber)" )
             myFile.write( f"}} # end of reorderedVersesDict ({len(versificationSystemDict)} systems)\n\n" )

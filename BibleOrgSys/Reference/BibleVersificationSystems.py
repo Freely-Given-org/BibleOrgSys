@@ -82,7 +82,7 @@ from typing import Self
 LAST_MODIFIED_DATE = '2026-12-18' # by Claude
 SHORT_PROGRAM_NAME = "BibleVersificationSystems"
 PROGRAM_NAME = "Bible Versification Systems handler"
-PROGRAM_VERSION = '0.71'
+PROGRAM_VERSION = '0.72'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -873,10 +873,10 @@ class BibleVersificationSystem:
                 if 0 < int(V) <= int(self.__chapterDataDict[BBB][C]):
                     if not self.isOmittedVerse( referenceTuple ):
                         return True
-                    logging.error( f"{BBB} {C}:{V} is omitted in {self.getVersificationSystemName()} versification system {myReferenceString}" )
-                logging.error( f"{BBB} {C}:{V} is invalid verse in {self.getVersificationSystemName()} versification system {myReferenceString}" )
-            logging.error( f"{BBB} {C}:{V} is invalid chapter in {self.getVersificationSystemName()} versification system {myReferenceString}" )
-        logging.error( f"{BBB} {C}:{V} is invalid book in {self.getVersificationSystemName()} versification system {myReferenceString}" )
+                    logging.error( f"{BBB} {C}:{V} is omitted in {self.getVersificationSystemName()} versification system{myReferenceString}" )
+                else: logging.error( f"{BBB} {C}:{V} is invalid verse in {self.getVersificationSystemName()} versification system{myReferenceString}" )
+            else: logging.error( f"{BBB} {C}:{V} is invalid chapter in {self.getVersificationSystemName()} versification system{myReferenceString}" )
+        else: logging.error( f"{BBB} {C}:{V} is invalid book in {self.getVersificationSystemName()} versification system{myReferenceString}" )
         return False
     # end of BibleVersificationSystem.isValidBCVRef
 

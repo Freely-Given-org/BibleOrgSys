@@ -92,7 +92,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MyBibleBible"
 PROGRAM_NAME = "MyBible Bible format handler"
-PROGRAM_VERSION = '0.26'
+PROGRAM_VERSION = '0.27'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1281,9 +1281,12 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
     # Now create and fill the Bible books table
     cursor.execute( 'CREATE TABLE books_all(book_color TEXT, book_number NUMERIC, short_name TEXT, long_name TEXT, is_present NUMERIC)' )
     exeStr = 'INSERT INTO books_all VALUES(?,?,?,?,?)'
+    unknownBooks = [bkData.BBB for bkData in self if bkData.BBB not in BOOKS_TO_IGNORE and bkData.BBB not in BOOK_TABLE]
+    if unknownBooks: # e.g., DNG (Daniel Greek)
+        logging.warning( f"createMyBibleModule: Ignoring books that we don't know how to encode in MyBible: {unknownBooks}" )
     for bkData in self:
         BBB = bkData.BBB
-        if BBB in BOOKS_TO_IGNORE: continue # No way to encode these books
+        if BBB in BOOKS_TO_IGNORE or BBB in unknownBooks: continue # No way to encode these books
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "LOOP1", self.name, BBB )
         adjBBB = BBB
         #if BBB=='ESG': adjBBB = 'GES'
@@ -1305,7 +1308,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
     #exeStr = 'INSERT INTO verses VALUES(?,?,?,?)'
     for bkData in self:
         BBB = bkData.BBB
-        if BBB in BOOKS_TO_IGNORE: continue # No way to encode these books
+        if BBB in BOOKS_TO_IGNORE or BBB in unknownBooks: continue # No way to encode these books
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "LOOP2", self.name, BBB )
         adjBBB = BBB
         #if BBB=='ESG': adjBBB = 'GES'
