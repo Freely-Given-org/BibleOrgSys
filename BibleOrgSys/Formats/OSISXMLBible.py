@@ -25,6 +25,12 @@ CHANGELOG:
     2013-09 Updated to also handle Kahunapule's "modified OSIS"
     2026-05-20 Use the new, faster Rust parser
     2026-12-15 Moved the OSIS XML export here from BibleWriter
+    2026-12-18 Handle the newer morphhb WLC (type="x-ketiv" with the seg type in subType, and ID attributes)
+                and log unknown seg types instead of crashing; segs inside a word (e.g., large letters) no longer give "joining words" warnings
+                Keep the load errors from within each book (they were being discarded)
+                    but line breaks and indents in the XML file are no longer reported as load errors
+                Recognise book files named with English book names (e.g., James.xml, 1Kings.xml, Philemon.xml)
+                    and don't assert if a book file isn't recognised
 """
 import logging
 import os
@@ -53,7 +59,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.76'
+PROGRAM_VERSION = '0.77'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -76,15 +82,21 @@ def findOSISBookCodeInFilename( filename:str ) -> str|None:
 
     The OSIS codes are mixed case, so the comparison ignores case.
     A filename stem that is exactly a code wins,
+        then one that is an English book name (e.g., 'James.xml', '1Kings.xml', 'Philemon.xml'),
         otherwise the longest code found in the filename
         (so '1John.xml' is 1John not John, and 'Zeph.xml' is Zeph not Eph).
     """
     filenameUpper = filename.upper()
-    stemUpper = os.path.splitext( filenameUpper )[0]
+    stem = os.path.splitext( filename )[0]
+    stemUpper = stem.upper()
+    allOSISBookCodes = bos_books_codes_py.get_all_osis_book_codes()
+    for osisBkCode in allOSISBookCodes:
+        if osisBkCode.upper() == stemUpper: return osisBkCode
+    BBB = bos_books_codes_py.english_name_to_bos_book_code( stem )
+    if BBB and (osisBkCode := bos_books_codes_py.bos_to_osis_book_code( BBB )): return osisBkCode
     bestCode = None
-    for osisBkCode in bos_books_codes_py.get_all_osis_book_codes():
+    for osisBkCode in allOSISBookCodes:
         osisBkCodeUpper = osisBkCode.upper()
-        if osisBkCodeUpper == stemUpper: return osisBkCode
         if osisBkCodeUpper in filenameUpper \
         and (bestCode is None or len(osisBkCode) > len(bestCode)):
             bestCode = osisBkCode
@@ -244,10 +256,15 @@ def OSISXMLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool
 
 
 
+MULTIPLE_SPACES_WITHIN_LINE_RE = re.compile( r'[^\s]  +(?=[^\s])' ) # Not next to a line break
+TAB_WITHIN_LINE_RE = re.compile( r'[^\s][ \t]*\t[ \t]*(?=[^\s])' ) # Not used for indenting
 def clean( elementText, loadErrors=None, location=None, verseMilestone=None ):
     """
     Given some text from an XML element text or tail field (which might be None)
         return a stripped value and with internal CRLF characters replaced by spaces.
+
+    Multiple spaces or tabs within a line are added to loadErrors (if given),
+        but not line breaks and indents (which are just the layout of the XML file).
 
     If the text is None, returns None
     """
@@ -267,19 +284,19 @@ def clean( elementText, loadErrors=None, location=None, verseMilestone=None ):
 
     result = elementText
     while result.endswith('\n') or result.endswith('\r'): result = result[:-1] # Drop off trailing newlines (assumed to be irrelevant)
-    if '  ' in result:
+    # Line breaks (and the indents after them) are just the layout of the XML file, so they're not errors
+    #   but other multiple spaces might be typing errors
+    if loadErrors is not None and MULTIPLE_SPACES_WITHIN_LINE_RE.search( result ):
         errorMsg = f"clean: found multiple spaces in {info!r}{result}"
         if DEBUGGING_THIS_MODULE: logging.warning( errorMsg )
-        if loadErrors is not None: loadErrors.append( errorMsg )
+        loadErrors.append( errorMsg )
     if '\t' in result:
-        errorMsg = f"clean: found tab in {info!r}{result}"
-        if DEBUGGING_THIS_MODULE: logging.warning( errorMsg )
-        if loadErrors is not None: loadErrors.append( errorMsg )
+        if loadErrors is not None and TAB_WITHIN_LINE_RE.search( result ):
+            errorMsg = f"clean: found tab in {info!r}{result}"
+            if DEBUGGING_THIS_MODULE: logging.warning( errorMsg )
+            loadErrors.append( errorMsg )
         result = result.replace( '\t', ' ' )
     if '\n' in result or '\r' in result:
-        errorMsg = f"clean: found CR or LF characters in {info!r}{result}"
-        if DEBUGGING_THIS_MODULE: logging.error( errorMsg )
-        if loadErrors is not None: loadErrors.append( errorMsg )
         result = result.replace( '\r\n', ' ' ).replace( '\n', ' ' ).replace( '\r', ' ' )
     while '  ' in result: result = result.replace( '  ', ' ' )
     return result
@@ -364,21 +381,20 @@ class OSISXMLBible( Bible ):
                         if foundBBB:
                             if isinstance( foundBBB, list ): foundBBB = foundBBB[0] # Take the first option
                             assert isinstance( foundBBB, str )
+                            if foundBBB in self.possibleFilenameDict:
+                                logging.warning( f"OSISXMLBible: {filename!r} and {self.possibleFilenameDict[foundBBB]!r} both seem to be for {foundBBB}" )
                             BBBList.append( foundBBB )
                             self.availableBBBs.add( foundBBB )
                             self.possibleFilenameDict[foundBBB] = filename
+                        else: BBBList.append( None )
             # Now try to sort the booknames in self.possibleFilenames to a better order
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Was", len(self.possibleFilenames), self.possibleFilenames )
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  have", len(BBBList), BBBList )
-            assert (len(BBBList)==0 and len(self.possibleFilenames)==1) \
-                    or len(BBBList) == len(self.possibleFilenames) # Might be no book files (if all in one file)
-            newCorrectlyOrderedList = []
-            for BBB in bos_books_codes_py.get_all_bos_book_codes(): # ordered by reference number
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB )
-                if BBB in BBBList:
-                    ix = BBBList.index( BBB )
-                    newCorrectlyOrderedList.append( self.possibleFilenames[ix] )
-            self.possibleFilenames = newCorrectlyOrderedList
+            #   (Any files that we couldn't find a book for go at the end -- the loader finds the book inside the file)
+            if len(self.possibleFilenames) > 1:
+                unknownFilenames = [filename for filename,BBB in zip(self.possibleFilenames,BBBList) if BBB is None]
+                if unknownFilenames:
+                    logging.warning( f"OSISXMLBible: Couldn't tell which book is in {len(unknownFilenames)} file(s) in {self.sourceFolder}: {unknownFilenames}" )
+                bookOrder = { BBB:j for j,BBB in enumerate( bos_books_codes_py.get_all_bos_book_codes() ) }
+                self.possibleFilenames = [filename for _key,filename in sorted( (bookOrder.get(BBB,len(bookOrder)),filename) for filename,BBB in zip(self.possibleFilenames,BBBList) )]
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Now", self.possibleFilenames ); assert False, "We want to stop here"
         else: # it's presumably a file name
             self.sourceFolder = os.path.dirname( self.sourceFilepath )
@@ -708,9 +724,11 @@ class OSISXMLBible( Bible ):
     # end of validateDivineName
 
 
-    def validateAndLoadSEG( self, thisBook, element, locationDescription, verseMilestone, loadErrors ) -> None:
+    def validateAndLoadSEG( self, thisBook, element, locationDescription, verseMilestone, loadErrors, insideWord:bool=False ) -> None:
         """
         Also handles the tail.
+
+        insideWord is set for a seg inside a w element, e.g., a large letter in the WLC.
 
         Might be nested like:
             <hi type="bold"><hi type="italic">buk</hi></hi> tainoraun ämän
@@ -722,13 +740,21 @@ class OSISXMLBible( Bible ):
         SegText = element.text
 
         # Process the attributes
-        theType = None
+        theType = theSubType = None
         for attrib,value in element.items():
             if attrib=='type': theType = value
+            elif attrib=='subType': theSubType = value
             else:
                 logging.warning( f"lj06 Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} -element of {element.tag} at {location}" )
                 loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} -element of {element.tag} at {location} (lj06)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
+
+        # In a Ketiv reading, morphhb used to have type="x-maqqef" subType="x-ketiv",
+        #   but since 2021 it's type="x-ketiv" subType="x-maqqef" (the type of the seg itself)
+        if theType == 'x-ketiv' and theSubType: theType, theSubType = theSubType, theType
+        if theSubType and theSubType != 'x-ketiv':
+            logging.warning( f"lj07 Unprocessed {verseMilestone!r} subType ({theSubType}) of {theType!r} seg at {location}" )
+            loadErrors.append( f"Unprocessed {verseMilestone!r} subType ({theSubType}) of {theType!r} seg at {location} (lj07)" )
 
         #dPrint( 'Never', DEBUGGING_THIS_MODULE, "khf8", "Have", location, repr(element.text), repr(theType) )
         markerOpen = False
@@ -740,15 +766,17 @@ class OSISXMLBible( Bible ):
                              'x-small','x-large','x-suspended',
                              'x-maqqef','x-sof-pasuq','x-pe','x-paseq','x-samekh','x-reversednun'):
                 marker = theType # invented -- used below
-            else:
-                marker = 'x--' # Gets ignored below
-                dPrint( 'Quiet', DEBUGGING_THIS_MODULE, theType, location, verseMilestone ); assert False, "We want to stop here"
+            else: # Keep the text (but we don't know how to mark it)
+                if BibleOrgSysGlobals.strictCheckingFlag: raise ValueError( f"Unknown seg type {theType!r} at {verseMilestone} {location}" )
+                logging.error( f"lj08 Unknown {verseMilestone!r} seg type ({theType}) in {SegText!r} at {location}" )
+                loadErrors.append( f"Unknown {verseMilestone!r} seg type ({theType}) in {SegText!r} at {location} (lj08)" )
+                marker = 'x--' # Only the text is kept below
         else: # What marker do we need ???
             marker = 'fv'
         if marker == 'section': # We don't have marker for this
             thisBook.appendToLastLine( ' ' + clean(SegText) + ' ' )
         elif marker.startswith( 'x-' ): # We don't have marker for this
-            thisBook.appendToLastLine( clean(SegText) )
+            thisBook.appendToLastLine( clean(SegText), joinWord=insideWord )
         else:
             thisBook.appendToLastLine( f'\\{marker} {clean(SegText)}' )
             markerOpen = True
@@ -762,7 +790,7 @@ class OSISXMLBible( Bible ):
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         if markerOpen: thisBook.appendToLastLine( f'\\{marker}*' )
         segTail = clean( element.tail, loadErrors, location, verseMilestone )
-        if segTail: thisBook.appendToLastLine( segTail )
+        if segTail: thisBook.appendToLastLine( segTail, joinWord=insideWord )
     # end of validateAndLoadSEG
 
 
@@ -792,7 +820,7 @@ class OSISXMLBible( Bible ):
             if subelement.tag == OSISXMLBible.OSISNameSpace+'divineName':
                 self.validateDivineName( thisBook, subelement, sublocation, verseMilestone, loadErrors )
             elif subelement.tag == OSISXMLBible.OSISNameSpace+'seg':
-                self.validateAndLoadSEG( thisBook, subelement, sublocation, verseMilestone, loadErrors )
+                self.validateAndLoadSEG( thisBook, subelement, sublocation, verseMilestone, loadErrors, insideWord=True )
             else:
                 logging.error( f"8k3s Unprocessed {verseMilestone!r} sub-element ({subelement.tag}) in {subelement.text} at {sublocation}" )
                 loadErrors.append( f"Unprocessed {verseMilestone!r} sub-element ({subelement.tag}) in {subelement.text} at {sublocation} (8k3s)" )
@@ -802,7 +830,7 @@ class OSISXMLBible( Bible ):
         ID = lemma = morph = wType = src = gloss = n = None
         for attrib,value in element.items():
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{word} {attrib}={value} @ {location}" )
-            if attrib=='id': ID = value
+            if attrib in ('id','ID'): ID = value # Newer morphhb uses ID
             elif attrib=='lemma':
                 lemma = self.workPrefixes['w/@lemma']+':'+value if 'w/@lemma' in self.workPrefixes else value
             elif attrib=='morph':
@@ -3638,9 +3666,10 @@ class OSISXMLBible( Bible ):
             found = False
             for bkLE in bookList:
                 assert len(bkLE) == 2 # bookObject and loadErrors
-                if bkLE[0].BBB == BBB: found = True; break
+                if bkLE[0].BBB == BBB:
+                    bkLE[1].extend( loadErrors ) # Keep the errors from loading the book itself
+                    found = True; break
             assert found # book should already be in list
-            # bookList.append( (thisBook,loadErrors.copy()) )
             loadErrors.clear() # Ready for next book
     # end of OSISXMLBible.validateAndExtractBookDiv
 # end of OSISXMLBible class

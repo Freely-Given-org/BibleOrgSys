@@ -7,6 +7,8 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Write, BufWriter};
 use std::path::Path;
+use std::borrow::Cow;
+use crate::entry::InternalBibleEntry;
 use crate::entry_lists::InternalBibleEntryList;
 use crate::bos_markers::ExtraType;
 use crate::error::BosError;
@@ -35,6 +37,19 @@ pub fn make_safe_filename(name: &str) -> String {
         .replace('>', "_GT_")
 }
 
+/// Returns the clean text of the entry, but with any alternate chapter or verse numbers (\ca and \va) in brackets, e.g., "(3:1)",
+///     so that they don't run into the text or into the chapter number (as in UHB JOL 2:27 and 3)
+fn plain_text_with_alternate_numbers(entry: &InternalBibleEntry) -> Cow<'_, str> {
+    let adjusted_text = entry.adjusted_text();
+    if !adjusted_text.contains(r"\ca ") && !adjusted_text.contains(r"\va ") { return Cow::Borrowed(entry.clean_text()); }
+    static ALTERNATE_NUMBER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\\+?(?:ca|va) ([^\\]*)\\\+?(?:ca|va)\*").unwrap());
+    // The same as the marker removal when making the clean text in processing::line_fix_and_move_extras_out
+    static MARKER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\\+?[a-z0-9]+(?:\*| )?").unwrap());
+    let bracketed_text = ALTERNATE_NUMBER_RE.replace_all(adjusted_text, "(${1})");
+    let bracketed_text = remove_milestones_and_attributes(&bracketed_text, false);
+    Cow::Owned(MARKER_RE.replace_all(bracketed_text.trim_start(), "").into_owned())
+}
+
 /// Core parallel plain-text exporter.
 pub fn export_to_text(
     books: &HashMap<String, InternalBibleEntryList>,
@@ -59,7 +74,8 @@ pub fn export_to_text(
 
             for entry in entry_list.iter() {
                 let marker = entry.marker();
-                let text = entry.clean_text();
+                let plain_text = plain_text_with_alternate_numbers(entry);
+                let text = plain_text.as_ref();
 
                 // 1. Silent ignore added/custom markers
                 if marker.starts_with('¬') || marker == "c#" || marker == "v=" {
@@ -105,6 +121,11 @@ pub fn export_to_text(
                         text_buffer.clear();
                     }
                     content.push_str(&format!("\n\nChapter {}", text));
+                } else if marker == "c~" { // Anything after the chapter number, e.g., an alternate chapter number like "(4)"
+                    if !text.is_empty() {
+                        content.push(' ');
+                        content.push_str(text);
+                    }
                 } else if marker == "vp#" {
                     got_vp = Some(text.to_string());
                 } else if marker == "v" {
@@ -1201,7 +1222,19 @@ pub fn export_to_html5(
 
 #[cfg(test)]
 mod tests {
-    use super::balance_html_spans;
+    use super::{balance_html_spans, plain_text_with_alternate_numbers, InternalBibleEntry};
+
+    #[test]
+    fn test_plain_text_with_alternate_numbers() {
+        let entry = |marker: &str, adjusted_text: &str, clean_text: &str|
+            InternalBibleEntry::new_unchecked(marker, marker, adjusted_text, adjusted_text, None, clean_text);
+        // Lines without alternate numbers just use the clean text
+        assert_eq!(plain_text_with_alternate_numbers(&entry("v~", r"In \nd the Lord\nd*", "In the Lord")), "In the Lord");
+        // Alternate chapter and verse numbers are put in brackets (as in UHB JOL 2:27-28 and 3)
+        assert_eq!(plain_text_with_alternate_numbers(&entry("v~", r"forever. \ca 3\ca*", "forever. 3")), "forever. (3)");
+        assert_eq!(plain_text_with_alternate_numbers(&entry("v~", r#"\va 3:1\va* \w And|strong="H1961"\w* it"#, "3:1 And it")), "(3:1) And it");
+        assert_eq!(plain_text_with_alternate_numbers(&entry("c~", r"\ca 4\ca*", "4")), "(4)");
+    }
 
     #[test]
     fn test_balance_html_spans() {
