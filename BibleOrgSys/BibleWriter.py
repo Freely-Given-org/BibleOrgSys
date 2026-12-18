@@ -112,7 +112,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '1.0.5'
+PROGRAM_VERSION = '1.0.6'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -3416,10 +3416,8 @@ class BibleWriter( InternalBible ):
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'have@', entry )
                 result = result.replace( '@', '~~' )
                 usageCount['~~'] += 1
-            if '^' in result:
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
-                    dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'have^', entry )
-                assert False, "We want to stop here" # Bible Door compression will fail!
+            if '^' in result: # This is used in the compressions (for '">'), so write any in the text (e.g., OET-RV NAH intro) as an HTML entity
+                result = result.replace( '^', '&#94;' )
             for longString, shortString in reversedCompressions:
                 if longString in result:
                     result = result.replace( longString, shortString )
@@ -7560,9 +7558,10 @@ class BibleWriter( InternalBible ):
                             textCursor.setPropertyValue( "CharStyleName", 'Main Entry Keyword' if BBB in ('GLS',) else 'Keyword Text' )
                             document.Text.insertString( textCursor, txt, 0 )
                         elif marker in charODFStyleDict and nextSignificantChar=='-': # it's a closing nesting marker
-                            assert context
+                            # NOTE: The context can be empty if the opening markers were before a note,
+                            #   because the text is split into segments at the notes (as in OET-RV PHM)
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toODF: 3dc3", BBB, C, V, charODFStyleDict[marker], repr(txt) )
-                            textCursor.setPropertyValue( "CharStyleName", charODFStyleDict[context[0]] )
+                            textCursor.setPropertyValue( "CharStyleName", charODFStyleDict.get( context[0], defaultCharacterStyleName ) if context else defaultCharacterStyleName )
                             document.Text.insertString( textCursor, txt, 0 )
                         elif marker is None or (marker in ('no','ta') and nextSignificantChar==' ') or not context:
                             # Normal text
