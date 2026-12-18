@@ -1425,6 +1425,21 @@ class BibleWriter( InternalBible ):
         except ImportError:
             pass
 
+        ALTERNATE_NUMBER_RE = re.compile( r'\\\+?(?:ca|va) ([^\\]*)\\\+?(?:ca|va)\*' )
+        MARKER_RE = re.compile( r'\\\+?[a-z0-9]+(?:\*| )?' ) # The same as when making the clean text in the Rust processing code
+
+        def plainTextWithAlternateNumbers( entry ) -> str:
+            """
+            Returns the clean text of the entry, but with any alternate chapter or verse numbers (\\ca and \\va) in brackets, e.g., "(3:1)",
+                so that they don't run into the text or into the chapter number (as in UHB JOL 2:27 and 3)
+            (The same as plain_text_with_alternate_numbers in the Rust export code.)
+            """
+            adjustedText = entry.getAdjustedText()
+            if not adjustedText or ('\\ca ' not in adjustedText and '\\va ' not in adjustedText): return entry.getCleanText()
+            bracketedText, _ = removeMilestonesAndAttributes( ALTERNATE_NUMBER_RE.sub( r'(\1)', adjustedText ) )
+            return MARKER_RE.sub( '', bracketedText.lstrip() )
+        # end of toText.plainTextWithAlternateNumbers
+
         def writeTextFile( BBB:BookCode, internalBibleBookData, columnWidth, wtfOutputFolder, withBOMFlag ) -> None:
             """
             Helper function to write the actual text file
@@ -1441,7 +1456,7 @@ class BibleWriter( InternalBible ):
                         logger.critical( "toText.writeTextFile: Unable to write BOM to file" )
                 gotVP = None
                 for entry in internalBibleBookData:
-                    marker, text = entry.getMarker(), entry.getCleanText() # Clean text has no notes or character formatting
+                    marker, text = entry.getMarker(), plainTextWithAlternateNumbers( entry ) # Clean text has no notes or character formatting
                     if marker.startswith('¬') or marker in ('c#','v='):
                         continue # silent ignore some of our added markers
                     if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('r','d','sp','cp','ie'):
@@ -1461,6 +1476,8 @@ class BibleWriter( InternalBible ):
                         C = text
                         if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                         myFile.write( f"\n\nChapter {text}" )
+                    elif marker == 'c~': # Anything after the chapter number, e.g., an alternate chapter number like "(4)"
+                        if text: myFile.write( f" {text}" )
                     elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
                         gotVP = text # Just remember it for now
                     elif marker == 'v':

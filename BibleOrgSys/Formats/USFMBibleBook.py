@@ -44,10 +44,10 @@ import usfm_markers_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFMBibleBook"
 PROGRAM_NAME = "USFM Bible book handler"
-PROGRAM_VERSION = '0.73'
+PROGRAM_VERSION = '0.74'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -242,6 +242,15 @@ class USFMBibleBook( BibleBook ):
                 text = text.replace( '{', '\\add ' ).replace( '}', '\\add*' )
             elif self.workName == 'T4T':
                 text = text.replace( '<', '◄' ).replace( '>', '►' ) # Not sure why these angle brackets occur occasionally
+
+            if marker != 'c' and '\\ca ' in text: # An alternate chapter number should only follow the chapter number, e.g., \\c 3 \\ca 4\\ca*
+                ixCA = text.index( '\\ca ' )
+                caContext = f"{'…' if ixCA>30 else ''}{text[max(0,ixCA-30):ixCA+20]}{'…' if len(text)>ixCA+20 else ''}"
+                loadErrors.append( f"{self.BBB} {C}:{V} Found alternate chapter number (\\ca) not after a chapter number (\\c) in \\{marker}: {caContext!r}" )
+                logging.error( f"Found alternate chapter number (\\ca) not after a chapter number (\\c) in \\{marker} after {self.workName} {self.BBB} {C}:{V}: {caContext!r}" )
+                self.addPriorityError( 60, C, V, "Found alternate chapter number (\\ca) not after a chapter number (\\c)" )
+                if BibleOrgSysGlobals.strictCheckingFlag:
+                    raise ValueError( f"{self.workName} {self.BBB} {C}:{V} Alternate chapter number (\\ca) not after a chapter number (\\c) in \\{marker}: {caContext!r}" )
 
             if '*' in text: # Remove any invalid closing markers for newLine markers, e.g., '\lit*' (they contain no text, and would otherwise start an empty paragraph)
                 for closingMarker in set( NEWLINE_CLOSING_MARKER_RE.findall( text ) ):
