@@ -84,10 +84,10 @@ pub fn py_export_to_html5<'py>(
 
     let output_path = Path::new(output_path_str);
     
-    let xref_cb: Option<Box<dyn Fn(&str) -> String + Sync>> = xref_callback.map(|cb| {
-        let box_fn: Box<dyn Fn(&str) -> String + Sync> = Box::new(move |text: &str| -> String {
+    let xref_cb: Option<Box<dyn Fn(&str, &str) -> String + Sync>> = xref_callback.map(|cb| {
+        let box_fn: Box<dyn Fn(&str, &str) -> String + Sync> = Box::new(move |text: &str, bbb: &str| -> String {
             Python::attach(|py| {
-                if let Ok(res) = cb.call1(py, (text,)) {
+                if let Ok(res) = cb.call1(py, (text, bbb)) {
                     if let Ok(res_str) = res.extract::<String>(py) {
                         return res_str;
                     }
@@ -97,7 +97,7 @@ pub fn py_export_to_html5<'py>(
         });
         box_fn
     });
-    let xref_cb_ref = xref_cb.as_ref().map(|cb| &**cb as &(dyn Fn(&str) -> String + Sync));
+    let xref_cb_ref = xref_cb.as_ref().map(|cb| &**cb as &(dyn Fn(&str, &str) -> String + Sync));
 
     let res = py.detach(move || {
         export_to_html5(

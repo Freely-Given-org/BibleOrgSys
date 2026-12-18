@@ -75,6 +75,7 @@ CHANGELOG:
     2026-12-17 Remove USFM3 milestones and attributes from the exports which can't use them, and handle \\pl, \\ta, \\wl
     2026-12-18 Handle nested character markers in USFX and USX2, \\qa headings, \\jmp links in ODF, and formatting inside notes
     2026-12-19 Use mi1 as the internal form of \\mi (but still write \\mi in USFM and ESFM exports)
+    2026-12-19 HTML5 section cross-references: prepend the book name (not the BBB code) to follow-on references, and use the current book for references without one
 """
 from typing import Any
 import sys
@@ -114,7 +115,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '1.0.8'
+PROGRAM_VERSION = '1.0.9'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -145,6 +146,7 @@ MAX_PSEUDO_USFM_INDENT_LEVEL = 16 # Nested lists can have verses at each level, 
 #   at least the minimum, but longer for longer books
 ODF_JMP_RE = re.compile( r'\\jmp ([^\\|]*)\|([^\\]*)\\jmp\*' ) # e.g., \\jmp Song 25|link-href="https://…"\\jmp*
 ODF_LINK_SEPARATOR = '\x1f' # So that the link target isn't removed with the other attributes
+SECTION_REF_BOOK_TEXT_RE = re.compile( r'^((?:\d\s*)?\D+?)\s*\d' ) # The book name part of a section reference, e.g., '2 Kgs' from '2 Kgs 8:25-29'
 ODF_MANUAL_LINE_BREAK_RE = re.compile( r'(?<!:)//' ) # USFM manual line break (but not the // in a URL like https://)
 ODF_TIMEOUT_MINIMUM_SECONDS = 200
 ODF_TIMEOUT_LINES_PER_SECOND = 50 # BSB PSA ran at ~270 lines/s (LibreOffice 26.2, Dec 2026)
@@ -2532,7 +2534,7 @@ class BibleWriter( InternalBible ):
         import threading
         xref_lock = threading.Lock()
 
-        def createSectionCrossReference( givenRef ):
+        def createSectionCrossReference( givenRef:str, defaultBBB:BookCode|None=None ):
             with xref_lock:
                 """
                 Returns an HTML string for a section cross-reference.
@@ -2551,6 +2553,7 @@ class BibleWriter( InternalBible ):
                         result += bracketLeft
                         bracket = bracketRight
                         adjRef = adjRef[1:-1] # Remove the brackets
+                lastBookText = None
                 for j,originalRef in enumerate( adjRef.split( ';' ) ):
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, " ", j, originalRef )
                     if j: result += ';' # Restore the semicolons
@@ -2561,8 +2564,10 @@ class BibleWriter( InternalBible ):
                             for char in ref:
                                 if char.isalpha(): letterCount += 1
                             if letterCount < 2: # Allows for something like 16:13a but assumes no single letter book abbrevs
-                                ref = ((analysis[0]+' ') if analysis else '' ) + ref # Prepend the last BBB if there was one
-                        analysis = BRL.getFirstReference( ref, f"section cross-reference {ref!r} from {givenRef!r}" )
+                                if lastBookText: ref = f'{lastBookText} {ref}' # Prepend the last book name (the parser doesn't accept BBB codes like KI2)
+                        bookTextMatch = SECTION_REF_BOOK_TEXT_RE.match( ref )
+                        if bookTextMatch: lastBookText = bookTextMatch.group(1).rstrip()
+                        analysis = BRL.getFirstReference( ref, f"section cross-reference {ref!r} from {givenRef!r}", defaultBBB=defaultBBB ) # defaultBBB is for a ref without a book name, e.g., \\mr 1:1–6:28
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "a", analysis )
                         link = convertToPageReference(analysis) if analysis else None
                         result += f'<a class="sectionCrossReferenceLink" href="{link}">{originalRef}</a>' if link else originalRef
@@ -2754,7 +2759,7 @@ class BibleWriter( InternalBible ):
                     if marker == 'r': rClass = 'sectionCrossReference'
                     elif marker == 'sr': rClass = 'sectionReferenceRange'
                     elif marker == 'mr': rClass = 'majorSectionReferenceRange'
-                    if text: writerObject.writeLineOpenClose( 'p', createSectionCrossReference(text), ('class',rClass), noTextCheck=True )
+                    if text: writerObject.writeLineOpenClose( 'p', createSectionCrossReference(text, BBB), ('class',rClass), noTextCheck=True )
                 elif marker == 'd': # descriptive title or Hebrew subtitle
                     if text or extras: writerObject.writeLineOpenClose( 'p', BibleWriter.__formatHTMLVerseText( BBB, C, V, text, extras, ourGlobals ), ('class','descriptiveTitle'), noTextCheck=haveExtraFormatting )
                 elif marker == 'qa': # acrostic heading, e.g., in PSA 119

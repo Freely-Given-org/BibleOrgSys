@@ -864,7 +864,7 @@ pub fn export_to_html5(
     program_name: &str,
     program_version: &str,
     today_str: &str,
-    xref_callback: Option<&(dyn Fn(&str) -> String + Sync)>,
+    xref_callback: Option<&(dyn Fn(&str, &str) -> String + Sync)>, // Called with (text, BBB)
 ) -> Result<(HashSet<String>, HashSet<String>), BosError> {
     fs::create_dir_all(output_path).map_err(BosError::Io)?;
 
@@ -1107,7 +1107,7 @@ pub fn export_to_html5(
                     };
                     if !text.is_empty() {
                         let resolved = if let Some(cb) = xref_callback {
-                            cb(text)
+                            cb(text, bbb) // The book code is needed for references without a book name, e.g., \mr 1:1–6:28
                         } else {
                             text.to_string()
                         };
