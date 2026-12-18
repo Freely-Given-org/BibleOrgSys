@@ -29,6 +29,7 @@ CHANGELOG:
     2026-12-17 Handle unbalanced uW \\zaln alignment markers (e.g., ULT 2SA 23:8, NEH 2:13) instead of crashing
                 (They're only repaired if mission critical)
     2026-12-17 Keep self-closed milestones at the start of a line (e.g., \\ts-s\\*, \\vid|MRK 4:26\\*) instead of crashing
+    2026-12-18 Only log note markers at the start of a line in strict mode (common in uW files), but still record them as load errors
 """
 from typing import Any
 import os
@@ -47,7 +48,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFMBibleBook"
 PROGRAM_NAME = "USFM Bible book handler"
-PROGRAM_VERSION = '0.74'
+PROGRAM_VERSION = '0.75'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -853,10 +854,12 @@ class USFMBibleBook( BibleBook ):
             or (marker and marker.endswith('*') and usfm_markers_py.is_note_marker(marker[:-1]) ): # the line begins with a note marker -- append it to the previous line
                 if text:
                     loadErrors.append( f"{self.BBB} {C}:{V} Found '\\{marker}' note marker at beginning of line with text: {text!r}" )
-                    logging.warning( f"Found '\\{marker}' note marker after {self.BBB} {C}:{V} at beginning of line with text: {text!r}" )
+                    if BibleOrgSysGlobals.strictCheckingFlag: # Common in uW files, so only log it when strict
+                        logging.warning( f"Found '\\{marker}' note marker after {self.BBB} {C}:{V} at beginning of line with text: {text!r}" )
                 else: # no text
                     loadErrors.append( f"{self.BBB} {C}:{V} Found '\\{marker}' note marker at beginning of line (with no text)" )
-                    logging.warning( f"Found '\\{marker}' note marker after {self.BBB} {C}:{V} at beginning of line (with no text)" )
+                    if BibleOrgSysGlobals.strictCheckingFlag: # Common in uW files, so only log it when strict
+                        logging.warning( f"Found '\\{marker}' note marker after {self.BBB} {C}:{V} at beginning of line (with no text)" )
                 self.addPriorityError( 26, C, V, f"Found \\{marker} note marker on new line in file" )
                 lastText =  f"{lastText}{'' if lastText.endswith(' ') else ' '}\\{marker} {text}" # Not always good to add a space, but it's their fault! Don't do it for footnotes, though.
                 if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 5:

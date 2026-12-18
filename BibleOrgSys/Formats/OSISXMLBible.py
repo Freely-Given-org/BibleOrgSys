@@ -59,7 +59,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.77'
+PROGRAM_VERSION = '0.78'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -3838,7 +3838,9 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
     except KeyError: xlg = 'eng'
     try: ln = controlDict['LanguageName']
     except KeyError: ln = 'eng'
-    BibleObject._writeSwordLocale( xlg, ln, BOS, getBookNameFunction, os.path.join( outputFolderpath, 'SwLocale-utf8.conf' ) )
+    BibleObject._writeSwordLocale( xlg, ln, BOS,
+                getBookNameFunction if getBookNameFunction == BOS.getBookName else BibleObject._getSwordLocaleBookName, # Not the long \toc1 names
+                os.path.join( outputFolderpath, 'SwLocale-utf8.conf' ) )
     #dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Writing Sword locale file {SwLocFilepath}…" )
     #with open( SwLocFilepath, 'wt', encoding='utf-8' ) as SwLocFile:
         #SwLocFile.write( f"[Meta]\nName={controlDict['xmlLanguage']}\n" )
@@ -4271,7 +4273,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
             if marker in USFM_PRECHAPTER_MARKERS:
                 if BibleObject.doExtraChecking:
                     assert C=='-1' or marker=='rem' or marker.startswith('mte')
-                V = str( int(V) + 1 )
+                if V.isdigit(): V = str( int(V) + 1 ) # Not after a verse range like 12-13 (e.g., an \iex there)
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.toOSIS: {BBB} {C}:{V} {marker}={repr(text)}{" + extras" if extras else ""}' )
 
             if marker[0] == '¬': # A BOS end marker

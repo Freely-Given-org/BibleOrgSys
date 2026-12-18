@@ -112,7 +112,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '1.0.4'
+PROGRAM_VERSION = '1.0.5'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -3059,6 +3059,7 @@ class BibleWriter( InternalBible ):
             lastV = savedV = '1'
             sectionCV = f'{C}v{V}'
             currentText = savedText = currentParagraphMarker = ''
+            gotChapterText = None
             for processedBibleEntry in internalBibleBookData:
                 pseudoMarker, fullText, cleanText = processedBibleEntry.getMarker(), processedBibleEntry.getFullText(), processedBibleEntry.getCleanText()
                 fullText, _ = removeMilestonesAndAttributes( fullText )
@@ -3070,7 +3071,7 @@ class BibleWriter( InternalBible ):
                         assert C=='I' or pseudoMarker=='rem' or pseudoMarker.startswith('mte')
                     V = advancePrechapterV( V )
                     lastV = V
-                if pseudoMarker in ('id','ide','h','toc1','toc2','toc3','rem','ie'): continue # don't need these
+                if pseudoMarker in ('id','usfm','ide','h','toc1','toc2','toc3','rem','ie'): continue # don't need these
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"_toBibleDoorText processing {self.abbreviation!r} {pseudoMarker!r} {fullText[:60]+('…' if len(fullText)>60 else '')}" )
                 if pseudoMarker in ('vp#',):
                     ignoredMarkers.add( pseudoMarker )
@@ -3120,6 +3121,11 @@ class BibleWriter( InternalBible ):
                                          f" with a verse following {currentParagraphMarker!r} around {C}:{V}" )
                         currentText += f'm{paragraphDelimiter}' # Put in a margin paragraph
                     currentText += f'{{c{cleanText}}}'
+                    if gotChapterText: # e.g., an alternate chapter number
+                        currentText += f'{gotChapterText} '
+                        gotChapterText = None
+                elif pseudoMarker == 'c~': # Anything after the chapter number, e.g., \\ca 4\\ca* (written after the chapter number at c#)
+                    if fullText: gotChapterText = fullText
                 elif pseudoMarker in ('v=','v'): # v= precedes the following section heading, etc.
                     if C=='I': C = '1' # Some single chapter books don't have a chapter one marker
                     V = cleanText
@@ -3681,7 +3687,7 @@ class BibleWriter( InternalBible ):
             BDHash = hashlib.md5()
 
             lastHTML = sectionHTML = outputHTML = ''
-            lastMarker = gotVP = None
+            lastMarker = gotVP = gotChapterText = None
             C, V = '-1', '-1' # So first/id line starts at -1:0
             lastC, lastV = '0', '999' # For introduction section
             overallChapterLabel = None
@@ -3824,12 +3830,17 @@ class BibleWriter( InternalBible ):
                 elif marker == 'cl': # a specific chapter label for this chapter
                     chapterLabel = text
                     thisHTML += f'<p class="chapterLabel" id="CS{C}">{chapterLabel}</p>'
+                elif marker == 'c~': # Anything after the chapter number, e.g., \\ca 4\\ca* (written after the chapter number below)
+                    if text or extras: gotChapterText = BibleWriter.__formatHTMLVerseText( BBB, C, V, text, extras, BDGlobals )
                 elif marker == 'c#':
                     #if extras: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "have extras at c# at",BBB,C); assert False, "We want to stop here"
                     if chapterLabel is None and overallChapterLabel is None: # must be an ordinary chapter number
                         thisHTML += f'<span class="chapterNumber" id="CS{C}">{text}</span>'
                         #thisHTML += f'<span class="chapterNumber">{text}</span>'
                         thisHTML += '<span class="chapterNumberPostspace">&nbsp;</span>'
+                    if gotChapterText:
+                        thisHTML += f'<span class="chapterText">{gotChapterText} </span>'
+                        gotChapterText = None
                 elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
                     gotVP = text # Just remember it for now
                 elif marker == 'v':
@@ -5265,12 +5276,28 @@ class BibleWriter( InternalBible ):
 
 
 
+    def _getSwordLocaleBookName( self, BBB:BookCode ) -> str|None:
+        """
+        Returns the short book name (from \\h or else \\toc2) for a Sword locale if there is one,
+            because the assumed book name is usually the long \\toc1 name (e.g., "The Book of Genesis"),
+            which gives the same abbreviations (like "THE") for many books.
+        """
+        try: shortName = self.books[BBB].getField( 'h' ) or self.getShortTOCName( BBB )
+        except (KeyError, AttributeError): shortName = None
+        return shortName.strip() if shortName and shortName.strip() else self.getAssumedBookName( BBB ) # from BibleOrgSys.Formats.USFMBible (which gets it from BibleOrgSys.Formats.USFMBibleBook)
+    # end of BibleWriter._getSwordLocaleBookName
+
+
     def _writeSwordLocale( self, name, description, BibleOrganisationalSystem, getBookNameFunction, localeFilepath ) -> None:
         """
         Writes a UTF-8 Sword locale file containing the book names and abbreviations.
         """
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Writing Sword locale file {localeFilepath}…" )
+
+        # Books without a Sword book code (e.g., front matter or glossaries) can't be in the locale
+        swordBookList = [BBB for BBB in BibleOrganisationalSystem.getBookList()
+                            if BBB in self.books and bos_books_codes_py.bos_to_sword_book_code( BBB )]
 
         with open( localeFilepath, 'wt', encoding='utf-8' ) as SwLocFile:
             SwLocFile.write( f'[Meta]\nName={name}\n' )
@@ -5279,70 +5306,67 @@ class BibleWriter( InternalBible ):
 
             # This first section contains EnglishBookName=VernacularBookName
             bookList = []
-            for BBB in BibleOrganisationalSystem.getBookList():
-                if BBB in self.books:
-                    vernacularName = getBookNameFunction(BBB)
-                    SwLocFile.write( f'{bos_books_codes_py.get_english_name_nr(BBB)}={vernacularName}\n' ) # Write the first English book name and the language book name
-                    bookList.append( vernacularName )
+            for BBB in swordBookList:
+                vernacularName = getBookNameFunction(BBB)
+                SwLocFile.write( f'{bos_books_codes_py.get_english_name_nr(BBB)}={vernacularName}\n' ) # Write the first English book name and the language book name
+                bookList.append( vernacularName )
 
             # This second section contains many VERNACULARABBREV=SwordBookAbbrev
             SwLocFile.write( '\n[Book Abbrevs]\n' )
             abbreviationList = []
-            for BBB in BibleOrganisationalSystem.getBookList(): # First pass writes the full vernacular book names (with and without spaces removed)
-                if BBB in self.books:
-                    swordAbbrev = bos_books_codes_py.bos_to_sword_book_code( BBB )
-                    vernacularName = getBookNameFunction(BBB).upper()
-                    #assert vernacularName not in abbreviationList
-                    if vernacularName in abbreviationList:
-                        if BibleOrgSysGlobals.debugFlag:
-                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter._writeSwordLocale: ToProgrammer — vernacular name IS in abbreviationList — what does this mean? Why? {abbreviationList!r} {vernacularName}" )
-                        logger.debug( f"BibleWriter._writeSwordLocale: ToProgrammer — vernacular name IS in abbreviationList — what does this mean? Why? {abbreviationList!r} {vernacularName}" )
-                    SwLocFile.write( f'{vernacularName}={swordAbbrev}\n' ) # Write the UPPER CASE language book name and the Sword abbreviation
-                    abbreviationList.append( vernacularName )
-                    if ' ' in vernacularName:
-                        vernacularAbbrev = vernacularName.replace( ' ', '' )
-                        if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert vernacularAbbrev not in abbreviationList
+            for BBB in swordBookList: # First pass writes the full vernacular book names (with and without spaces removed)
+                swordAbbrev = bos_books_codes_py.bos_to_sword_book_code( BBB )
+                vernacularName = getBookNameFunction(BBB).upper()
+                #assert vernacularName not in abbreviationList
+                if vernacularName in abbreviationList:
+                    if BibleOrgSysGlobals.debugFlag:
+                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter._writeSwordLocale: ToProgrammer — vernacular name IS in abbreviationList — what does this mean? Why? {abbreviationList!r} {vernacularName}" )
+                    logger.debug( f"BibleWriter._writeSwordLocale: ToProgrammer — vernacular name IS in abbreviationList — what does this mean? Why? {abbreviationList!r} {vernacularName}" )
+                SwLocFile.write( f'{vernacularName}={swordAbbrev}\n' ) # Write the UPPER CASE language book name and the Sword abbreviation
+                abbreviationList.append( vernacularName )
+                if ' ' in vernacularName:
+                    vernacularAbbrev = vernacularName.replace( ' ', '' )
+                    if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert vernacularAbbrev not in abbreviationList
+                    SwLocFile.write( f'{vernacularAbbrev}={swordAbbrev}\n' ) # Write the UPPER CASE language book name and the Sword abbreviation
+                    abbreviationList.append( vernacularAbbrev )
+            for BBB in swordBookList: # Second pass writes the shorter vernacular book abbreviations
+                swordAbbrev = bos_books_codes_py.bos_to_sword_book_code( BBB )
+                vernacularName = getBookNameFunction(BBB).replace( ' ', '' ).upper()
+                vernacularAbbrev = vernacularName
+                if len(vernacularName)>4  or (len(vernacularName)>3 and not vernacularName[0].isdigit):
+                    vernacularAbbrev = vernacularName[:4 if vernacularName[0].isdigit() else 3]
+                    if vernacularAbbrev in abbreviationList:
+                        if swordAbbrev == 'Philem':
+                            vernacularAbbrev = vernacularName[:5]
+                            if vernacularAbbrev not in abbreviationList:
+                                SwLocFile.write( f'{vernacularAbbrev}={swordAbbrev}\n' ) # Write the UPPER CASE language book name and the Sword abbreviation
+                                abbreviationList.append( vernacularAbbrev )
+                        else: logger.info( f"   Didn't write ambiguous {vernacularAbbrev} (could also be {swordAbbrev}) to Sword locale file" )
+                    else:
                         SwLocFile.write( f'{vernacularAbbrev}={swordAbbrev}\n' ) # Write the UPPER CASE language book name and the Sword abbreviation
                         abbreviationList.append( vernacularAbbrev )
-            for BBB in BibleOrganisationalSystem.getBookList(): # Second pass writes the shorter vernacular book abbreviations
-                if BBB in self.books:
-                    swordAbbrev = bos_books_codes_py.bos_to_sword_book_code( BBB )
-                    vernacularName = getBookNameFunction(BBB).replace( ' ', '' ).upper()
-                    vernacularAbbrev = vernacularName
-                    if len(vernacularName)>4  or (len(vernacularName)>3 and not vernacularName[0].isdigit):
-                        vernacularAbbrev = vernacularName[:4 if vernacularName[0].isdigit() else 3]
-                        if vernacularAbbrev in abbreviationList:
-                            if swordAbbrev == 'Philem':
-                                vernacularAbbrev = vernacularName[:5]
-                                if vernacularAbbrev not in abbreviationList:
-                                    SwLocFile.write( f'{vernacularAbbrev}={swordAbbrev}\n' ) # Write the UPPER CASE language book name and the Sword abbreviation
-                                    abbreviationList.append( vernacularAbbrev )
-                            else: logger.warning( f"   Oops, shouldn't have written {vernacularAbbrev} (also could be {swordAbbrev}) to Sword locale file" ) # Need to fix this
-                        else:
-                            SwLocFile.write( f'{vernacularAbbrev}={swordAbbrev}\n' ) # Write the UPPER CASE language book name and the Sword abbreviation
-                            abbreviationList.append( vernacularAbbrev )
+                changed = False
+                for somePunct in ".''̉΄": # Remove punctuation and glottals (all UPPER CASE here)
+                    if somePunct in vernacularAbbrev:
+                        vernacularAbbrev = vernacularAbbrev.replace( somePunct, '' )
+                        changed = True
+                if changed:
+                    if vernacularAbbrev in abbreviationList:
+                        logger.info( f"   Didn't write ambiguous {vernacularAbbrev} (could also be {swordAbbrev}) to Sword locale file" )
+                    else:
+                        SwLocFile.write( f'{vernacularAbbrev}={swordAbbrev}\n' )
+                        abbreviationList.append( vernacularAbbrev )
                     changed = False
-                    for somePunct in ".''̉΄": # Remove punctuation and glottals (all UPPER CASE here)
-                        if somePunct in vernacularAbbrev:
-                            vernacularAbbrev = vernacularAbbrev.replace( somePunct, '' )
-                            changed = True
-                    if changed:
-                        if vernacularAbbrev in abbreviationList:
-                            logger.warning( f"   Oops, maybe shouldn't have written {vernacularAbbrev} (also could be {swordAbbrev}) to Sword locale file" )
-                        else:
-                            SwLocFile.write( f'{vernacularAbbrev}={swordAbbrev}\n' )
-                            abbreviationList.append( vernacularAbbrev )
-                        changed = False
-                    for vowel in 'AΆÁÂÃÄÅEÈÉÊËIÌÍÎÏOÒÓÔÕÖUÙÚÛÜ': # Remove vowels (all UPPER CASE here)
-                        if vowel in vernacularAbbrev:
-                            vernacularAbbrev = vernacularAbbrev.replace( vowel, '' )
-                            changed = True
-                    if changed:
-                        if vernacularAbbrev in abbreviationList:
-                            logger.warning( f"   Oops, maybe shouldn't have written {vernacularAbbrev} (also could be {swordAbbrev}) to Sword locale file" )
-                        else:
-                            SwLocFile.write( f'{vernacularAbbrev}={swordAbbrev}\n' )
-                            abbreviationList.append( vernacularAbbrev )
+                for vowel in 'AΆÁÂÃÄÅEÈÉÊËIÌÍÎÏOÒÓÔÕÖUÙÚÛÜ': # Remove vowels (all UPPER CASE here)
+                    if vowel in vernacularAbbrev:
+                        vernacularAbbrev = vernacularAbbrev.replace( vowel, '' )
+                        changed = True
+                if changed:
+                    if vernacularAbbrev in abbreviationList:
+                        logger.info( f"   Didn't write ambiguous {vernacularAbbrev} (could also be {swordAbbrev}) to Sword locale file" )
+                    else:
+                        SwLocFile.write( f'{vernacularAbbrev}={swordAbbrev}\n' )
+                        abbreviationList.append( vernacularAbbrev )
 
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  Wrote {len(bookList)} book names and {len(abbreviationList)} abbreviations." )
@@ -5512,8 +5536,8 @@ class BibleWriter( InternalBible ):
         booksNamesSystemName = BOS.getOrganisationalSystemValue( 'booksNamesSystem' )
         if booksNamesSystemName and booksNamesSystemName!='None' and booksNamesSystemName!='Unknown': # default (if we know the book names system)
             getBookNameFunction = BOS.getBookName
-        else: # else use our local functions from our deduced book names
-            getBookNameFunction = self.getAssumedBookName # from BibleOrgSys.Formats.USFMBible (which gets it from BibleOrgSys.Formats.USFMBibleBook)
+        else: # else use our local function from our deduced book names
+            getBookNameFunction = self._getSwordLocaleBookName
 
         # Let's write a Sword locale while we're at it
         try: xL = controlDict['xmlLanguage']

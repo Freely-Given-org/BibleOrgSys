@@ -37,6 +37,7 @@ NOTE: We've started adding coding for the ESFM v0.6 spec,
 CHANGELOG:
     2026-04-12 Allow for an online folder to be used
     2026-05-11 Switched to usfm_markers_py
+    2026-12-18 Only log note markers at the start of a line in strict mode, but still record them as load errors
 """
 import os
 from pathlib import Path
@@ -50,10 +51,10 @@ import usfm_markers_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ESFMBibleBook"
 PROGRAM_NAME = "ESFM Bible book handler"
-PROGRAM_VERSION = '0.53'
+PROGRAM_VERSION = '0.54'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -496,10 +497,12 @@ class ESFMBibleBook( BibleBook ):
             or marker and marker.endswith('*') and usfm_markers_py.is_note_marker( marker[:-1] ): # the line begins with a note marker -- append it to the previous line
                 if text:
                     loadErrors.append( f"{self.BBB} {C}:{V} Found '\\{marker}' note marker at beginning of line with text: {text!r}" )
-                    logging.warning( f"Found '\\{marker}' note marker after {self.BBB} {C}:{V} at beginning of line with text: {text!r}" )
+                    if BibleOrgSysGlobals.strictCheckingFlag: # Common in uW files, so only log it when strict
+                        logging.warning( f"Found '\\{marker}' note marker after {self.BBB} {C}:{V} at beginning of line with text: {text!r}" )
                 else: # no text
                     loadErrors.append( f"{self.BBB} {C}:{V} Found '\\{marker}' note marker at beginning of line (with no text)" )
-                    logging.warning( f"Found '\\{marker}' note marker after {self.BBB} {C}:{V} at beginning of line (with no text)" )
+                    if BibleOrgSysGlobals.strictCheckingFlag: # Common in uW files, so only log it when strict
+                        logging.warning( f"Found '\\{marker}' note marker after {self.BBB} {C}:{V} at beginning of line (with no text)" )
                 self.addPriorityError( 26, C, V, f"Found \\{marker} note marker on new line in file" )
                 if not lastText.endswith(' ') and marker!='f': lastText += ' ' # Not always good to add a space, but it's their fault! Don't do it for footnotes, though.
                 lastText +=  '\\' + marker + ' ' + text
