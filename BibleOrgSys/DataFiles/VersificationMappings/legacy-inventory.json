@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "source": "BibleOrgSys/DataFiles/DerivedFiles/BibleVersificationSystems_Tables.json",
-  "sourceSHA256": "3721e9fb6620beaa97dad6e28caa8efd5a5214ca58b0f92202dde6aeba0468d5",
+  "sourceSHA256": "80472ff490752dc5c8af874391fd2de1ebc2d9c7e087c890d6406933d8150c9a",
   "systems": {
     "BibMaxRef": [
       "GEN",
@@ -100,7 +100,20 @@
       "MQ2",
       "MQ3",
       "REP",
-      "BA4"
+      "BA4",
+      "EZN",
+      "ESA",
+      "DNA",
+      "EZA",
+      "EZ5",
+      "EZ6",
+      "JSA",
+      "JGB",
+      "TBS",
+      "SST",
+      "DNT",
+      "BLT",
+      "LAO"
     ],
     "Catholic": [
       "GEN",

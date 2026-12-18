@@ -170,7 +170,7 @@ class BundledDataTests(unittest.TestCase):
         self.assertEqual(self.report['legacyBooksMissingFromReference'],
                          ['BA2', 'DNA', 'ESA', 'EZ5', 'EZN', 'LBA', 'MQ2', 'PS3'])
         self.assertEqual(self.report['booksMissingFromReferenceByLegacySystem']['BibMaxRef'],
-                         ['BA2', 'LBA', 'MQ2', 'PS3'])
+                         ['BA2', 'DNA', 'ESA', 'EZ5', 'EZN', 'LBA', 'MQ2', 'PS3'])
 
     def test_crosswalk_matches_existing_bos_book_catalogue(self) -> None:
         xml_path = REPO_ROOT / 'BibleOrgSys/DataFiles/BibleBooksCodes.xml'

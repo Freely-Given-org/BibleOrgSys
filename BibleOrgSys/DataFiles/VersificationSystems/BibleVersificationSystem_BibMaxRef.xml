@@ -48,8 +48,8 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
 
   <header>
     <work>
-      <version>0.02</version>
-      <date>2015-06-18</date>
+      <version>0.03</version>
+      <date>2026-12-19</date>
       <title>Bible Maximum Reference system</title>
       <contributor role="cre">Robert Hunt</contributor>
       <rights>Public Domain</rights>
@@ -204,20 +204,20 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="10">36</numVerses>
     <numVerses chapter="11">35</numVerses>
     <numVerses chapter="12">16</numVerses>
-    <numVerses chapter="13">33</numVerses>
+    <numVerses chapter="13">34</numVerses>
     <numVerses chapter="14">45</numVerses>
     <numVerses chapter="15">41</numVerses>
     <numVerses chapter="16">50</numVerses>
     <numVerses chapter="17">28</numVerses>
     <numVerses chapter="18">32</numVerses>
     <numVerses chapter="19">22</numVerses>
-    <numVerses chapter="20">29</numVerses>
+    <numVerses chapter="20">30</numVerses>
     <numVerses chapter="21">35</numVerses>
     <numVerses chapter="22">41</numVerses>
     <numVerses chapter="23">30</numVerses>
     <numVerses chapter="24">25</numVerses>
-    <numVerses chapter="25">18</numVerses>
-    <numVerses chapter="26">65</numVerses>
+    <numVerses chapter="25">19</numVerses>
+    <numVerses chapter="26">66</numVerses>
     <numVerses chapter="27">23</numVerses>
     <numVerses chapter="28">31</numVerses>
     <numVerses chapter="29">40</numVerses>
@@ -275,8 +275,8 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="1">18</numVerses>
     <numVerses chapter="2">24</numVerses>
     <numVerses chapter="3">17</numVerses>
-    <numVerses chapter="4">24</numVerses>
-    <numVerses chapter="5">15</numVerses>
+    <numVerses chapter="4">25</numVerses>
+    <numVerses chapter="5">16</numVerses>
     <numVerses chapter="6">27</numVerses>
     <numVerses chapter="7">26</numVerses>
     <numVerses chapter="8">35</numVerses>
@@ -295,7 +295,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="21">45</numVerses>
     <numVerses chapter="22">34</numVerses>
     <numVerses chapter="23">16</numVerses>
-    <numVerses chapter="24">33</numVerses>
+    <numVerses chapter="24">36</numVerses>
   </BibleBookVersification>
   <BibleBookVersification>
     <nameEnglish>Judges</nameEnglish>
@@ -305,7 +305,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="2">23</numVerses>
     <numVerses chapter="3">31</numVerses>
     <numVerses chapter="4">24</numVerses>
-    <numVerses chapter="5">31</numVerses>
+    <numVerses chapter="5">32</numVerses>
     <numVerses chapter="6">40</numVerses>
     <numVerses chapter="7">25</numVerses>
     <numVerses chapter="8">35</numVerses>
@@ -355,7 +355,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="17">58</numVerses>
     <numVerses chapter="18">30</numVerses>
     <numVerses chapter="19">24</numVerses>
-    <numVerses chapter="20">42</numVerses>
+    <numVerses chapter="20">43</numVerses>
     <numVerses chapter="21">16</numVerses>
     <numVerses chapter="22">23</numVerses>
     <numVerses chapter="23">29</numVerses>
@@ -389,7 +389,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="15">37</numVerses>
     <numVerses chapter="16">23</numVerses>
     <numVerses chapter="17">29</numVerses>
-    <numVerses chapter="18">32</numVerses>
+    <numVerses chapter="18">33</numVerses>
     <numVerses chapter="19">44</numVerses>
     <numVerses chapter="20">26</numVerses>
     <numVerses chapter="21">22</numVerses>
@@ -420,7 +420,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="17">24</numVerses>
     <numVerses chapter="18">46</numVerses>
     <numVerses chapter="19">21</numVerses>
-    <numVerses chapter="20">29</numVerses>
+    <numVerses chapter="20">43</numVerses>
     <numVerses chapter="21">43</numVerses>
     <numVerses chapter="22">54</numVerses>
   </BibleBookVersification>
@@ -442,7 +442,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="12">22</numVerses>
     <numVerses chapter="13">25</numVerses>
     <numVerses chapter="14">29</numVerses>
-    <numVerses chapter="15">38</numVerses>
+    <numVerses chapter="15">39</numVerses>
     <numVerses chapter="16">20</numVerses>
     <numVerses chapter="17">41</numVerses>
     <numVerses chapter="18">37</numVerses>
@@ -476,13 +476,13 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="16">43</numVerses>
     <numVerses chapter="17">27</numVerses>
     <numVerses chapter="18">17</numVerses>
-    <numVerses chapter="19">19</numVerses>
+    <numVerses chapter="19">20</numVerses>
     <numVerses chapter="20">8</numVerses>
     <numVerses chapter="21">30</numVerses>
     <numVerses chapter="22">19</numVerses>
     <numVerses chapter="23">32</numVerses>
     <numVerses chapter="24">31</numVerses>
-    <numVerses chapter="25">31</numVerses>
+    <numVerses chapter="25">32</numVerses>
     <numVerses chapter="26">32</numVerses>
     <numVerses chapter="27">34</numVerses>
     <numVerses chapter="28">21</numVerses>
@@ -491,7 +491,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
   <BibleBookVersification>
     <nameEnglish>2 Chronicles/Paralipomenon</nameEnglish>
     <referenceAbbreviation>CH2</referenceAbbreviation>
-    <numChapters>36</numChapters>
+    <numChapters>37</numChapters>
     <numVerses chapter="1">18</numVerses>
     <numVerses chapter="2">18</numVerses>
     <numVerses chapter="3">17</numVerses>
@@ -503,9 +503,9 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="9">31</numVerses>
     <numVerses chapter="10">19</numVerses>
     <numVerses chapter="11">23</numVerses>
-    <numVerses chapter="12">16</numVerses>
+    <numVerses chapter="12">17</numVerses>
     <numVerses chapter="13">23</numVerses>
-    <numVerses chapter="14">14</numVerses>
+    <numVerses chapter="14">15</numVerses>
     <numVerses chapter="15">19</numVerses>
     <numVerses chapter="16">14</numVerses>
     <numVerses chapter="17">19</numVerses>
@@ -528,6 +528,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="34">33</numVerses>
     <numVerses chapter="35">27</numVerses>
     <numVerses chapter="36">23</numVerses>
+    <numVerses chapter="37">12</numVerses>
   </BibleBookVersification>
   <BibleBookVersification>
     <nameEnglish>Ezra</nameEnglish>
@@ -545,14 +546,14 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="10">44</numVerses>
     <numVerses chapter="11">11</numVerses>
     <numVerses chapter="12">20</numVerses>
-    <numVerses chapter="13">32</numVerses>
+    <numVerses chapter="13">37</numVerses>
     <numVerses chapter="14">23</numVerses>
     <numVerses chapter="15">19</numVerses>
     <numVerses chapter="16">19</numVerses>
     <numVerses chapter="17">73</numVerses>
     <numVerses chapter="18">18</numVerses>
     <numVerses chapter="19">38</numVerses>
-    <numVerses chapter="20">39</numVerses>
+    <numVerses chapter="20">40</numVerses>
     <numVerses chapter="21">36</numVerses>
     <numVerses chapter="22">47</numVerses>
     <numVerses chapter="23">31</numVerses>
@@ -563,14 +564,14 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numChapters>13</numChapters>
     <numVerses chapter="1">11</numVerses>
     <numVerses chapter="2">20</numVerses>
-    <numVerses chapter="3">32</numVerses>
+    <numVerses chapter="3">38</numVerses>
     <numVerses chapter="4">23</numVerses>
     <numVerses chapter="5">19</numVerses>
     <numVerses chapter="6">19</numVerses>
     <numVerses chapter="7">73</numVerses>
-    <numVerses chapter="8">18</numVerses>
+    <numVerses chapter="8">19</numVerses>
     <numVerses chapter="9">38</numVerses>
-    <numVerses chapter="10">39</numVerses>
+    <numVerses chapter="10">40</numVerses>
     <numVerses chapter="11">36</numVerses>
     <numVerses chapter="12">47</numVerses>
     <numVerses chapter="13">31</numVerses>
@@ -578,17 +579,23 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
   <BibleBookVersification>
     <nameEnglish>Esther</nameEnglish>
     <referenceAbbreviation>EST</referenceAbbreviation>
-    <numChapters>10</numChapters>
-    <numVerses chapter="1">22</numVerses>
+    <numChapters>16</numChapters>
+    <numVerses chapter="1">32</numVerses>
     <numVerses chapter="2">23</numVerses>
     <numVerses chapter="3">15</numVerses>
-    <numVerses chapter="4">17</numVerses>
-    <numVerses chapter="5">14</numVerses>
+    <numVerses chapter="4">47</numVerses>
+    <numVerses chapter="5">28</numVerses>
     <numVerses chapter="6">14</numVerses>
     <numVerses chapter="7">10</numVerses>
-    <numVerses chapter="8">17</numVerses>
+    <numVerses chapter="8">41</numVerses>
     <numVerses chapter="9">32</numVerses>
-    <numVerses chapter="10">3</numVerses>
+    <numVerses chapter="10">13</numVerses>
+    <numVerses chapter="11">12</numVerses>
+    <numVerses chapter="12">6</numVerses>
+    <numVerses chapter="13">18</numVerses>
+    <numVerses chapter="14">19</numVerses>
+    <numVerses chapter="15">19</numVerses>
+    <numVerses chapter="16">24</numVerses>
   </BibleBookVersification>
   <BibleBookVersification>
     <nameEnglish>Job</nameEnglish>
@@ -609,7 +616,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="13">28</numVerses>
     <numVerses chapter="14">22</numVerses>
     <numVerses chapter="15">35</numVerses>
-    <numVerses chapter="16">22</numVerses>
+    <numVerses chapter="16">23</numVerses>
     <numVerses chapter="17">16</numVerses>
     <numVerses chapter="18">21</numVerses>
     <numVerses chapter="19">29</numVerses>
@@ -618,9 +625,9 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="22">30</numVerses>
     <numVerses chapter="23">17</numVerses>
     <numVerses chapter="24">25</numVerses>
-    <numVerses chapter="25">6</numVerses>
+    <numVerses chapter="25">14</numVerses>
     <numVerses chapter="26">14</numVerses>
-    <numVerses chapter="27">23</numVerses>
+    <numVerses chapter="27">24</numVerses>
     <numVerses chapter="28">28</numVerses>
     <numVerses chapter="29">25</numVerses>
     <numVerses chapter="30">31</numVerses>
@@ -632,9 +639,9 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="36">33</numVerses>
     <numVerses chapter="37">24</numVerses>
     <numVerses chapter="38">41</numVerses>
-    <numVerses chapter="39">30</numVerses>
+    <numVerses chapter="39">38</numVerses>
     <numVerses chapter="40">32</numVerses>
-    <numVerses chapter="41">26</numVerses>
+    <numVerses chapter="41">34</numVerses>
     <numVerses chapter="42">17</numVerses>
   </BibleBookVersification>
   <BibleBookVersification>
@@ -642,152 +649,152 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <referenceAbbreviation>PSA</referenceAbbreviation>
     <numChapters>151</numChapters>
     <numVerses chapter="1">6</numVerses>
-    <numVerses chapter="2">12</numVerses>
+    <numVerses chapter="2">13</numVerses>
     <numVerses chapter="3">9</numVerses>
-    <numVerses chapter="4">9</numVerses>
+    <numVerses chapter="4">10</numVerses>
     <numVerses chapter="5">13</numVerses>
     <numVerses chapter="6">11</numVerses>
     <numVerses chapter="7">18</numVerses>
     <numVerses chapter="8">10</numVerses>
     <numVerses chapter="9">39</numVerses>
-    <numVerses chapter="10">7</numVerses>
+    <numVerses chapter="10">18</numVerses>
     <numVerses chapter="11">9</numVerses>
-    <numVerses chapter="12">6</numVerses>
+    <numVerses chapter="12">9</numVerses>
     <numVerses chapter="13">7</numVerses>
-    <numVerses chapter="14">5</numVerses>
+    <numVerses chapter="14">7</numVerses>
     <numVerses chapter="15">11</numVerses>
     <numVerses chapter="16">15</numVerses>
     <numVerses chapter="17">51</numVerses>
-    <numVerses chapter="18">15</numVerses>
-    <numVerses chapter="19">10</numVerses>
+    <numVerses chapter="18">51</numVerses>
+    <numVerses chapter="19">15</numVerses>
     <numVerses chapter="20">14</numVerses>
     <numVerses chapter="21">32</numVerses>
-    <numVerses chapter="22">6</numVerses>
+    <numVerses chapter="22">32</numVerses>
     <numVerses chapter="23">10</numVerses>
     <numVerses chapter="24">22</numVerses>
-    <numVerses chapter="25">12</numVerses>
+    <numVerses chapter="25">22</numVerses>
     <numVerses chapter="26">14</numVerses>
-    <numVerses chapter="27">9</numVerses>
+    <numVerses chapter="27">14</numVerses>
     <numVerses chapter="28">11</numVerses>
     <numVerses chapter="29">13</numVerses>
     <numVerses chapter="30">25</numVerses>
-    <numVerses chapter="31">11</numVerses>
+    <numVerses chapter="31">25</numVerses>
     <numVerses chapter="32">22</numVerses>
     <numVerses chapter="33">23</numVerses>
     <numVerses chapter="34">28</numVerses>
-    <numVerses chapter="35">13</numVerses>
+    <numVerses chapter="35">28</numVerses>
     <numVerses chapter="36">40</numVerses>
-    <numVerses chapter="37">23</numVerses>
-    <numVerses chapter="38">14</numVerses>
+    <numVerses chapter="37">40</numVerses>
+    <numVerses chapter="38">23</numVerses>
     <numVerses chapter="39">18</numVerses>
-    <numVerses chapter="40">14</numVerses>
-    <numVerses chapter="41">12</numVerses>
-    <numVerses chapter="42">5</numVerses>
+    <numVerses chapter="40">18</numVerses>
+    <numVerses chapter="41">14</numVerses>
+    <numVerses chapter="42">12</numVerses>
     <numVerses chapter="43">27</numVerses>
-    <numVerses chapter="44">18</numVerses>
-    <numVerses chapter="45">12</numVerses>
-    <numVerses chapter="46">10</numVerses>
+    <numVerses chapter="44">27</numVerses>
+    <numVerses chapter="45">18</numVerses>
+    <numVerses chapter="46">12</numVerses>
     <numVerses chapter="47">15</numVerses>
     <numVerses chapter="48">21</numVerses>
     <numVerses chapter="49">23</numVerses>
-    <numVerses chapter="50">21</numVerses>
-    <numVerses chapter="51">11</numVerses>
-    <numVerses chapter="52">7</numVerses>
+    <numVerses chapter="50">24</numVerses>
+    <numVerses chapter="51">21</numVerses>
+    <numVerses chapter="52">11</numVerses>
     <numVerses chapter="53">9</numVerses>
     <numVerses chapter="54">24</numVerses>
-    <numVerses chapter="55">14</numVerses>
-    <numVerses chapter="56">12</numVerses>
+    <numVerses chapter="55">24</numVerses>
+    <numVerses chapter="56">14</numVerses>
     <numVerses chapter="57">12</numVerses>
     <numVerses chapter="58">18</numVerses>
-    <numVerses chapter="59">14</numVerses>
-    <numVerses chapter="60">9</numVerses>
+    <numVerses chapter="59">18</numVerses>
+    <numVerses chapter="60">14</numVerses>
     <numVerses chapter="61">13</numVerses>
-    <numVerses chapter="62">12</numVerses>
-    <numVerses chapter="63">11</numVerses>
+    <numVerses chapter="62">13</numVerses>
+    <numVerses chapter="63">12</numVerses>
     <numVerses chapter="64">14</numVerses>
     <numVerses chapter="65">20</numVerses>
-    <numVerses chapter="66">8</numVerses>
+    <numVerses chapter="66">20</numVerses>
     <numVerses chapter="67">36</numVerses>
     <numVerses chapter="68">37</numVerses>
-    <numVerses chapter="69">6</numVerses>
+    <numVerses chapter="69">37</numVerses>
     <numVerses chapter="70">24</numVerses>
-    <numVerses chapter="71">20</numVerses>
+    <numVerses chapter="71">24</numVerses>
     <numVerses chapter="72">28</numVerses>
-    <numVerses chapter="73">23</numVerses>
-    <numVerses chapter="74">11</numVerses>
+    <numVerses chapter="73">28</numVerses>
+    <numVerses chapter="74">23</numVerses>
     <numVerses chapter="75">13</numVerses>
     <numVerses chapter="76">21</numVerses>
     <numVerses chapter="77">72</numVerses>
-    <numVerses chapter="78">13</numVerses>
+    <numVerses chapter="78">72</numVerses>
     <numVerses chapter="79">20</numVerses>
-    <numVerses chapter="80">17</numVerses>
-    <numVerses chapter="81">8</numVerses>
+    <numVerses chapter="80">20</numVerses>
+    <numVerses chapter="81">17</numVerses>
     <numVerses chapter="82">19</numVerses>
-    <numVerses chapter="83">13</numVerses>
+    <numVerses chapter="83">19</numVerses>
     <numVerses chapter="84">14</numVerses>
     <numVerses chapter="85">17</numVerses>
-    <numVerses chapter="86">7</numVerses>
+    <numVerses chapter="86">17</numVerses>
     <numVerses chapter="87">19</numVerses>
     <numVerses chapter="88">53</numVerses>
-    <numVerses chapter="89">17</numVerses>
+    <numVerses chapter="89">53</numVerses>
     <numVerses chapter="90">17</numVerses>
     <numVerses chapter="91">16</numVerses>
-    <numVerses chapter="92">15</numVerses>
+    <numVerses chapter="92">16</numVerses>
     <numVerses chapter="93">23</numVerses>
     <numVerses chapter="94">23</numVerses>
     <numVerses chapter="95">13</numVerses>
-    <numVerses chapter="96">12</numVerses>
-    <numVerses chapter="97">9</numVerses>
+    <numVerses chapter="96">13</numVerses>
+    <numVerses chapter="97">12</numVerses>
     <numVerses chapter="98">9</numVerses>
-    <numVerses chapter="99">5</numVerses>
+    <numVerses chapter="99">9</numVerses>
     <numVerses chapter="100">8</numVerses>
     <numVerses chapter="101">29</numVerses>
-    <numVerses chapter="102">28</numVerses>
+    <numVerses chapter="102">29</numVerses>
     <numVerses chapter="103">35</numVerses>
     <numVerses chapter="104">45</numVerses>
     <numVerses chapter="105">48</numVerses>
-    <numVerses chapter="106">43</numVerses>
-    <numVerses chapter="107">14</numVerses>
+    <numVerses chapter="106">48</numVerses>
+    <numVerses chapter="107">43</numVerses>
     <numVerses chapter="108">31</numVerses>
-    <numVerses chapter="109">7</numVerses>
+    <numVerses chapter="109">31</numVerses>
     <numVerses chapter="110">10</numVerses>
     <numVerses chapter="111">10</numVerses>
-    <numVerses chapter="112">9</numVerses>
+    <numVerses chapter="112">10</numVerses>
     <numVerses chapter="113">26</numVerses>
     <numVerses chapter="114">9</numVerses>
-    <numVerses chapter="115">10</numVerses>
-    <numVerses chapter="116">2</numVerses>
+    <numVerses chapter="115">19</numVerses>
+    <numVerses chapter="116">19</numVerses>
     <numVerses chapter="117">29</numVerses>
     <numVerses chapter="118">176</numVerses>
-    <numVerses chapter="119">7</numVerses>
+    <numVerses chapter="119">176</numVerses>
     <numVerses chapter="120">8</numVerses>
     <numVerses chapter="121">9</numVerses>
     <numVerses chapter="122">9</numVerses>
     <numVerses chapter="123">8</numVerses>
     <numVerses chapter="124">8</numVerses>
-    <numVerses chapter="125">6</numVerses>
-    <numVerses chapter="126">5</numVerses>
+    <numVerses chapter="125">7</numVerses>
+    <numVerses chapter="126">6</numVerses>
     <numVerses chapter="127">6</numVerses>
     <numVerses chapter="128">8</numVerses>
     <numVerses chapter="129">8</numVerses>
-    <numVerses chapter="130">3</numVerses>
+    <numVerses chapter="130">8</numVerses>
     <numVerses chapter="131">18</numVerses>
-    <numVerses chapter="132">3</numVerses>
+    <numVerses chapter="132">18</numVerses>
     <numVerses chapter="133">3</numVerses>
     <numVerses chapter="134">21</numVerses>
-    <numVerses chapter="135">26</numVerses>
-    <numVerses chapter="136">9</numVerses>
-    <numVerses chapter="137">8</numVerses>
+    <numVerses chapter="135">27</numVerses>
+    <numVerses chapter="136">26</numVerses>
+    <numVerses chapter="137">9</numVerses>
     <numVerses chapter="138">24</numVerses>
-    <numVerses chapter="139">14</numVerses>
-    <numVerses chapter="140">10</numVerses>
-    <numVerses chapter="141">8</numVerses>
+    <numVerses chapter="139">24</numVerses>
+    <numVerses chapter="140">14</numVerses>
+    <numVerses chapter="141">10</numVerses>
     <numVerses chapter="142">12</numVerses>
     <numVerses chapter="143">15</numVerses>
     <numVerses chapter="144">21</numVerses>
-    <numVerses chapter="145">10</numVerses>
+    <numVerses chapter="145">21</numVerses>
     <numVerses chapter="146">11</numVerses>
-    <numVerses chapter="147">9</numVerses>
+    <numVerses chapter="147">20</numVerses>
     <numVerses chapter="148">14</numVerses>
     <numVerses chapter="149">9</numVerses>
     <numVerses chapter="150">6</numVerses>
@@ -800,21 +807,21 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="1">33</numVerses>
     <numVerses chapter="2">22</numVerses>
     <numVerses chapter="3">35</numVerses>
-    <numVerses chapter="4">27</numVerses>
+    <numVerses chapter="4">29</numVerses>
     <numVerses chapter="5">23</numVerses>
     <numVerses chapter="6">35</numVerses>
     <numVerses chapter="7">27</numVerses>
-    <numVerses chapter="8">36</numVerses>
+    <numVerses chapter="8">37</numVerses>
     <numVerses chapter="9">18</numVerses>
     <numVerses chapter="10">32</numVerses>
     <numVerses chapter="11">31</numVerses>
     <numVerses chapter="12">28</numVerses>
-    <numVerses chapter="13">25</numVerses>
+    <numVerses chapter="13">26</numVerses>
     <numVerses chapter="14">35</numVerses>
     <numVerses chapter="15">33</numVerses>
     <numVerses chapter="16">33</numVerses>
     <numVerses chapter="17">28</numVerses>
-    <numVerses chapter="18">22</numVerses>
+    <numVerses chapter="18">25</numVerses>
     <numVerses chapter="19">29</numVerses>
     <numVerses chapter="20">30</numVerses>
     <numVerses chapter="21">31</numVerses>
@@ -837,9 +844,9 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="2">26</numVerses>
     <numVerses chapter="3">22</numVerses>
     <numVerses chapter="4">17</numVerses>
-    <numVerses chapter="5">19</numVerses>
+    <numVerses chapter="5">20</numVerses>
     <numVerses chapter="6">12</numVerses>
-    <numVerses chapter="7">29</numVerses>
+    <numVerses chapter="7">30</numVerses>
     <numVerses chapter="8">17</numVerses>
     <numVerses chapter="9">18</numVerses>
     <numVerses chapter="10">20</numVerses>
@@ -853,9 +860,9 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="1">17</numVerses>
     <numVerses chapter="2">17</numVerses>
     <numVerses chapter="3">11</numVerses>
-    <numVerses chapter="4">16</numVerses>
-    <numVerses chapter="5">16</numVerses>
-    <numVerses chapter="6">12</numVerses>
+    <numVerses chapter="4">17</numVerses>
+    <numVerses chapter="5">17</numVerses>
+    <numVerses chapter="6">13</numVerses>
     <numVerses chapter="7">14</numVerses>
     <numVerses chapter="8">14</numVerses>
   </BibleBookVersification>
@@ -864,14 +871,14 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <referenceAbbreviation>ISA</referenceAbbreviation>
     <numChapters>66</numChapters>
     <numVerses chapter="1">31</numVerses>
-    <numVerses chapter="2">21</numVerses>
+    <numVerses chapter="2">22</numVerses>
     <numVerses chapter="3">26</numVerses>
     <numVerses chapter="4">6</numVerses>
     <numVerses chapter="5">30</numVerses>
     <numVerses chapter="6">13</numVerses>
     <numVerses chapter="7">25</numVerses>
-    <numVerses chapter="8">23</numVerses>
-    <numVerses chapter="9">20</numVerses>
+    <numVerses chapter="8">24</numVerses>
+    <numVerses chapter="9">21</numVerses>
     <numVerses chapter="10">34</numVerses>
     <numVerses chapter="11">16</numVerses>
     <numVerses chapter="12">6</numVerses>
@@ -907,7 +914,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="42">25</numVerses>
     <numVerses chapter="43">28</numVerses>
     <numVerses chapter="44">28</numVerses>
-    <numVerses chapter="45">25</numVerses>
+    <numVerses chapter="45">26</numVerses>
     <numVerses chapter="46">13</numVerses>
     <numVerses chapter="47">15</numVerses>
     <numVerses chapter="48">22</numVerses>
@@ -918,7 +925,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="53">12</numVerses>
     <numVerses chapter="54">17</numVerses>
     <numVerses chapter="55">13</numVerses>
-    <numVerses chapter="56">11</numVerses>
+    <numVerses chapter="56">12</numVerses>
     <numVerses chapter="57">21</numVerses>
     <numVerses chapter="58">14</numVerses>
     <numVerses chapter="59">21</numVerses>
@@ -926,7 +933,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="61">11</numVerses>
     <numVerses chapter="62">12</numVerses>
     <numVerses chapter="63">19</numVerses>
-    <numVerses chapter="64">11</numVerses>
+    <numVerses chapter="64">12</numVerses>
     <numVerses chapter="65">25</numVerses>
     <numVerses chapter="66">24</numVerses>
   </BibleBookVersification>
@@ -942,7 +949,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="6">30</numVerses>
     <numVerses chapter="7">34</numVerses>
     <numVerses chapter="8">23</numVerses>
-    <numVerses chapter="9">25</numVerses>
+    <numVerses chapter="9">26</numVerses>
     <numVerses chapter="10">25</numVerses>
     <numVerses chapter="11">23</numVerses>
     <numVerses chapter="12">17</numVerses>
@@ -958,33 +965,33 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="22">30</numVerses>
     <numVerses chapter="23">40</numVerses>
     <numVerses chapter="24">10</numVerses>
-    <numVerses chapter="25">20</numVerses>
+    <numVerses chapter="25">38</numVerses>
     <numVerses chapter="26">28</numVerses>
     <numVerses chapter="27">46</numVerses>
     <numVerses chapter="28">64</numVerses>
-    <numVerses chapter="29">7</numVerses>
+    <numVerses chapter="29">32</numVerses>
     <numVerses chapter="30">33</numVerses>
     <numVerses chapter="31">44</numVerses>
-    <numVerses chapter="32">38</numVerses>
-    <numVerses chapter="33">24</numVerses>
+    <numVerses chapter="32">44</numVerses>
+    <numVerses chapter="33">26</numVerses>
     <numVerses chapter="34">22</numVerses>
-    <numVerses chapter="35">17</numVerses>
+    <numVerses chapter="35">19</numVerses>
     <numVerses chapter="36">32</numVerses>
     <numVerses chapter="37">24</numVerses>
     <numVerses chapter="38">40</numVerses>
     <numVerses chapter="39">44</numVerses>
-    <numVerses chapter="40">13</numVerses>
+    <numVerses chapter="40">16</numVerses>
     <numVerses chapter="41">22</numVerses>
-    <numVerses chapter="42">19</numVerses>
+    <numVerses chapter="42">22</numVerses>
     <numVerses chapter="43">32</numVerses>
-    <numVerses chapter="44">21</numVerses>
+    <numVerses chapter="44">30</numVerses>
     <numVerses chapter="45">28</numVerses>
-    <numVerses chapter="46">18</numVerses>
+    <numVerses chapter="46">28</numVerses>
     <numVerses chapter="47">16</numVerses>
-    <numVerses chapter="48">18</numVerses>
-    <numVerses chapter="49">22</numVerses>
-    <numVerses chapter="50">13</numVerses>
-    <numVerses chapter="51">35</numVerses>
+    <numVerses chapter="48">47</numVerses>
+    <numVerses chapter="49">39</numVerses>
+    <numVerses chapter="50">46</numVerses>
+    <numVerses chapter="51">64</numVerses>
     <numVerses chapter="52">34</numVerses>
   </BibleBookVersification>
   <BibleBookVersification>
@@ -1044,7 +1051,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="41">26</numVerses>
     <numVerses chapter="42">20</numVerses>
     <numVerses chapter="43">27</numVerses>
-    <numVerses chapter="44">31</numVerses>
+    <numVerses chapter="44">36</numVerses>
     <numVerses chapter="45">25</numVerses>
     <numVerses chapter="46">24</numVerses>
     <numVerses chapter="47">23</numVerses>
@@ -1053,10 +1060,10 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
   <BibleBookVersification>
     <nameEnglish>Daniel</nameEnglish>
     <referenceAbbreviation>DAN</referenceAbbreviation>
-    <numChapters>12</numChapters>
+    <numChapters>14</numChapters>
     <numVerses chapter="1">21</numVerses>
     <numVerses chapter="2">49</numVerses>
-    <numVerses chapter="3">97</numVerses>
+    <numVerses chapter="3">100</numVerses>
     <numVerses chapter="4">37</numVerses>
     <numVerses chapter="5">31</numVerses>
     <numVerses chapter="6">29</numVerses>
@@ -1066,12 +1073,14 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="10">21</numVerses>
     <numVerses chapter="11">45</numVerses>
     <numVerses chapter="12">13</numVerses>
+    <numVerses chapter="13">65</numVerses>
+    <numVerses chapter="14">43</numVerses>
   </BibleBookVersification>
   <BibleBookVersification>
     <nameEnglish>Hosea</nameEnglish>
     <referenceAbbreviation>HOS</referenceAbbreviation>
     <numChapters>14</numChapters>
-    <numVerses chapter="1">11</numVerses>
+    <numVerses chapter="1">12</numVerses>
     <numVerses chapter="2">25</numVerses>
     <numVerses chapter="3">5</numVerses>
     <numVerses chapter="4">19</numVerses>
@@ -1104,7 +1113,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="3">15</numVerses>
     <numVerses chapter="4">13</numVerses>
     <numVerses chapter="5">27</numVerses>
-    <numVerses chapter="6">14</numVerses>
+    <numVerses chapter="6">15</numVerses>
     <numVerses chapter="7">17</numVerses>
     <numVerses chapter="8">14</numVerses>
     <numVerses chapter="9">15</numVerses>
@@ -1165,7 +1174,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <referenceAbbreviation>HAG</referenceAbbreviation>
     <numChapters>2</numChapters>
     <numVerses chapter="1">15</numVerses>
-    <numVerses chapter="2">23</numVerses>
+    <numVerses chapter="2">24</numVerses>
   </BibleBookVersification>
   <BibleBookVersification>
     <nameEnglish>Zechariah</nameEnglish>
@@ -1174,7 +1183,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="1">21</numVerses>
     <numVerses chapter="2">17</numVerses>
     <numVerses chapter="3">10</numVerses>
-    <numVerses chapter="4">14</numVerses>
+    <numVerses chapter="4">16</numVerses>
     <numVerses chapter="5">11</numVerses>
     <numVerses chapter="6">15</numVerses>
     <numVerses chapter="7">14</numVerses>
@@ -1239,7 +1248,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="5">43</numVerses>
     <numVerses chapter="6">56</numVerses>
     <numVerses chapter="7">37</numVerses>
-    <numVerses chapter="8">38</numVerses>
+    <numVerses chapter="8">39</numVerses>
     <numVerses chapter="9">50</numVerses>
     <numVerses chapter="10">52</numVerses>
     <numVerses chapter="11">33</numVerses>
@@ -1247,7 +1256,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="13">37</numVerses>
     <numVerses chapter="14">72</numVerses>
     <numVerses chapter="15">47</numVerses>
-    <numVerses chapter="16">20</numVerses>
+    <numVerses chapter="16">22</numVerses>
   </BibleBookVersification>
   <BibleBookVersification>
     <nameEnglish>Luke</nameEnglish>
@@ -1282,12 +1291,12 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <nameEnglish>John</nameEnglish>
     <referenceAbbreviation>JHN</referenceAbbreviation>
     <numChapters>21</numChapters>
-    <numVerses chapter="1">51</numVerses>
+    <numVerses chapter="1">52</numVerses>
     <numVerses chapter="2">25</numVerses>
     <numVerses chapter="3">36</numVerses>
     <numVerses chapter="4">54</numVerses>
     <numVerses chapter="5">47</numVerses>
-    <numVerses chapter="6">71</numVerses>
+    <numVerses chapter="6">72</numVerses>
     <numVerses chapter="7">53</numVerses>
     <numVerses chapter="8">59</numVerses>
     <numVerses chapter="9">41</numVerses>
@@ -1317,7 +1326,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="7">60</numVerses>
     <numVerses chapter="8">40</numVerses>
     <numVerses chapter="9">43</numVerses>
-    <numVerses chapter="10">48</numVerses>
+    <numVerses chapter="10">49</numVerses>
     <numVerses chapter="11">30</numVerses>
     <numVerses chapter="12">25</numVerses>
     <numVerses chapter="13">52</numVerses>
@@ -1347,14 +1356,14 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="4">25</numVerses>
     <numVerses chapter="5">21</numVerses>
     <numVerses chapter="6">23</numVerses>
-    <numVerses chapter="7">25</numVerses>
+    <numVerses chapter="7">26</numVerses>
     <numVerses chapter="8">39</numVerses>
     <numVerses chapter="9">33</numVerses>
     <numVerses chapter="10">21</numVerses>
     <numVerses chapter="11">36</numVerses>
     <numVerses chapter="12">21</numVerses>
     <numVerses chapter="13">14</numVerses>
-    <numVerses chapter="14">23</numVerses>
+    <numVerses chapter="14">26</numVerses>
     <numVerses chapter="15">33</numVerses>
     <numVerses chapter="16">27</numVerses>
   </BibleBookVersification>
@@ -1594,20 +1603,20 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <nameEnglish>Tobit/Tobias</nameEnglish>
     <referenceAbbreviation>TOB</referenceAbbreviation>
     <numChapters>14</numChapters>
-    <numVerses chapter="1">22</numVerses>
-    <numVerses chapter="2">14</numVerses>
-    <numVerses chapter="3">17</numVerses>
-    <numVerses chapter="4">21</numVerses>
-    <numVerses chapter="5">23</numVerses>
-    <numVerses chapter="6">19</numVerses>
-    <numVerses chapter="7">18</numVerses>
-    <numVerses chapter="8">21</numVerses>
-    <numVerses chapter="9">6</numVerses>
+    <numVerses chapter="1">25</numVerses>
+    <numVerses chapter="2">23</numVerses>
+    <numVerses chapter="3">25</numVerses>
+    <numVerses chapter="4">23</numVerses>
+    <numVerses chapter="5">29</numVerses>
+    <numVerses chapter="6">23</numVerses>
+    <numVerses chapter="7">20</numVerses>
+    <numVerses chapter="8">24</numVerses>
+    <numVerses chapter="9">12</numVerses>
     <numVerses chapter="10">14</numVerses>
-    <numVerses chapter="11">19</numVerses>
+    <numVerses chapter="11">21</numVerses>
     <numVerses chapter="12">22</numVerses>
-    <numVerses chapter="13">18</numVerses>
-    <numVerses chapter="14">15</numVerses>
+    <numVerses chapter="13">23</numVerses>
+    <numVerses chapter="14">17</numVerses>
   </BibleBookVersification>
   <BibleBookVersification>
     <nameEnglish>Judith</nameEnglish>
@@ -1615,52 +1624,63 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numChapters>16</numChapters>
     <numVerses chapter="1">16</numVerses>
     <numVerses chapter="2">28</numVerses>
-    <numVerses chapter="3">10</numVerses>
-    <numVerses chapter="4">15</numVerses>
-    <numVerses chapter="5">24</numVerses>
+    <numVerses chapter="3">15</numVerses>
+    <numVerses chapter="4">17</numVerses>
+    <numVerses chapter="5">29</numVerses>
     <numVerses chapter="6">21</numVerses>
     <numVerses chapter="7">32</numVerses>
     <numVerses chapter="8">36</numVerses>
-    <numVerses chapter="9">14</numVerses>
+    <numVerses chapter="9">19</numVerses>
     <numVerses chapter="10">23</numVerses>
     <numVerses chapter="11">23</numVerses>
-    <numVerses chapter="12">20</numVerses>
-    <numVerses chapter="13">20</numVerses>
+    <numVerses chapter="12">21</numVerses>
+    <numVerses chapter="13">31</numVerses>
     <numVerses chapter="14">19</numVerses>
-    <numVerses chapter="15">14</numVerses>
-    <numVerses chapter="16">25</numVerses>
+    <numVerses chapter="15">16</numVerses>
+    <numVerses chapter="16">31</numVerses>
   </BibleBookVersification>
   <BibleBookVersification>
     <nameEnglish>Greek Esther / Additions to Esther</nameEnglish>
     <referenceAbbreviation>ESG</referenceAbbreviation>
-    <numChapters>10</numChapters>
-    <numVerses chapter="1">22</numVerses>
+    <numChapters>21</numChapters>
+    <numVerses chapter="1">39</numVerses>
     <numVerses chapter="2">23</numVerses>
-    <numVerses chapter="3">15</numVerses>
-    <numVerses chapter="4">17</numVerses>
-    <numVerses chapter="5">14</numVerses>
-    <numVerses chapter="6">14</numVerses>
-    <numVerses chapter="7">10</numVerses>
-    <numVerses chapter="8">17</numVerses>
+    <numVerses chapter="3">22</numVerses>
+    <numVerses chapter="4">47</numVerses>
+    <numVerses chapter="5">28</numVerses>
+    <numVerses chapter="6">16</numVerses>
+    <numVerses chapter="7">24</numVerses>
+    <numVerses chapter="8">39</numVerses>
     <numVerses chapter="9">32</numVerses>
-    <numVerses chapter="10">3</numVerses>
+    <numVerses chapter="10">19</numVerses>
+    <numVerses chapter="11">16</numVerses>
+    <numVerses chapter="12">14</numVerses>
+    <numVerses chapter="13">18</numVerses>
+    <numVerses chapter="14">19</numVerses>
+    <numVerses chapter="15">16</numVerses>
+    <numVerses chapter="16">24</numVerses>
+    <numVerses chapter="17">17</numVerses>
+    <numVerses chapter="18">32</numVerses>
+    <numVerses chapter="19">3</numVerses>
+    <numVerses chapter="20">13</numVerses>
+    <numVerses chapter="21">1</numVerses>
   </BibleBookVersification>
   <BibleBookVersification>
     <nameEnglish>Wisdom of Solomon</nameEnglish>
     <referenceAbbreviation>WIS</referenceAbbreviation>
     <numChapters>19</numChapters>
     <numVerses chapter="1">16</numVerses>
-    <numVerses chapter="2">24</numVerses>
+    <numVerses chapter="2">25</numVerses>
     <numVerses chapter="3">19</numVerses>
     <numVerses chapter="4">20</numVerses>
-    <numVerses chapter="5">23</numVerses>
-    <numVerses chapter="6">25</numVerses>
-    <numVerses chapter="7">30</numVerses>
+    <numVerses chapter="5">24</numVerses>
+    <numVerses chapter="6">27</numVerses>
+    <numVerses chapter="7">39</numVerses>
     <numVerses chapter="8">21</numVerses>
-    <numVerses chapter="9">18</numVerses>
+    <numVerses chapter="9">19</numVerses>
     <numVerses chapter="10">21</numVerses>
-    <numVerses chapter="11">26</numVerses>
-    <numVerses chapter="12">27</numVerses>
+    <numVerses chapter="11">27</numVerses>
+    <numVerses chapter="12">28</numVerses>
     <numVerses chapter="13">19</numVerses>
     <numVerses chapter="14">31</numVerses>
     <numVerses chapter="15">19</numVerses>
@@ -1672,58 +1692,59 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
   <BibleBookVersification>
     <nameEnglish>Sirach/Qoholeth/Ecclesiasticus</nameEnglish>
     <referenceAbbreviation>SIR</referenceAbbreviation>
-    <numChapters>51</numChapters>
-    <numVerses chapter="1">30</numVerses>
-    <numVerses chapter="2">18</numVerses>
-    <numVerses chapter="3">31</numVerses>
-    <numVerses chapter="4">31</numVerses>
-    <numVerses chapter="5">15</numVerses>
+    <numChapters>52</numChapters>
+    <numVerses chapter="1">40</numVerses>
+    <numVerses chapter="2">23</numVerses>
+    <numVerses chapter="3">34</numVerses>
+    <numVerses chapter="4">36</numVerses>
+    <numVerses chapter="5">18</numVerses>
     <numVerses chapter="6">37</numVerses>
-    <numVerses chapter="7">36</numVerses>
-    <numVerses chapter="8">19</numVerses>
-    <numVerses chapter="9">18</numVerses>
-    <numVerses chapter="10">31</numVerses>
-    <numVerses chapter="11">34</numVerses>
-    <numVerses chapter="12">18</numVerses>
-    <numVerses chapter="13">26</numVerses>
+    <numVerses chapter="7">40</numVerses>
+    <numVerses chapter="8">22</numVerses>
+    <numVerses chapter="9">25</numVerses>
+    <numVerses chapter="10">34</numVerses>
+    <numVerses chapter="11">36</numVerses>
+    <numVerses chapter="12">19</numVerses>
+    <numVerses chapter="13">32</numVerses>
     <numVerses chapter="14">27</numVerses>
-    <numVerses chapter="15">20</numVerses>
-    <numVerses chapter="16">30</numVerses>
+    <numVerses chapter="15">22</numVerses>
+    <numVerses chapter="16">31</numVerses>
     <numVerses chapter="17">32</numVerses>
     <numVerses chapter="18">33</numVerses>
     <numVerses chapter="19">30</numVerses>
-    <numVerses chapter="20">32</numVerses>
-    <numVerses chapter="21">28</numVerses>
-    <numVerses chapter="22">27</numVerses>
-    <numVerses chapter="23">28</numVerses>
-    <numVerses chapter="24">34</numVerses>
-    <numVerses chapter="25">26</numVerses>
+    <numVerses chapter="20">33</numVerses>
+    <numVerses chapter="21">31</numVerses>
+    <numVerses chapter="22">33</numVerses>
+    <numVerses chapter="23">38</numVerses>
+    <numVerses chapter="24">47</numVerses>
+    <numVerses chapter="25">36</numVerses>
     <numVerses chapter="26">29</numVerses>
-    <numVerses chapter="27">30</numVerses>
-    <numVerses chapter="28">26</numVerses>
-    <numVerses chapter="29">28</numVerses>
-    <numVerses chapter="30">25</numVerses>
-    <numVerses chapter="31">31</numVerses>
-    <numVerses chapter="32">24</numVerses>
+    <numVerses chapter="27">33</numVerses>
+    <numVerses chapter="28">30</numVerses>
+    <numVerses chapter="29">35</numVerses>
+    <numVerses chapter="30">40</numVerses>
+    <numVerses chapter="31">42</numVerses>
+    <numVerses chapter="32">28</numVerses>
     <numVerses chapter="33">33</numVerses>
     <numVerses chapter="34">31</numVerses>
     <numVerses chapter="35">26</numVerses>
     <numVerses chapter="36">31</numVerses>
-    <numVerses chapter="37">31</numVerses>
-    <numVerses chapter="38">34</numVerses>
-    <numVerses chapter="39">35</numVerses>
-    <numVerses chapter="40">30</numVerses>
-    <numVerses chapter="41">27</numVerses>
-    <numVerses chapter="42">25</numVerses>
-    <numVerses chapter="43">33</numVerses>
-    <numVerses chapter="44">23</numVerses>
-    <numVerses chapter="45">26</numVerses>
-    <numVerses chapter="46">20</numVerses>
-    <numVerses chapter="47">25</numVerses>
-    <numVerses chapter="48">25</numVerses>
-    <numVerses chapter="49">16</numVerses>
-    <numVerses chapter="50">29</numVerses>
-    <numVerses chapter="51">30</numVerses>
+    <numVerses chapter="37">34</numVerses>
+    <numVerses chapter="38">39</numVerses>
+    <numVerses chapter="39">42</numVerses>
+    <numVerses chapter="40">32</numVerses>
+    <numVerses chapter="41">29</numVerses>
+    <numVerses chapter="42">26</numVerses>
+    <numVerses chapter="43">37</numVerses>
+    <numVerses chapter="44">27</numVerses>
+    <numVerses chapter="45">32</numVerses>
+    <numVerses chapter="46">23</numVerses>
+    <numVerses chapter="47">31</numVerses>
+    <numVerses chapter="48">28</numVerses>
+    <numVerses chapter="49">20</numVerses>
+    <numVerses chapter="50">31</numVerses>
+    <numVerses chapter="51">38</numVerses>
+    <numVerses chapter="52">13</numVerses>
   </BibleBookVersification>
   <BibleBookVersification>
     <nameEnglish>Baruch / 1 Baruch</nameEnglish>
@@ -1734,7 +1755,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="3">38</numVerses>
     <numVerses chapter="4">37</numVerses>
     <numVerses chapter="5">9</numVerses>
-    <numVerses chapter="6">72</numVerses>
+    <numVerses chapter="6">73</numVerses>
   </BibleBookVersification>
   <BibleBookVersification>
     <nameEnglish>Epistle of Jeremiah / Lamentations of Jeremiah / Letter of Jeremiah</nameEnglish>
@@ -1764,7 +1785,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <nameEnglish>1 Maccabees</nameEnglish>
     <referenceAbbreviation>MA1</referenceAbbreviation>
     <numChapters>16</numChapters>
-    <numVerses chapter="1">64</numVerses>
+    <numVerses chapter="1">68</numVerses>
     <numVerses chapter="2">70</numVerses>
     <numVerses chapter="3">60</numVerses>
     <numVerses chapter="4">61</numVerses>
@@ -1775,8 +1796,8 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="9">73</numVerses>
     <numVerses chapter="10">89</numVerses>
     <numVerses chapter="11">74</numVerses>
-    <numVerses chapter="12">53</numVerses>
-    <numVerses chapter="13">53</numVerses>
+    <numVerses chapter="12">54</numVerses>
+    <numVerses chapter="13">54</numVerses>
     <numVerses chapter="14">49</numVerses>
     <numVerses chapter="15">41</numVerses>
     <numVerses chapter="16">24</numVerses>
@@ -1786,20 +1807,20 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <referenceAbbreviation>MA2</referenceAbbreviation>
     <numChapters>15</numChapters>
     <numVerses chapter="1">36</numVerses>
-    <numVerses chapter="2">32</numVerses>
+    <numVerses chapter="2">33</numVerses>
     <numVerses chapter="3">40</numVerses>
     <numVerses chapter="4">50</numVerses>
     <numVerses chapter="5">27</numVerses>
-    <numVerses chapter="6">31</numVerses>
+    <numVerses chapter="6">42</numVerses>
     <numVerses chapter="7">42</numVerses>
     <numVerses chapter="8">36</numVerses>
     <numVerses chapter="9">29</numVerses>
     <numVerses chapter="10">38</numVerses>
     <numVerses chapter="11">38</numVerses>
-    <numVerses chapter="12">45</numVerses>
+    <numVerses chapter="12">46</numVerses>
     <numVerses chapter="13">26</numVerses>
     <numVerses chapter="14">46</numVerses>
-    <numVerses chapter="15">39</numVerses>
+    <numVerses chapter="15">40</numVerses>
   </BibleBookVersification>
   <BibleBookVersification>
     <nameEnglish>3 Maccabees</nameEnglish>
@@ -1823,12 +1844,12 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="4">26</numVerses>
     <numVerses chapter="5">38</numVerses>
     <numVerses chapter="6">35</numVerses>
-    <numVerses chapter="7">23</numVerses>
+    <numVerses chapter="7">25</numVerses>
     <numVerses chapter="8">29</numVerses>
     <numVerses chapter="9">32</numVerses>
     <numVerses chapter="10">21</numVerses>
     <numVerses chapter="11">27</numVerses>
-    <numVerses chapter="12">19</numVerses>
+    <numVerses chapter="12">20</numVerses>
     <numVerses chapter="13">27</numVerses>
     <numVerses chapter="14">20</numVerses>
     <numVerses chapter="15">32</numVerses>
@@ -1841,14 +1862,14 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <referenceAbbreviation>GES</referenceAbbreviation>
     <numChapters>9</numChapters>
     <numVerses chapter="1">58</numVerses>
-    <numVerses chapter="2">30</numVerses>
+    <numVerses chapter="2">31</numVerses>
     <numVerses chapter="3">24</numVerses>
     <numVerses chapter="4">63</numVerses>
     <numVerses chapter="5">73</numVerses>
     <numVerses chapter="6">34</numVerses>
     <numVerses chapter="7">15</numVerses>
-    <numVerses chapter="8">96</numVerses>
-    <numVerses chapter="9">55</numVerses>
+    <numVerses chapter="8">97</numVerses>
+    <numVerses chapter="9">56</numVerses>
   </BibleBookVersification>
   <BibleBookVersification>
     <nameEnglish>2 Esdras / Latin Esdras</nameEnglish>
@@ -1863,7 +1884,7 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="7">140</numVerses>
     <numVerses chapter="8">63</numVerses>
     <numVerses chapter="9">47</numVerses>
-    <numVerses chapter="10">59</numVerses>
+    <numVerses chapter="10">60</numVerses>
     <numVerses chapter="11">46</numVerses>
     <numVerses chapter="12">51</numVerses>
     <numVerses chapter="13">58</numVerses>
@@ -1875,55 +1896,59 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <nameEnglish>Prayer of Manasses / Prayer of Manasseh</nameEnglish>
     <referenceAbbreviation>MAN</referenceAbbreviation>
     <numChapters>1</numChapters>
-    <numVerses chapter="1">15</numVerses>
+    <numVerses chapter="1">16</numVerses>
   </BibleBookVersification>
   <BibleBookVersification>
     <nameEnglish>Psalm 151</nameEnglish>
     <referenceAbbreviation>PS2</referenceAbbreviation>
-    <numChapters>1</numChapters>
+    <numChapters>5</numChapters>
     <numVerses chapter="1">7</numVerses>
+    <numVerses chapter="2">6</numVerses>
+    <numVerses chapter="3">6</numVerses>
+    <numVerses chapter="4">20</numVerses>
+    <numVerses chapter="5">21</numVerses>
   </BibleBookVersification>
   <BibleBookVersification>
     <nameEnglish>Odes/Odae</nameEnglish>
     <referenceAbbreviation>ODE</referenceAbbreviation>
     <numChapters>14</numChapters>
-    <numVerses chapter="1">19</numVerses>
+    <numVerses chapter="1">21</numVerses>
     <numVerses chapter="2">43</numVerses>
     <numVerses chapter="3">10</numVerses>
-    <numVerses chapter="4">19</numVerses>
-    <numVerses chapter="5">12</numVerses>
-    <numVerses chapter="6">8</numVerses>
-    <numVerses chapter="7">20</numVerses>
-    <numVerses chapter="8">37</numVerses>
-    <numVerses chapter="9">22</numVerses>
-    <numVerses chapter="10">9</numVerses>
-    <numVerses chapter="11">11</numVerses>
-    <numVerses chapter="12">15</numVerses>
-    <numVerses chapter="13">4</numVerses>
-    <numVerses chapter="14">46</numVerses>
+    <numVerses chapter="4">20</numVerses>
+    <numVerses chapter="5">20</numVerses>
+    <numVerses chapter="6">19</numVerses>
+    <numVerses chapter="7">45</numVerses>
+    <numVerses chapter="8">88</numVerses>
+    <numVerses chapter="9">88</numVerses>
+    <numVerses chapter="10">88</numVerses>
+    <numVerses chapter="11">55</numVerses>
+    <numVerses chapter="12">32</numVerses>
+    <numVerses chapter="13">79</numVerses>
+    <numVerses chapter="14">47</numVerses>
   </BibleBookVersification>
   <BibleBookVersification>
     <nameEnglish>Additional Psalms of Solomon</nameEnglish>
     <referenceAbbreviation>PSS</referenceAbbreviation>
     <numChapters>18</numChapters>
     <numVerses chapter="1">8</numVerses>
-    <numVerses chapter="2">37</numVerses>
-    <numVerses chapter="3">12</numVerses>
-    <numVerses chapter="4">25</numVerses>
-    <numVerses chapter="5">19</numVerses>
-    <numVerses chapter="6">6</numVerses>
+    <numVerses chapter="2">41</numVerses>
+    <numVerses chapter="3">16</numVerses>
+    <numVerses chapter="4">29</numVerses>
+    <numVerses chapter="5">22</numVerses>
+    <numVerses chapter="6">9</numVerses>
     <numVerses chapter="7">10</numVerses>
-    <numVerses chapter="8">34</numVerses>
-    <numVerses chapter="9">11</numVerses>
-    <numVerses chapter="10">8</numVerses>
+    <numVerses chapter="8">40</numVerses>
+    <numVerses chapter="9">20</numVerses>
+    <numVerses chapter="10">9</numVerses>
     <numVerses chapter="11">9</numVerses>
-    <numVerses chapter="12">6</numVerses>
+    <numVerses chapter="12">8</numVerses>
     <numVerses chapter="13">12</numVerses>
     <numVerses chapter="14">10</numVerses>
-    <numVerses chapter="15">13</numVerses>
+    <numVerses chapter="15">15</numVerses>
     <numVerses chapter="16">15</numVerses>
-    <numVerses chapter="17">46</numVerses>
-    <numVerses chapter="18">12</numVerses>
+    <numVerses chapter="17">51</numVerses>
+    <numVerses chapter="18">14</numVerses>
   </BibleBookVersification>
   <BibleBookVersification>
     <nameEnglish>Greek Daniel / Additions to Daniel</nameEnglish>
@@ -1931,10 +1956,10 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numChapters>14</numChapters>
     <numVerses chapter="1">21</numVerses>
     <numVerses chapter="2">49</numVerses>
-    <numVerses chapter="3">97</numVerses>
+    <numVerses chapter="3">100</numVerses>
     <numVerses chapter="4">37</numVerses>
     <numVerses chapter="5">31</numVerses>
-    <numVerses chapter="6">28</numVerses>
+    <numVerses chapter="6">29</numVerses>
     <numVerses chapter="7">28</numVerses>
     <numVerses chapter="8">27</numVerses>
     <numVerses chapter="9">27</numVerses>
@@ -2236,6 +2261,208 @@ Although an internal DTD is included, a Relax NG (RNC) schema is also supplied f
     <numVerses chapter="3">30</numVerses>
     <numVerses chapter="4">33</numVerses>
     <numVerses chapter="5">62</numVerses>
+  </BibleBookVersification>
+  <BibleBookVersification>
+    <nameEnglish>Ezra-Nehemiah</nameEnglish>
+    <referenceAbbreviation>EZN</referenceAbbreviation>
+    <numChapters>23</numChapters>
+    <numVerses chapter="1">55</numVerses>
+    <numVerses chapter="2">70</numVerses>
+    <numVerses chapter="3">24</numVerses>
+    <numVerses chapter="4">63</numVerses>
+    <numVerses chapter="5">71</numVerses>
+    <numVerses chapter="6">33</numVerses>
+    <numVerses chapter="7">28</numVerses>
+    <numVerses chapter="8">92</numVerses>
+    <numVerses chapter="9">55</numVerses>
+    <numVerses chapter="10">44</numVerses>
+    <numVerses chapter="11">11</numVerses>
+    <numVerses chapter="12">20</numVerses>
+    <numVerses chapter="13">37</numVerses>
+    <numVerses chapter="14">23</numVerses>
+    <numVerses chapter="15">19</numVerses>
+    <numVerses chapter="16">19</numVerses>
+    <numVerses chapter="17">73</numVerses>
+    <numVerses chapter="18">18</numVerses>
+    <numVerses chapter="19">38</numVerses>
+    <numVerses chapter="20">40</numVerses>
+    <numVerses chapter="21">36</numVerses>
+    <numVerses chapter="22">47</numVerses>
+    <numVerses chapter="23">31</numVerses>
+  </BibleBookVersification>
+  <BibleBookVersification>
+    <nameEnglish>Greek additions to Esther</nameEnglish>
+    <referenceAbbreviation>ESA</referenceAbbreviation>
+    <numChapters>21</numChapters>
+    <numVerses chapter="1">11</numVerses>
+    <numVerses chapter="2">17</numVerses>
+    <numVerses chapter="3">22</numVerses>
+    <numVerses chapter="4">23</numVerses>
+    <numVerses chapter="5">16</numVerses>
+    <numVerses chapter="6">9</numVerses>
+    <numVerses chapter="7">15</numVerses>
+    <numVerses chapter="8">17</numVerses>
+    <numVerses chapter="9">11</numVerses>
+    <numVerses chapter="10">30</numVerses>
+    <numVerses chapter="11">16</numVerses>
+    <numVerses chapter="12">14</numVerses>
+    <numVerses chapter="13">18</numVerses>
+    <numVerses chapter="14">19</numVerses>
+    <numVerses chapter="15">16</numVerses>
+    <numVerses chapter="16">24</numVerses>
+    <numVerses chapter="17">17</numVerses>
+    <numVerses chapter="18">32</numVerses>
+    <numVerses chapter="19">3</numVerses>
+    <numVerses chapter="20">10</numVerses>
+    <numVerses chapter="21">0</numVerses>
+  </BibleBookVersification>
+  <BibleBookVersification>
+    <nameEnglish>Greek additions to Daniel</nameEnglish>
+    <referenceAbbreviation>DNA</referenceAbbreviation>
+    <numChapters>3</numChapters>
+    <numVerses chapter="1">64</numVerses>
+    <numVerses chapter="2">41</numVerses>
+    <numVerses chapter="3">66</numVerses>
+  </BibleBookVersification>
+  <BibleBookVersification>
+    <nameEnglish>Apocalypse of Ezra</nameEnglish>
+    <referenceAbbreviation>EZA</referenceAbbreviation>
+    <numChapters>12</numChapters>
+    <numVerses chapter="1">36</numVerses>
+    <numVerses chapter="2">52</numVerses>
+    <numVerses chapter="3">56</numVerses>
+    <numVerses chapter="4">59</numVerses>
+    <numVerses chapter="5">139</numVerses>
+    <numVerses chapter="6">63</numVerses>
+    <numVerses chapter="7">47</numVerses>
+    <numVerses chapter="8">60</numVerses>
+    <numVerses chapter="9">46</numVerses>
+    <numVerses chapter="10">51</numVerses>
+    <numVerses chapter="11">58</numVerses>
+    <numVerses chapter="12">48</numVerses>
+  </BibleBookVersification>
+  <BibleBookVersification>
+    <nameEnglish>5 Ezra</nameEnglish>
+    <referenceAbbreviation>EZ5</referenceAbbreviation>
+    <numChapters>2</numChapters>
+    <numVerses chapter="1">40</numVerses>
+    <numVerses chapter="2">48</numVerses>
+  </BibleBookVersification>
+  <BibleBookVersification>
+    <nameEnglish>6 Ezra</nameEnglish>
+    <referenceAbbreviation>EZ6</referenceAbbreviation>
+    <numChapters>2</numChapters>
+    <numVerses chapter="1">63</numVerses>
+    <numVerses chapter="2">78</numVerses>
+  </BibleBookVersification>
+  <BibleBookVersification>
+    <nameEnglish>Joshua A</nameEnglish>
+    <referenceAbbreviation>JSA</referenceAbbreviation>
+    <numChapters>24</numChapters>
+    <numVerses chapter="1">18</numVerses>
+    <numVerses chapter="2">24</numVerses>
+    <numVerses chapter="3">17</numVerses>
+    <numVerses chapter="4">24</numVerses>
+    <numVerses chapter="5">15</numVerses>
+    <numVerses chapter="6">27</numVerses>
+    <numVerses chapter="7">26</numVerses>
+    <numVerses chapter="8">35</numVerses>
+    <numVerses chapter="9">27</numVerses>
+    <numVerses chapter="10">43</numVerses>
+    <numVerses chapter="11">23</numVerses>
+    <numVerses chapter="12">24</numVerses>
+    <numVerses chapter="13">33</numVerses>
+    <numVerses chapter="14">15</numVerses>
+    <numVerses chapter="15">63</numVerses>
+    <numVerses chapter="16">10</numVerses>
+    <numVerses chapter="17">18</numVerses>
+    <numVerses chapter="18">28</numVerses>
+    <numVerses chapter="19">51</numVerses>
+    <numVerses chapter="20">9</numVerses>
+    <numVerses chapter="21">45</numVerses>
+    <numVerses chapter="22">34</numVerses>
+    <numVerses chapter="23">16</numVerses>
+    <numVerses chapter="24">33</numVerses>
+  </BibleBookVersification>
+  <BibleBookVersification>
+    <nameEnglish>Judges B</nameEnglish>
+    <referenceAbbreviation>JGB</referenceAbbreviation>
+    <numChapters>21</numChapters>
+    <numVerses chapter="1">36</numVerses>
+    <numVerses chapter="2">23</numVerses>
+    <numVerses chapter="3">31</numVerses>
+    <numVerses chapter="4">24</numVerses>
+    <numVerses chapter="5">31</numVerses>
+    <numVerses chapter="6">40</numVerses>
+    <numVerses chapter="7">25</numVerses>
+    <numVerses chapter="8">35</numVerses>
+    <numVerses chapter="9">57</numVerses>
+    <numVerses chapter="10">18</numVerses>
+    <numVerses chapter="11">40</numVerses>
+    <numVerses chapter="12">15</numVerses>
+    <numVerses chapter="13">25</numVerses>
+    <numVerses chapter="14">20</numVerses>
+    <numVerses chapter="15">20</numVerses>
+    <numVerses chapter="16">31</numVerses>
+    <numVerses chapter="17">13</numVerses>
+    <numVerses chapter="18">31</numVerses>
+    <numVerses chapter="19">30</numVerses>
+    <numVerses chapter="20">48</numVerses>
+    <numVerses chapter="21">25</numVerses>
+  </BibleBookVersification>
+  <BibleBookVersification>
+    <nameEnglish>Tobit S</nameEnglish>
+    <referenceAbbreviation>TBS</referenceAbbreviation>
+    <numChapters>14</numChapters>
+    <numVerses chapter="1">22</numVerses>
+    <numVerses chapter="2">14</numVerses>
+    <numVerses chapter="3">17</numVerses>
+    <numVerses chapter="4">21</numVerses>
+    <numVerses chapter="5">23</numVerses>
+    <numVerses chapter="6">19</numVerses>
+    <numVerses chapter="7">17</numVerses>
+    <numVerses chapter="8">21</numVerses>
+    <numVerses chapter="9">6</numVerses>
+    <numVerses chapter="10">14</numVerses>
+    <numVerses chapter="11">19</numVerses>
+    <numVerses chapter="12">22</numVerses>
+    <numVerses chapter="13">18</numVerses>
+    <numVerses chapter="14">15</numVerses>
+  </BibleBookVersification>
+  <BibleBookVersification>
+    <nameEnglish>Susanna θ</nameEnglish>
+    <referenceAbbreviation>SST</referenceAbbreviation>
+    <numChapters>1</numChapters>
+    <numVerses chapter="1">64</numVerses>
+  </BibleBookVersification>
+  <BibleBookVersification>
+    <nameEnglish>Daniel θ</nameEnglish>
+    <referenceAbbreviation>DNT</referenceAbbreviation>
+    <numChapters>12</numChapters>
+    <numVerses chapter="1">21</numVerses>
+    <numVerses chapter="2">49</numVerses>
+    <numVerses chapter="3">97</numVerses>
+    <numVerses chapter="4">37</numVerses>
+    <numVerses chapter="5">30</numVerses>
+    <numVerses chapter="6">29</numVerses>
+    <numVerses chapter="7">28</numVerses>
+    <numVerses chapter="8">27</numVerses>
+    <numVerses chapter="9">27</numVerses>
+    <numVerses chapter="10">21</numVerses>
+    <numVerses chapter="11">45</numVerses>
+    <numVerses chapter="12">13</numVerses>
+  </BibleBookVersification>
+  <BibleBookVersification>
+    <nameEnglish>Bel and the dragon θ</nameEnglish>
+    <referenceAbbreviation>BLT</referenceAbbreviation>
+    <numChapters>1</numChapters>
+    <numVerses chapter="1">42</numVerses>
+  </BibleBookVersification>
+  <BibleBookVersification>
+    <nameEnglish>Letter to the Laodiceans</nameEnglish>
+    <referenceAbbreviation>LAO</referenceAbbreviation>
+    <numChapters>1</numChapters>
+    <numVerses chapter="1">20</numVerses>
   </BibleBookVersification>
 
 </BibleVersificationSystem>
