@@ -112,7 +112,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '1.0.3'
+PROGRAM_VERSION = '1.0.4'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -6621,6 +6621,7 @@ class BibleWriter( InternalBible ):
 
         ODF_PARAGRAPH_BREAK = uno.getConstantByName( "com.sun.star.text.ControlCharacter.PARAGRAPH_BREAK" )
         ODF_LINE_BREAK = uno.getConstantByName( "com.sun.star.text.ControlCharacter.LINE_BREAK" )
+        ODF_RIGHT_TO_LEFT = uno.getConstantByName( "com.sun.star.text.WritingMode2.RL_TB" )
         #ODF_HARD_HYPHEN = uno.getConstantByName( "com.sun.star.text.ControlCharacter.HARD_HYPHEN" )
         #ODF_SOFT_HYPHEN = uno.getConstantByName( "com.sun.star.text.ControlCharacter.SOFT_HYPHEN" )
         #ODF_HARD_SPACE = uno.getConstantByName( "com.sun.star.text.ControlCharacter.HARD_SPACE" )
@@ -7624,6 +7625,22 @@ class BibleWriter( InternalBible ):
         # end of toODF.keepPartialODFFile
 
 
+        def isMostlyRightToLeft( internalBibleBookData ) -> bool:
+            """
+            Returns True if most of the letters in the (first part of the) verse text are right-to-left ones (e.g., Hebrew or Arabic)
+            """
+            import unicodedata
+            numRTL = numLTR = 0
+            for entry in internalBibleBookData:
+                if entry.getMarker() not in ('v~','p~'): continue
+                for char in entry.getCleanText():
+                    direction = unicodedata.bidirectional( char )
+                    if direction in ('R','AL'): numRTL += 1
+                    elif direction == 'L': numLTR += 1
+                if numRTL + numLTR > 5_000: break # That's enough to decide
+            return numRTL > numLTR
+        # end of toODF.isMostlyRightToLeft
+
         def createODFBook( bookNum, BBB:BookCode, bookObject ) -> bool:
             """
             Returns a True/False result
@@ -7654,6 +7671,16 @@ class BibleWriter( InternalBible ):
 
             styleFamilies = document.StyleFamilies
             setupStyles( styleFamilies )
+            if isMostlyRightToLeft( internalBibleBookData ):
+                # Make the paragraphs (and pages) right-to-left
+                #   (Hebrew text with footnotes in left-to-right paragraphs can send LibreOffice 26.2 into an endless layout loop,
+                #       e.g., UHB JOS 1-12 and HOS 1-7)
+                for styleFamilyName in ('ParagraphStyles','PageStyles'):
+                    styleFamily = styleFamilies.getByName( styleFamilyName )
+                    for styleName in styleFamily.getElementNames():
+                        try: styleFamily.getByName( styleName ).setPropertyValue( 'WritingMode', ODF_RIGHT_TO_LEFT )
+                        except Exception as err:
+                            logger.warning( f"toODF: Couldn't make {styleFamilyName} {styleName!r} right-to-left: {type(err).__name__} {err}" )
 
             #pageStyles = styleFamilies.getByName( "PageStyles" )
             #defaultPageStyle = pageStyles.getByName( 'Default Style' )
@@ -7689,7 +7716,7 @@ class BibleWriter( InternalBible ):
             except AttributeError: headerField = bookObject.assumedBookName
             startingNewParagraphFlag = True
             inTextParagraph = False
-            lastMarker = gotVP = None
+            lastMarker = gotVP = gotChapterText = None
             C, V = '-1', '-1' # So first/id line starts at -1:0
             for entry in internalBibleBookData:
                 marker, adjText, extras = entry.getMarker(), entry.getAdjustedText(), entry.getExtras()
@@ -7747,7 +7774,13 @@ class BibleWriter( InternalBible ):
                     documentText.insertString( textCursor, C, False )
                     textCursor.setPropertyValue( "CharStyleName", "Chapter Number Postspace" )
                     documentText.insertString( textCursor, " ", False )
+                    if gotChapterText: # e.g., an alternate chapter number like \ca 4\ca* (UHB JOL 3)
+                        insertFormattedODFText( BBB, C, V, *gotChapterText, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
+                        documentText.insertString( textCursor, " ", False )
+                        gotChapterText = None
                     textCursor.setPropertyValue( "CharStyleName", "Verse Text" )
+                elif marker == 'c~': # Text after the chapter number, e.g., \ca 4\ca* -- put it after the printed chapter number (at c#)
+                    if adjText or extras: gotChapterText = (adjText, extras)
                 elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
                     gotVP = adjText # Just remember it for now
                 elif marker == 'v':
@@ -7916,11 +7949,11 @@ class BibleWriter( InternalBible ):
                         logger.warning( "toODF: Can't find BOS_LOSM_Timeout.sh so there's no timeout if LibreOffice locks up" )
                     if timeoutFilepath:
                         timeoutSeconds = max( ODF_TIMEOUT_MINIMUM_SECONDS, len(bookObject._processedLines) // ODF_TIMEOUT_LINES_PER_SECOND )
-                        proc = subprocess.Popen( [str(timeoutFilepath), str(timeoutSeconds)] ) # Waits for the timeout then kills
+                        # Waits for the timeout then kills (in its own process group so that we can stop its sleep as well)
+                        proc = subprocess.Popen( [str(timeoutFilepath), str(timeoutSeconds)], start_new_session=True )
                         try:
                             if createODFBook( j, BBB, bookObject ):
                                 createCount += 1
-                            proc.terminate() # Will hopefully terminate the timeout before the shell script kills the LO ServiceManager
                         except KeyboardInterrupt:
                             killLibreOfficeServiceManager() # Shut down the locked-up  process
                             raise KeyboardInterrupt
@@ -7931,6 +7964,10 @@ class BibleWriter( InternalBible ):
                             killLibreOfficeServiceManager() # Shut down the locked-up  process
                             keepPartialODFFile( BBB )
                             if not restartLOSMForEachBook: break # No real point in continuing with locked-up system
+                        finally: # Always stop the timeout (else it might kill the LO ServiceManager while it's doing a later book)
+                            try: os.killpg( proc.pid, signal.SIGTERM )
+                            except ProcessLookupError: pass # It had already finished
+                            proc.wait()
                     else:
                         if createODFBook( j, BBB, bookObject ):
                             createCount += 1
