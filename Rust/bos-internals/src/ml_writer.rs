@@ -50,6 +50,8 @@ pub struct MlWriter {
     nl: CompactString,
     /// The end-of-line output by the last write, held back so remove_final_newline() can still drop it.
     pending_nl: CompactString,
+    /// True if the last write was deliberately without an end-of-line (e.g., an opening tag followed by text)
+    last_write_no_nl: bool,
     pub lines_written: usize,
     pub halt_on_errors: bool,
 }
@@ -71,6 +73,7 @@ impl MlWriter {
             current_column: 0,
             nl: CompactString::from("\n"),
             pending_nl: CompactString::default(),
+            last_write_no_nl: false,
             lines_written: 0,
             halt_on_errors: false,
         }
@@ -177,6 +180,7 @@ impl MlWriter {
 
         self.write_out(&chars)?;
         self.pending_nl = CompactString::from(final_s); // Written later (unless removed)
+        self.last_write_no_nl = no_nl;
         Ok(length)
     }
 
@@ -189,6 +193,7 @@ impl MlWriter {
             writer.write_all(s.as_bytes())?;
         }
         self.pending_nl.clear();
+        self.last_write_no_nl = false;
         Ok(())
     }
 
@@ -199,15 +204,19 @@ impl MlWriter {
 
     /// Removes the final newline sequence written by the last write (if there was one).
     ///
-    /// Returns true if a newline was removed.
+    /// Returns true if a newline was removed,
+    ///     or if there was none because the last write was deliberately without one
+    ///     (e.g., a USFX paragraph opened with text, like a Psalm title, then closed by the next paragraph).
     pub fn remove_final_newline(&mut self, suppress_following_indent: bool) -> bool {
         let removed = !self.pending_nl.is_empty() && self.pending_nl == self.nl;
         if removed {
             self.pending_nl.clear();
             self.lines_written = self.lines_written.saturating_sub(1);
         }
+        let had_no_newline = !removed && self.last_write_no_nl;
+        self.last_write_no_nl = false;
         self.suppress_following_indent = suppress_following_indent;
-        removed
+        removed || had_no_newline
     }
 
     pub fn write_line_text(&mut self, text: &str, no_nl: Option<bool>) -> Result<usize, Box<dyn std::error::Error>> {
@@ -378,6 +387,19 @@ mod tests {
             w.write_line_text("B", None).unwrap();
         });
         assert_eq!(out, "AB\n");
+    }
+
+    #[test]
+    fn remove_final_newline_after_write_without_newline() {
+        // As when a USFX paragraph opened with text (like a Psalm title) is closed by the next paragraph
+        let out = write_with("nonl", |w| {
+            w.write_line_open("d", None, Some(true)).unwrap();
+            w.write_line_text("Title", Some(true)).unwrap();
+            assert!(w.remove_final_newline(true)); // There's none, but that's what was wanted
+            assert!(!w.remove_final_newline(true)); // Nothing left to remove
+            w.write_line_close("d").unwrap();
+        });
+        assert_eq!(out, "<d>Title</d>\n");
     }
 
     #[test]
