@@ -497,6 +497,7 @@ fn format_html_verse_text(
     text = text.replace("\\nd ", "<span class=\"divineName\">").replace("\\nd*", "</span>");
     text = text.replace("\\+nd ", "<span class=\"divineName\">").replace("\\+nd*", "</span>");
     text = text.replace("\\wj ", "<span class=\"wordsOfJesus\">").replace("\\wj*", "</span>");
+    text = text.replace("\\+wj ", "<span class=\"wordsOfJesus\">").replace("\\+wj*", "</span>");
     text = text.replace("\\sig ", "<span class=\"signature\">").replace("\\sig*", "</span>");
     text = text.replace("\\+sig ", "<span class=\"signature\">").replace("\\+sig*", "</span>");
     for (marker, class) in [("tl", "foreignWords"), ("wl", "foreignWords"), ("pl", "paragraphLabel")] {
@@ -1117,6 +1118,12 @@ pub fn export_to_html5(
                     if !text.is_empty() || has_extras {
                         let formatted = format_html_verse_text(bbb, &c, &v, text, extras, &mut globals);
                         let _ = writer.write_line_open_close("p", &formatted, Some(&[("class", "descriptiveTitle")]));
+                    }
+                } else if marker == "qa" { // Acrostic heading, e.g., "א (Alef)" in PSA 119
+                    close_blocks!();
+                    if !text.is_empty() || has_extras {
+                        let formatted = format_html_verse_text(bbb, &c, &v, text, extras, &mut globals);
+                        let _ = writer.write_line_open_close("p", &formatted, Some(&[("class", "acrosticHeading")]));
                     }
                 } else if marker == "sp" {
                     close_blocks!();

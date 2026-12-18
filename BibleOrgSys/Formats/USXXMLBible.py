@@ -32,7 +32,7 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.InputOutput.USXFilenames import USXFilenames
 from BibleOrgSys.Formats.USXXMLBibleBook import USXXMLBibleBook
 from BibleOrgSys.Bible import Bible
-from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, parseAttributes
+from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, parseAttributes, convertUSFMCharacterMarkersToXML
 import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
@@ -40,10 +40,15 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleHandler"
 PROGRAM_NAME = "USX XML Bible handler"
-PROGRAM_VERSION = '0.47'
+PROGRAM_VERSION = '0.48'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
+
+# Footnote content markers (USFM 3) that become <char style="..."> (\\xt in a footnote runs until the next marker, like \\ft)
+FOOTNOTE_CONTENT_MARKERS = ('ft','fq','fqa','fk','fl','fw','fp','fv','fdc','fm')
+FOOTNOTE_CONTENT_MARKER_OPENERS = tuple( f'{marker} ' for marker in FOOTNOTE_CONTENT_MARKERS )
+FOOTNOTE_CONTENT_MARKER_CLOSERS = tuple( f'{marker}*' for marker in FOOTNOTE_CONTENT_MARKERS )
 
 logger = logging.getLogger( SHORT_PROGRAM_NAME )
 
@@ -494,7 +499,7 @@ def makeRefs( BBB:BookCode, C:str, V:str, BRL, text:str ) -> str:
                                                 USFMBookCode = getUSFMBookCode( currentBBB )
                                                 if USFMBookCode:
                                                     bitResult = f'{match.group(1)}<ref loc="{USFMBookCode} {match.group(2)}">{match.group(2)}</ref>{match.group(3)}'
-                                            else: logging.critical( f"toUSX makeRefs unable to parse {BBB} {C}:{V} '{bit}'")
+                                            else: logging.warning( f"toUSX makeRefs couldn't parse {bit!r} at {BBB} {C}:{V} so didn't make a <ref> (but kept the text)" )
         bitResults.append( bitResult )
     refString = ';'.join( bitResults )
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
@@ -755,6 +760,21 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 """
                 USXfootnoteXML = '\n    <note '
                 frOpen = fTextOpen = fCharOpen = xtOpen = False
+                # Convert any character formatting (including nested markers like \\+em) first, so only the note markers are left to split on
+                USXfootnote, problems = convertUSFMCharacterMarkersToXML( USXfootnote )
+                for problem in problems:
+                    logger.error( f"toUSXXML: {problem} in {BBB} {C}:{V} footnote {USXfootnote!r}" )
+
+                def closeOpenFields() -> None:
+                    """ Close any open footnote fields (because a new one is starting) """
+                    nonlocal USXfootnoteXML, frOpen, fTextOpen, fCharOpen, xtOpen
+                    if frOpen or fTextOpen or fCharOpen:
+                        USXfootnoteXML += f' closed="false">{adjToken}</char>'
+                        frOpen = fTextOpen = fCharOpen = False
+                    if xtOpen:
+                        USXfootnoteXML += f' closed="false">{makeRefs( BBB, C,V, self.genericBRL, adjToken )}</char>'
+                        xtOpen = False
+
                 for j,token in enumerate(USXfootnote.split('\\')):
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"USX _processFootnote {j}: '{token}'  {frOpen} {fTextOpen} {fCharOpen}  '{USXfootnote}'" )
                     lcToken = token.lower()
@@ -778,7 +798,8 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                         if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert frOpen and not fTextOpen and not fCharOpen
                         USXfootnoteXML += f'>{adjToken}</char>'
                         frOpen = False
-                    elif lcToken.startswith('ft ') or lcToken.startswith('fq ') or lcToken.startswith('fqa ') or lcToken.startswith('fv ') or lcToken.startswith('fk '):
+                    elif lcToken.startswith( FOOTNOTE_CONTENT_MARKER_OPENERS ):
+                        if xtOpen: closeOpenFields() # e.g., \\ft see \\xt 1:46\\ft .
                         if fCharOpen:
                             if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert not frOpen
                             USXfootnoteXML += f'>{adjToken}</char>'
@@ -795,7 +816,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                         adjToken = token[len(fMarker)+1:] # Get the bit after the space
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{fMarker!r} {adjToken!r}" )
                         fTextOpen = True
-                    elif lcToken.startswith('ft*') or lcToken.startswith('fq*') or lcToken.startswith('fqa*') or lcToken.startswith('fv*') or lcToken.startswith('fk*'):
+                    elif lcToken.startswith( FOOTNOTE_CONTENT_MARKER_CLOSERS ):
                         #if BibleOrgSysGlobals.debugFlag:
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toUSXXML._processFootnote: Problem with {fTextOpen} {frOpen} {fCharOpen} in {BBB} {C}:{V} footnote {USXfootnote!r} part {lcToken!r}" )
                             #assert fTextOpen and not frOpen and not fCharOpen
@@ -803,10 +824,8 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                             logger.error( f"toUSXXML._processFootnote: Closing problem at {BBB} {C}:{V} in footnote {USXfootnote!r}" )
                         USXfootnoteXML += f'>{adjToken}</char>'
                         fTextOpen = False
-                    elif lcToken.startswith('xt '): # xref text follows
-                        if xtOpen: # Multiple xt's in a row
-                            # if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert not xoOpen
-                            USXfootnoteXML += f' closed="false">{makeRefs( BBB, C,V, self.genericBRL, adjToken )}</char>'
+                    elif lcToken.startswith('xt '): # xref text follows (it runs until the next marker, like \\ft)
+                        closeOpenFields()
                         adjToken = token[3:]
                         USXfootnoteXML += '<char style="xt"'
                         xtOpen = True

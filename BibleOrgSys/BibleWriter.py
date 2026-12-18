@@ -73,6 +73,7 @@ CHANGELOG:
     2022-07-29 Added BOMs to some file writes
     2026-12-15 Moved the OSIS, Sword RawText and (rewritten) Zefania export code into their Formats modules
     2026-12-17 Remove USFM3 milestones and attributes from the exports which can't use them, and handle \\pl, \\ta, \\wl
+    2026-12-18 Handle nested character markers in USFX and USX2, \\qa headings, \\jmp links in ODF, and formatting inside notes
 """
 from typing import Any
 import sys
@@ -98,7 +99,7 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.InputOutput import ControlFiles
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, BOS_NESTING_MARKERS, InternalBibleExtraList
-from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes
+from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, convertUSFMCharacterMarkersToXML
 from BibleOrgSys.Internals.InternalBible import InternalBible
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
@@ -112,7 +113,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '1.0.6'
+PROGRAM_VERSION = '1.0.7'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -120,7 +121,7 @@ DEBUGGING_THIS_MODULE = False
 USFM3_CHARACTER_MARKER_RE = re.compile( r'\\(\+?)(wl|pl|ta|rb|jmp|ref)( |\*)' ) # Not in USFM2
 
 # Footnote content markers (USFM 3) that the USX and USFX writers turn into <char style="...">
-FOOTNOTE_CONTENT_MARKERS = ('ft','fq','fqa','fk','fl','fw','fp','fv','fdc','fm')
+FOOTNOTE_CONTENT_MARKERS = ('ft','fq','fqa','fk','fl','fw','fp','fv','fdc','fm','xt') # \xt in a footnote runs until the next marker, like \ft
 FOOTNOTE_CONTENT_MARKER_OPENERS = tuple( f'{marker} ' for marker in FOOTNOTE_CONTENT_MARKERS )
 FOOTNOTE_CONTENT_MARKER_CLOSERS = tuple( f'{marker}*' for marker in FOOTNOTE_CONTENT_MARKERS )
 
@@ -141,6 +142,9 @@ MAX_PSEUDO_USFM_INDENT_LEVEL = 16 # Nested lists can have verses at each level, 
 
 # toODF timeouts (Linux) for each book, in case LibreOffice locks up:
 #   at least the minimum, but longer for longer books
+ODF_JMP_RE = re.compile( r'\\jmp ([^\\|]*)\|([^\\]*)\\jmp\*' ) # e.g., \\jmp Song 25|link-href="https://…"\\jmp*
+ODF_LINK_SEPARATOR = '\x1f' # So that the link target isn't removed with the other attributes
+ODF_MANUAL_LINE_BREAK_RE = re.compile( r'(?<!:)//' ) # USFM manual line break (but not the // in a URL like https://)
 ODF_TIMEOUT_MINIMUM_SECONDS = 200
 ODF_TIMEOUT_LINES_PER_SECOND = 50 # BSB PSA ran at ~270 lines/s (LibreOffice 26.2, Dec 2026)
 
@@ -175,6 +179,74 @@ def advancePrechapterV( V:str ) -> str:
     """
     return str( int(V) + 1 ) if V.isdigit() else V
 # end of BibleWriter.advancePrechapterV
+
+
+def convertUSFMCharacterMarkersToHTML( text:str, BBB:BookCode, C:str, V:str ) -> str:
+    """
+    Converts the USFM character markers in the text (including nested ones) to HTML spans
+        (used by __formatHTMLVerseText for the main text and for the text inside notes).
+    """
+    # Semantic stuff
+    text = text.replace( '\\ior ', '<span class="outlineReferenceRange">' ).replace( '\\ior*', '</span>' )
+    text = text.replace( '\\bk ', '<span class="bookName">' ).replace( '\\bk*', '</span>' )
+    text = text.replace( '\\+bk ', '<span class="bookName">' ).replace( '\\+bk*', '</span>' )
+    text = text.replace( '\\iqt ', '<span class="introductionQuotedText">' ).replace( '\\iqt*', '</span>' )
+
+    text = text.replace( '\\add ', '<span class="addedText">' ).replace( '\\add*', '</span>' )
+    text = text.replace( '\\+add ', '<span class="addedText">' ).replace( '\\+add*', '</span>' )
+    text = text.replace( '\\nd ', '<span class="divineName">' ).replace( '\\nd*', '</span>' )
+    text = text.replace( '\\+nd ', '<span class="divineName">' ).replace( '\\+nd*', '</span>' )
+    text = text.replace( '\\wj ', '<span class="wordsOfJesus">' ).replace( '\\wj*', '</span>' )
+    text = text.replace( '\\+wj ', '<span class="wordsOfJesus">' ).replace( '\\+wj*', '</span>' )
+    text = text.replace( '\\sig ', '<span class="signature">' ).replace( '\\sig*', '</span>' )
+    text = text.replace( '\\+sig ', '<span class="signature">' ).replace( '\\+sig*', '</span>' )
+    for wordMarker in ('tl','wl'):
+        text = text.replace( f'\\{wordMarker} ', '<span class="foreignWords">' ).replace( f'\\{wordMarker}*', '</span>' )
+        text = text.replace( f'\\+{wordMarker} ', '<span class="foreignWords">' ).replace( f'\\+{wordMarker}*', '</span>' )
+    text = text.replace( '\\pl ', '<span class="paragraphLabel">' ).replace( '\\pl*', '</span>' )
+    for plainMarker in ('ta','rb'): # Just use the main text (not the alternatives or the glosses)
+        text = text.replace( f'\\{plainMarker} ', '' ).replace( f'\\{plainMarker}*', '' ).replace( f'\\+{plainMarker} ', '' ).replace( f'\\+{plainMarker}*', '' )
+    if BBB in ('GLS',): # it's a glossary keyword entry
+        text = text.replace( '\\k ', '<span class="glossaryKeyword">' ).replace( '\\k*', '</span>' )
+    else: # it's a keyword in context
+        text = text.replace( '\\k ', '<span class="keyword">' ).replace( '\\k*', '</span>' )
+    text = text.replace( '\\w ', '<span class="wordlistEntry">' ).replace( '\\w*', '</span>' )
+    text = text.replace( '\\+w ', '<span class="wordlistEntry">' ).replace( '\\+w*', '</span>' )
+    text = text.replace( '\\rq ', '<span class="quotationReference">' ).replace( '\\rq*', '</span>' )
+    text = text.replace( '\\qs ', '<span class="Selah">' ).replace( '\\qs*', '</span>' )
+    text = text.replace( '\\+qs ', '<span class="Selah">' ).replace( '\\+qs*', '</span>' )
+    text = text.replace( '\\ca ', '<span class="alternativeChapterNumber">(' ).replace( '\\ca*', ')</span>' )
+    text = text.replace( '\\va ', '<span class="alternativeVerseNumber">(' ).replace( '\\va*', ')</span>' )
+
+    # Direct formatting
+    text = text.replace( '\\bdit ', '<span class="boldItalic">' ).replace( '\\bdit*', '</span>' )
+    text = text.replace( '\\+bdit ', '<span class="boldItalic">' ).replace( '\\+bdit*', '</span>' )
+    text = text.replace( '\\it ', '<span class="italic">' ).replace( '\\it*', '</span>' )
+    text = text.replace( '\\+it ', '<span class="italic">' ).replace( '\\+it*', '</span>' )
+    text = text.replace( '\\bd ', '<span class="bold">' ).replace( '\\bd*', '</span>' )
+    text = text.replace( '\\+bd ', '<span class="bold">' ).replace( '\\+bd*', '</span>' )
+    text = text.replace( '\\sc ', '<span class="smallCaps">' ).replace( '\\sc*', '</span>' )
+    text = text.replace( '\\+sc ', '<span class="smallCaps">' ).replace( '\\+sc*', '</span>' )
+
+    # Other character markers (in their plain and nested forms)
+    for marker,HTMLClass in HTML_OTHER_CHARACTER_CLASSES:
+        if f'\\{marker}' in text or f'\\+{marker}' in text:
+            text = text.replace( f'\\{marker} ', f'<span class="{HTMLClass}">' ).replace( f'\\{marker}*', '</span>' ) \
+                        .replace( f'\\+{marker} ', f'<span class="{HTMLClass}">' ).replace( f'\\+{marker}*', '</span>' )
+    if '\\vp ' in text: # The published verse number is already shown with the verse number
+        text = HTML_VP_RE.sub( '', text )
+    if '\\' in text: # Any other character markers just show their text
+        ignoredMarkers = set()
+        def removeCharacterMarker( match:re.Match ) -> str:
+            if match.group(1)[0] in 'fx' or match.group(1) in ('ef','ex'):
+                return match.group(0) # Leave note markers for the error message below
+            ignoredMarkers.add( match.group(1) )
+            return ''
+        text = HTML_CHARACTER_MARKER_RE.sub( removeCharacterMarker, text )
+        for marker in sorted( ignoredMarkers ):
+            logger.warning( f"formatHTMLVerseText: Ignored unexpected '\\{marker}' marker at {BBB} {C}:{V}" )
+    return text
+# end of BibleWriter.convertUSFMCharacterMarkersToHTML
 
 
 def setDefaultControlFolderpath( newFolderName:Path ) -> None:
@@ -2067,7 +2139,8 @@ class BibleWriter( InternalBible ):
                 if markerList: # We found some internal footnote markers
                     spanOpen = False
                     for marker, ixBS, nextSignificantChar, fullMarkerText, context, ixEnd, txt in markerList:
-                        if spanOpen: fnText += '</span>'; spanOpen = False
+                        if spanOpen and marker not in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers: # Character formatting can be inside the span
+                            fnText += '</span>'; spanOpen = False
                         if marker is None:
                             #if txt not in '-+': # just a caller
                             caller = txt
@@ -2095,12 +2168,18 @@ class BibleWriter( InternalBible ):
                             fnText += f'<span class="{noteType}Label">' + txt
                             fnTitle += txt
                             spanOpen = True
-                        #elif marker == Should handle other internal markers here
+                        elif marker in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers or marker == 'xt': # Character formatting (often nested, e.g., \\+em) or a cross-reference in the note
+                            if marker == 'xt' and nextSignificantChar == ' ': # Runs until the next note marker, like \\ft
+                                fnText += '<span class="crossReferenceTarget">' + txt
+                                spanOpen = True
+                            else: fnText += fullMarkerText + txt # Converted below
+                            fnTitle += txt
                         else:
                             logger.error( f"formatHTMLVerseText.processNote didn't handle {BBB} {C}:{V} {noteType} marker: {marker}" )
                             fnText += txt
                             fnTitle += txt
                     if spanOpen: fnText += '</span>'; spanOpen = False
+                    if '\\' in fnText: fnText = convertUSFMCharacterMarkersToHTML( fnText, BBB, C, V )
                 else: # no internal markers found
                     bits = rawFootnoteContents.split( ' ', 1 )
                     if len(bits)==2: # assume the caller is the first bit
@@ -2271,64 +2350,7 @@ class BibleWriter( InternalBible ):
         # __formatHTMLVerseText main code
         text = handleExtras( givenText, extras, ourGlobals )
 
-        # Semantic stuff
-        text = text.replace( '\\ior ', '<span class="outlineReferenceRange">' ).replace( '\\ior*', '</span>' )
-        text = text.replace( '\\bk ', '<span class="bookName">' ).replace( '\\bk*', '</span>' )
-        text = text.replace( '\\+bk ', '<span class="bookName">' ).replace( '\\+bk*', '</span>' )
-        text = text.replace( '\\iqt ', '<span class="introductionQuotedText">' ).replace( '\\iqt*', '</span>' )
-
-        text = text.replace( '\\add ', '<span class="addedText">' ).replace( '\\add*', '</span>' )
-        text = text.replace( '\\+add ', '<span class="addedText">' ).replace( '\\+add*', '</span>' )
-        text = text.replace( '\\nd ', '<span class="divineName">' ).replace( '\\nd*', '</span>' )
-        text = text.replace( '\\+nd ', '<span class="divineName">' ).replace( '\\+nd*', '</span>' )
-        text = text.replace( '\\wj ', '<span class="wordsOfJesus">' ).replace( '\\wj*', '</span>' )
-        text = text.replace( '\\sig ', '<span class="signature">' ).replace( '\\sig*', '</span>' )
-        text = text.replace( '\\+sig ', '<span class="signature">' ).replace( '\\+sig*', '</span>' )
-        for wordMarker in ('tl','wl'):
-            text = text.replace( f'\\{wordMarker} ', '<span class="foreignWords">' ).replace( f'\\{wordMarker}*', '</span>' )
-            text = text.replace( f'\\+{wordMarker} ', '<span class="foreignWords">' ).replace( f'\\+{wordMarker}*', '</span>' )
-        text = text.replace( '\\pl ', '<span class="paragraphLabel">' ).replace( '\\pl*', '</span>' )
-        for plainMarker in ('ta','rb'): # Just use the main text (not the alternatives or the glosses)
-            text = text.replace( f'\\{plainMarker} ', '' ).replace( f'\\{plainMarker}*', '' ).replace( f'\\+{plainMarker} ', '' ).replace( f'\\+{plainMarker}*', '' )
-        if BBB in ('GLS',): # it's a glossary keyword entry
-            text = text.replace( '\\k ', '<span class="glossaryKeyword">' ).replace( '\\k*', '</span>' )
-        else: # it's a keyword in context
-            text = text.replace( '\\k ', '<span class="keyword">' ).replace( '\\k*', '</span>' )
-        text = text.replace( '\\w ', '<span class="wordlistEntry">' ).replace( '\\w*', '</span>' )
-        text = text.replace( '\\+w ', '<span class="wordlistEntry">' ).replace( '\\+w*', '</span>' )
-        text = text.replace( '\\rq ', '<span class="quotationReference">' ).replace( '\\rq*', '</span>' )
-        text = text.replace( '\\qs ', '<span class="Selah">' ).replace( '\\qs*', '</span>' )
-        text = text.replace( '\\+qs ', '<span class="Selah">' ).replace( '\\+qs*', '</span>' )
-        text = text.replace( '\\ca ', '<span class="alternativeChapterNumber">(' ).replace( '\\ca*', ')</span>' )
-        text = text.replace( '\\va ', '<span class="alternativeVerseNumber">(' ).replace( '\\va*', ')</span>' )
-
-        # Direct formatting
-        text = text.replace( '\\bdit ', '<span class="boldItalic">' ).replace( '\\bdit*', '</span>' )
-        text = text.replace( '\\+bdit ', '<span class="boldItalic">' ).replace( '\\+bdit*', '</span>' )
-        text = text.replace( '\\it ', '<span class="italic">' ).replace( '\\it*', '</span>' )
-        text = text.replace( '\\+it ', '<span class="italic">' ).replace( '\\+it*', '</span>' )
-        text = text.replace( '\\bd ', '<span class="bold">' ).replace( '\\bd*', '</span>' )
-        text = text.replace( '\\+bd ', '<span class="bold">' ).replace( '\\+bd*', '</span>' )
-        text = text.replace( '\\sc ', '<span class="smallCaps">' ).replace( '\\sc*', '</span>' )
-        text = text.replace( '\\+sc ', '<span class="smallCaps">' ).replace( '\\+sc*', '</span>' )
-
-        # Other character markers (in their plain and nested forms)
-        for marker,HTMLClass in HTML_OTHER_CHARACTER_CLASSES:
-            if f'\\{marker}' in text or f'\\+{marker}' in text:
-                text = text.replace( f'\\{marker} ', f'<span class="{HTMLClass}">' ).replace( f'\\{marker}*', '</span>' ) \
-                            .replace( f'\\+{marker} ', f'<span class="{HTMLClass}">' ).replace( f'\\+{marker}*', '</span>' )
-        if '\\vp ' in text: # The published verse number is already shown with the verse number
-            text = HTML_VP_RE.sub( '', text )
-        if '\\' in text: # Any other character markers just show their text
-            ignoredMarkers = set()
-            def removeCharacterMarker( match:re.Match ) -> str:
-                if match.group(1)[0] in 'fx' or match.group(1) in ('ef','ex'):
-                    return match.group(0) # Leave note markers for the error message below
-                ignoredMarkers.add( match.group(1) )
-                return ''
-            text = HTML_CHARACTER_MARKER_RE.sub( removeCharacterMarker, text )
-            for marker in sorted( ignoredMarkers ):
-                logger.warning( f"formatHTMLVerseText: Ignored unexpected '\\{marker}' marker at {BBB} {C}:{V}" )
+        text = convertUSFMCharacterMarkersToHTML( text, BBB, C, V )
 
         if '\\' in text:
             logger.error( f"formatHTMLVerseText programming error: unprocessed code in {C!r} from {V!r} at {text} {givenText}:{BBB}" )
@@ -2732,6 +2754,8 @@ class BibleWriter( InternalBible ):
                     if text: writerObject.writeLineOpenClose( 'p', createSectionCrossReference(text), ('class',rClass), noTextCheck=True )
                 elif marker == 'd': # descriptive title or Hebrew subtitle
                     if text or extras: writerObject.writeLineOpenClose( 'p', BibleWriter.__formatHTMLVerseText( BBB, C, V, text, extras, ourGlobals ), ('class','descriptiveTitle'), noTextCheck=haveExtraFormatting )
+                elif marker == 'qa': # acrostic heading, e.g., in PSA 119
+                    if text or extras: writerObject.writeLineOpenClose( 'p', BibleWriter.__formatHTMLVerseText( BBB, C, V, text, extras, ourGlobals ), ('class','acrosticHeading'), noTextCheck=haveExtraFormatting )
                 elif marker == 'sp': # speaker
                     if text: writerObject.writeLineOpenClose( 'p', text, ('class','speaker') )
                 elif marker in ('p','po','m','pmo','pm','pmc','pmr','pi1','pi2','pi3','mi','mi2','mi3','cls','pc','pr','ph1','ph2','ph3','lit',) \
@@ -3912,6 +3936,9 @@ class BibleWriter( InternalBible ):
                 elif marker == 'd': # descriptive title or Hebrew subtitle
                     if text or extras:
                         thisHTML = f'<p class="descriptiveTitle">{BibleWriter.__formatHTMLVerseText( BBB, C, V, text, extras, BDGlobals )}</p>'
+                elif marker == 'qa': # acrostic heading, e.g., in PSA 119
+                    if text or extras:
+                        thisHTML = f'<p class="acrosticHeading">{BibleWriter.__formatHTMLVerseText( BBB, C, V, text, extras, BDGlobals )}</p>'
                 elif marker == 'sp': # speaker
                     thisHTML = f'<p class="speaker">{text}</p>'
 
@@ -4252,62 +4279,13 @@ class BibleWriter( InternalBible ):
                 Tries to find pairs of markers and replaces them with html char segments.
                 """
                 if not original_text: return ''
-                if '\\' not in original_text: return original_text
                 if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
                     vPrint( 'Never', DEBUGGING_THIS_MODULE, "toUSX2XML:hITM4USX:", BBB, C, V, marker, "'"+original_text+"'" )
-                markerList = sorted( usfm_markers_py.get_marker_list_from_text( original_text ),
-                                            key=lambda s: -len(s[4])) # Sort by longest characterContext first (maximum nesting)
-                # for insideMarker, iMIndex, nextSignificantChar, fullMarker, characterContext, endIndex, markerField in markerList: # check for internal markers
-                #     pass
-
-                # Old code
-                adjText = original_text
-                haveOpenChar = False
-                for charMarker in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers:
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "handleInternalTextMarkersForUSX2", charMarker )
-                    # Handle USFM character markers
-                    fullCharMarker = '\\' + charMarker + ' '
-                    if fullCharMarker in adjText:
-                        if haveOpenChar:
-                            adjText = adjText.replace( 'CLOSED_BIT', ' closed="false"' ) # Fix up closed bit since it wasn't closed
-                            logger.info( f"toUSX2XML: USX export had to close automatically in {BBB} {C}:{V} {marker}:{original_text!r} now {adjText!r}" ) # The last marker presumably only had optional closing (or else we just messed up nesting markers)
-                        adjText = adjText.replace( fullCharMarker, f'{"</char>" if haveOpenChar else ""}<char style="{charMarker}"CLOSED_BIT>' )
-                        haveOpenChar = True
-                    endCharMarker = '\\' + charMarker + '*'
-                    if endCharMarker in adjText:
-                        if not haveOpenChar: # Then we must have a missing open marker (or extra closing marker)
-                            logger.error( f"toUSX2XML: Ignored extra {marker!r} closing marker in {charMarker} {BBB}:{C} {V}:{original_text!r} now {adjText!r}" )
-                            adjText = adjText.replace( endCharMarker, '' ) # Remove the unused marker
-                        else: # looks good
-                            adjText = adjText.replace( 'CLOSED_BIT', '' ) # Fix up closed bit since it was specifically closed
-                            adjText = adjText.replace( endCharMarker, '</char>' )
-                            haveOpenChar = False
-                if '\\z' in adjText:
-                    # Handle custom (character) markers
-                    while True:
-                        matchOpen = re.search( r'\\z([\w\d]+?) ', adjText )
-                        if not matchOpen: break
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Matched custom marker open '{matchOpen.group(0)}'" )
-                        adjText = adjText[:matchOpen.start(0)] + f'<char style="z{matchOpen.group(1)}"CLOSED_BIT>' + adjText[matchOpen.end(0):]
-                        haveOpenChar = True
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "adjText", adjText )
-                        matchClose = re.search( rf'\\z{matchOpen.group(1)}\*', adjText )
-                        if matchClose:
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Matched custom marker close '{matchClose.group(0)}'" )
-                            adjText = adjText[:matchClose.start(0)] + '</char>' + adjText[matchClose.end(0):]
-                            if haveOpenChar:
-                                adjText = adjText.replace( 'CLOSED_BIT', '' ) # Fix up closed bit since it was specifically closed
-                                haveOpenChar = False
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "adjText", adjText )
-                if haveOpenChar:
-                    adjText = adjText.replace( 'CLOSED_BIT', ' closed="false"' ) # Fix up closed bit since it wasn't closed
-                    adjText += f"{'' if adjText[-1]==' ' else ' '}</char>"
-                    logger.info( f"toUSX2XML: Had to close automatically in {BBB} {C}:{V} {marker}:{original_text!r} now {adjText!r}" )
+                adjText, problems = convertUSFMCharacterMarkersToXML( original_text )
+                for problem in problems:
+                    logger.error( f"toUSX2XML: {problem} in {BBB} {C}:{V} {marker}:{original_text!r}" )
                 if '\\' in adjText:
                     logger.critical( f"toUSX2XML: Didn't handle a backslash in {BBB} {C}:{V} {marker}:{original_text!r} now {adjText!r}" )
-                    if self.doExtraChecking: assert False, "We want to stop here"
-                if 'CLOSED_BIT' in adjText:
-                    logger.critical( f"toUSX2XML: Didn't handle a character style correctly in {BBB} {C}:{V} {marker}:{original_text!r} now {adjText!r}" )
                 return adjText
             # end of toUSX2XML.handleInternalTextMarkersForUSX2
 
@@ -4387,6 +4365,10 @@ class BibleWriter( InternalBible ):
                     """
                     USXfootnoteXML = '<note style="f" '
                     frOpen = fTextOpen = fCharOpen = False
+                    # Convert any character formatting (including nested markers like \\+em) first, so only the note markers are left to split on
+                    USXfootnote, problems = convertUSFMCharacterMarkersToXML( USXfootnote )
+                    for problem in problems:
+                        logger.error( f"toUSX2XML: {problem} in {BBB} {C}:{V} footnote {USXfootnote!r}" )
                     for j,token in enumerate(USXfootnote.split('\\')):
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"USX processFootnote {j}: '{token}'  {frOpen} {fTextOpen} {fCharOpen}  '{USXfootnote}'" )
                         lcToken = token.lower()
@@ -4842,41 +4824,13 @@ class BibleWriter( InternalBible ):
                 Tries to find pairs of markers and replaces them with html char segments.
                 """
                 if not original_text: return ''
-                if '\\' not in original_text: return original_text
                 if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
                     vPrint( 'Never', DEBUGGING_THIS_MODULE, "toUSFXXML:hITM4USFX:", BBB, C, V, marker, "'"+original_text+"'" )
-                markerList = sorted( usfm_markers_py.get_marker_list_from_text( original_text ),
-                                            key=lambda s: -len(s[4])) # Sort by longest characterContext first (maximum nesting)
-                for insideMarker, iMIndex, nextSignificantChar, fullMarker, characterContext, endIndex, markerField in markerList: # check for internal markers
-                    pass
-
-                # Old code
-                adjText = original_text
-                haveOpenChar = False
-                for charMarker in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers:
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "handleInternalTextMarkersForUSFX", charMarker )
-                    # Handle USFM character markers
-                    fullCharMarker = '\\' + charMarker + ' '
-                    if fullCharMarker in adjText:
-                        if haveOpenChar:
-                            adjText = adjText.replace( 'CLOSED_BIT', ' closed="false"' ) # Fix up closed bit since it wasn't closed
-                            logger.info( f"toUSFXXML: USFX export had to close automatically in {BBB} {C}:{V} {marker}:{original_text!r} now {adjText!r}" ) # The last marker presumably only had optional closing (or else we just messed up nesting markers)
-                        adjText = adjText.replace( fullCharMarker, '{}<char style="{}"CLOSED_BIT>'.format( '</char>' if haveOpenChar else '', charMarker ) )
-                        haveOpenChar = True
-                    endCharMarker = '\\' + charMarker + '*'
-                    if endCharMarker in adjText:
-                        if not haveOpenChar: # Then we must have a missing open marker (or extra closing marker)
-                            logger.error( f"toUSFXXML: Ignored extra {marker!r} closing marker in {charMarker} {BBB}:{C} {V}:{original_text!r} now {adjText!r}" )
-                            adjText = adjText.replace( endCharMarker, '' ) # Remove the unused marker
-                        else: # looks good
-                            adjText = adjText.replace( 'CLOSED_BIT', '' ) # Fix up closed bit since it was specifically closed
-                            adjText = adjText.replace( endCharMarker, '</char>' )
-                            haveOpenChar = False
-                if haveOpenChar:
-                    adjText = adjText.replace( 'CLOSED_BIT', ' closed="false"' ) # Fix up closed bit since it wasn't closed
-                    adjText += f"{'' if adjText[-1]==' ' else ' '}</char>"
-                    logger.info( f"toUSFXXML: Had to close automatically in {BBB} {C}:{V} {marker}:{original_text!r} now {adjText!r}" )
-                if '\\' in adjText: logger.critical( f"toUSFXXML: Didn't handle a backslash in {BBB} {C}:{V} {marker}:{original_text!r} now {adjText!r}" )
+                adjText, problems = convertUSFMCharacterMarkersToXML( original_text )
+                for problem in problems:
+                    logger.error( f"toUSFXXML: {problem} in {BBB} {C}:{V} {marker}:{original_text!r}" )
+                if '\\' in adjText:
+                    logger.critical( f"toUSFXXML: Didn't handle a backslash in {BBB} {C}:{V} {marker}:{original_text!r} now {adjText!r}" )
                 return adjText
             # end of toUSFXXML.handleInternalTextMarkersForUSFX
 
@@ -4956,6 +4910,10 @@ class BibleWriter( InternalBible ):
                     """
                     USFXfootnoteXML = '<f '
                     frOpen = fTextOpen = fCharOpen = False
+                    # Convert any character formatting (including nested markers like \\+em) first, so only the note markers are left to split on
+                    USFXfootnote, problems = convertUSFMCharacterMarkersToXML( USFXfootnote )
+                    for problem in problems:
+                        logger.error( f"toUSFXXML: {problem} in {BBB} {C}:{V} footnote {USFXfootnote!r}" )
                     for j,token in enumerate(USFXfootnote.split('\\')):
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "USFX processFootnote", j, "'"+token+"'", frOpen, fTextOpen, fCharOpen, USFXfootnote )
                         lcToken = token.lower()
@@ -5122,6 +5080,7 @@ class BibleWriter( InternalBible ):
                 text, extras = removeMilestonesAndAttributes( text, extras ) # This format doesn't have them
                 if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=' or marker=='c#':
                     continue # Just ignore added markers — not needed here
+                if marker == 'cl¤': marker = 'cl' # Our marker for a chapter label (for the whole book) before chapter 1 (¤ isn't valid in an XML name)
                 if marker in USFM_PRECHAPTER_MARKERS:
                     if self.doExtraChecking:
                         assert C=='-1' or marker=='rem' or marker.startswith('mte')
@@ -6539,7 +6498,7 @@ class BibleWriter( InternalBible ):
                     textBuffer += (' ' if textBuffer and textBuffer[-1]!='\n' else '') + 'VvV' + cleanText + ' '
                     numVerses += 1
 
-                elif marker in ('d','sp','cd', 'lit',):
+                elif marker in ('d','qa','sp','cd', 'lit',):
                     #assert cleanText or extras
                     textBuffer += '\n' + cleanText
                 elif marker in ('r','sr','mr',):
@@ -7448,17 +7407,28 @@ class BibleWriter( InternalBible ):
                                 'ft':'Footnote Text', 'fdc':'Footnote Deuterocanonical',
                                 'fm':'Footnote Mark' }
 
+                def getNoteStyle( noteMarker:str|None ) -> str:
+                    """ Get the character style for a marker inside a note (which can be character formatting like \\+em) """
+                    return noteStyleDict.get( noteMarker ) or charODFStyleDict.get( noteMarker ) \
+                        or ('Cross Reference Target' if noteMarker=='xt' else 'Footnote Text')
+
                 caller = origin = originCV = fnText = fnTitle = '' # Probably no longer needed
                 if markerList: # We found some internal footnote markers
                     for marker, ixBS, nextSignificantChar, fullMarkerText, context, ixEnd, txt in markerList:
                         if marker is None:
                             #if txt not in '-+': # just a caller
                             caller = txt
-                        elif marker in noteStyleDict:
-                            noteCursor.setPropertyValue( "CharStyleName", noteStyleDict[marker] )
-                            note.insertString( noteCursor, txt,  False )
+                            continue
+                        if nextSignificantChar == '-': # closing a nested character marker, so go back to the enclosing style
+                            noteStyle = getNoteStyle( context[-1] if context else None )
                         else:
-                            logger.error( f"formatODFVerseText.processNote didn't handle {BBB} {C}:{V} {noteType} marker: {marker}" )
+                            noteStyle = getNoteStyle( marker )
+                            if marker not in noteStyleDict and marker not in charODFStyleDict and marker != 'xt':
+                                if marker in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers or marker.startswith('z'):
+                                    unhandledMarkers.add( f"{marker} (char style in note)" )
+                                else: logger.error( f"formatODFVerseText.processNote didn't handle {BBB} {C}:{V} {noteType} marker: {marker} (but kept the text)" )
+                        noteCursor.setPropertyValue( "CharStyleName", noteStyle )
+                        note.insertString( noteCursor, txt.split( '|', 1 )[0] if '|' in txt and marker not in noteStyleDict else txt,  False )
                 else: # no internal markers found
                     noteCursor.setPropertyValue( "CharStyleName", "Footnote Text" )
                     bits = rawFootnoteContents.split( ' ', 1 )
@@ -7577,6 +7547,20 @@ class BibleWriter( InternalBible ):
                         elif marker in charODFStyleDict and not nextSignificantChar: # it's at the end of a line
                             assert not txt
                             logger.warning( f"toODF: ignored blank {marker} field at end of line in {BBB} {C}:{V}" )
+                        elif marker == 'jmp' and nextSignificantChar in (' ','+'): # a link, e.g., \jmp Song 25|link-href="https://…"\jmp*
+                            linkText, linkTarget = txt.split( ODF_LINK_SEPARATOR, 1 ) if ODF_LINK_SEPARATOR in txt else (txt, '')
+                            textCursor.setPropertyValue( "CharStyleName", defaultCharacterStyleName )
+                            if '://' in linkTarget: # Only external links (not internal ones like #GEN 1:1)
+                                document.Text.insertString( textCursor, linkText, 0 )
+                                textCursor.goLeft( len(linkText), True ) # Select the text that we just inserted
+                                textCursor.setPropertyValue( "HyperLinkURL", linkTarget )
+                                textCursor.collapseToEnd()
+                            else: document.Text.insertString( textCursor, linkText, 0 )
+                        elif marker in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers or (marker and marker.startswith('z')):
+                            # Other character markers (e.g., \wh) that we don't have a style for: keep the text
+                            textCursor.setPropertyValue( "CharStyleName", charODFStyleDict.get( context[-1], defaultCharacterStyleName ) if nextSignificantChar=='-' and context else defaultCharacterStyleName )
+                            document.Text.insertString( textCursor, txt.split( ODF_LINK_SEPARATOR, 1 )[0], 0 )
+                            unhandledMarkers.add( f"{marker} (char style)" )
                         else:
                             logger.critical( f"toODF: {self.abbreviation} lost text in {marker} field in {BBB} {C}:{V} {textSegment!r}" )
                             unhandledMarkers.add( f"{marker} (char)" )
@@ -7591,15 +7575,11 @@ class BibleWriter( InternalBible ):
                 Insert a text segment, complete with the correct character styles if any.
                 """
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.toODF.handleTextSegment( {repr(textSegment)} ) for {BBB} {C}:{V}" )
-                if '//' in textSegment: # indicates a manual new line marker
-                    sx = 0
-                    ix = textSegment.find( '//' )
-                    while ix != -1:
-                        handleTextSubsegment( textSegment[sx:ix] )
-                        document.Text.insertControlCharacter( textCursor, ODF_LINE_BREAK, False )
-                        lx = ix + 2
-                        ix = textSegment.find( '//', lx )
-                    handleTextSubsegment( textSegment[lx:] )
+                if '//' in textSegment and ODF_MANUAL_LINE_BREAK_RE.search( textSegment ): # indicates a manual new line marker (but not in a URL like https://)
+                    subsegments = ODF_MANUAL_LINE_BREAK_RE.split( textSegment )
+                    for j,subsegment in enumerate( subsegments ):
+                        if j: document.Text.insertControlCharacter( textCursor, ODF_LINE_BREAK, False )
+                        handleTextSubsegment( subsegment )
                 else: # no manual line breaks
                     handleTextSubsegment( textSegment )
             # end of insertFormattedODFText.handleTextSegment
@@ -7760,6 +7740,15 @@ class BibleWriter( InternalBible ):
             C, V = '-1', '-1' # So first/id line starts at -1:0
             for entry in internalBibleBookData:
                 marker, adjText, extras = entry.getMarker(), entry.getAdjustedText(), entry.getExtras()
+                if adjText and '\\jmp ' in adjText: # Keep the link targets (which would otherwise be removed with the other attributes)
+                    def keepLinkTarget( match:re.Match ) -> str:
+                        attributes = match.group(2)
+                        if '=' in attributes:
+                            hrefMatch = re.search( r'link-href="([^"]+)"', attributes )
+                            target = hrefMatch.group(1) if hrefMatch else ''
+                        else: target = attributes.strip().strip('"') # The default attribute is link-href
+                        return f'\\jmp {match.group(1)}{ODF_LINK_SEPARATOR+target if target else ""}\\jmp*'
+                    adjText = ODF_JMP_RE.sub( keepLinkTarget, adjText )
                 adjText, extras = removeMilestonesAndAttributes( adjText, extras )
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toODF:", bookNum, BBB, C, V, marker, repr(adjText) )
                 if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=':

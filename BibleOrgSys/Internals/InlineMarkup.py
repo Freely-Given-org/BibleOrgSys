@@ -26,11 +26,13 @@ import re
 
 from bible_organisational_system import removeMilestonesAndAttributes # Also used from here by other modules
 
+from BibleOrgSys import BibleOrgSysGlobals
 
-LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
+
+LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InlineMarkup"
 PROGRAM_NAME = "USFM inline markup functions"
-PROGRAM_VERSION = '0.10'
+PROGRAM_VERSION = '0.11'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 
@@ -58,3 +60,58 @@ def parseAttributes( marker:str, attributeString:str|None ) -> list[tuple[str,st
     if not attributes and marker in DEFAULT_ATTRIBUTE_NAMES: attributes = [(DEFAULT_ATTRIBUTE_NAMES[marker],attributeString)]
     return attributes
 # end of parseAttributes
+
+USFM_MARKER_TOKEN_RE = re.compile( r'\\(\+?)([a-z][a-z0-9]*)(\*| |$)' )
+BARE_AMPERSAND_RE = re.compile( r'&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)' )
+
+def convertUSFMCharacterMarkersToXML( text:str ) -> tuple[str,list[str]]:
+    """
+    Converts USFM character markers (including nested ones, e.g., \\bd Shim’on \\+add (Simeon)\\+add* and Levi\\bd*)
+        to USX/USFX XML, e.g., <char style="bd">Shim’on <char style="add">(Simeon)</char> and Levi</char>.
+
+    A non-nested opening marker closes any open character styles (as in USFM),
+        and any that aren't closed by their own closing markers get closed="false".
+    Other markers (e.g., \\ft in a footnote) are left as they are,
+        but they close any open character styles, so that the XML elements always nest properly.
+
+    Any bare ampersands (e.g., in "H&G") are also escaped for XML.
+
+    Returns the converted text and a list of any problems (for the caller to log with its location).
+    """
+    if '&' in text: text = BARE_AMPERSAND_RE.sub( '&amp;', text )
+    if '\\' not in text: return text, []
+    pieces:list[str] = []
+    openStack:list[tuple[str,int]] = [] # The marker name and the index in pieces for its opening tag
+    problems:list[str] = []
+
+    def closeTop( explicit:bool ) -> None:
+        name, ix = openStack.pop()
+        pieces[ix] = f'<char style="{name}"{"" if explicit else " closed="+chr(34)+"false"+chr(34)}>'
+        pieces.append( '</char>' )
+    def closeAll() -> None:
+        while openStack: closeTop( explicit=False )
+
+    lastIndex = 0
+    for match in USFM_MARKER_TOKEN_RE.finditer( text ):
+        plus, name, ending = match.groups()
+        pieces.append( text[lastIndex:match.start()] )
+        lastIndex = match.end()
+        if name not in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers and not name.startswith('z'): # e.g., \ft in a footnote
+            closeAll()
+            pieces.append( match.group(0) ) # Leave it for the caller
+        elif ending == '*': # A closing marker
+            for stackIndex in range( len(openStack)-1, -1, -1 ):
+                if openStack[stackIndex][0] == name: break
+            else:
+                problems.append( f"Ignored unmatched \\{plus}{name}* closing marker" )
+                continue
+            while len(openStack) > stackIndex+1: closeTop( explicit=False )
+            closeTop( explicit=True )
+        else: # An opening marker
+            if not plus: closeAll() # A non-nested marker closes any open ones
+            openStack.append( (name, len(pieces)) )
+            pieces.append( '' ) # Filled in when it's closed
+    pieces.append( text[lastIndex:] )
+    closeAll()
+    return ''.join( pieces ), problems
+# end of InlineMarkup.convertUSFMCharacterMarkersToXML
