@@ -26,10 +26,10 @@ from BibleOrgSys.InputOutput import SFMFile
 from usfm_markers_py import is_valid_marker, USFM_ALL_NEWLINE_MARKERS
 from typing import Self
 
-LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleStylesheets"
 PROGRAM_NAME = "Bible stylesheet handler"
-PROGRAM_VERSION = '0.18'
+PROGRAM_VERSION = '0.19'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -138,8 +138,8 @@ DEFAULT_STYLE_DICT = { # earliest entries have the highest priority
     '*q4': { 'font':f'{DEFAULT_FONTNAME} {CURRENT_VERSE_FONTSIZE}', 'lmargin1':4*INDENT_SIZE, 'lmargin2':4*INDENT_SIZE, },
     'm': { 'font':f'{DEFAULT_FONTNAME} {DEFAULT_FONTSIZE}', 'lmargin1':0*INDENT_SIZE, 'lmargin2':0*INDENT_SIZE, },
     '*m': { 'font':f'{DEFAULT_FONTNAME} {CURRENT_VERSE_FONTSIZE}', 'lmargin1':0*INDENT_SIZE, 'lmargin2':0*INDENT_SIZE, },
-    'mi': { 'font':f'{DEFAULT_FONTNAME} {DEFAULT_FONTSIZE}',  'background':'pink', 'lmargin1':1*INDENT_SIZE, 'lmargin2':1*INDENT_SIZE, },
-    '*mi': { 'font':f'{DEFAULT_FONTNAME} {CURRENT_VERSE_FONTSIZE}',  'background':'pink', 'lmargin1':1*INDENT_SIZE, 'lmargin2':1*INDENT_SIZE, },
+    'mi1': { 'font':f'{DEFAULT_FONTNAME} {DEFAULT_FONTSIZE}',  'background':'pink', 'lmargin1':1*INDENT_SIZE, 'lmargin2':1*INDENT_SIZE, },
+    '*mi1': { 'font':f'{DEFAULT_FONTNAME} {CURRENT_VERSE_FONTSIZE}',  'background':'pink', 'lmargin1':1*INDENT_SIZE, 'lmargin2':1*INDENT_SIZE, },
     'pi1': { 'font':f'{DEFAULT_FONTNAME} {DEFAULT_FONTSIZE}', 'background':'pink', 'lmargin1':2*INDENT_SIZE, 'lmargin2':1*INDENT_SIZE, },
     'pi2': { 'font':f'{DEFAULT_FONTNAME} {DEFAULT_FONTSIZE}', 'background':'purple', 'lmargin1':3*INDENT_SIZE, 'lmargin2':3*INDENT_SIZE, },
     'pi3': { 'font':f'{DEFAULT_FONTNAME} {DEFAULT_FONTSIZE}', 'background':'green', 'lmargin1':4*INDENT_SIZE, 'lmargin2':3*INDENT_SIZE, },

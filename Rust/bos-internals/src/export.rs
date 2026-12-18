@@ -699,7 +699,7 @@ fn get_pq_html_class(marker: &str) -> &'static str {
         "pi1" => "indentedProseParagraph1",
         "pi2" => "indentedProseParagraph2",
         "pi3" => "indentedProseParagraph3",
-        "mi" => "indentedFlushLeftParagraph",
+        "mi1" | "mi" => "indentedFlushLeftParagraph",
         "mi2" => "indentedFlushLeftParagraph2",
         "mi3" => "indentedFlushLeftParagraph3",
         "po" => "openingParagraph",
@@ -1132,7 +1132,7 @@ pub fn export_to_html5(
                     }
                 } else if matches!(
                     marker,
-                    "p" | "po" | "m" | "pmo" | "pm" | "pmc" | "pmr" | "pi1" | "pi2" | "pi3" | "mi" | "mi2" | "mi3" | "cls" | "pc" | "pr" | "ph1" | "ph2" | "ph3" | "lit" |
+                    "p" | "po" | "m" | "pmo" | "pm" | "pmc" | "pmr" | "pi1" | "pi2" | "pi3" | "mi1" | "mi" | "mi2" | "mi3" | "cls" | "pc" | "pr" | "ph1" | "ph2" | "ph3" | "lit" |
                     "q1" | "q2" | "q3" | "q4" | "qr" | "qc" | "qd" | "qm1" | "qm2" | "qm3"
                 ) {
                     close_blocks!();

@@ -198,7 +198,7 @@ pub mod paragraph_markers {
     pub const PC: &str = "pc";
     pub const PR: &str = "pr";
     pub const M: &str = "m";
-    pub const MI: &str = "mi"; // Our standard form of mi1 (see usfm_markers::to_standard_marker)
+    pub const MI: &str = "mi1"; // The standard form of mi (see usfm_markers::to_standard_marker)
     pub const MI2: &str = "mi2";
     pub const MI3: &str = "mi3";
     pub const PM: &str = "pm";

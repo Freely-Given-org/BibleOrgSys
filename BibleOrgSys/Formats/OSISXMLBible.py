@@ -56,10 +56,10 @@ from bible_organisational_system import parseOsis
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.78'
+PROGRAM_VERSION = '0.79'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -3886,7 +3886,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
 
     # Markers that can go inside an open paragraph or poetry line without closing it
     OSIS_INLINE_MARKERS = ('v','v~','XXXp~','v=','vp#','c','c#','c~','rem','nb',)
-    OSIS_PARAGRAPH_MARKERS = ('p','m','mi','mi2','mi3','po','pc','pr','pm','pmo','pmc','pmr','cls', 'pi1','pi2','pi3', 'ph1','ph2','ph3', 'lit',)
+    OSIS_PARAGRAPH_MARKERS = ('p','m','mi1','mi2','mi3','po','pc','pr','pm','pmo','pmc','pmr','cls', 'pi1','pi2','pi3', 'ph1','ph2','ph3', 'lit',)
     OSIS_POETRY_MARKERS = ('q1','q2','q3','q4', 'qr','qc','qd', 'qm1','qm2','qm3',) # Lines inside an <lg>
     OSIS_INTRO_PARAGRAPH_MARKERS = ('ip','ipi','im','imi','ipq','imq','ipr', 'iq1','iq2','iq3', 'iex',)
     OSIS_TITLE_MARKERS = ('d','r','sr','mr','qa','cl',) # Output as <title>s (but don't open a <div>)

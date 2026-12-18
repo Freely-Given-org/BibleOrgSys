@@ -414,13 +414,11 @@ pub fn to_raw_marker(marker: &str) -> Option<&'static str> {
     get_array_index(marker).ok().map(|idx| USFM_MARKER_ARRAY[idx].marker)
 }
 
-/// Returns a standard marker, i.e., s -> s1, q -> q1, etc. (but mi1 -> mi).
+/// Returns a standard marker, i.e., s -> s1, q -> q1, mi -> mi1, etc.
 /// This ensures the marker has the standard '1' suffix if it is a numberable marker
 /// and no suffix was provided.
+/// (mi only became numberable in USFM 3.1, so USFM writers may want to write mi1 as \mi.)
 pub fn to_standard_marker(marker: &str) -> Option<&'static str> {
-    // mi only became numberable in USFM 3.1, so we keep the unnumbered form as standard
-    //  (so that our USFM exports don't contain \mi1 which older USFM software rejects)
-    if marker == "mi" || marker == "mi1" { return Some("mi"); }
     let idx = get_array_index(marker).ok()?;
     let entry = &USFM_MARKER_ARRAY[idx];
     if marker == entry.marker && entry.highest_number_suffix.is_some() {
@@ -956,8 +954,8 @@ mod tests {
         }
         assert!(!is_valid_marker("mi4"));
         assert!(!is_valid_marker("qt-s1")); // Milestone numbers go before the -s/-e
-        assert_eq!(to_standard_marker("mi"), Some("mi"));
-        assert_eq!(to_standard_marker("mi1"), Some("mi"));
+        assert_eq!(to_standard_marker("mi"), Some("mi1"));
+        assert_eq!(to_standard_marker("mi1"), Some("mi1"));
         assert_eq!(to_standard_marker("mi2"), Some("mi2"));
         assert_eq!(to_standard_marker("qt-s"), Some("qt1-s"));
         assert_eq!(numbered_form("qt-e", 3).as_str(), "qt3-e");
