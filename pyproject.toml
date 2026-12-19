@@ -22,7 +22,7 @@ classifiers = [
 ]
 dependencies = [
     "bibleorgsys-rust>=0.6.9",
-    "bos_books_codes_py>=0.6.3",
+    "bos_books_codes_py>=0.6.4",
     "usfm_markers_py>=0.7.1",
     "requests>=2.34.2",
     "pyyaml>=6.0.3",

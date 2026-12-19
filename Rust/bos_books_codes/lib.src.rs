@@ -182,9 +182,13 @@ pub fn get_sbl_abbreviation(bos_book_code: &str) -> Option<&'static str> {
 }
 
 /// Returns the OSIS book code, e.g., `1Cor` for `CO1`.
+///
+/// For a book without an OSIS abbreviation, this returns its Sword book code
+///     (which is the OSIS ID that CrossWire uses), e.g., `EpLao` for `LAO`.
 pub fn bos_to_osis_book_code(bos_book_code: &str) -> Option<&'static str> {
     get_array_index(bos_book_code).ok()
-        .and_then(|idx| BIBLE_BOOKS_CODES_ARRAY[idx].OSIS_abbreviation)
+        .and_then(|idx| BIBLE_BOOKS_CODES_ARRAY[idx].OSIS_abbreviation
+                            .or(BIBLE_BOOKS_CODES_ARRAY[idx].Sword_abbreviation))
 }
 
 /// Returns the Sword (CrossWire) book code, e.g., `1Cor` for `CO1`.
@@ -289,7 +293,7 @@ pub fn get_single_chapter_books_list() -> Vec<&'static str> {
 pub fn get_osis_single_chapter_books_list() -> Vec<&'static str> {
     BIBLE_BOOKS_CODES_ARRAY.iter()
         .filter(|e| matches!(e.expected_num_chapters, OptionalNumberOrTwoNumbers::Number(1)))
-        .filter_map(|e| e.OSIS_abbreviation)
+        .filter_map(|e| e.OSIS_abbreviation.or(e.Sword_abbreviation)) // As in bos_to_osis_book_code
         .collect()
 }
 
@@ -747,6 +751,7 @@ mod tests {
     #[test]
     fn test_osis_to_bos_book_code() {
         assert_eq!(osis_book_code_to_bos_book_code("Exod", true), Ok("EXO"));
+        assert_eq!(osis_book_code_to_bos_book_code("EpLao", true), Ok("LAO")); // From the Sword book code
         assert!(osis_book_code_to_bos_book_code("XyZ", true).is_err());
         assert!(matches!(osis_book_code_to_bos_book_code("XyZ", true), Err(LookupError::AbbrevNotFound("OSIS","XyZ"))));
         // Test fallback
@@ -839,6 +844,8 @@ mod tests {
         assert_eq!(get_short_abbreviation("GEN"), Some("Ge"));
         assert_eq!(get_sbl_abbreviation("GEN"), Some("Gen"));
         assert_eq!(bos_to_osis_book_code("GEN"), Some("Gen"));
+        assert_eq!(bos_to_osis_book_code("LAO"), Some("EpLao")); // From the Sword book code
+        assert_eq!(bos_to_osis_book_code("DNG"), Some("AddDan")); // The OSIS code is used rather than the Sword one (DanGr)
         assert_eq!(bos_to_sword_book_code("GEN"), Some("Gen"));
         assert_eq!(bos_book_code_to_usfm_num_str("MAT"), Some("41"));
         assert_eq!(get_usx_num_str("MAT"), Some("040"));
