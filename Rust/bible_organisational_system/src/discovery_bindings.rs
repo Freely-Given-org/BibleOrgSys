@@ -337,6 +337,26 @@ impl PyAggregateDiscoveryResults {
         dict.set_item("dcHaveNestedUSFMarkers", self.inner.dc_have_nested_usf_markers)?;
         dict.set_item("otherHaveNestedUSFMarkers", self.inner.other_have_nested_usf_markers)?;
 
+        // Totals for the whole Bible and each part, e.g., chapterCount, otChapterCount, …, otherChapterCount
+        let totals = [
+            ("ChapterCount", &self.inner.chapters),
+            ("WordCount", &self.inner.words),
+            ("MainHeadingsCount", &self.inner.main_headings),
+            ("SectionHeadingsCount", &self.inner.section_headings),
+            ("SectionReferencesCount", &self.inner.section_references),
+            ("FootnotesCount", &self.inner.footnotes),
+            ("CrossReferencesCount", &self.inner.cross_references),
+            ("FiguresCount", &self.inner.figures),
+        ];
+        for (name, counts) in totals {
+            let mut lowercase_name = name[..1].to_lowercase();
+            lowercase_name.push_str(&name[1..]);
+            dict.set_item(lowercase_name, counts.all)?;
+            for (prefix, count) in [("ot", counts.ot), ("nt", counts.nt), ("dc", counts.dc), ("other", counts.other)] {
+                dict.set_item(format!("{prefix}{name}"), count)?;
+            }
+        }
+
         Ok(dict.into())
     }
 }

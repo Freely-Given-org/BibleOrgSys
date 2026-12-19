@@ -107,6 +107,7 @@ class SwordModuleTestCase(unittest.TestCase):
     def test_chooseSwordVersification(self) -> None:
         self.assertEqual( chooseSwordVersification( SAMPLE_OSIS ), 'KJVA' ) # Because it has Tobit
         self.assertEqual( chooseSwordVersification( SAMPLE_OSIS.replace( 'Tobit.', '' ).split( '<div type="book" osisID="Tob">' )[0] + '</div></osisText></osis>' ), 'KJV' )
+        self.assertEqual( chooseSwordVersification( '<verse sID="Prov.23</l> <verse osisID="Tob.1.1">Tobit.</verse>' ), 'KJVA' ) # Broken and container verses
         layouts = { name: SwordVersificationLayout( name ) for name in ('KJV','KJVA','NRSVA') }
         self.assertEqual( [layout.testamentSizes for layout in layouts.values()], [[24115,8246], [30028,8246], [31027,8248]] ) # As osis2mod makes them
         self.assertEqual( layouts['NRSVA'].getKey( 'DanGr', 13, 64 ), layouts['NRSVA'].getKey( 'Sus', 1, 64 ) ) # Greek Daniel 13 is Susanna

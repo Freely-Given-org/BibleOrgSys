@@ -9,19 +9,43 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-pub const BOOKLIST_OT39: &[&str] = &[
-    "GEN", "EXO", "LEV", "NUM", "DEU", "JOS", "JDG", "RUT", "1SA", "2SA", "1KI", "2XY", "1CH", "2CH", "EZR", "NEH", "EST", "JOB", "PSA", "PRO", "ECC", "SNG", "ISA", "JER", "LAM", "EZK", "DAN", "HOS", "JOL", "AMO", "OBA", "JON", "MIC", "NAM", "HAB", "ZEP", "HAG", "ZEC", "MAL",
-];
-pub const BOOKLIST_NT27: &[&str] = &[
-    "MAT", "MRK", "LUK", "JHN", "ACT", "ROM", "1CO", "2CO", "GAL", "EPH", "PHP", "COL", "1TH", "2TH", "1TI", "2TI", "TIT", "PHM", "HEB", "JAS", "1PE", "2PE", "1JN", "2JN", "3JN", "JUD", "REV",
-];
-pub const BOOKLIST_DC: &[&str] = &[
-    "TOB", "JDT", "ESG", "WIS", "SIR", "BAR", "LJE", "S3Y", "SUS", "BEL", "1MA", "2MA", "3MA", "4MA", "1ES", "2ES", "MAN", "PS2", "ODA", "PSS", "EZA", "5EZ", "6EZ", "DAG", "PS3", "2BA", "LBA", "JUB", "ENO", "1MQ", "2MQ", "3MQ", "REP", "4BA", "LAO",
-];
+// Use the BOS book codes (e.g., SA1 not 1SA) to decide which part of the Bible each book is in
+pub use bos_books_codes::{is_deuterocanon_nr, is_new_testament_nr, is_old_testament_nr};
 
-pub fn is_old_testament_nr(bbb: &str) -> bool { BOOKLIST_OT39.contains(&bbb) }
-pub fn is_new_testament_nr(bbb: &str) -> bool { BOOKLIST_NT27.contains(&bbb) }
-pub fn is_deuterocanon_nr(bbb: &str) -> bool { BOOKLIST_DC.contains(&bbb) }
+/// Counts for the whole Bible and for each of its parts.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
+pub struct CountsByPart {
+    pub all: u32,
+    pub ot: u32,
+    pub nt: u32,
+    pub dc: u32,
+    pub other: u32,
+}
+
+/// The part of the Bible that a book is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BiblePart { OT, NT, DC, Other }
+
+impl BiblePart {
+    pub fn of(bbb: &str) -> Self {
+        if is_old_testament_nr(bbb) { BiblePart::OT }
+        else if is_new_testament_nr(bbb) { BiblePart::NT }
+        else if is_deuterocanon_nr(bbb) { BiblePart::DC }
+        else { BiblePart::Other }
+    }
+}
+
+impl CountsByPart {
+    pub fn add(&mut self, part: BiblePart, count: u32) {
+        self.all += count;
+        match part {
+            BiblePart::OT => self.ot += count,
+            BiblePart::NT => self.nt += count,
+            BiblePart::DC => self.dc += count,
+            BiblePart::Other => self.other += count,
+        }
+    }
+}
 
 /// Discovery results for a single Bible book.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -218,6 +242,16 @@ pub struct AggregateDiscoveryResults {
     pub nt_have_nested_usf_markers: u16,
     pub dc_have_nested_usf_markers: u16,
     pub other_have_nested_usf_markers: u16,
+
+    // Totals for the whole Bible and each part
+    pub chapters: CountsByPart,
+    pub words: CountsByPart,
+    pub main_headings: CountsByPart,
+    pub section_headings: CountsByPart,
+    pub section_references: CountsByPart,
+    pub footnotes: CountsByPart,
+    pub cross_references: CountsByPart,
+    pub figures: CountsByPart,
 }
 
 impl BookDiscoveryResults {
@@ -332,6 +366,8 @@ pub fn discover_book(entries: &InternalBibleEntryList, _bbb: &str) -> BookDiscov
                     if is_sentence_ended(clean_note_text) {
                         xrefs_period_count += 1;
                     }
+                } else if extra_type == ExtraType::Figure { // Processing moves figures out of the text into the extras
+                    results.figures_count += 1;
                 }
 
                 if !matches!(extra_type, ExtraType::Figure | ExtraType::WordWithAttributes) {
@@ -627,6 +663,15 @@ fn aggregate_results(results: &mut BibleDiscoveryResults) {
         }
 
         agg.word_count += bk.word_count;
+        let part = BiblePart::of(bbb);
+        agg.chapters.add(part, bk.chapter_count.unwrap_or(0) as u32);
+        agg.words.add(part, bk.word_count);
+        agg.main_headings.add(part, bk.main_headings_count as u32);
+        agg.section_headings.add(part, bk.section_headings_count as u32);
+        agg.section_references.add(part, bk.section_references_count as u32);
+        agg.footnotes.add(part, bk.footnotes_count as u32);
+        agg.cross_references.add(part, bk.cross_references_count as u32);
+        agg.figures.add(part, bk.figures_count as u32);
 
         if bk.section_references_parenthesis_ratio >= 0.0 {
             section_ref_ratios.push(bk.section_references_parenthesis_ratio);
@@ -720,6 +765,25 @@ mod tests {
     fn make_book(bos_book_code: &str, lines: &[(&str, &str)]) -> InternalBibleEntryList {
         let raw_lines = lines.iter().map(|(m, t)| (m.to_string(), t.to_string())).collect();
         process_lines(raw_lines, bos_book_code, "TEST", &ProcessLinesOptions::default())
+    }
+
+    #[test]
+    fn test_aggregate_uses_bos_book_codes() {
+        let mut results = BibleDiscoveryResults::default();
+        for (bbb, chapters, words, footnotes) in [("SA1", 31, 100, 2), ("EZE", 48, 200, 3), ("JAM", 5, 40, 1), ("TOB", 14, 30, 0), ("PS2", 1, 10, 0)] {
+            let mut bk = BookDiscoveryResults::new();
+            bk.chapter_count = Some(chapters);
+            bk.word_count = words;
+            bk.footnotes_count = footnotes;
+            results.books.insert(bbb.to_string(), bk);
+        }
+        aggregate_results(&mut results);
+        let agg = &results.all;
+        assert_eq!((agg.ot_book_count, agg.nt_book_count, agg.dc_book_count, agg.other_book_count), (2, 1, 1, 1));
+        assert_eq!(agg.chapters, CountsByPart { all: 99, ot: 79, nt: 5, dc: 14, other: 1 });
+        assert_eq!(agg.words, CountsByPart { all: 380, ot: 300, nt: 40, dc: 30, other: 10 });
+        assert_eq!(agg.footnotes.all, 6);
+        assert_eq!(agg.word_count, agg.words.all);
     }
 
     #[test]

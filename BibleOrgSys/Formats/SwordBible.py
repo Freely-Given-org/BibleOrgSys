@@ -45,7 +45,7 @@ import bos_books_codes_py
 LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
 SHORT_PROGRAM_NAME = "SwordBible"
 PROGRAM_NAME = "Sword Bible format handler"
-PROGRAM_VERSION = '0.41'
+PROGRAM_VERSION = '0.42'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -481,7 +481,7 @@ class SwordBible( Bible ):
 SWORD_MILESTONED_ELEMENTS = ('div','p','lg','l',) # OSIS containers that can span verses, so Sword needs them as sID/eID milestones (like osis2mod)
 OSIS_TOKEN_RE = re.compile( r'<[^>]*>|[^<]+' )
 OSIS_ATTRIBUTE_RE = re.compile( r'([\w:]+)="([^"]*)"' )
-OSIS_VERSE_START_RE = re.compile( r'<verse\b[^>]*\bsID="[^>]*>' )
+OSIS_VERSE_START_RE = re.compile( r'<verse\b[^<>]*>' ) # Milestoned or container verse starts (and ends, which have no osisID or sID)
 SWORD_BOOK_REMAPS = { 'DanGr': { 13:('Sus',1), 14:('Bel',1) } } # Chapters that a versification without the whole book might have as separate books
 SWORD_DISCARD_KEY = (-1,-1) # For text that has no place in the versification (e.g., the rest of Greek Daniel)
 
@@ -537,11 +537,15 @@ class SwordVersificationLayout:
 
 
 def getOSISVerseReferences( OSISText:str ) -> list[tuple[str|None,int,int]]:
-    """ Returns a list of (SwordBookCode, C, V) for the verses in the OSIS text. """
+    """
+    Returns a list of (SwordBookCode, C, V) for the verses in the OSIS text.
+
+    Verse tags that can't be read (e.g., from broken OSIS) are ignored.
+    """
     references = []
     for match in OSIS_VERSE_START_RE.finditer( OSISText ):
         attributes = dict( OSIS_ATTRIBUTE_RE.findall( match.group() ) )
-        for osisID in attributes.get( 'osisID', attributes['sID'] ).split():
+        for osisID in (attributes.get( 'osisID' ) or attributes.get( 'sID' ) or '').split():
             bits = osisID.split( '.' )
             try: BBB = bos_books_codes_py.osis_book_code_to_bos_book_code( bits[0] )
             except Exception: BBB = None
