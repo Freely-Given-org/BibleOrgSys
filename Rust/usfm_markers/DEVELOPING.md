@@ -37,7 +37,7 @@ Notes:
 - `versionAdded` comes from the 'Added' field on each marker's page in the [USFM 3.2 documentation](https://docs.usfm.bible/usfm/3.2/). It's used to find markers that are newer than the version in a file's `\usfm` line.
   - Versions before 3.0 are only a guide, because the marker pages and the [release notes](https://docs.usfm.bible/usfm/latest/release-notes.html) don't always agree. (That doesn't affect the checks, because `\usfm` was only added in 3.0.)
   - `periph` is blank because its page says 3.0, but it was already in USFM 2.4.
-  - `mi` is an old marker, but its numbered levels (`mi1` to `mi3`) were added in 3.1. That's handled in `lib.src.rs`.
+  - `mi` is an old marker, but its numbered levels (`mi1` to `mi3`) were added in 3.1. `to_standard_marker` gives `mi1` like other numbered markers, so USFM writers should write it as `\mi` for older software.
 - `fn` wasn't in the USFM 2.4 document, but was found in NET08 in Paratext 7.5.
 
 See also [USFM3Compliance.md](../../Documentation/USFM3Compliance.md).

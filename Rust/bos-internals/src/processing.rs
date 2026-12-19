@@ -1463,6 +1463,7 @@ mod tests {
                     None => (line.as_str(), ""),
                 };
                 let marker = marker.strip_prefix('\\').unwrap_or(marker);
+                let marker = usfm_markers::to_standard_marker(marker).unwrap_or(marker); // As InternalBibleBook.addLine does, e.g., mi -> mi1
                 raw_lines.push((marker.to_string(), text.to_string()));
             }
 

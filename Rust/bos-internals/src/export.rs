@@ -699,7 +699,7 @@ fn get_pq_html_class(marker: &str) -> &'static str {
         "pi1" => "indentedProseParagraph1",
         "pi2" => "indentedProseParagraph2",
         "pi3" => "indentedProseParagraph3",
-        "mi" => "indentedFlushLeftParagraph",
+        "mi1" | "mi" => "indentedFlushLeftParagraph",
         "mi2" => "indentedFlushLeftParagraph2",
         "mi3" => "indentedFlushLeftParagraph3",
         "po" => "openingParagraph",
@@ -864,7 +864,7 @@ pub fn export_to_html5(
     program_name: &str,
     program_version: &str,
     today_str: &str,
-    xref_callback: Option<&(dyn Fn(&str) -> String + Sync)>,
+    xref_callback: Option<&(dyn Fn(&str, &str) -> String + Sync)>, // Called with (text, BBB)
 ) -> Result<(HashSet<String>, HashSet<String>), BosError> {
     fs::create_dir_all(output_path).map_err(BosError::Io)?;
 
@@ -1107,7 +1107,7 @@ pub fn export_to_html5(
                     };
                     if !text.is_empty() {
                         let resolved = if let Some(cb) = xref_callback {
-                            cb(text)
+                            cb(text, bbb) // The book code is needed for references without a book name, e.g., \mr 1:1–6:28
                         } else {
                             text.to_string()
                         };
@@ -1132,7 +1132,7 @@ pub fn export_to_html5(
                     }
                 } else if matches!(
                     marker,
-                    "p" | "po" | "m" | "pmo" | "pm" | "pmc" | "pmr" | "pi1" | "pi2" | "pi3" | "mi" | "mi2" | "mi3" | "cls" | "pc" | "pr" | "ph1" | "ph2" | "ph3" | "lit" |
+                    "p" | "po" | "m" | "pmo" | "pm" | "pmc" | "pmr" | "pi1" | "pi2" | "pi3" | "mi1" | "mi" | "mi2" | "mi3" | "cls" | "pc" | "pr" | "ph1" | "ph2" | "ph3" | "lit" |
                     "q1" | "q2" | "q3" | "q4" | "qr" | "qc" | "qd" | "qm1" | "qm2" | "qm3"
                 ) {
                     close_blocks!();

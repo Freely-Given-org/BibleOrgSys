@@ -83,10 +83,10 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGR
 import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
-LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ZefaniaBible"
 PROGRAM_NAME = "Zefania XML Bible format handler"
-PROGRAM_VERSION = '0.51'
+PROGRAM_VERSION = '0.52'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1054,7 +1054,7 @@ def createZefaniaXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, 
             if marker == 'xt':
                 if '|' in noteText: noteText = noteText.split( '|', 1 )[0] # Drop any USFM attributes, e.g., link-href
                 refText = noteText.strip( ' ,;.' )
-                osisRef = BRL.parseToOSIS( refText, toZefGlobals['verseRef'] ) if refText and '&' not in refText and '<' not in refText else None
+                osisRef = BRL.parseToOSIS( refText, toZefGlobals['verseRef'], defaultBBB=toZefGlobals['verseRef'].split()[0] if toZefGlobals['verseRef'] else None ) if refText and '&' not in refText and '<' not in refText else None
                 if osisRef: scopes.extend( OSISRefToZefaniaScopes( osisRef ) )
             elif noteType == 'fn' and marker in ZEFANIA_NOTE_STYLE_ATTRIBUTES:
                 zefNote.append( f'<STYLE {ZEFANIA_NOTE_STYLE_ATTRIBUTES[marker]}>' ); closeString = '</STYLE>'

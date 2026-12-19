@@ -77,10 +77,10 @@ import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBible"
 PROGRAM_NAME = "Internal Bible handler"
-PROGRAM_VERSION = '0.97'
+PROGRAM_VERSION = '0.98'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -2614,7 +2614,7 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
                 elif marker == 'q3': verseText += '₃' + cleanText
                 elif marker == 'q4': verseText += '₄' + cleanText
                 elif marker == 'm': verseText += '§' + cleanText
-                elif marker == 'mi': verseText += '◊' + cleanText
+                elif marker == 'mi1': verseText += '◊' + cleanText
                 elif marker == 'li1': verseText += '•' + cleanText
                 elif marker == 'li2': verseText += '◦' + cleanText
                 elif marker == 'v': firstWord = True # Ignore

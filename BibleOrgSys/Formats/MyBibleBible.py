@@ -89,10 +89,10 @@ from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisational
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MyBibleBible"
 PROGRAM_NAME = "MyBible Bible format handler"
-PROGRAM_VERSION = '0.27'
+PROGRAM_VERSION = '0.28'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1054,7 +1054,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                 assert not text
             elif marker in ( 'pr', 'pmr', 'cls', ):
                 assert not text
-            elif marker in ( 'b','nb','ib', 'mi', 'pm', 'pmo', ):
+            elif marker in ( 'b','nb','ib', 'mi1', 'pm', 'pmo', ):
                 assert not text
             elif marker in ( 'q1', 'qm1', 'qr', 'qc', 'qd', ): # qr (e.g., Selah) and qc can't be aligned here, so just start a new line
                 assert not text

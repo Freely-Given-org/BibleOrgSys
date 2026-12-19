@@ -56,10 +56,10 @@ from bible_organisational_system import parseOsis
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.78'
+PROGRAM_VERSION = '0.80'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -3826,10 +3826,8 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
     booksNamesSystemName = BOS.getOrganisationalSystemValue( 'booksNamesSystem' )
     if booksNamesSystemName and booksNamesSystemName!='None' and booksNamesSystemName!='Unknown': # default (if we know the book names system)
         getBookNameFunction = BOS.getBookName
-        getBookAbbreviationFunction = BOS.getBookAbbreviation
     else: # else use our local functions from our deduced book names
         getBookNameFunction = BibleObject.getAssumedBookName # from BibleOrgSys.Formats.USFMBible (which gets it from BibleOrgSys.Formats.USFMBibleBook)
-        getBookAbbreviationFunction = bos_books_codes_py.bos_to_osis_book_code
 
     ignoredMarkers, unhandledMarkers, unhandledBooks = set(), set(), []
 
@@ -3886,7 +3884,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
 
     # Markers that can go inside an open paragraph or poetry line without closing it
     OSIS_INLINE_MARKERS = ('v','v~','XXXp~','v=','vp#','c','c#','c~','rem','nb',)
-    OSIS_PARAGRAPH_MARKERS = ('p','m','mi','mi2','mi3','po','pc','pr','pm','pmo','pmc','pmr','cls', 'pi1','pi2','pi3', 'ph1','ph2','ph3', 'lit',)
+    OSIS_PARAGRAPH_MARKERS = ('p','m','mi1','mi2','mi3','po','pc','pr','pm','pmo','pmc','pmr','cls', 'pi1','pi2','pi3', 'ph1','ph2','ph3', 'lit',)
     OSIS_POETRY_MARKERS = ('q1','q2','q3','q4', 'qr','qc','qd', 'qm1','qm2','qm3',) # Lines inside an <lg>
     OSIS_INTRO_PARAGRAPH_MARKERS = ('ip','ipi','im','imi','ipq','imq','ipr', 'iq1','iq2','iq3', 'iex',)
     OSIS_TITLE_MARKERS = ('d','r','sr','mr','qa','cl',) # Output as <title>s (but don't open a <div>)
@@ -3981,13 +3979,14 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                         if len(adjToken)>2 and adjToken[-2]==' ' and adjToken[-1]=='a':
                             adjToken = adjToken[:-2] # Remove any suffix (occurs when a cross-reference has multiple (a and b) parts
                         if adjToken.endswith(':'): adjToken = adjToken[:-1] # Remove any final colon (this is a language dependent hack)
-                        adjToken = getBookAbbreviationFunction(BBB) + ' ' + adjToken # Prepend a book abbreviation for the anchor
                         if marker == 'xo': selfReference = adjToken
-                    osisRef = BRL.parseToOSIS( adjToken, toOSISGlobals['verseRef'] ) # Note that this may return None
+                    # The anchor usually has no book name (e.g., 8:0), so tell the parser which book we're in
+                    #   (rather than prepending an abbreviation, e.g., AddDan, which the parser might not recognise)
+                    osisRef = BRL.parseToOSIS( adjToken, toOSISGlobals['verseRef'], defaultBBB=BBB ) # Note that this may return None
                     if osisRef is None: OSISnote.append( f'<reference type="source">{anchorText}</reference>' )
                     else:
                         OSISnote.append( f'<reference type="source" osisRef="{osisRef}">{anchorText}</reference>' )
-                        if not BRL.containsReference( BBB, currentChapterNumberString, verseNumberString ):
+                        if currentChapterNumberString != '-1' and not BRL.containsReference( BBB, currentChapterNumberString, verseNumberString ):
                             logging.error( f"toOSIS: {'Cross-reference' if noteType=='xr' else 'Footnote'} at {BBB} {currentChapterNumberString}:{verseNumberString} seems to contain the wrong self-reference anchor {anchorText.rstrip()!r}" )
 
                 def addReferences( refText:str ) -> None:
@@ -3997,7 +3996,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                     finalPunct = refText[len(stripped):]
                     leadingSpace = stripped[:len(stripped)-len(stripped.lstrip())]
                     stripped = stripped.lstrip()
-                    osisRef = BRL.parseToOSIS( stripped, toOSISGlobals['verseRef'] ) if stripped and '<' not in stripped else None
+                    osisRef = BRL.parseToOSIS( stripped, toOSISGlobals['verseRef'], defaultBBB=BBB ) if stripped and '<' not in stripped else None # A reference without a book name is to this book
                     OSISnote.append( f'{leadingSpace}<reference osisRef="{osisRef}">{stripped}</reference>{finalPunct}' if osisRef else refText )
 
                 openStack:list[tuple[str,str,bool,bool]] = [] # (USFMMarker, OSISCloseString, textIsReferences, isWrapper)
@@ -4266,6 +4265,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
         needChapterEID = haveOpenVsID = False
         gotVP = None
         C, V = '-1', '-1' # So first/id line starts at -1:0
+        currentChapterNumberString, verseNumberString = '-1', '0' # Updated at each c and v line (but notes can occur in the introduction)
         for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
             marker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
             text, extras = removeMilestonesAndAttributes( text, extras )

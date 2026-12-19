@@ -70,6 +70,7 @@ Technical note: Our Bible reference parsers use state machines rather than regul
     If I'm wrong, please show me.
 """
 import logging
+import re
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
@@ -78,10 +79,13 @@ import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
+BOOKLESS_REFERENCE_RE = re.compile( r'\d+(?:[:.]\d|[a-z]?\s*$|[a-z]?\s*[-–,;])' ) # e.g., 8:0 or 15 or 3-5 but not 1 Chr
+
+
+LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleReferences"
 PROGRAM_NAME = "Bible References handler"
-PROGRAM_VERSION = '0.37'
+PROGRAM_VERSION = '0.38'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -234,7 +238,7 @@ class BibleSingleReference( BibleReferenceBase ):
                     BBB = self.getBBBFromText( bookNameOrAbbreviation )
                     status = 1 # Default to getting BCS
                     if BBB is None:
-                        logging.error( f"Invalid {nnn!r} bookname at position {bookNameOrAbbreviation} in Bible reference {referenceString!r}" )
+                        logging.error( f"Invalid {bookNameOrAbbreviation!r} bookname at position {nnn} in Bible reference {referenceString!r}" )
                         haveErrors = True
                     else: # we found an unambiguous bookname
                         shortBookName = self.getBookNameFunction( BBB )
@@ -263,7 +267,8 @@ class BibleSingleReference( BibleReferenceBase ):
                     if ' ' in bookNameOrAbbreviation:
                         if bookNameOrAbbreviation.startswith('1 ') or bookNameOrAbbreviation.startswith('2 ') \
                         or bookNameOrAbbreviation.startswith('I ') or bookNameOrAbbreviation.startswith('II '):
-                            logging.warning( "BibleSingleReference.parseReferenceString " + f"Unexpected space after book number when getting book name in Bible reference {referenceString!r}" )
+                            if BibleOrgSysGlobals.strictCheckingFlag: # It's a common style (e.g., 1 Chr. 1:1) that we can still parse
+                                logging.warning( "BibleSingleReference.parseReferenceString " + f"Unexpected space after book number when getting book name in Bible reference {referenceString!r}" )
                             haveWarnings = True
                             ixSP = bookNameOrAbbreviation.index( ' ' )
                             bookNameOrAbbreviation = bookNameOrAbbreviation[0] + bookNameOrAbbreviation[ixSP+1:] # Remove the space
@@ -271,7 +276,7 @@ class BibleSingleReference( BibleReferenceBase ):
                         logging.error( "BibleSingleReference.parseReferenceString " + f"Unable to deduce book name from {bookNameOrAbbreviation!r} in Bible reference {referenceString!r}" )
                         haveErrors = True
                     else:
-                        logging.error( f"Unexpected {nnn!r} character when getting book name at position {char} in Bible reference {referenceString!r}" )
+                        logging.error( f"Unexpected {char!r} character when getting book name at position {nnn} in Bible reference {referenceString!r}" )
                         haveErrors = True
                     if len(bookNameOrAbbreviation)>4: break # Best to break here I think since we've been unsuccessful at finding a book name
                     continue
@@ -308,8 +313,9 @@ class BibleSingleReference( BibleReferenceBase ):
                 elif C and char in self.punctuationDict['chapterVerseSeparator']:
                     status = 3 # Start getting the verse number
                 else:
-                    logging.error( f"Unexpected {BBB!r} character when getting chapter number in {char} Bible reference {referenceString!r}" )
+                    logging.error( f"Unexpected {char!r} character when getting {BBB} chapter number at position {nnn} in Bible reference {referenceString!r}" )
                     haveErrors = True
+                    break # Seems better to break on this one or else we get an error for every following character (e.g., 'Psa 59 header')
                 continue
             if status == 3: # Getting verse number
                 if char == ' ' and not V:
@@ -320,7 +326,7 @@ class BibleSingleReference( BibleReferenceBase ):
                 elif char in self.punctuationDict['allowedVerseSuffixes'] and not S: # Could be like verse 5b
                     S = char
                 else:
-                    logging.error( f"BSR: Unexpected {C!r} character when getting verse number in {char} {BBB} Bible reference {referenceString!r}" )
+                    logging.error( f"BSR: Unexpected {char!r} character when getting {BBB} {C}: verse number at position {nnn} in Bible reference {referenceString!r}" )
                     haveErrors = True
                     if V: status = 4
                     else: break # Seems better to break on this one or else we get lots of errors (e.g., if a fr is left open in a footnote)
@@ -444,7 +450,7 @@ class BibleSingleReferences( BibleReferenceBase ):
                     BBB = self.getBBBFromText( bookNameOrAbbreviation )
                     status = 1 # Default to getting BCS
                     if BBB is None:
-                        logging.error( f"Invalid {nnn!r} bookname at position {bookNameOrAbbreviation} in Bible reference {referenceString!r}" )
+                        logging.error( f"Invalid {bookNameOrAbbreviation!r} bookname at position {nnn} in Bible reference {referenceString!r}" )
                         haveErrors = True
                     else: # we found an unambiguous bookname
                         shortBookName = self.getBookNameFunction( BBB )
@@ -473,7 +479,8 @@ class BibleSingleReferences( BibleReferenceBase ):
                     if ' ' in bookNameOrAbbreviation:
                         if bookNameOrAbbreviation.startswith('1 ') or bookNameOrAbbreviation.startswith('2 ') \
                         or bookNameOrAbbreviation.startswith('I ') or bookNameOrAbbreviation.startswith('II '):
-                            logging.warning( "BibleSingleReferences.parseReferenceString " + f"Unexpected space after book number when getting book name in Bible reference {referenceString!r}" )
+                            if BibleOrgSysGlobals.strictCheckingFlag: # It's a common style (e.g., 1 Chr. 1:1) that we can still parse
+                                logging.warning( "BibleSingleReferences.parseReferenceString " + f"Unexpected space after book number when getting book name in Bible reference {referenceString!r}" )
                             haveWarnings = True
                             ixSP = bookNameOrAbbreviation.index( ' ' )
                             bookNameOrAbbreviation = bookNameOrAbbreviation[0] + bookNameOrAbbreviation[ixSP+1:] # Remove the space
@@ -481,7 +488,7 @@ class BibleSingleReferences( BibleReferenceBase ):
                         logging.error( "BibleSingleReferences.parseReferenceString " + f"Unable to deduce book name from {bookNameOrAbbreviation!r} in Bible reference {referenceString!r}" )
                         haveErrors = True
                     else:
-                        logging.error( f"Unexpected {nnn!r} character when getting book name at position {char} in Bible reference {referenceString!r}" )
+                        logging.error( f"Unexpected {char!r} character when getting book name at position {nnn} in Bible reference {referenceString!r}" )
                         haveErrors = True
                     if len(bookNameOrAbbreviation)>4: break # Best to break here I think since we've been unsuccessful at finding a book name
                     continue
@@ -518,8 +525,9 @@ class BibleSingleReferences( BibleReferenceBase ):
                 elif C and char in self.punctuationDict['chapterVerseSeparator']:
                     status = 3 # Start getting the verse number
                 else:
-                    logging.error( f"Unexpected {BBB!r} character when getting chapter number in {char} Bible reference {referenceString!r}" )
+                    logging.error( f"Unexpected {char!r} character when getting {BBB} chapter number at position {nnn} in Bible reference {referenceString!r}" )
                     haveErrors = True
+                    break # Seems better to break on this one or else we get an error for every following character (e.g., 'Psa 59 header')
                 continue
             if status == 3: # Getting verse number
                 if char == ' ' and not V:
@@ -545,7 +553,7 @@ class BibleSingleReferences( BibleReferenceBase ):
                         bookNameOrAbbreviation, BBB, C = '', None, ''
                         status = 0 # Get the next book name abbreviation
                 else:
-                    logging.error( f"BSRs: Unexpected {C!r} character when getting verse number in {char} {BBB} Bible reference {referenceString!r}" )
+                    logging.error( f"BSRs: Unexpected {char!r} character when getting {BBB} {C}: verse number at position {nnn} in Bible reference {referenceString!r}" )
                     haveErrors = True
                     if V:
                         saveReference( BBB, C, V, S, refList )
@@ -689,7 +697,7 @@ class BibleReferenceList( BibleReferenceBase ):
         return resultString
     # end of BibleReferenceList.makeReferenceString
 
-    def parseReferenceString( self, referenceString:str, location:str|None=None ) -> tuple[bool,bool,list[tuple[str,str,str,str]]]:
+    def parseReferenceString( self, referenceString:str, location:str|None=None, defaultBBB:BookCode|None=None ) -> tuple[bool,bool,list[tuple[str,str,str,str]]]:
         """
         A complex state machine that
         returns a tuple with True/False result, haveWarnings, list of (BBB, C, V, S) tuples.
@@ -697,6 +705,8 @@ class BibleReferenceList( BibleReferenceBase ):
 
         All parsed references are checked for validity against the versification system.
         The optional location is a string that helps in error/warning messages.
+        The optional defaultBBB is used for a reference without a book name (e.g., 8:0 in a footnote origin),
+            and also allows verse 0 (e.g., for a psalm heading).
 
         We could rewrite this using RegularExpressions, but would it be able to give such precise formatting error messages?
         """
@@ -712,7 +722,7 @@ class BibleReferenceList( BibleReferenceBase ):
             if refTuple in refList:
                 logging.warning( f"Reference {refTuple} is repeated in Bible reference {referenceString!r}" )
                 haveWarnings = True
-            if BBB is None or not self._BibleOrganisationalSystem.isValidBCVRef( refTuple, referenceString ):
+            if BBB is None or not self._BibleOrganisationalSystem.isValidBCVRef( refTuple, referenceString, extended=defaultBBB is not None ):
                 haveErrors = True
             refList.append( refTuple )
             totalVerseList.append( refTuple )
@@ -727,7 +737,7 @@ class BibleReferenceList( BibleReferenceBase ):
                 haveErrors = True
                 S = S[0] # Just take the first one
             startReferenceTuple = ( BBB, C, V, S, )
-            if BBB is None or not self._BibleOrganisationalSystem.isValidBCVRef( startReferenceTuple, referenceString ):
+            if BBB is None or not self._BibleOrganisationalSystem.isValidBCVRef( startReferenceTuple, referenceString, extended=defaultBBB is not None ):
                 haveErrors = True
         # end of saveStartReference
 
@@ -748,7 +758,8 @@ class BibleReferenceList( BibleReferenceBase ):
             elif C!='-1' and not C.isdigit():
                 logging.error( f"saveReferenceRange: Non-digit {repr(C)} C parameter from {BBB} Bible reference {referenceString!r}" )
             if not V:
-                logging.error( f"saveReferenceRange: Missing V parameter from {BBB} Bible reference {referenceString!r}" )
+                if startTuple[2]: # Not just a chapter range (e.g., Psa 1–41)
+                    logging.error( f"saveReferenceRange: Missing V parameter from {BBB} Bible reference {referenceString!r}" )
             elif not V.isdigit():
                 logging.error( f"saveReferenceRange: Non-digit {repr(V)} V parameter from {BBB} Bible reference {referenceString!r}" )
             if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
@@ -763,7 +774,7 @@ class BibleReferenceList( BibleReferenceBase ):
                 haveErrors = True
                 S = S[0] # Just take the first one
             finishTuple = ( BBB, C, V, S, )
-            if BBB is None or not self._BibleOrganisationalSystem.isValidBCVRef( finishTuple, referenceString ): # No error messages here because it will be caught at expandCVRange below
+            if BBB is None or not self._BibleOrganisationalSystem.isValidBCVRef( finishTuple, referenceString, extended=defaultBBB is not None ): # No error messages here because it will be caught at expandCVRange below
                 haveErrors = True # Just set this flag
             rangeTuple = (startTuple, finishTuple,)
             verseList = self._BibleOrganisationalSystem.expandCVRange( startTuple, finishTuple, referenceString, self._BibleOrganisationalSystem )
@@ -791,6 +802,9 @@ class BibleReferenceList( BibleReferenceBase ):
         if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
             statusList = {0:"gettingBookname", 1:"gettingBCSeparator", 2:"gettingChapter", 3:"gettingVerse", 4:"gettingNextBorC", 5:"gettingBorCorVRange", 6:"gettingBRange", 7:"gettingCRange", 8:"gettingVRange", 9:"finished"}
         status, bookNameOrAbbreviation, BBB, C, V, S, spaceCount, startReferenceTuple, self.referenceList = 0, '', None, '', '', '', 0, (), []
+        if defaultBBB and BOOKLESS_REFERENCE_RE.match( adjustedReferenceString ): # No book name, so use the one we were given
+            BBB, status = defaultBBB, 2 # Start getting the chapter number
+            spaceCount = 1 if self.punctuationDict['spaceAllowedAfterBCS']=='Y' else 0 # Avoid space warnings since there's no book name
         for nn, char in enumerate(adjustedReferenceString):
             nnn = referenceString.find( char, nn ) # Best guess of where this char might be in the original reference string (which we will display to users in error messages)
             if nnn!=nn: # Well the character wasn't exactly where we expected it
@@ -823,7 +837,7 @@ class BibleReferenceList( BibleReferenceBase ):
                     BBB = self.getBBBFromText( bookNameOrAbbreviation )
                     status = 1 # Default to getting BCS
                     if BBB is None:
-                        logging.error( f"Invalid {nnn!r} bookname at position {bookNameOrAbbreviation} in Bible reference {referenceString!r}" )
+                        logging.error( f"Invalid {bookNameOrAbbreviation!r} bookname at position {nnn} in Bible reference {referenceString!r}" )
                         haveErrors = True
                     else: # we found an unambiguous bookname
                         shortBookName = self.getBookNameFunction( BBB )
@@ -856,7 +870,8 @@ class BibleReferenceList( BibleReferenceBase ):
                     if ' ' in bookNameOrAbbreviation:
                         if bookNameOrAbbreviation.startswith('1 ') or bookNameOrAbbreviation.startswith('2 ') \
                         or bookNameOrAbbreviation.startswith('I ') or bookNameOrAbbreviation.startswith('II '):
-                            logging.warning( "BibleReferenceList.parseReferenceString " + f"Unexpected space after book number when getting book name in Bible reference {referenceString!r}" )
+                            if BibleOrgSysGlobals.strictCheckingFlag: # It's a common style (e.g., 1 Chr. 1:1) that we can still parse
+                                logging.warning( "BibleReferenceList.parseReferenceString " + f"Unexpected space after book number when getting book name in Bible reference {referenceString!r}" )
                             haveWarnings = True
                             ixSP = bookNameOrAbbreviation.index( ' ' )
                             bookNameOrAbbreviation = bookNameOrAbbreviation[0] + bookNameOrAbbreviation[ixSP+1:] # Remove the space
@@ -864,18 +879,20 @@ class BibleReferenceList( BibleReferenceBase ):
                         logging.error( "BibleReferenceList.parseReferenceString " + f"Unable to deduce book name from {bookNameOrAbbreviation!r} in Bible reference {referenceString!r}" )
                         haveErrors = True
                     elif char == '.':
-                        logging.warning( "BibleReferenceList.parseReferenceString " + f"Unexpected period when getting book name at position {nnn} in Bible reference {referenceString!r}" )
+                        if BibleOrgSysGlobals.strictCheckingFlag: # It's a common style (e.g., 1 Chr. 1:1) that we can still parse
+                            logging.warning( "BibleReferenceList.parseReferenceString " + f"Unexpected period when getting book name at position {nnn} in Bible reference {referenceString!r}" )
                         haveWarnings = True
                     else:
-                        logging.error( "BibleReferenceList.parseReferenceString " + f"Unexpected {nnn!r} character when getting book name at position {char} in Bible reference {referenceString!r}" )
+                        logging.error( "BibleReferenceList.parseReferenceString " + f"Unexpected {char!r} character when getting book name at position {nnn} in Bible reference {referenceString!r}" )
                         haveErrors = True
+                        break # Seems better to break here than to give an error for every following character (e.g., if there's no book name)
                     if len(bookNameOrAbbreviation)>4: break # Best to break here I think since we've been unsuccessful at finding a book name
                     continue
             if status == 1: # Getting book chapter separator
                 if char in self.punctuationDict['bookChapterSeparator'] or char=='_':
                     BBB = self.getBBBFromText( bookNameOrAbbreviation )
                     if BBB is None:
-                        logging.error( f"Invalid {nnn!r} bookname at position {bookNameOrAbbreviation} in Bible reference {referenceString!r}" )
+                        logging.error( f"Invalid {bookNameOrAbbreviation!r} bookname at position {nnn} in Bible reference {referenceString!r}" )
                         haveErrors = True
                     spaceCount = 1 if char==' ' else 0
                     status = 2
@@ -885,7 +902,7 @@ class BibleReferenceList( BibleReferenceBase ):
                     haveWarnings = True
                     status = 2 # Fall through below
                 else:
-                    logging.error( f"Unexpected {nnn!r} character when getting book/chapter separator at position {char} in Bible reference {referenceString!r}" )
+                    logging.error( f"Unexpected {char!r} character when getting book/chapter separator at position {nnn} in Bible reference {referenceString!r}" )
                     haveErrors = True
                     continue
             if status == 2: # Getting chapter number (or could be the verse number of a one chapter book)
@@ -917,15 +934,16 @@ class BibleReferenceList( BibleReferenceBase ):
                         saveStartReference( BBB, C, V, S )
                         status = 8 # Getting verse range
                     else:
-                        logging.error( f"Unexpected {nnn!r} character when processing single chapter book {char} at position {BBB} in Bible reference {referenceString!r}" )
+                        logging.error( f"Unexpected {char!r} character when processing single chapter book {BBB} at position {nnn} in Bible reference {referenceString!r}" )
                         haveErrors = True
                     V, S = '', ''
                 elif C and char in self.punctuationDict['chapterBridgeCharacter']:
                     saveStartReference( BBB, C, V, S )
                     status, C, V, S = 7, '', '', '' # Getting chapter range
                 else:
-                    logging.error( f"Unexpected {BBB!r} character when getting chapter number at position {char} in {nnn} Bible reference {referenceString!r}" )
+                    logging.error( f"Unexpected {char!r} character when getting {BBB} chapter number at position {nnn} in Bible reference {referenceString!r}" )
                     haveErrors = True
+                    break # Seems better to break on this one or else we get an error for every following character (e.g., 'Psa 59 header')
                 continue
             if status == 3: # Getting verse number
                 if char == ' ' and not V:
@@ -968,7 +986,7 @@ class BibleReferenceList( BibleReferenceBase ):
                     saveStartReference( BBB, C, V, S )
                     status, V, S = 8, '', ''
                 else:
-                    logging.error( f"BRL1: Unexpected {C!r} character when getting verse number at position {char} in {nnn} {BBB} Bible reference {referenceString!r}" )
+                    logging.error( f"BRL1: Unexpected {char!r} character when getting {BBB} {C}: verse number at position {nnn} in Bible reference {referenceString!r}" )
                     haveErrors = True
                     if V:
                         saveReference( BBB, C, V, S, self.referenceList )
@@ -1012,11 +1030,11 @@ class BibleReferenceList( BibleReferenceBase ):
                             status = 2 # Start getting the chapter number
                         else: # Not a valid bookname
                             if char != ' ':
-                                logging.error( f"Invalid {nnn!r} bookname at position {temp} in Bible reference {referenceString!r}" )
+                                logging.error( f"Invalid {temp!r} bookname at position {nnn} in Bible reference {referenceString!r}" )
                                 haveErrors = True
                     else:
                         if bookNameOrAbbreviation: logging.error( f"Unable to deduce chapter or book name from {temp!r} in Bible reference {referenceString!r}" )
-                        else: logging.error( f"Unexpected {nnn!r} character when getting chapter or book name at position {char} in Bible reference {referenceString!r}" )
+                        else: logging.error( f"Unexpected {char!r} character when getting chapter or book name at position {nnn} in Bible reference {referenceString!r}" )
                         haveErrors = True
                 continue
             if status == 5: # Get either book or chapter or verse range
@@ -1093,7 +1111,7 @@ class BibleReferenceList( BibleReferenceBase ):
                         status = 0
                     else: assert "Should never happen" == 123
                 else:
-                    logging.error( f"Unexpected {nnn!r} character when getting second chapter/verse number at position {char} in Bible reference {referenceString!r}" )
+                    logging.error( f"Unexpected {char!r} character when getting second chapter/verse number at position {nnn} in Bible reference {referenceString!r}" )
                     haveErrors = True
                 continue
             if status == 7: # Get chapter range
@@ -1131,7 +1149,7 @@ class BibleReferenceList( BibleReferenceBase ):
                         bookNameOrAbbreviation, BBB = '', None
                         status = 0
                 else:
-                    logging.error( f"Unexpected {nnn!r} character when getting second chapter number at position {char} in Bible reference {referenceString!r}" )
+                    logging.error( f"Unexpected {char!r} character when getting second chapter number at position {nnn} in Bible reference {referenceString!r}" )
                     haveErrors = True
                 continue
             if status == 8: # Get verse range
@@ -1157,7 +1175,7 @@ class BibleReferenceList( BibleReferenceBase ):
                         bookNameOrAbbreviation, BBB, C = '', None, ''
                         status = 0
                 else:
-                    logging.error( f"BRL2: Unexpected {C!r} character when getting verse number for range at position {char} in {nnn} {BBB} Bible reference {referenceString!r}" )
+                    logging.error( f"BRL2: Unexpected {char!r} character when getting {BBB} {C}: verse number for range at position {nnn} in Bible reference {referenceString!r}" )
                     haveErrors = True
                     if V:
                         saveReference( BBB, C, V, S, self.referenceList )
@@ -1214,7 +1232,7 @@ class BibleReferenceList( BibleReferenceBase ):
     # end of BibleReferenceList.parseReferenceString
 
 
-    def getFirstReference( self, referenceString:str, location:str|None=None ) -> tuple[str,str,str,str]|None:
+    def getFirstReference( self, referenceString:str, location:str|None=None, defaultBBB:BookCode|None=None ) -> tuple[str,str,str,str]|None:
         """
         Just return the first reference, even if given a range.
 
@@ -1222,7 +1240,7 @@ class BibleReferenceList( BibleReferenceBase ):
         """
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
             fnPrint( DEBUGGING_THIS_MODULE, f"BibleReferences.getFirstReference( {repr(referenceString)}, {location} )" )
-        hE, hW, refList = self.parseReferenceString( referenceString, location )
+        hE, hW, refList = self.parseReferenceString( referenceString, location, defaultBBB )
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
             vPrint( 'Never', DEBUGGING_THIS_MODULE, "gFR", hE, hW, refList )
         for something in refList: # Just return the first one
@@ -1308,12 +1326,12 @@ class BibleReferenceList( BibleReferenceBase ):
         return result
     # end of BibleReferenceList.getOSISRefList
 
-    def parseToOSIS( self, referenceString:str, location:str|None=None ) -> str:
+    def parseToOSIS( self, referenceString:str, location:str|None=None, defaultBBB:BookCode|None=None ) -> str:
         """ Just combines the two above routines.
                 Parses a vernacular reference string and returns an OSIS reference string
                     or None if a valid reference cannot be parsed. """
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "parseToOSIS:", "'"+referenceString+"'", "'"+location+"'" )
-        successFlag, haveWarnings, refList = self.parseReferenceString( referenceString, location )
+        successFlag, haveWarnings, refList = self.parseReferenceString( referenceString, location, defaultBBB )
         if successFlag: return self.getOSISRefList()
         #logging.error( f"You should already have an error above for {referenceString!r}" ) # temp
     # end of BibleReferenceList.parseToOSIS
@@ -1335,6 +1353,9 @@ class BibleReferenceList( BibleReferenceBase ):
     ## end of BibleReferenceList.containsReferenceTuple
 
 
+# end of BibleReferenceList.containsReferenceTuple
+
+
     def containsReference( self, BBB:BookCode, C:str, V:str, S:str|None=None ) -> bool:
         """ Returns True/False if the internal reference list contains the given reference. """
         #dPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"BibleReferenceList.containsReference( {BBB}, {C}, {V}, {S} )" )
@@ -1348,7 +1369,7 @@ class BibleReferenceList( BibleReferenceBase ):
         # First find out what we were given
         if V.isdigit(): # it's simple
             myTuple = (BBB, C, V, S)
-            if not self._BibleOrganisationalSystem.isValidBCVRef( myTuple, f"{BBB} {C}:{V}{S}" ):
+            if not self._BibleOrganisationalSystem.isValidBCVRef( myTuple, f"{BBB} {C}:{V}{S}", extended=True ):
                 haveErrors = True
             myList = [ myTuple, ]
         else: # Must have a list or range
@@ -1359,22 +1380,25 @@ class BibleReferenceList( BibleReferenceBase ):
                     if char.isdigit(): myV += char
                     elif myV and char in self.punctuationDict['verseSeparator']: # Just got a verse number
                         myTuple = (BBB, C, myV, S)
-                        if not self._BibleOrganisationalSystem.isValidBCVRef( myTuple, f"{BBB} {C}:{myV}{S}" ):
+                        if not self._BibleOrganisationalSystem.isValidBCVRef( myTuple, f"{BBB} {C}:{myV}{S}", extended=True ):
                             haveErrors = True
                         myList.append( myTuple )
                         myV = ''
                     elif myV and char in self.punctuationDict['verseBridgeCharacter']: # Just got the start verse of a range
                         startTuple = (BBB, C, myV, S)
-                        if not self._BibleOrganisationalSystem.isValidBCVRef( startTuple, f"{BBB} {C}:{myV}{S}" ):
+                        if not self._BibleOrganisationalSystem.isValidBCVRef( startTuple, f"{BBB} {C}:{myV}{S}", extended=True ):
                             haveErrors = True
                         status, myV = 1, ''
-                    logging.error( f"Invalid {S!r} verse list/range given with {V} {BBB} {C}:{V}" )
+                    else:
+                        logging.error( f"Invalid {S!r} verse list/range given with {V} {BBB} {C}:{V}" )
+                        status, myV = -1, '' # So we don't give the error again below
+                        break # Don't repeat the error for every following character
                 elif status == 1: # Getting the end of a verse range
                     assert startTuple
                     if char.isdigit(): myV += char
                     elif myV and char in self.punctuationDict['verseSeparator']: # Just got the end of the range
                         endTuple = (BBB, C, myV, S)
-                        if not self._BibleOrganisationalSystem.isValidBCVRef( endTuple, f"{BBB} {C}:{myV}{S}" ):
+                        if not self._BibleOrganisationalSystem.isValidBCVRef( endTuple, f"{BBB} {C}:{myV}{S}", extended=True ):
                             haveErrors = True
                         verseList = self._BibleOrganisationalSystem.expandCVRange( startTuple, endTuple, bookOrderSystem=self._BibleOrganisationalSystem )
                         if verseList is not None: myList.extend( verseList )

@@ -74,6 +74,8 @@ CHANGELOG:
     2026-12-15 Moved the OSIS, Sword RawText and (rewritten) Zefania export code into their Formats modules
     2026-12-17 Remove USFM3 milestones and attributes from the exports which can't use them, and handle \\pl, \\ta, \\wl
     2026-12-18 Handle nested character markers in USFX and USX2, \\qa headings, \\jmp links in ODF, and formatting inside notes
+    2026-12-19 Use mi1 as the internal form of \\mi (but still write \\mi in USFM and ESFM exports)
+    2026-12-19 HTML5 section cross-references: prepend the book name (not the BBB code) to follow-on references, and use the current book for references without one
 """
 from typing import Any
 import sys
@@ -110,10 +112,10 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUC
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '1.0.7'
+PROGRAM_VERSION = '1.0.9'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -144,6 +146,7 @@ MAX_PSEUDO_USFM_INDENT_LEVEL = 16 # Nested lists can have verses at each level, 
 #   at least the minimum, but longer for longer books
 ODF_JMP_RE = re.compile( r'\\jmp ([^\\|]*)\|([^\\]*)\\jmp\*' ) # e.g., \\jmp Song 25|link-href="https://…"\\jmp*
 ODF_LINK_SEPARATOR = '\x1f' # So that the link target isn't removed with the other attributes
+SECTION_REF_BOOK_TEXT_RE = re.compile( r'^((?:\d\s*)?\D+?)\s*\d' ) # The book name part of a section reference, e.g., '2 Kgs' from '2 Kgs 8:25-29'
 ODF_MANUAL_LINE_BREAK_RE = re.compile( r'(?<!:)//' ) # USFM manual line break (but not the // in a URL like https://)
 ODF_TIMEOUT_MINIMUM_SECONDS = 200
 ODF_TIMEOUT_LINES_PER_SECOND = 50 # BSB PSA ran at ~270 lines/s (LibreOffice 26.2, Dec 2026)
@@ -166,6 +169,8 @@ def getSourceMarker( entry ) -> str:
     marker, originalMarker = entry.getMarker(), entry.getOriginalMarker()
     if originalMarker != marker and BibleOrgSysGlobals.getValidNewlineMarkerLevel( originalMarker ) == marker:
         return originalMarker
+    if marker == 'mi1':
+        return 'mi' # Same meaning, but mi only became numberable in USFM 3.1 so older software rejects \mi1
     return marker
 # end of BibleWriter.getSourceMarker
 
@@ -273,7 +278,7 @@ pqHTMLClassDict = {'p':'proseParagraph', 'm':'flushLeftParagraph',
                     'pmo':'embeddedOpeningParagraph', 'pm':'embeddedParagraph', 'pmc':'embeddedClosingParagraph',
                     'pmr':'embeddedRefrainParagraph',
                     'pi1':'indentedProseParagraph1','pi2':'indentedProseParagraph2','pi3':'indentedProseParagraph3',
-                    'mi':'indentedFlushLeftParagraph','mi2':'indentedFlushLeftParagraph2','mi3':'indentedFlushLeftParagraph3', 'cls':'closureParagraph',
+                    'mi1':'indentedFlushLeftParagraph','mi2':'indentedFlushLeftParagraph2','mi3':'indentedFlushLeftParagraph3', 'cls':'closureParagraph',
                     'pc':'centeredProseParagraph', 'pr':'rightAlignedProseParagraph',
                     'ph1':'hangingProseParagraph1','ph2':'hangingProseParagraph2','ph3':'hangingProseParagraph3',
                     'po':'openingParagraph', 'lit':'liturgicalParagraph',
@@ -1628,7 +1633,7 @@ class BibleWriter( InternalBible ):
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_VersePerLine_Export/' )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        VPL_PARAGRAPH_MARKERS = ('p','m','pi1','pi2','pi3','mi','po','pm','pmo','pc','pr','cls','ph1','ph2','ph3')
+        VPL_PARAGRAPH_MARKERS = ('p','m','pi1','pi2','pi3','mi1','po','pm','pmo','pc','pr','cls','ph1','ph2','ph3')
         CHARACTER_MARKER_RE = re.compile( r'\\\+?[a-z][a-z0-9-]*(?:\*| ?)' ) # Opening markers include their following space
         ATTRIBUTES_RE = re.compile( r'\|[^\\|]*(?=\\\+?w[gha]?\*)' ) # e.g., the |strong="H1234" in \w word|strong="H1234"\w*
 
@@ -2529,7 +2534,7 @@ class BibleWriter( InternalBible ):
         import threading
         xref_lock = threading.Lock()
 
-        def createSectionCrossReference( givenRef ):
+        def createSectionCrossReference( givenRef:str, defaultBBB:BookCode|None=None ):
             with xref_lock:
                 """
                 Returns an HTML string for a section cross-reference.
@@ -2548,6 +2553,7 @@ class BibleWriter( InternalBible ):
                         result += bracketLeft
                         bracket = bracketRight
                         adjRef = adjRef[1:-1] # Remove the brackets
+                lastBookText = None
                 for j,originalRef in enumerate( adjRef.split( ';' ) ):
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, " ", j, originalRef )
                     if j: result += ';' # Restore the semicolons
@@ -2558,8 +2564,10 @@ class BibleWriter( InternalBible ):
                             for char in ref:
                                 if char.isalpha(): letterCount += 1
                             if letterCount < 2: # Allows for something like 16:13a but assumes no single letter book abbrevs
-                                ref = ((analysis[0]+' ') if analysis else '' ) + ref # Prepend the last BBB if there was one
-                        analysis = BRL.getFirstReference( ref, f"section cross-reference {ref!r} from {givenRef!r}" )
+                                if lastBookText: ref = f'{lastBookText} {ref}' # Prepend the last book name (the parser doesn't accept BBB codes like KI2)
+                        bookTextMatch = SECTION_REF_BOOK_TEXT_RE.match( ref )
+                        if bookTextMatch: lastBookText = bookTextMatch.group(1).rstrip()
+                        analysis = BRL.getFirstReference( ref, f"section cross-reference {ref!r} from {givenRef!r}", defaultBBB=defaultBBB ) # defaultBBB is for a ref without a book name, e.g., \\mr 1:1–6:28
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "a", analysis )
                         link = convertToPageReference(analysis) if analysis else None
                         result += f'<a class="sectionCrossReferenceLink" href="{link}">{originalRef}</a>' if link else originalRef
@@ -2751,14 +2759,14 @@ class BibleWriter( InternalBible ):
                     if marker == 'r': rClass = 'sectionCrossReference'
                     elif marker == 'sr': rClass = 'sectionReferenceRange'
                     elif marker == 'mr': rClass = 'majorSectionReferenceRange'
-                    if text: writerObject.writeLineOpenClose( 'p', createSectionCrossReference(text), ('class',rClass), noTextCheck=True )
+                    if text: writerObject.writeLineOpenClose( 'p', createSectionCrossReference(text, BBB), ('class',rClass), noTextCheck=True )
                 elif marker == 'd': # descriptive title or Hebrew subtitle
                     if text or extras: writerObject.writeLineOpenClose( 'p', BibleWriter.__formatHTMLVerseText( BBB, C, V, text, extras, ourGlobals ), ('class','descriptiveTitle'), noTextCheck=haveExtraFormatting )
                 elif marker == 'qa': # acrostic heading, e.g., in PSA 119
                     if text or extras: writerObject.writeLineOpenClose( 'p', BibleWriter.__formatHTMLVerseText( BBB, C, V, text, extras, ourGlobals ), ('class','acrosticHeading'), noTextCheck=haveExtraFormatting )
                 elif marker == 'sp': # speaker
                     if text: writerObject.writeLineOpenClose( 'p', text, ('class','speaker') )
-                elif marker in ('p','po','m','pmo','pm','pmc','pmr','pi1','pi2','pi3','mi','mi2','mi3','cls','pc','pr','ph1','ph2','ph3','lit',) \
+                elif marker in ('p','po','m','pmo','pm','pmc','pmr','pi1','pi2','pi3','mi1','mi2','mi3','cls','pc','pr','ph1','ph2','ph3','lit',) \
                 or marker in ('q1','q2','q3','q4','qr','qc','qd','qm1','qm2','qm3',):
                     if haveOpenListItem: writerObject.writeLineClose( 'span' ); haveOpenListItem = False
                     if haveOpenList:
@@ -3942,7 +3950,7 @@ class BibleWriter( InternalBible ):
                 elif marker == 'sp': # speaker
                     thisHTML = f'<p class="speaker">{text}</p>'
 
-                elif marker in ('p','po','m','pmo','pm','pmc','pmr','pi1','pi2','pi3','mi','mi2','mi3','cls','pc','pr','ph1','ph2','ph3','lit',) \
+                elif marker in ('p','po','m','pmo','pm','pmc','pmr','pi1','pi2','pi3','mi1','mi2','mi3','cls','pc','pr','ph1','ph2','ph3','lit',) \
                 or marker in ('q1','q2','q3','q4','qr','qc','qd','qm1','qm2','qm3',):
                     for lx in ('4','3','2','1'): # Close any open lists
                         if listOpen and lx in listOpen and listOpen[lx]: thisHTML += '</p>'; del listOpen[lx]
@@ -6507,13 +6515,13 @@ class BibleWriter( InternalBible ):
                     #textBuffer += '\n' + ' '*numSpaces + cleanText # Roughly centred
                     if lastMarker not in ('s1','s2','s3','s4',): textBuffer += '\n' # Section headings already have one at the end
                     textBuffer += 'RrR' + ' '*((maxLineCharacters+1-len(cleanText))//2) + cleanText + '\n' # Roughly centred
-                elif marker in ('p', 'pi1','pi2','pi3', 'q1','q2','q3','q4', 'm','mi','mi2','mi3','im','imi', 'ph1','ph2','ph3','pc',
+                elif marker in ('p', 'pi1','pi2','pi3', 'q1','q2','q3','q4', 'm','mi1','mi2','mi3','im','imi', 'ph1','ph2','ph3','pc',
                                 'li1','li2','li3','li4', 'ip','ipi', 'ili1','ili2', 'iex',):
                     # Just put it on a new line
                     textBuffer += '\n'
-                    if marker not in ('m','mi','mi2','mi3','im','imi','ph1','ph2','ph3',): textBuffer += '  ' # Non-break spaces won't be lost later
+                    if marker not in ('m','mi1','mi2','mi3','im','imi','ph1','ph2','ph3',): textBuffer += '  ' # Non-break spaces won't be lost later
                     if marker in ('li1','li2','li3','li4', 'ili1','ili2'): textBuffer += '• '
-                    if marker in ('ipi','pi1','q1','ph1','mi','imi','li1','ili1',): textBuffer += '_I1_'
+                    if marker in ('ipi','pi1','q1','ph1','mi1','imi','li1','ili1',): textBuffer += '_I1_'
                     elif marker in ('pi2','q2','ph2','mi2','li2','ili2',): textBuffer += '_I2_'
                     elif marker in ('pi3','q3','ph3','mi3','li3'): textBuffer += '_I3_'
                     elif marker in ('q4','li4'): textBuffer += '_I4_'
@@ -6707,7 +6715,7 @@ class BibleWriter( InternalBible ):
                         'pmo':'Embedded Opening Paragraph', 'pm':'Embedded Paragraph', 'pmc':'Embedded Closing Paragraph',
                         'pmr':'Embedded Refrain Paragraph',
                         'pi1':'Indented Prose Paragraph 1','pi2':'Indented Prose Paragraph 2','pi3':'Indented Prose Paragraph 3',
-                        'mi':'Indented Flush Left Paragraph', 'cls':'Closure Paragraph',
+                        'mi1':'Indented Flush Left Paragraph', 'cls':'Closure Paragraph',
                         'pc':'Centered Prose Paragraph', 'pr':'Right Aligned Prose Paragraph',
                         'ph1':'Hanging Prose Paragraph 1','ph2':'Hanging Prose Paragraph 2','ph3':'Hanging Prose Paragraph 3',
 
@@ -8064,7 +8072,7 @@ class BibleWriter( InternalBible ):
                             'iex':'IEX', }
         ipListMarkerTranslate = { 'ili1':'ILI','ili2':'ILII' }
         listMarkerTranslate = { 'li1':'LI','li2':'LII','li3':'LIII','li4':'LIIII', 'lh':'LH', 'lf':'LF', 'lim1':'LIM','lim2':'LIMM', }
-        pMarkerTranslate = { 'p':'P','pc':'PC','pr':'PR', 'm':'M','mi':'MI', 'po':'PO', 'nb':'NB',
+        pMarkerTranslate = { 'p':'P','pc':'PC','pr':'PR', 'm':'M','mi1':'MI', 'po':'PO', 'nb':'NB',
                             'pm':'PM','pmo':'PMO','pmc':'PMC','pmr':'PMR',
                             'pi1':'PI','pi2':'PII','pi3':'PIII', 'ph1':'PH','ph2':'PHH','ph3':'PHHH',
                             'q1':'Q','q2':'QQ','q3':'QQQ','q4':'QQQQ', 'qr':'QR','qc':'QC','qd':'QD', 'qm1':'QM','qm2':'QMM','qm3':'QMMM',
