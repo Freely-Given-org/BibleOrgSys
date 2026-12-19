@@ -895,10 +895,10 @@ mod tests {
                 "headers", "h", "toc1", "toc2", "toc3", "mt1", "ie", "¬headers",
                 "chapters",
                 "c", "nb", "c#", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v",
-                    "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "¬c",
+                    "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "¬nb", "¬c",
                 "c", "nb", "c#", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v",
                      "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v",
-                      "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "¬c",
+                      "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "v","v~","¬v", "¬nb", "¬c",
                 "¬chapters"
             ]
         );
@@ -938,14 +938,15 @@ mod tests {
         );
         assert_eq!(processed_lines[23].marker(), "¬v");
         assert_eq!(processed_lines[23].adjusted_text(), "1");
-        assert_eq!(processed_lines[139].marker(), "¬c");
-        assert_eq!(processed_lines[139].clean_text(), "2");
-        assert_eq!(processed_lines[140].marker(), "¬chapters");
-        assert!(processed_lines[140].clean_text().is_empty());
+        assert_eq!(processed_lines[140].marker(), "¬nb"); // The nb paragraph at the start of each chapter is closed
+        assert_eq!(processed_lines[141].marker(), "¬c");
+        assert_eq!(processed_lines[141].clean_text(), "2");
+        assert_eq!(processed_lines[142].marker(), "¬chapters");
+        assert!(processed_lines[142].clean_text().is_empty());
 
         assert_eq!(
             processed_lines.len(),
-            141,
+            143,
             "{}",
             processed_lines.iter().map(|e| e.marker()).collect::<Vec<_>>().join(",")
         );

@@ -89,10 +89,10 @@ from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisational
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MyBibleBible"
 PROGRAM_NAME = "MyBible Bible format handler"
-PROGRAM_VERSION = '0.28'
+PROGRAM_VERSION = '0.29'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -780,7 +780,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
     self here is a Bible object with _processedLines
     """
     import zipfile
-    from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS, remove_usfm_character_field, replace_usfm_character_fields
+    from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS, remove_usfm_character_field, replace_usfm_character_fields, is_internal_marker
     from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, BOS_NESTING_MARKERS
     from BibleOrgSys.Formats.theWordBible import theWordOTBookLines, theWordNTBookLines, theWordBookLines, theWordIgnoredIntroMarkers
 
@@ -836,6 +836,9 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                         elif noteBit.startswith( 'fm ' ): pass # Just ignore the reference mark (it points to another note)
                         elif re.match( r'\+?[a-z]+[1-9]?\*', noteBit ): newNote += noteBit[noteBit.index('*')+1:] # Any other closing marker
                         elif re.match( r'\+[a-z]+[1-9]? ', noteBit ): newNote += noteBit[noteBit.index(' ')+1:] # Keep the text of other nested character markers
+                        elif (charMatch := re.match( r'([a-z]+[1-9]?) ', noteBit )) \
+                        and (is_internal_marker( charMatch.group(1) ) or charMatch.group(1) in ('xt','xo','xq','xta','xop','xot','xnt','xdc')):
+                            newNote += noteBit[charMatch.end():] # Keep the text of other character markers (e.g., sup) and of cross-reference parts (e.g., xt)
                         else:
                             logging.error( f"MyBible adjustLine: {self.abbreviation if self.abbreviation else self.name} {noteBit[:3]!r} footnote field not handled properly yet." )
                             newNote += '[[' + noteBit[3:] + ']]'
@@ -874,6 +877,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
             line = remove_usfm_character_field( 'fig', line, closed_flag=True ) # Remove figures
             #line = remove_usfm_character_field( 'str', line, closed_flag=True ) # Remove Strong's numbers
             line = remove_usfm_character_field( 'sem', line, closed_flag=True ) # Remove semantic tagging
+            line = re.sub( r'\\(\+?)jmp ([^\\|]*)(?:\|[^\\]*)?\\\1jmp\*', r'\2', line ) # Keep the text of links (but not their targets)
             replacements = (
                 ( ('add',), '<i>','</i>' ),
                 ( ('qt',), '','' ),
@@ -884,6 +888,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                 ( ('it','rq','bk','dc','qs','sig','sls','tl','wl',), '<i>','</i>' ),
                 ( ('ta','rb',), '','' ),
                 ( ('nd','sc',), '','' ),
+                ( ('sup','ord','no',), '','' ), # MyBible has no superscript, e.g., OET-LV Yisrā\sup ʼēl\sup*
                 #( ('f',), '<n>','</n>' ),
                 ( ('str',), '<S>','</S>' ),
                 )
