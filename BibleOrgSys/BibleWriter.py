@@ -77,6 +77,7 @@ CHANGELOG:
     2026-12-19 Use mi1 as the internal form of \\mi (but still write \\mi in USFM and ESFM exports)
     2026-12-19 HTML5 section cross-references: prepend the book name (not the BBB code) to follow-on references, and use the current book for references without one
     2026-12-19 BibleDoor: put a chapter number after a heading into the next paragraph, keep major headings with their section, and log less noise
+    2026-12-19 toSwordModule: use the Sword versification (KJV, KJVA, or NRSVA) that fits the Bible best
 """
 from typing import Any
 import sys
@@ -116,7 +117,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '1.0.10'
+PROGRAM_VERSION = '1.0.11'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -5494,7 +5495,9 @@ class BibleWriter( InternalBible ):
     def toSwordModule( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None ) -> tuple|bool:
         """
         Using settings from the given control file,
-            converts the Bible to a UTF-8 OSIS-XML-based (uncompressed) Sword module with the KJV versification.
+            converts the Bible to a UTF-8 OSIS-XML-based (uncompressed) Sword module
+            with the Sword versification that fits it best (e.g., KJV, or NRSVA if it has the deuterocanon)
+            unless the sample conf file gives a Versification.
 
         The module text is made by toOSISXML (so it's the same OSIS as that export)
             and then split into Sword's verse entries like CrossWire's osis2mod program does.
@@ -5549,14 +5552,7 @@ class BibleWriter( InternalBible ):
                 OSISText = OSISFile.read()
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Exporting to Sword RawText module…" )
-        from BibleOrgSys.Formats.SwordBible import writeSwordRawTextModule
-        moduleDriver, counts = writeSwordRawTextModule( OSISText, Path(dataFolder), 'BibleWriter' )
-        if counts['appendedVerses']:
-            logger.warning( f"toSwordModule: Appended {counts['appendedVerses']} verses which aren't in the KJV versification to the previous verse" )
-        if counts['skippedBooks']:
-            logger.warning( f"toSwordModule: Skipped {counts['skippedBooks']} books which aren't in the KJV versification" )
-
-        # Make the conf (settings) file
+        # Read the sample conf (settings) file (in case it specifies the versification)
         try:
             with open( os.path.join( defaultControlFolderpath, 'SwordProject.conf' ), 'rt', encoding='utf-8' ) as confFile: confText = confFile.read()
         except FileNotFoundError:
@@ -5564,13 +5560,27 @@ class BibleWriter( InternalBible ):
             confText = '[__ADJUSTED_PROJECT_NAME__]\nDataPath=./modules/texts/rawtext/__ADJUSTED_PROJECT_NAME__/\nDescription=__PROJECT_NAME__ Scriptures\n' \
                         'ModDrv=RawText\nBlockType=BOOK\nGlobalOptionFilter=OSISFootnotes\nDirection=LtoR\nSourceType=OSIS\nEncoding=UTF-8\n' \
                         'Abbreviation=__ABBREVIATION__\nVersion=__VERSION__\nCategory=Biblical Texts\nLang=__LANGUAGE__\nTextSource=Assembled by __NAME__\n'
+        versificationMatch = re.search( r'^Versification=(\w+)', confText, flags=re.MULTILINE )
+
+        from BibleOrgSys.Formats.SwordBible import writeSwordRawTextModule
+        moduleDriver, versificationName, counts = writeSwordRawTextModule( OSISText, Path(dataFolder), 'BibleWriter',
+                                                    versificationName=versificationMatch.group(1) if versificationMatch else None )
+        if counts['appendedVerses']:
+            logger.warning( f"toSwordModule: Appended {counts['appendedVerses']} verses which aren't in the {versificationName} versification to the previous verse" )
+        if counts['skippedBooks']:
+            logger.warning( f"toSwordModule: Skipped {counts['skippedBooks']} books which aren't in the {versificationName} versification" )
+        if counts['skippedVerses']:
+            logger.info( f"toSwordModule: Skipped {counts['skippedVerses']} verses in books only partly in the {versificationName} versification" )
+
+        # Make the conf (settings) file
         confText = confText.replace( '__ADJUSTED_PROJECT_NAME__', moduleName ).replace( '__PROJECT_NAME__', self.projectName or moduleName ) \
                             .replace( '__EMAIL__', 'Unknown' ).replace( '__NAME__', 'Unknown' ).replace( '__VERSION__', PROGRAM_VERSION ) \
                             .replace( '__ABBREVIATION__', self.getSetting( 'Name' ) or 'NONE' ) \
                             .replace( '__LANGUAGE__', self.getSetting( 'Language' ) or ('id' if 'INDONESIA' in (self.projectName or '').upper() else 'UNKNOWN') )
         confText = re.sub( r'^CompressType=.*\n', '', confText, flags=re.MULTILINE ) # We don't compress the module
         confText = re.sub( r'^ModDrv=.*$', f'ModDrv={moduleDriver}', confText, flags=re.MULTILINE )
-        extraConfLines = [ 'Versification=KJV' ] if 'Versification=' not in confText else []
+        confText = re.sub( r'^Versification=.*$', f'Versification={versificationName}', confText, flags=re.MULTILINE ) # In case we didn't have the one asked for
+        extraConfLines = [ f'Versification={versificationName}' ] if 'Versification=' not in confText else []
         for optionFilter,wanted in ( ('OSISHeadings',True), ('OSISScripref','type="crossReference"' in OSISText),
                                      ('OSISRedLetterWords','who="Jesus"' in OSISText), ('OSISStrongs','lemma="strong:' in OSISText),
                                      ('OSISLemma','lemma="lemma:' in OSISText), ('OSISGlosses',' gloss="' in OSISText), ):
