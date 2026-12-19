@@ -76,6 +76,7 @@ CHANGELOG:
     2026-12-18 Handle nested character markers in USFX and USX2, \\qa headings, \\jmp links in ODF, and formatting inside notes
     2026-12-19 Use mi1 as the internal form of \\mi (but still write \\mi in USFM and ESFM exports)
     2026-12-19 HTML5 section cross-references: prepend the book name (not the BBB code) to follow-on references, and use the current book for references without one
+    2026-12-19 BibleDoor: put a chapter number after a heading into the next paragraph, keep major headings with their section, and log less noise
 """
 from typing import Any
 import sys
@@ -115,7 +116,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '1.0.9'
+PROGRAM_VERSION = '1.0.10'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -3072,6 +3073,8 @@ class BibleWriter( InternalBible ):
         paragraphMarkers = USFM_ALL_TITLE_MARKERS + USFM_ALL_SECTION_HEADING_MARKERS \
                                 + USFM_ALL_BIBLE_PARAGRAPH_MARKERS \
                                 + ['r','d','ms1','mr','sr','sp','ib','b','nb','cl¤','tr']
+        headingMarkers = ('','s1','s2','s3','s4','r','ms1','mr','sr') # Verse text can't go directly into these
+        majorHeadingMarkers = ('ms1','ms2','ms3','mr') # These belong with the following section
         if 'discoveryResults' not in self.__dict__: self.discover() # We need to know which books have section headings
         for BBB,bookObject in self.books.items():
             haveSectionHeadingsForBook = self.discoveryResults[BBB]['haveSectionHeadings']
@@ -3092,6 +3095,7 @@ class BibleWriter( InternalBible ):
             sectionCV = f'{C}v{V}'
             currentText = savedText = currentParagraphMarker = ''
             gotChapterText = None
+            pendingChapterText = '' # A chapter number that comes after a heading waits for the next paragraph (e.g., before Psalm \d)
             for processedBibleEntry in internalBibleBookData:
                 pseudoMarker, fullText, cleanText = processedBibleEntry.getMarker(), processedBibleEntry.getFullText(), processedBibleEntry.getCleanText()
                 fullText, _ = removeMilestonesAndAttributes( fullText )
@@ -3118,7 +3122,10 @@ class BibleWriter( InternalBible ):
                     and ((C in ('I','0') or needToSaveByChapter) \
                         or (BBB=='PRO' and cleanText in ('11','12','13','14','15','16','17','18','19','20','21','22','26','27','28','29')))
                     ):
-                    if currentText: # start a new section
+                    headingOnly = currentText and all( line.split( paragraphDelimiter, 1 )[0] in majorHeadingMarkers for line in currentText.split( '\n' ) )
+                    if pseudoMarker=='s1' and headingOnly: # e.g., \ms1 and \mr before the first \s1 of a chapter
+                        pass # Keep the major heading with this section (rather than making it a section on its own)
+                    elif currentText: # start a new section
                         if pseudoMarker=='s1':
                             assert haveSectionHeadingsForBook
                             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
@@ -3136,8 +3143,8 @@ class BibleWriter( InternalBible ):
                             V = '1' # Catch up on the chapter number
                             #if savedV == '0': savedV = '1' # Assume no intro so get a more likely verse number
                         savePreviousSection()
-                    else:
-                        logger.critical( f"_toBibleDoorText {self.abbreviation} skipped making an index entry for blank text around {BBB} {C}:{V}" )
+                    else: # Nothing to save, e.g., an \s1 straight after a \c (which has already saved the previous section)
+                        logger.debug( f"_toBibleDoorText {self.abbreviation} had no text to save for an index entry around {BBB} {C}:{V}" )
 
                 if pseudoMarker == 'c':
                     assert cleanText.isdigit() # Chapter number only
@@ -3148,14 +3155,13 @@ class BibleWriter( InternalBible ):
                         savedC, savedV = C, V
                         sectionCV = f'{C}v{V}'
                 elif pseudoMarker == 'c#':
-                    if currentParagraphMarker in ('','s1','r'):
-                        logger.critical( f"_toBibleDoorText {self.abbreviation} {BBB} encountered a paragraph error"
-                                         f" with a verse following {currentParagraphMarker!r} around {C}:{V}" )
-                        currentText += f'm{paragraphDelimiter}' # Put in a margin paragraph
-                    currentText += f'{{c{cleanText}}}'
+                    chapterText = f'{{c{cleanText}}}'
                     if gotChapterText: # e.g., an alternate chapter number
-                        currentText += f'{gotChapterText} '
+                        chapterText += f'{gotChapterText} '
                         gotChapterText = None
+                    if currentParagraphMarker in headingMarkers: # e.g., \s1 then \d in Psalms
+                        pendingChapterText = chapterText # Put it at the start of the next paragraph
+                    else: currentText += chapterText
                 elif pseudoMarker == 'c~': # Anything after the chapter number, e.g., \\ca 4\\ca* (written after the chapter number at c#)
                     if fullText: gotChapterText = fullText
                 elif pseudoMarker in ('v=','v'): # v= precedes the following section heading, etc.
@@ -3165,21 +3171,34 @@ class BibleWriter( InternalBible ):
                     elif '–' in V: V = V[:V.index('–')] # en dash
                     if pseudoMarker == 'v': # only (not v=)
                         lastC, lastV = C, V
-                        currentText += f'{{v{cleanText}}}' # ignores footnotes on verse numbers
+                        if currentParagraphMarker in headingMarkers: # No paragraph marker before the verse
+                            if currentParagraphMarker: # (It's normal at the start of a book without paragraphs)
+                                logger.warning( f"_toBibleDoorText {self.abbreviation} {BBB} had a verse following {currentParagraphMarker!r} (with no paragraph marker) around {C}:{V}" )
+                            if currentText: currentText += '\n'
+                            currentText += f'm{paragraphDelimiter}' # Put in a margin paragraph
+                            currentParagraphMarker = 'm'
+                        currentText += f'{pendingChapterText}{{v{cleanText}}}' # ignores footnotes on verse numbers
+                        pendingChapterText = ''
                 elif pseudoMarker in paragraphMarkers:
-                    if pseudoMarker == 's1':
-                        assert not currentText
+                    if pseudoMarker == 's1' and not currentText: # (If there's text, it's a major heading for this section)
                         savedC, savedV = C, V
                         sectionCV = f'{C}v{V}'
                     if currentText: currentText += '\n'
-                    currentText += f'{pseudoMarker}{paragraphDelimiter}{fullText}'
+                    if pseudoMarker in headingMarkers:
+                        currentText += f'{pseudoMarker}{paragraphDelimiter}{fullText}'
+                    else: # The paragraph can take any chapter number waiting after a heading
+                        currentText += f'{pseudoMarker}{paragraphDelimiter}{pendingChapterText}{fullText}'
+                        pendingChapterText = ''
                     currentParagraphMarker = pseudoMarker
                 elif pseudoMarker == 'v~':
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Ooops {pseudoMarker!r} {currentText[-4:]!r} {currentParagraphMarker!r}" )
                     # NOTE: Usually follows a verse marker, but not after a section heading in the middle of a verse (e.g., Gen 2:4b)
-                    if currentParagraphMarker in ('','s1','r'):
-                        logger.warning( f"_toBibleDoorText {self.abbreviation} {BBB} encountered a paragraph error with a verse following {currentParagraphMarker!r} around {C}:{V}" )
-                        currentText += f'm{paragraphDelimiter}' # Put in a margin paragraph
+                    if currentParagraphMarker in headingMarkers:
+                        logger.warning( f"_toBibleDoorText {self.abbreviation} {BBB} had verse text following {currentParagraphMarker!r} (with no paragraph marker) around {C}:{V}" )
+                        if currentText: currentText += '\n'
+                        currentText += f'm{paragraphDelimiter}{pendingChapterText}' # Put in a margin paragraph
+                        pendingChapterText = ''
+                        currentParagraphMarker = 'm'
                     currentText += fullText
                 elif pseudoMarker == 'XXXp~':
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Ooops", repr(currentText[-4:]) )
@@ -3245,7 +3264,7 @@ class BibleWriter( InternalBible ):
                 #logger.info( f"_toBibleDoorText: Found {C!r} chapters in {BBB}" )
                 numChapters = int(C)
                 #logger.info( f"_toBibleDoorText: Found {numChapters!r} chapters in {BBB}" )
-                if len(newBookIndexList) < numChapters: # something went wrong
+                if needToSaveByChapter and len(newBookIndexList) < numChapters: # something went wrong (but sections can span chapters if we're not saving by chapter)
                     logger.critical( f"_toBibleDoorText: Why did {BBB} ({'with' if haveSectionHeadingsForBook else 'without'} section headings) with {numChapters} chapters only have {len(newBookIndexList)} sections???" )
             # Write the index list
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "index", bookIndex )
@@ -3722,6 +3741,7 @@ class BibleWriter( InternalBible ):
             lastC, lastV = '0', '999' # For introduction section
             overallChapterLabel = None
             sOpen = sJustOpened = pOpen = vOpen = tableOpen = False
+            majorHeadingPending = False # Set after \ms so that it stays with the following section
             listOpen = {}
             sectionBCV = (BBB,'0','0')
             for dataLine in bookData:
@@ -3892,7 +3912,7 @@ class BibleWriter( InternalBible ):
                         thisHTML += '<span class="verseNumberPrespace"> </span>'
                         thisHTML += f'<span class="verseNumber">{text}</span>'
                         thisHTML += '<span class="verseNumberPostspace">&nbsp;</span>'
-                    sJustOpened = False
+                    sJustOpened = majorHeadingPending = False
                     lastC, lastV = C, V
 
                 elif marker in ('ms1','ms2','ms3',):
@@ -3908,13 +3928,15 @@ class BibleWriter( InternalBible ):
                         #currentCompressedIndex.append( indexEntry )
                         #compressedFileOffset += bytesWritten
                     thisHTML += f'<h2 class="majorSectionHeading{marker[2]}">{text}</h2>'
+                    sectionBCV = (BBB,C,V)
+                    majorHeadingPending = True
                 elif marker in ('s1','s2','s3','s4'):
                     if self.doExtraChecking: assert haveAnySectionHeadings
                     if vOpen: lastHTML += '</span>'; vOpen = False
                     if marker == 's1':
                         if pOpen: lastHTML += '</p>'; pOpen = False
                         if sOpen: lastHTML += '</section>'; sOpen = False
-                        if lastHTML or sectionHTML:
+                        if (lastHTML or sectionHTML) and not majorHeadingPending: # Keep any major heading with this section
                             sectionHTML += lastHTML
                             lastHTML = ''
                             handleBDSection( sectionBCV, sectionHTML, chtmlFile )
@@ -3924,7 +3946,8 @@ class BibleWriter( InternalBible ):
                             #compressedFileOffset += bytesWritten
                         thisHTML += '<section class="regularSection">'
                         sOpen = sJustOpened = True
-                        sectionBCV = (BBB,C,V)
+                        if not majorHeadingPending: sectionBCV = (BBB,C,V)
+                        majorHeadingPending = False
                     if text or extras:
                         thisHTML += f'<h3 class="sectionHeading{marker[1]}">{BibleWriter.__formatHTMLVerseText( BBB, C, V, text, extras, BDGlobals )}</h3>'
                         if BibleOrgSysGlobals.debugFlag: thisHTML += '\n'
@@ -3932,7 +3955,8 @@ class BibleWriter( InternalBible ):
                     if self.doExtraChecking: assert not vOpen
                     if vOpen: lastHTML += '</span>'; vOpen = False
                     if pOpen: lastHTML += '</p>'; pOpen = False
-                    if not sOpen:
+                    if marker == 'mr' and majorHeadingPending: pass # It goes with the major heading (before the section opens)
+                    elif not sOpen:
                         logger.warning( f"_toBibleDoorJSONCHTML: Have {marker} section reference {text} outside a section in {BBB} {C}:{V}" )
                         thisHTML += '<section class="regularSection">'
                         sOpen = sJustOpened = True
