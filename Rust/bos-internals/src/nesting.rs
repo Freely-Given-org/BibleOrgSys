@@ -938,7 +938,15 @@ pub fn add_nesting_markers(
         }
         
         else if marker == "nb" { // NOTE: This MUST come before the paragraph marker check (because this marker is included)
-            // nb is a NOP for nesting - it's just a paragraph marker that extends across chapters
+            // nb is normally a NOP for nesting - it's just a paragraph marker that continues the open paragraph across chapters
+            //  (which gets closed with ¬nb at the end of the previous chapter),
+            //  but if there's no open paragraph (e.g., the OET-LV starts every chapter with nb), it starts one
+            //  (else nothing would ever close the nb)
+            let paragraph_is_open = last_p_marker.as_ref().is_some_and(|lp| open_markers.iter().any(|m| m == lp));
+            if !paragraph_is_open {
+                open_markers.push(marker_owned.clone());
+                last_p_marker = Some(marker_owned.clone());
+            }
         }
         
         else if paragraph_markers::is_paragraph(marker) {
@@ -2042,6 +2050,39 @@ mod tests {
                     "list", "li1", "v~","¬v", "¬li1",
                     "li1", "v","v~","¬v", "¬li1", "¬list",
                 "¬c", "¬s1",
+                "¬chapters"
+            ]
+        );
+    }
+
+    #[test]
+    fn test_add_nesting_markers_nb_without_open_paragraph() {
+        // e.g., the OET-LV starts every chapter with nb (and has no other paragraphs)
+        set_strict_checking_flag( true );
+        let mut list = InternalBibleEntryList::new();
+        list.push(InternalBibleEntry::simple("id", "XXE"));
+        list.push(InternalBibleEntry::simple("mt1", "XXE Book"));
+        for c in ["1", "2", "3"] {
+            list.push(InternalBibleEntry::simple("c", c));
+            list.push(InternalBibleEntry::simple("nb", ""));
+            list.push(InternalBibleEntry::simple("v", "1"));
+            list.push(InternalBibleEntry::simple("v~", "Verse one text."));
+            list.push(InternalBibleEntry::simple("v", "2"));
+            list.push(InternalBibleEntry::simple("v~", "Verse two text."));
+        }
+        let list = add_additional_markers(list, "nb without an open paragraph", "XXE");
+        let markers = list.iter().map(|e| e.marker()).collect::<Vec<_>>();
+        assert_eq!(markers.iter().filter(|m| **m == "nb").count(), markers.iter().filter(|m| **m == "¬nb").count(),
+            "Every nb must be closed: {markers:?}");
+        assert_eq!(
+            markers,
+            [
+                "id",
+                "headers", "mt1", "¬headers",
+                "chapters",
+                "c", "nb", "v","v~","¬v", "v","v~","¬v", "¬nb", "¬c",
+                "c", "nb", "v","v~","¬v", "v","v~","¬v", "¬nb", "¬c",
+                "c", "nb", "v","v~","¬v", "v","v~","¬v", "¬nb", "¬c",
                 "¬chapters"
             ]
         );

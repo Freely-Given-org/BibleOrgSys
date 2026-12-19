@@ -78,6 +78,8 @@ CHANGELOG:
     2026-12-19 HTML5 section cross-references: prepend the book name (not the BBB code) to follow-on references, and use the current book for references without one
     2026-12-19 BibleDoor: put a chapter number after a heading into the next paragraph, keep major headings with their section, and log less noise
     2026-12-19 toSwordModule: use the Sword versification (KJV, KJVA, or NRSVA) that fits the Bible best
+    2026-12-20 toSwordModule: choose from all of Sword's versifications (e.g., German for Hebrew OT numbering)
+    2026-12-20 BibleDoor: format character markers (e.g., \\sup) in titles and headings; toODF: base the timeout on the amount of text too
 """
 from typing import Any
 import sys
@@ -114,10 +116,10 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUC
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '1.0.11'
+PROGRAM_VERSION = '1.0.13'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -152,6 +154,7 @@ SECTION_REF_BOOK_TEXT_RE = re.compile( r'^((?:\d\s*)?\D+?)\s*\d' ) # The book na
 ODF_MANUAL_LINE_BREAK_RE = re.compile( r'(?<!:)//' ) # USFM manual line break (but not the // in a URL like https://)
 ODF_TIMEOUT_MINIMUM_SECONDS = 200
 ODF_TIMEOUT_LINES_PER_SECOND = 50 # BSB PSA ran at ~270 lines/s (LibreOffice 26.2, Dec 2026)
+ODF_TIMEOUT_CHARACTERS_PER_SECOND = 500 # OET-LV books (with long verses) ran at ~2,500 characters/s (LibreOffice 26.2, Dec 2026)
 
 
 
@@ -3771,7 +3774,7 @@ class BibleWriter( InternalBible ):
                         sOpen = sJustOpened = True
                         sectionBCV = (BBB,C,V)
                     tClass = 'mainTitle' if marker in ('mt1','mt2','mt3','mt4',) else 'introductionMainTitle'
-                    thisHTML += f'<h1 class="{tClass}{marker[2]}">{text}</h1>'
+                    thisHTML += f'<h1 class="{tClass}{marker[2]}">{BibleWriter.__formatHTMLVerseText( BBB, C, V, text, extras, BDGlobals ) if text or extras else ""}</h1>'
                 elif marker in ('is1','is2',):
                     if pOpen:
                         logger.warning( f"_toBibleDoorJSONCHTML: didn't expect {marker} field with paragraph still open at {BBB} {C}:{V}" )
@@ -3791,7 +3794,7 @@ class BibleWriter( InternalBible ):
                         thisHTML += '<section class="introSection">'
                         sOpen = sJustOpened = True
                         sectionBCV = (BBB,C,V)
-                    thisHTML += f'<h2 class="introductionSectionHeading{marker[2]}">{text}</h2>'
+                    thisHTML += f'<h2 class="introductionSectionHeading{marker[2]}">{BibleWriter.__formatHTMLVerseText( BBB, C, V, text, extras, BDGlobals ) if text or extras else ""}</h2>'
                 elif marker in ('ip','ipi','ipq','ipr', 'im','imi','imq', 'iq1','iq2','iq3', 'iex', ):
                     for lx in ('4','3','2','1'): # Close any open lists
                         if listOpen and lx in listOpen and listOpen[lx]: thisHTML += '</p>'; del listOpen[lx]
@@ -3815,7 +3818,7 @@ class BibleWriter( InternalBible ):
                         thisHTML += '<section class="introSection">'
                         sOpen = sJustOpened = True
                         sectionBCV = (BBB,C,V)
-                    thisHTML += f'<h3 class="outlineTitle">{text}</h3>'
+                    thisHTML += f'<h3 class="outlineTitle">{BibleWriter.__formatHTMLVerseText( BBB, C, V, text, extras, BDGlobals ) if text or extras else ""}</h3>'
                 elif marker in ('io1','io2','io3','io4',):
                     if pOpen:
                         logger.warning( f"_toBibleDoorJSONCHTML: didn't expect {marker} field with paragraph still open at {BBB} {C}:{V}" )
@@ -3845,7 +3848,7 @@ class BibleWriter( InternalBible ):
                         thisHTML += '</p>'; pOpen = False
                         if BibleOrgSysGlobals.debugFlag: thisHTML += '\n'
                     if self.doExtraChecking: assert sOpen
-                    thisHTML += f'<h1 class="endTitle{marker[3]}">{text}</h1>'
+                    thisHTML += f'<h1 class="endTitle{marker[3]}">{BibleWriter.__formatHTMLVerseText( BBB, C, V, text, extras, BDGlobals ) if text or extras else ""}</h1>'
 
                 # Now markers in the main text
                 elif marker == 'c':
@@ -3928,7 +3931,7 @@ class BibleWriter( InternalBible ):
                         #indexEntry = sectionBCV[0],sectionBCV[1],sectionBCV[2],lastC,lastV,compressedFileOffset,bytesWritten
                         #currentCompressedIndex.append( indexEntry )
                         #compressedFileOffset += bytesWritten
-                    thisHTML += f'<h2 class="majorSectionHeading{marker[2]}">{text}</h2>'
+                    thisHTML += f'<h2 class="majorSectionHeading{marker[2]}">{BibleWriter.__formatHTMLVerseText( BBB, C, V, text, extras, BDGlobals ) if text or extras else ""}</h2>'
                     sectionBCV = (BBB,C,V)
                     majorHeadingPending = True
                 elif marker in ('s1','s2','s3','s4'):
@@ -5496,7 +5499,7 @@ class BibleWriter( InternalBible ):
         """
         Using settings from the given control file,
             converts the Bible to a UTF-8 OSIS-XML-based (uncompressed) Sword module
-            with the Sword versification that fits it best (e.g., KJV, or NRSVA if it has the deuterocanon)
+            with the Sword versification that fits it best (e.g., KJV, NRSVA if it has the deuterocanon, or German for Hebrew Old Testament numbering)
             unless the sample conf file gives a Versification.
 
         The module text is made by toOSISXML (so it's the same OSIS as that export)
@@ -8019,7 +8022,13 @@ class BibleWriter( InternalBible ):
                     else:
                         logger.warning( "toODF: Can't find BOS_LOSM_Timeout.sh so there's no timeout if LibreOffice locks up" )
                     if timeoutFilepath:
-                        timeoutSeconds = max( ODF_TIMEOUT_MINIMUM_SECONDS, len(bookObject._processedLines) // ODF_TIMEOUT_LINES_PER_SECOND )
+                        # Books with long verses (like the OET-LV) take longer than their number of lines suggests
+                        numCharacters = sum( len(entry.getAdjustedText() or '') + sum( len(extra.getText()) for extra in (entry.getExtras() or []) )
+                                                for entry in bookObject._processedLines )
+                        timeoutSeconds = max( ODF_TIMEOUT_MINIMUM_SECONDS, len(bookObject._processedLines) // ODF_TIMEOUT_LINES_PER_SECOND,
+                                                numCharacters // ODF_TIMEOUT_CHARACTERS_PER_SECOND )
+                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+                            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  toODF: Timeout for {BBB} ({len(bookObject._processedLines):,} lines, {numCharacters:,} characters) is {timeoutSeconds}s" )
                         # Waits for the timeout then kills (in its own process group so that we can stop its sleep as well)
                         proc = subprocess.Popen( [str(timeoutFilepath), str(timeoutSeconds)], start_new_session=True )
                         try:

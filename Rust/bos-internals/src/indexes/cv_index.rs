@@ -1083,35 +1083,35 @@ mod tests {
         assert_eq!(cv33.to_string(), "1:15");
         assert_eq!(entry33.context(), ["chapters", "c"]);
         assert_eq!(entry33.start_index(), 63);
-        assert_eq!(entry33.entry_count(), 4);
+        assert_eq!(entry33.entry_count(), 5); // v v~ ¬v ¬nb ¬c
 
         // 34 2:0 ctxt=['chapters']
         let (cv34, entry34) = cv_index.index_data.get_index(34).unwrap();
         assert_eq!(cv34.to_string(), "2:0");
         assert_eq!(entry34.context(), ["chapters"]);
-        assert_eq!(entry34.start_index(), 67);
+        assert_eq!(entry34.start_index(), 68);
         assert_eq!(entry34.entry_count(), 1);
 
         // 35 2:1 ctxt=['chapters', 'c']
         let (cv35, entry35) = cv_index.index_data.get_index(35).unwrap();
         assert_eq!(cv35.to_string(), "2:1");
         assert_eq!(entry35.context(), ["chapters", "c"]);
-        assert_eq!(entry35.start_index(), 68);
+        assert_eq!(entry35.start_index(), 69);
         assert_eq!(entry35.entry_count(), 5);
 
         // 36 2:2 ctxt=['chapters', 'c']
         let (cv36, entry36) = cv_index.index_data.get_index(36).unwrap();
         assert_eq!(cv36.to_string(), "2:2");
         assert_eq!(entry36.context(), ["chapters", "c"]);
-        assert_eq!(entry36.start_index(), 73);
+        assert_eq!(entry36.start_index(), 74);
         assert_eq!(entry36.entry_count(), 3);
 
         // 57 2:23 ctxt=['chapters', 'c']
         let (cv57, entry57) = cv_index.index_data.get_index(57).unwrap();
         assert_eq!(cv57.to_string(), "2:23");
         assert_eq!(entry57.context(), ["chapters", "c"]);
-        assert_eq!(entry57.start_index(), 136);
-        assert_eq!(entry57.entry_count(), 5);
+        assert_eq!(entry57.start_index(), 137);
+        assert_eq!(entry57.entry_count(), 6);
     }
 
     #[test]
