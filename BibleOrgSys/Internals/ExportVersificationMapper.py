@@ -1,0 +1,174 @@
+# SPDX-FileCopyrightText: © 2026 Robert Hunt <Freely.Given.org+BOS@gmail.com>
+# SPDX-License-Identifier: MPL-2.0
+"""
+Supply the native text for each verse of a fixed export versification.
+
+Some export formats (e.g., theWord, MySword, e-Sword, MyBible) have one slot per verse
+    of a fixed versification (usually the KJV) and can't record any other.
+If the Bible has a resolved versification declaration (see Documentation/BibleVersification.md),
+    the BOS versification mappings are used to put each native verse into its
+    corresponding slot, e.g., Hebrew Malachi 3:19 into KJV Malachi 4:1.
+Native verse numbers are left in the entries, so the exporters still show them (in parentheses)
+    where they differ from the slot.
+
+Nothing is guessed: if the Bible has no resolved declaration (or it's the same as the export),
+    or a book can't be mapped at all (e.g., KJV has no Apocrypha mappings),
+    the verses are used with their native numbers, just as before.
+Native verses that have no slot are put into the slot with the same number if that slot
+    couldn't be mapped either and is still empty (e.g., English Nehemiah 7:68 which has no Hebrew counterpart),
+    otherwise they're appended to the slot of the native verse before them, so no text is lost.
+
+CHANGELOG:
+    2026-12-20 First version (for theWord, MySword, e-Sword, and MyBible)
+"""
+from __future__ import annotations
+import logging
+
+from BibleOrgSys.Reference.BibleVersificationMappings import VersificationMappingError, get_default_mapping_engine
+from BibleOrgSys.Reference.BookCode import BookCode
+from BibleOrgSys.BibleOrgSysGlobals import vPrint
+
+
+LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
+SHORT_PROGRAM_NAME = "ExportVersificationMapper"
+PROGRAM_NAME = "BOS export versification mapper"
+PROGRAM_VERSION = '0.01'
+PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
+
+DEBUGGING_THIS_MODULE = False
+
+
+class ExportVersificationMapper:
+    """
+    Finds the native verse data for each (C,V) of a fixed export versification.
+
+    Usage:
+        mapper = ExportVersificationMapper( BibleObject, 'KJV', 'toTheWord' )
+        getVerseData = mapper.getBookVerseDataFunction( BBB, verseList ) # verseList from BOS.getNumVersesList( BBB )
+        verseData = getVerseData( C, V ) # list of entries or None
+    """
+    def __init__( self, BibleObject, targetSystemName:str, exporterName:str ) -> None:
+        self.BibleObject, self.targetSystemName, self.exporterName = BibleObject, targetSystemName, exporterName
+        self.sourceSystemName = None
+        self.active = False
+        self.remappedBooks:list[BookCode] = []
+        self.unmappedBooks:list[BookCode] = [] # Books that the mapping data couldn't handle (so native numbers were used)
+        self.movedVerseCount = self.appendedVerseCount = 0
+        try: declaration = BibleObject.getVersificationDeclaration()
+        except AttributeError: return # Not a BOS Bible with versification support
+        if declaration['status'] != 'declared' or not declaration['system']: return # Nothing to go on, so don't guess
+        self.sourceSystemName = declaration['system']
+        if self.sourceSystemName == targetSystemName: return # Native numbers are already right
+        if targetSystemName not in get_default_mapping_engine().get_system_names():
+            logging.error( f"{exporterName}: Unknown export versification {targetSystemName!r} so using native verse numbers" )
+            return
+        self.active = True
+    # end of ExportVersificationMapper.__init__
+
+
+    def getBookVerseDataFunction( self, BBB:BookCode, targetVerseList:list[int] ):
+        """
+        Returns a function getVerseData( C:int, V:int ) -> list of entries or None
+            for the given book of the export versification (with targetVerseList from BOS.getNumVersesList).
+
+        Chapter-zero and verse-zero (e.g., KJV Psalm titles) slots aren't returned:
+            any text that maps there is put at the start of verse one.
+        """
+        bookObject = self.BibleObject.books.get( BBB )
+
+        def getNativeVerseData( C:int, V:int ):
+            if bookObject is None: return None
+            try: return list( bookObject.getContextVerseData( (BBB,str(C),str(V),) )[0] )
+            except KeyError: return None
+        # end of getNativeVerseData
+
+        if not self.active or bookObject is None: return getNativeVerseData
+        plan = self._makeBookPlan( BBB, bookObject, targetVerseList )
+        if plan is None:
+            self.unmappedBooks.append( BBB )
+            return getNativeVerseData
+        self.remappedBooks.append( BBB )
+        return lambda C, V: plan.get( (int(C),int(V)) )
+    # end of ExportVersificationMapper.getBookVerseDataFunction
+
+
+    def _makeBookPlan( self, BBB:BookCode, bookObject, targetVerseList:list[int] ) -> dict|None:
+        """
+        Returns a dict of (targetC,targetV) -> list of native entries,
+            or None if nothing in the book could be mapped.
+        """
+        def portionKey( portion ) -> tuple[str,str]:
+            """ The native (C,Vlabel) of a stored verse (including bridges like 5-7) """
+            for entry in portion.entries:
+                if entry.getMarker() == 'v': return portion.reference[1], (entry.getCleanText() or '').strip()
+            return portion.reference[1], portion.reference[2]
+
+        plan:dict[tuple[int,int],list] = {}
+        placedAt:dict[tuple[str,str],tuple[int,int]] = {} # native (C,Vlabel) -> target (C,V)
+        mappedCount = 0
+        unmappableSlots:set[tuple[int,int]] = set() # Target slots that the mapping data can't connect to anything
+        for targetC, numVerses in enumerate( targetVerseList, start=1 ):
+            for targetV in range( 0, numVerses+1 ): # Verse zero is for Psalm titles, etc.
+                try:
+                    passage = self.BibleObject.getMappedPassage( self.targetSystemName, [(BBB,targetC,targetV)], expandGroups=True, allowAbsent=True )
+                except (VersificationMappingError, KeyError, ValueError):
+                    if targetV: unmappableSlots.add( (targetC,targetV) )
+                    continue # Unmapped, invalid, or missing text: any native text gets placed below
+                if not passage.portions: # e.g., a verse with no counterpart in the reference versification
+                    if targetV: unmappableSlots.add( (targetC,targetV) )
+                    continue
+                mappedCount += 1
+                slot = (targetC, max(1,targetV))
+                for portion in passage.portions:
+                    key = portionKey( portion )
+                    if key in placedAt: continue # Already used (by an earlier verse of a split or bridge)
+                    placedAt[key] = slot
+                    plan.setdefault( slot, [] ).extend( portion.entries )
+                    if key != (str(targetC),str(targetV)): self.movedVerseCount += 1
+        if not mappedCount: return None
+
+        # Make sure that we haven't lost any native verses
+        nativeKeys = [key for key,_entry in sorted( bookObject._CVIndex.items(), key=lambda item:item[1].getEntryIndex() )
+                        if key[0] not in ('-1','0') and key[1] != '0']
+        lastSlot, pending, appendedKeys = None, [], []
+        for key in nativeKeys:
+            if key in placedAt: lastSlot = placedAt[key]; continue
+            try: entries = list( bookObject.getContextVerseData( (BBB,key[0],key[1],) )[0] )
+            except KeyError: continue
+            if key[0].isdigit() and key[1].isdigit() \
+            and (sameSlot := (int(key[0]),int(key[1]))) in unmappableSlots and sameSlot not in plan:
+                plan[sameSlot] = entries; placedAt[key] = sameSlot # Neither side has a mapping, so keep its own number
+                lastSlot = sameSlot
+                continue
+            self.appendedVerseCount += 1; appendedKeys.append( ':'.join(key) )
+            if lastSlot is None: pending.append( (key,entries) ) # No earlier verse so put it in the first slot later
+            else:
+                plan.setdefault( lastSlot, [] ).extend( entries )
+                placedAt[key] = lastSlot
+        if pending:
+            firstSlot = min( plan ) if plan else (1,1)
+            plan[firstSlot] = [entry for _key,entries in pending for entry in entries] + plan.get( firstSlot, [] )
+        if appendedKeys:
+            logging.info( f"{self.exporterName}: {BBB} native verse(s) {appendedKeys[:10]}{'…' if len(appendedKeys)>10 else ''} had no {self.targetSystemName} slot so were appended to the previous verse" )
+        return plan
+    # end of ExportVersificationMapper._makeBookPlan
+
+
+    def logSummary( self ) -> None:
+        """ Log what was done (once the export is finished) """
+        if not self.active:
+            if self.sourceSystemName is None:
+                message = f"No declared versification so verses keep their own numbers in the {self.targetSystemName} verse slots"
+                logging.info( f"{self.exporterName}: {message}" )
+                vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  {self.exporterName}: {message}" )
+            return
+        message = f"Mapped the declared {self.sourceSystemName} versification to the {self.targetSystemName} verse slots for {len(self.remappedBooks)} books:" \
+                  f" {self.movedVerseCount:,} verses moved and {self.appendedVerseCount:,} appended to the previous verse"
+        logging.info( f"{self.exporterName}: {message}" )
+        vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  {self.exporterName}: {message}" )
+        if self.unmappedBooks:
+            logging.warning( f"{self.exporterName}: No {self.sourceSystemName}→{self.targetSystemName} mappings for {self.unmappedBooks} so used native verse numbers" )
+    # end of ExportVersificationMapper.logSummary
+# end of class ExportVersificationMapper
+
+# end of ExportVersificationMapper.py

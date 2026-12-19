@@ -50,3 +50,6 @@ jobs:
           # Building the Rust code regenerates these files, so fail if the committed ones were out of date
           git diff --exit-code -- Rust/bos_books_codes/src/lib.rs Rust/usfm_markers/src/lib.rs
           uv run pytest -v Tests/test_BibleBookOrders.py Tests/test_BibleBookOrdersData.py Tests/test_BibleBooksCodesData.py Tests/test_USFMMarkersData.py Tests/test_USFMVersionCheck.py Tests/test_USFMMilestones.py
+          # An actual export (not needing LibreOffice or osis2mod) from a clean checkout,
+          #   e.g., this would have caught the uncommitted ExportVersificationMapper module that the theWord, MySword, e-Sword, and MyBible exports need
+          uv run pytest -v Tests/test_theWordExport.py
