@@ -42,10 +42,10 @@ from BibleOrgSys.Formats import SwordResources # import SwordType, SwordInterfac
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
 SHORT_PROGRAM_NAME = "SwordBible"
 PROGRAM_NAME = "Sword Bible format handler"
-PROGRAM_VERSION = '0.42'
+PROGRAM_VERSION = '0.43'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -555,31 +555,72 @@ def getOSISVerseReferences( OSISText:str ) -> list[tuple[str|None,int,int]]:
 # end of getOSISVerseReferences
 
 
+SWORD_VERSIFICATION_DESCRIPTIONS = { # To help explain the choice to the user
+    'KJV':' (KJV numbering, no deuterocanon)', 'KJVA':' (KJV numbering, with the KJV Apocrypha)',
+    'NRSV':' (NRSV numbering, no deuterocanon)', 'NRSVA':' (NRSV numbering, with the deuterocanon)',
+    'MT':' (Hebrew Old Testament numbering, no New Testament)', 'Leningrad':' (Hebrew Old Testament numbering and book order, no New Testament)',
+    'German':' (Hebrew Old Testament numbering, with the New Testament)', 'Luther':' (Luther Bible, mostly Hebrew Old Testament numbering)',
+    'Catholic':' (Catholic Bible numbering)', 'Catholic2':' (Catholic Bible numbering, with Esther 16 separate)',
+    'Vulg':' (Latin Vulgate numbering)', 'LXX':' (Septuagint numbering)', 'Orthodox':' (Greek Orthodox numbering)',
+    'Synodal':' (Russian Synodal numbering)', 'SynodalProt':' (Russian Synodal numbering, Protestant canon)',
+    'Calvin':' (French Calvin Bible numbering)', 'DarbyFr':' (French Darby Bible numbering)', 'Segond':' (French Louis Segond numbering)',
+    }
+
 def chooseSwordVersification( OSISText:str ) -> str:
     """
-    Returns the name of the Sword versification (from those that we have, i.e., those with KJV-style numbering)
-        that would lose (skip or append) the fewest verses of the OSIS text, e.g., NRSVA for a Bible with the deuterocanon.
+    Returns the name of the Sword versification that fits the OSIS text best,
+        e.g., KJV for most English Bibles, NRSVA for one with the deuterocanon,
+        or German (Hebrew Old Testament numbering) for a Bible that follows the Hebrew numbering.
+
+    The best fit is the one that drops the fewest verses (because they're in books that it doesn't have),
+        then the one with the fewest verses that would be appended to a previous verse (because it doesn't have them)
+        plus empty verse slots in the chapters that the text has (so that a versification that's merely bigger doesn't win).
+    Ties go to the one with fewer appended verses, then to the first in SWORD_VERSIFICATION_NAMES (KJV first).
 
     (Sword front-ends only know the versifications that are compiled into them,
         so we can't make a superset one of our own.)
     """
     from BibleOrgSys.Formats.SwordVersifications import SWORD_VERSIFICATION_NAMES
-    references = getOSISVerseReferences( OSISText )
-    bestName, bestNumLost = SWORD_VERSIFICATION_NAMES[0], None
-    for versificationName in SWORD_VERSIFICATION_NAMES: # In order of preference (so we only change for fewer lost verses)
+    references = set( getOSISVerseReferences( OSISText ) )
+    chapters = {(swordBookCode,C) for swordBookCode,C,_V in references}
+    bestName, bestScore = SWORD_VERSIFICATION_NAMES[0], None
+    results:dict[str,tuple[int,int,int]] = {} # versificationName: (numDropped, numAppended, numEmpty)
+    for versificationName in SWORD_VERSIFICATION_NAMES: # In order of preference (so we only change for a better fit)
         layout = SwordVersificationLayout( versificationName )
-        numLost = sum( 1 for swordBookCode,C,V in references if layout.getKey( swordBookCode, C, V ) is None )
+        numDropped = numAppended = 0
+        for swordBookCode,C,V in references:
+            if layout.getKey( swordBookCode, C, V ) is None:
+                if layout.getBookStatus( swordBookCode ) == 'whole': numAppended += 1
+                else: numDropped += 1
+        numEmpty = sum( 1 for swordBookCode,(_testament,_bookIndex,_chapterIndexes,verseCounts) in layout.books.items()
+                            for C,numVerses in enumerate( verseCounts, start=1 ) if (swordBookCode,C) in chapters
+                                for V in range( 1, numVerses+1 ) if (swordBookCode,C,V) not in references )
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  chooseSwordVersification: {versificationName} would lose {numLost:,} of {len(references):,} verses" )
-        if bestNumLost is None or numLost < bestNumLost:
-            bestName, bestNumLost = versificationName, numLost
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  chooseSwordVersification: {versificationName} would drop {numDropped:,} and append {numAppended:,} of {len(references):,} verses and leave {numEmpty:,} empty" )
+        results[versificationName] = (numDropped, numAppended, numEmpty)
+        score = (numDropped, numAppended+numEmpty, numAppended)
+        if bestScore is None or score < bestScore:
+            bestName, bestScore = versificationName, score
+
+    # Explain the choice to the user
+    def describe( versificationName:str ) -> str:
+        numDropped, numAppended, numEmpty = results[versificationName]
+        return f"{numDropped:,} dropped, {numAppended:,} appended to the previous verse, {numEmpty:,} empty slots"
+    ranking = sorted( results, key=lambda name: ((lambda d,a,e: (d,a+e,a))(*results[name]), SWORD_VERSIFICATION_NAMES.index(name)) )
+    message = f"Chose the Sword {bestName} versification{SWORD_VERSIFICATION_DESCRIPTIONS.get( bestName, '' )} because it fits these {len(references):,} verses best: {describe( bestName )}"
+    comparisons = [f"next best {ranking[1]}: {describe( ranking[1] )}"] if len(ranking) > 1 else []
+    if SWORD_VERSIFICATION_NAMES[0] not in (bestName, ranking[1]):
+        comparisons.append( f"{SWORD_VERSIFICATION_NAMES[0]}: {describe( SWORD_VERSIFICATION_NAMES[0] )}" )
+    if comparisons: message += f" ({'; '.join( comparisons )})"
+    logging.info( f"chooseSwordVersification: {message}" )
+    vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  {message}" )
     return bestName
 # end of chooseSwordVersification
 
 def writeSwordRawTextModule( OSISText:str, dataFolderpath:Path, importerName:str, versificationName:str|None=None ) -> tuple[str,str,dict[str,int]]:
     """
     Split a (valid, milestoned verses and chapters) OSIS document into the entries of a Sword RawText module
-        with the given Sword versification (or else the one that fits the text best, e.g., KJV or NRSVA),
+        with the given Sword versification (or else the one that fits the text best, e.g., KJV, NRSVA, or German for Hebrew numbering),
         and write the ot, nt, ot.vss and nt.vss files.
 
     This follows the conventions of CrossWire's osis2mod:

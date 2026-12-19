@@ -33,10 +33,10 @@ The writer composes the verses as for theWord and then converts the tags to RTF.
     Book introductions, footnotes and cross-references go into a companion commentary module (see ESwordCommentary.py).
 """
 
-LAST_MODIFIED_DATE = '2026-12-15' # by RJH
+LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
 SHORT_PROGRAM_NAME = "e-SwordBible"
 PROGRAM_NAME = "e-Sword Bible format handler"
-PROGRAM_VERSION = '0.43'
+PROGRAM_VERSION = '0.44'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -787,6 +787,8 @@ def createESwordBibleModule( self, outputFolder, controlDict ) -> bool:
     mySettings = {}
     mySettings['unhandledMarkers'] = set()
     mySettings['bookNameMap'] = makeTheWordBookNameMap( self ) # Needed by composeTheWordBook (for cross-references)
+    from BibleOrgSys.Internals.ExportVersificationMapper import ExportVersificationMapper
+    mySettings['versificationMapper'] = ExportVersificationMapper( self, 'KJV', 'createESwordBibleModule' ) # Puts verses into their KJV slots (if the versification is declared)
     handledBooks = []
 
     # Choose a filename -- the original one if we're re-exporting an e-Sword module
@@ -850,6 +852,7 @@ def createESwordBibleModule( self, outputFolder, controlDict ) -> bool:
         logging.info( f"createESwordBibleModule: {mySettings['missingVerseCount']:,} verses had no text" )
     if mySettings.get( 'extraVerseCount' ):
         logging.info( f"createESwordBibleModule: {mySettings['extraVerseCount']:,} extra verses were appended to the previous verse" )
+    mySettings['versificationMapper'].logSummary()
     if mySettings.get( 'droppedFootnoteCount' ):
         logging.info( f"createESwordBibleModule: {mySettings['droppedFootnoteCount']:,} footnotes weren't exported" )
     if mySettings['unhandledMarkers']:

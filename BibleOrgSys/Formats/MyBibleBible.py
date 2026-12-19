@@ -92,7 +92,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MyBibleBible"
 PROGRAM_NAME = "MyBible Bible format handler"
-PROGRAM_VERSION = '0.29'
+PROGRAM_VERSION = '0.30'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1129,6 +1129,8 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
         except KeyError: return False
         #nBBB = bos_books_codes_py.get_reference_number( BBB )
         numC, numV = len(verseList), verseList[0]
+        getVerseData = versificationMapper.getBookVerseDataFunction( BBB, verseList ) # Puts verses into their KJV slots (if the versification is declared)
+        isRemapped = BBB in versificationMapper.remappedBooks # Then versification anomalies are already handled
 
         ourGlobals['line'], ourGlobals['lastLine'] = '', None
         if bkData:
@@ -1141,13 +1143,12 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
             while True:
                 verseData = None
                 if bkData:
-                    try:
-                        result = bkData.getContextVerseData( (BBB,str(C),str(V),) )
-                        verseData, context = result
-                    except KeyError: # Just ignore missing verses
-                        logging.warning( f"BibleWriter.toMyBible: missing source verse at {BBB} {C}:{V}" )
+                    verseData = getVerseData( C, V )
+                    if verseData is None: # Just ignore missing verses
+                        (logging.info if isRemapped else logging.warning)( f"BibleWriter.toMyBible: no source verse for {BBB} {C}:{V}{' (after mapping the versification)' if isRemapped else ''}" )
                     # Handle some common versification anomalies
-                    if (BBB,C,V) == ('JN3',1,14): # Add text for v15 if it exists
+                    if isRemapped: pass # Already handled
+                    elif (BBB,C,V) == ('JN3',1,14): # Add text for v15 if it exists
                         try:
                             result15 = bkData.getContextVerseData( ('JN3','1','15',) )
                             verseData15, context15 = result15
@@ -1199,6 +1200,8 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
 
     # Set-up their Bible reference system
     BOS = BibleOrganisationalSystem( 'GENERIC-KJB-80-ENG' )
+    from BibleOrgSys.Internals.ExportVersificationMapper import ExportVersificationMapper
+    versificationMapper = ExportVersificationMapper( self, 'KJV', 'createMyBibleModule' ) # Puts verses into their KJV slots (if the versification is declared)
     extension = '.SQLite3'
     #BRL = BibleReferenceList( BOS, BibleObject=None )
 
@@ -1345,6 +1348,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
         logging.warning( f"toMyBible: Unhandled books were {unhandledBooks}" )
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled toMyBible books were {unhandledBooks}" )
+    versificationMapper.logSummary()
 
     # Now create a zipped version
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:

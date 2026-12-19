@@ -108,6 +108,16 @@ class SwordModuleTestCase(unittest.TestCase):
         self.assertEqual( chooseSwordVersification( SAMPLE_OSIS ), 'KJVA' ) # Because it has Tobit
         self.assertEqual( chooseSwordVersification( SAMPLE_OSIS.replace( 'Tobit.', '' ).split( '<div type="book" osisID="Tob">' )[0] + '</div></osisText></osis>' ), 'KJV' )
         self.assertEqual( chooseSwordVersification( '<verse sID="Prov.23</l> <verse osisID="Tob.1.1">Tobit.</verse>' ), 'KJVA' ) # Broken and container verses
+
+    def test_chooseSwordVersificationHebrewNumbering(self) -> None:
+        def makeOSIS( chapterVerseCounts:dict[str,tuple[int,...]] ) -> str:
+            return ''.join( f'<verse osisID="{book}.{C}.{V}">Text.</verse>'
+                                for book,counts in chapterVerseCounts.items() for C,numVerses in enumerate( counts, start=1 ) for V in range( 1, numVerses+1 ) )
+        HEBREW_MALACHI, KJV_MALACHI, JUDE = {'Mal':(14,17,24)}, {'Mal':(14,17,18,6)}, {'Jude':(25,)}
+        self.assertEqual( chooseSwordVersification( makeOSIS( KJV_MALACHI ) ), 'KJV' )
+        self.assertEqual( chooseSwordVersification( makeOSIS( HEBREW_MALACHI ) ), 'MT' ) # Hebrew numbering (Old Testament only)
+        self.assertEqual( chooseSwordVersification( makeOSIS( HEBREW_MALACHI | JUDE ) ), 'German' ) # Hebrew Old Testament numbering with the New Testament
+        self.assertEqual( chooseSwordVersification( makeOSIS( KJV_MALACHI | JUDE ) ), 'KJV' )
         layouts = { name: SwordVersificationLayout( name ) for name in ('KJV','KJVA','NRSVA') }
         self.assertEqual( [layout.testamentSizes for layout in layouts.values()], [[24115,8246], [30028,8246], [31027,8248]] ) # As osis2mod makes them
         self.assertEqual( layouts['NRSVA'].getKey( 'DanGr', 13, 64 ), layouts['NRSVA'].getKey( 'Sus', 1, 64 ) ) # Greek Daniel 13 is Susanna

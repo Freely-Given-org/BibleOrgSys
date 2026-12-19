@@ -78,6 +78,7 @@ CHANGELOG:
     2026-12-19 HTML5 section cross-references: prepend the book name (not the BBB code) to follow-on references, and use the current book for references without one
     2026-12-19 BibleDoor: put a chapter number after a heading into the next paragraph, keep major headings with their section, and log less noise
     2026-12-19 toSwordModule: use the Sword versification (KJV, KJVA, or NRSVA) that fits the Bible best
+    2026-12-20 toSwordModule: choose from all of Sword's versifications (e.g., German for Hebrew OT numbering)
     2026-12-20 BibleDoor: format character markers (e.g., \\sup) in titles and headings; toODF: base the timeout on the amount of text too
 """
 from typing import Any
@@ -118,7 +119,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '1.0.12'
+PROGRAM_VERSION = '1.0.13'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -5498,7 +5499,7 @@ class BibleWriter( InternalBible ):
         """
         Using settings from the given control file,
             converts the Bible to a UTF-8 OSIS-XML-based (uncompressed) Sword module
-            with the Sword versification that fits it best (e.g., KJV, or NRSVA if it has the deuterocanon)
+            with the Sword versification that fits it best (e.g., KJV, NRSVA if it has the deuterocanon, or German for Hebrew Old Testament numbering)
             unless the sample conf file gives a Versification.
 
         The module text is made by toOSISXML (so it's the same OSIS as that export)

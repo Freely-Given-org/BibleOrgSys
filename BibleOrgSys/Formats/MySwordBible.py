@@ -39,10 +39,10 @@ e.g.,
     And God calleth to the expanse `Heavens;' and there is an evening, and there is a morning--day second.<CM>
 """
 
-LAST_MODIFIED_DATE = '2026-12-15' # by RJH
+LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MySwordBible"
 PROGRAM_NAME = "MySword Bible format handler"
-PROGRAM_VERSION = '0.37'
+PROGRAM_VERSION = '0.38'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -394,6 +394,8 @@ def createMySwordModule( self, outputFolder, controlDict ) -> bool:
     mySettings = {}
     mySettings['unhandledMarkers'] = set()
     mySettings['bookNameMap'] = makeTheWordBookNameMap( self ) # For cross-references
+    from BibleOrgSys.Internals.ExportVersificationMapper import ExportVersificationMapper
+    mySettings['versificationMapper'] = ExportVersificationMapper( self, 'KJV', 'createMySwordModule' ) # Puts verses into their KJV slots (if the versification is declared)
     handledBooks = []
 
     # Choose a filename -- the original one if we're re-exporting a MySword module
@@ -470,6 +472,7 @@ def createMySwordModule( self, outputFolder, controlDict ) -> bool:
         logging.info( f"createMySwordModule: {mySettings['missingVerseCount']:,} verses had no text" )
     if mySettings.get( 'extraVerseCount' ):
         logging.info( f"createMySwordModule: {mySettings['extraVerseCount']:,} extra verses were appended to the previous verse" )
+    mySettings['versificationMapper'].logSummary()
     if mySettings.get( 'xrefsAsFootnotes' ):
         logging.info( f"createMySwordModule: {mySettings['xrefsAsFootnotes']:,} cross-references couldn't be converted so were kept as footnotes" )
     if mySettings['unhandledMarkers']:

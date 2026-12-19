@@ -229,6 +229,32 @@ existing retrieval methods. Resolve unsupported or ambiguous results explicitly
 before attempting retrieval. Exact numbering correspondence does not guarantee
 that a partial Bible has the corresponding book or verse loaded/available.
 
+## Exports with a fixed versification
+
+theWord, MySword, e-Sword and MyBible modules have one slot for each KJV verse
+and can't record any other numbering. When the Bible's declaration is resolved,
+these exporters use `Internals.ExportVersificationMapper` to put each native
+verse into its KJV slot (via the `KJV` profile), e.g., original Malachi 3:19–24
+into KJV Malachi 4:1–6, and an original Psalm title into verse 1. The native
+verse numbers stay in the text (shown in parentheses where they differ). A native
+verse with no KJV slot goes into the slot with the same number if neither has
+a mapping (e.g., English Nehemiah 7:68); otherwise it's appended to the slot of
+the native verse before it, so no text is lost.
+
+Nothing is guessed: an undeclared, unresolved or conflicting declaration, or a
+book with no mappings (e.g., the Apocrypha, which the `KJV` profile doesn't
+cover), keeps the native numbers, exactly as before. The exporters log how many
+verses were moved. To declare a versification for a Bible Drop Box upload,
+include a Paratext `Settings.xml` (or `.ssf`), or a metadata file with a line such
+as `Versification=OET-LV`.
+
+Sword modules are different: a module can name any versification compiled into
+Sword, so `toSwordModule` (and the Bible Drop Box's `osis2mod` runs) keep the
+native numbers and choose the Sword versification that fits the text best,
+e.g., `German` (Hebrew Old Testament numbering with the New Testament) for the
+OET-LV. It prints which one it chose and how it compared with the next best
+and with KJV.
+
 ## Persistence and compatibility
 
 ### Reviewed Paratext resources used by the literalness evaluator

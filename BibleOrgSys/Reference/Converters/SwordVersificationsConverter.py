@@ -13,7 +13,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 """
-Reads the book lists and verse counts of some of the versifications
+Reads the book lists and verse counts of the versifications
     that are compiled into the CrossWire Sword library (from its include/canon*.h files)
     and writes them to BibleOrgSys/Formats/SwordVersifications.py
     so that BOS can write Sword modules with those versifications.
@@ -30,11 +30,13 @@ import re
 import sys
 
 
-LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
 PROGRAM_NAME = "Sword versifications converter"
-PROGRAM_VERSION = '0.01'
+PROGRAM_VERSION = '0.02'
 
-WANTED_VERSIFICATIONS = ('KJV', 'KJVA', 'NRSVA') # The ones with KJV-style numbering (in order of preference)
+WANTED_VERSIFICATIONS = ('KJV', 'KJVA', 'NRSV', 'NRSVA', # KJV-style numbering first (in order of preference)
+                         'MT', 'Leningrad', 'German', 'Luther', # Hebrew Old Testament numbering (MT and Leningrad have no NT, Leningrad has the Hebrew book order)
+                         'Catholic', 'Catholic2', 'Vulg', 'LXX', 'Orthodox', 'Synodal', 'SynodalProt', 'Calvin', 'DarbyFr', 'Segond' )
 OUTPUT_FILEPATH = Path( __file__ ).parents[2].joinpath( 'Formats', 'SwordVersifications.py' )
 
 

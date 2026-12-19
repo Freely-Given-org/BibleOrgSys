@@ -70,10 +70,10 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
 SHORT_PROGRAM_NAME = "theWordBible"
 PROGRAM_NAME = "theWord Bible format handler"
-PROGRAM_VERSION = '0.61'
+PROGRAM_VERSION = '0.62'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1339,19 +1339,26 @@ def composeTheWordBook( BibleObject, BBB:BookCode, BOS, ourGlobals ) -> list[tup
 
     Verse bridges, e.g., 3-4, go in the first verse (with the verse numbers in parenthesis)
         and the other verses in the bridge are left empty.
-    Text that doesn't fit the KJV versification is kept by appending extra verses
+    If the Bible has a declared versification, the BOS versification mappings put each verse
+        into its KJV slot (see ExportVersificationMapper), and any verse without a slot
+        is appended to the previous verse.
+    Otherwise, text that doesn't fit the KJV versification is kept by appending extra verses
         (with the verse numbers in parenthesis) to the last verse of the chapter.
 
     ourGlobals is a dictionary of persistent variables (see theWordComposeVerseLine),
-        and 'missingVerseCount' and 'extraVerseCount' are added up in it.
+        and 'missingVerseCount' and 'extraVerseCount' are added up in it,
+        and the 'versificationMapper' is kept there.
     """
+    from BibleOrgSys.Internals.ExportVersificationMapper import ExportVersificationMapper
     bkData = BibleObject.books[BBB] if BBB in BibleObject.books else None
     verseList = BOS.getNumVersesList( BBB )
     numC = len(verseList)
 
-    def getVerseData( C:int, V:int ):
-        try: return list( bkData.getContextVerseData( (BBB,str(C),str(V),) )[0] )
-        except KeyError: return None
+    if 'versificationMapper' not in ourGlobals:
+        ourGlobals['versificationMapper'] = ExportVersificationMapper( BibleObject, 'KJV', 'composeTheWordBook' )
+    versificationMapper = ourGlobals['versificationMapper']
+    getVerseData = versificationMapper.getBookVerseDataFunction( BBB, verseList )
+    isRemapped = BBB in versificationMapper.remappedBooks # Then bridges and extra verses are already handled
 
     resettheWordMargins( ourGlobals )
     ourGlobals['line'] = theWordHandleIntroduction( BBB, bkData, ourGlobals ) if bkData else '' # Book headings (stuff before chapter 1)
@@ -1366,22 +1373,23 @@ def composeTheWordBook( BibleObject, BBB:BookCode, BOS, ourGlobals ) -> list[tup
                 verseData = getVerseData( C, V )
                 if verseData is None: bookMissingVerses.append( f'{C}:{V}' )
                 else:
-                    for entry in verseData: # See if it's a verse bridge, e.g., 3-4
-                        if entry.getMarker() == 'v':
-                            match = VERSE_BRIDGE_RE.fullmatch( entry.getCleanText() or '' )
-                            if match: coveredUpTo = max( coveredUpTo, int(match.group(2)) )
-                            break
-                    if V == numV: # Append any extra verses (for a different versification)
-                        extraV = max( V, coveredUpTo ) + 1
-                        while (moreData := getVerseData( C, extraV )) is not None:
-                            verseData.extend( moreData )
-                            ourGlobals['extraVerseCount'] = ourGlobals.get( 'extraVerseCount', 0 ) + 1
-                            for entry in moreData:
-                                if entry.getMarker() == 'v':
-                                    match = VERSE_BRIDGE_RE.fullmatch( entry.getCleanText() or '' )
-                                    if match: extraV = int(match.group(2))
-                                    break
-                            extraV += 1
+                    if not isRemapped: # Bridges and extra verses (from a different versification) are already handled if remapped
+                        for entry in verseData: # See if it's a verse bridge, e.g., 3-4
+                            if entry.getMarker() == 'v':
+                                match = VERSE_BRIDGE_RE.fullmatch( entry.getCleanText() or '' )
+                                if match: coveredUpTo = max( coveredUpTo, int(match.group(2)) )
+                                break
+                        if V == numV: # Append any extra verses (for a different versification)
+                            extraV = max( V, coveredUpTo ) + 1
+                            while (moreData := getVerseData( C, extraV )) is not None:
+                                verseData.extend( moreData )
+                                ourGlobals['extraVerseCount'] = ourGlobals.get( 'extraVerseCount', 0 ) + 1
+                                for entry in moreData:
+                                    if entry.getMarker() == 'v':
+                                        match = VERSE_BRIDGE_RE.fullmatch( entry.getCleanText() or '' )
+                                        if match: extraV = int(match.group(2))
+                                        break
+                                extraV += 1
                     ourGlobals['lastLine'] = bookLines[lastTextIndex][2] if lastTextIndex is not None else None
                     composedLine = theWordComposeVerseLine( BBB, C, V, verseData, ourGlobals )
                     if lastTextIndex is not None: # It might have had a paragraph indicator appended
@@ -1444,6 +1452,8 @@ def createTheWordModule( self, outputFolder, controlDict ) -> bool:
     mySettings = {}
     mySettings['unhandledMarkers'] = set()
     mySettings['bookNameMap'] = makeTheWordBookNameMap( self ) # For cross-references
+    from BibleOrgSys.Internals.ExportVersificationMapper import ExportVersificationMapper
+    mySettings['versificationMapper'] = ExportVersificationMapper( self, 'KJV', 'createTheWordModule' ) # Puts verses into their KJV slots (if the versification is declared)
     handledBooks = []
 
     # Choose a filename -- the original one if we're re-exporting a theWord module
@@ -1499,6 +1509,7 @@ def createTheWordModule( self, outputFolder, controlDict ) -> bool:
         logging.info( f"createTheWordModule: {mySettings['missingVerseCount']:,} verse lines were left blank" )
     if mySettings.get( 'extraVerseCount' ):
         logging.info( f"createTheWordModule: {mySettings['extraVerseCount']:,} extra verses were appended to the previous verse" )
+    mySettings['versificationMapper'].logSummary()
     if mySettings.get( 'xrefsAsFootnotes' ):
         logging.info( f"createTheWordModule: {mySettings['xrefsAsFootnotes']:,} cross-references couldn't be converted so were kept as footnotes" )
     if mySettings['unhandledMarkers']:
