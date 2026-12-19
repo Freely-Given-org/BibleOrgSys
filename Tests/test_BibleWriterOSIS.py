@@ -8,7 +8,7 @@ from pathlib import Path
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.Formats.OSISXMLBible import convertUSFMCharacterMarkersToOSIS, makeOSISWorkName
-from BibleOrgSys.Formats.SwordBible import writeSwordRawTextModule
+from BibleOrgSys.Formats.SwordBible import writeSwordRawTextModule, chooseSwordVersification, SwordVersificationLayout
 
 
 class OSISHelpersTestCase(unittest.TestCase):
@@ -84,9 +84,9 @@ class SwordModuleTestCase(unittest.TestCase):
     def test_writeSwordRawTextModule(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             folderpath = Path( folder )
-            moduleDriver, counts = writeSwordRawTextModule( SAMPLE_OSIS, folderpath, 'Test' )
-            self.assertEqual( moduleDriver, 'RawText' )
-            self.assertEqual( counts, {'appendedVerses':1, 'skippedBooks':1, 'linkedVerses':1} )
+            moduleDriver, versificationName, counts = writeSwordRawTextModule( SAMPLE_OSIS, folderpath, 'Test', versificationName='KJV' )
+            self.assertEqual( (moduleDriver, versificationName), ('RawText', 'KJV') )
+            self.assertEqual( counts, {'appendedVerses':1, 'skippedBooks':1, 'skippedVerses':0, 'linkedVerses':1} )
             OT, NT = self.readEntries( folderpath, 'ot' ), self.readEntries( folderpath, 'nt' )
             self.assertEqual( (len(OT), len(NT)), (24115, 8246) ) # The KJV versification
             self.assertEqual( OT[0], '' )
@@ -103,6 +103,32 @@ class SwordModuleTestCase(unittest.TestCase):
             self.assertNotIn( 'Tobit', ''.join( OT + NT ) ) # Not in the versification
             self.assertEqual( NT[2], '<div type="book" osisID="Matt" sID="gen7"/>' )
             self.assertIn( 'Jesus.', NT[4] )
+
+    def test_chooseSwordVersification(self) -> None:
+        self.assertEqual( chooseSwordVersification( SAMPLE_OSIS ), 'KJVA' ) # Because it has Tobit
+        self.assertEqual( chooseSwordVersification( SAMPLE_OSIS.replace( 'Tobit.', '' ).split( '<div type="book" osisID="Tob">' )[0] + '</div></osisText></osis>' ), 'KJV' )
+        layouts = { name: SwordVersificationLayout( name ) for name in ('KJV','KJVA','NRSVA') }
+        self.assertEqual( [layout.testamentSizes for layout in layouts.values()], [[24115,8246], [30028,8246], [31027,8248]] ) # As osis2mod makes them
+        self.assertEqual( layouts['NRSVA'].getKey( 'DanGr', 13, 64 ), layouts['NRSVA'].getKey( 'Sus', 1, 64 ) ) # Greek Daniel 13 is Susanna
+        self.assertIsNone( layouts['NRSVA'].getKey( 'DanGr', 1, 1 ) ) # The rest of Greek Daniel isn't there
+        self.assertIsNone( layouts['KJV'].getKey( 'DanGr', 13, 1 ) )
+
+    def test_writeSwordRawTextModuleGreekDaniel(self) -> None:
+        GREEK_DANIEL = '<div type="book" osisID="AddDan"><chapter sID="AddDan.1" osisID="AddDan.1"/><p><verse sID="AddDan.1.1" osisID="AddDan.1.1"/>Daniel one.<verse eID="AddDan.1.1"/></p><chapter eID="AddDan.1"/>' \
+                        '<chapter sID="AddDan.13" osisID="AddDan.13"/><p><verse sID="AddDan.13.1" osisID="AddDan.13.1"/>Susanna.<verse eID="AddDan.13.1"/></p><chapter eID="AddDan.13"/>' \
+                        '<chapter sID="AddDan.14" osisID="AddDan.14"/><p><verse sID="AddDan.14.1" osisID="AddDan.14.1"/>Bel.<verse eID="AddDan.14.1"/></p><chapter eID="AddDan.14"/></div>'
+        osisText = SAMPLE_OSIS.replace( '<div type="book" osisID="Tob">', GREEK_DANIEL + '<div type="book" osisID="Tob">' )
+        with tempfile.TemporaryDirectory() as folder:
+            folderpath = Path( folder )
+            _moduleDriver, versificationName, counts = writeSwordRawTextModule( osisText, folderpath, 'Test', versificationName='NRSVA' )
+            self.assertEqual( versificationName, 'NRSVA' )
+            self.assertEqual( (counts['skippedBooks'], counts['skippedVerses']), (0, 1) ) # Greek Daniel 1:1 is skipped
+            layout = SwordVersificationLayout( 'NRSVA' )
+            OT = self.readEntries( folderpath, 'ot' )
+            self.assertIn( 'Susanna.', OT[layout.getKey( 'Sus', 1, 1 )[1]] )
+            self.assertIn( 'Bel.', OT[layout.getKey( 'Bel', 1, 1 )[1]] )
+            self.assertNotIn( 'Daniel one.', ''.join( OT ) )
+            self.assertIn( 'Tobit.', OT[layout.getKey( 'Tob', 1, 1 )[1]] )
 
 
 if __name__ == '__main__':

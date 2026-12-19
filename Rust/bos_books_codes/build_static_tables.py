@@ -27,7 +27,7 @@ from csv import DictReader
 import logging
 
 
-VERSION_STR = 'v0.3.0'
+VERSION_STR = 'v0.3.1'
 TSV_SOURCE = Path( 'BibleBooksCodes_Tables.tsv' )
 EXPECTED_TSV_HEADER = "originalLanguageCode\tbookName\tbookNameEnglishGuide\tBOSReferenceAbbreviation\tBOSReferenceNumber\tBOSSequenceNumber\texpectedChapters\tshortAbbreviation\tSBLAbbreviation\tOSISAbbreviation\tSwordAbbreviation\tCCELNumber\tUSFMAbbreviation\tUSFMNumber\tUSXNumber\tUnboundCode\tBibleditNumber\tLogosNumber\tLogosAbbreviation\tNETBibleAbbreviation\tDrupalBibleAbbreviation\tBibleWorksAbbreviation\tByzantineAbbreviation\tpossibleAlternativeAbbreviations\tpossibleAlternativeBooksCodes\tconsistsOfBooks\ttypicalSection\ttypicalSubsection\tallEnglishDerivedAbbreviations"
 NUM_EXPECTED_TSV_COLUMNS = 29
@@ -64,6 +64,7 @@ if __name__ == '__main__':
     usfmDictEntries, osisDictEntries, drupalDictEntries, unboundDictEntries = {}, {}, {}, {} # These ones are more complex because if there may be duplicate entries
     shortAbbrevDictEntries, sblAbbrevDictEntries, netAbbrevDictEntries, swordDictEntries = {}, {}, {}, {}
     osisAbbrevEntries, usfmAbbrevEntries = [], []
+    swordOnlyEntries = [] # (SwordAbbreviation, n) for books without an OSIS abbreviation
     usfmTriples, usxTriples, bibleditTriples = [], [], []
     sequenceEntries = [] # (sequence_number, BBB)
 
@@ -123,6 +124,8 @@ if __name__ == '__main__':
             if f'"{row['OSISAbbreviation']}"' not in osisDictEntries:
                 osisDictEntries[f'"{row['OSISAbbreviation']}"'] = f'=>{n},'
                 osisAbbrevEntries.append( f'"{row['OSISAbbreviation']}"' )
+        elif row['SwordAbbreviation']: # Sword book codes are OSIS IDs (e.g., EpLao for LAO)
+            swordOnlyEntries.append( (row['SwordAbbreviation'], n) )
         
         if row['USFMAbbreviation']:
             if f'"{row['USFMAbbreviation']}"' not in usfmDictEntries:
@@ -154,6 +157,13 @@ if __name__ == '__main__':
         if row['SwordAbbreviation']:
             if f'"{row['SwordAbbreviation'].upper()}"' not in swordDictEntries:
                 swordDictEntries[f'"{row['SwordAbbreviation'].upper()}"'] = f'=>{n},'
+
+    # Now that we have all the real OSIS abbreviations, add the Sword ones for books that don't have one
+    #   (but never in place of a real OSIS abbreviation)
+    for swordAbbreviation, n in swordOnlyEntries:
+        if f'"{swordAbbreviation}"' not in osisDictEntries:
+            osisDictEntries[f'"{swordAbbreviation}"'] = f'=>{n},'
+            osisAbbrevEntries.append( f'"{swordAbbreviation}"' )
 
     # Pre-sort sequence list
     sequenceEntries.sort()

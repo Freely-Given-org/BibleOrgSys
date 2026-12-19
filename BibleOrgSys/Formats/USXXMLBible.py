@@ -37,10 +37,10 @@ import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleHandler"
 PROGRAM_NAME = "USX XML Bible handler"
-PROGRAM_VERSION = '0.48'
+PROGRAM_VERSION = '0.49'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -387,9 +387,6 @@ class USXXMLBible( Bible ):
 
 
 
-bkName_RE = '[1-3]? ?[A-Z][a-zA-Z]{1,4}'
-CorV_RE = '[1-9][0-9]{0,2}'
-CV_RE = f'{CorV_RE}:{CorV_RE}'
 IOR_RE = re.compile( r'<char style="ior">(.+?)</char>' )
 NOTE_FIELD_RE = re.compile( r'\\(\+?)(?!(?:f[a-z]*|x[a-z]+) )([a-y][a-z]*[1-5]?) ([^\\|]*)(?:\|([^\\]*))?\\\1\2\*' ) # A character field inside a note (excludes \\ft, \\xt, etc.)
 USX_CHAR_TAG_RE = re.compile( r'<char style="([^"]+)"[^>]*>|</char>' )
@@ -406,14 +403,18 @@ def getUSFMBookCode( BBB:BookCode|None ) -> str:
 # end of getUSFMBookCode
 
 
+REF_BIT_RE = re.compile( r'(\s*)((?:[1-4]\s?)?[A-Z][A-Za-z]+\.?\s)?(\d.*?)(\s+(?:\([^)]*\)|header))?(\s*\.?)$' ) # leading space, book name, list of items, note, e.g., (LXX), final period
+REF_ITEM_RE = re.compile( r'(\d{1,3})(?::(\d{1,3}))?([a-e]?)(?:([-–])(\d{1,3})(?::(\d{1,3}))?([a-e]?))?$' ) # e.g., 3, 3:4, 3:4b, 3-5, 3:4-6, 3:4–5:6
+REF_SEPARATOR_RE = re.compile( r'(,\s?)' )
 def makeRefs( BBB:BookCode, C:str, V:str, BRL, text:str ) -> str:
     """
-    Used for ior and xt fields to make computer-readable ref fields
+    Used for ior and xt fields to make computer-readable ref fields,
+        e.g., 'Lev 23:33-36,39-43 (LXX).' gives
+            '<ref loc="LEV 23:33-36">Lev 23:33-36</ref>,<ref loc="LEV 23:39-43">39-43</ref> (LXX).'
 
-    TODO: Still need to handle these refs:
-            'Lib 23:33-36,39-43'
-            '1Har 10:14-22,27'
-            'Diy 31:6-7,23.'
+    A reference without a book name (e.g., 3:4) is to the last book mentioned, else to the given BBB.
+    A number without a chapter (e.g., Jdg 7–8 or 1–41) is a chapter, except in single-chapter books (e.g., Oba 1-14).
+    Text that can't be parsed is kept but not made into a <ref>.
     """
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
         vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f'makeRefs( {text} )…' )
@@ -421,85 +422,39 @@ def makeRefs( BBB:BookCode, C:str, V:str, BRL, text:str ) -> str:
     bitResults = []
     for bit in text.split( ';' ):
         bitResult = bit
-        match = re.match( rf'(\s*)({bkName_RE}) ({CV_RE}[-–]{CV_RE})(\s*\.?)$', bit )
-        if match:  # e.g., Jos 3:4-4:5
-            #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"MatchA '{match.group(1)}' '{match.group(2)}' '{match.group(3)}' '{match.group(4)}'")
-            currentBBB = BRL.getBBBFromText( match.group(2) )
-            USFMBookCode = getUSFMBookCode( currentBBB )
+        bitMatch = REF_BIT_RE.match( bit )
+        if bitMatch:
+            leadingSpace, bookText, itemsText, noteText, finalText = bitMatch.groups()
+            refBBB = currentBBB
+            if bookText:
+                refBBB = BRL.getBBBFromText( bookText.strip().rstrip( '.' ) )
+            USFMBookCode = getUSFMBookCode( refBBB )
             if USFMBookCode:
-                bitResult = f'{match.group(1)}<ref loc="{USFMBookCode} {match.group(3).replace("–","-")}">{match.group(2)} {match.group(3)}</ref>{match.group(4)}'
-        else:
-            match = re.match( rf'(\s*)({bkName_RE}) ({CorV_RE}):({CorV_RE})([-–])({CorV_RE})(, ?)({CorV_RE})(\s*\.?)$', bit )
-            if match: # e.g., Jos 3:4-7,12
-                #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"MatchB '{match.group(1)}' '{match.group(2)}' '{match.group(3)}' '{match.group(4)}' '{match.group(5)}' '{match.group(6)}' '{match.group(7)}' '{match.group(8)}' '{match.group(9)}'")
-                currentBBB = BRL.getBBBFromText( match.group(2) )
-                USFMBookCode = getUSFMBookCode( currentBBB )
-                if USFMBookCode:
-                    bitResult = f'{match.group(1)}<ref loc="{USFMBookCode} {match.group(3)}:{match.group(4)}{match.group(5).replace("–","-")}{match.group(6)}">{match.group(2)} {match.group(3)}:{match.group(4)}{match.group(5)}{match.group(6)}</ref>{match.group(7)}<ref loc="{USFMBookCode} {match.group(3)}:{match.group(8)}">{match.group(8)}</ref>{match.group(9)}'
-            else:
-                match = re.match( rf'(\s*)({bkName_RE}) ({CV_RE}[-–]{CorV_RE})(\s*\.?)$', bit )
-                if match: # e.g., Jos 3:4-7
-                    #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"MatchC '{match.group(1)}' '{match.group(2)}' '{match.group(3)}' '{match.group(4)}'")
-                    currentBBB = BRL.getBBBFromText( match.group(2) )
-                    USFMBookCode = getUSFMBookCode( currentBBB )
-                    if USFMBookCode:
-                        bitResult = f'{match.group(1)}<ref loc="{USFMBookCode} {match.group(3).replace("–","-")}">{match.group(2)} {match.group(3)}</ref>{match.group(4)}'
-                else:
-                    match = re.match( rf'(\s*)({bkName_RE}) ({CorV_RE}):({CorV_RE})(, ?)({CorV_RE})(\s*\.?)$', bit )
-                    if match: # e.g., Jos 3:4,9
-                        #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"MatchD '{match.group(1)}' '{match.group(2)}' '{match.group(3)}':'{match.group(4)}' '{match.group(5)}' '{match.group(6)}' '{match.group(7)}'")
-                        currentBBB = BRL.getBBBFromText( match.group(2) )
-                        USFMBookCode = getUSFMBookCode( currentBBB )
-                        if USFMBookCode:
-                            bitResult = f'{match.group(1)}<ref loc="{USFMBookCode} {match.group(3)}:{match.group(4)}">{match.group(2)} {match.group(3)}:{match.group(4)}</ref>{match.group(5)}<ref loc="{USFMBookCode} {match.group(3)}:{match.group(6)}">{match.group(6)}</ref>{match.group(7)}'
-                    else:
-                        match = re.match( rf'(\s*)({bkName_RE}) ({CV_RE})(\s*\.?)$', bit )
-                        if match: # e.g., Jos 3:4
-                            #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"MatchE '{match.group(1)}' '{match.group(2)}' '{match.group(3)}' '{match.group(4)}'")
-                            currentBBB = BRL.getBBBFromText( match.group(2) )
-                            USFMBookCode = getUSFMBookCode( currentBBB )
-                            if USFMBookCode:
-                                bitResult = f'{match.group(1)}<ref loc="{USFMBookCode} {match.group(3)}">{match.group(2)} {match.group(3)}</ref>{match.group(4)}'
-                        else:
-                            match = re.match( rf'(\s*)({bkName_RE}) ({CorV_RE})(\s*\.?)$', bit )
-                            if match: # e.g., Jud 4
-                                #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"MatchF '{match.group(1)}' '{match.group(2)}' '{match.group(3)}' '{match.group(4)}'")
-                                currentBBB = BRL.getBBBFromText( match.group(2) )
-                                #dPrint( 'Info', DEBUGGING_THIS_MODULE, currentBBB )
-                                USFMBookCode = getUSFMBookCode( currentBBB ) \
-                                    if currentBBB and bos_books_codes_py.is_single_chapter_book( currentBBB ) else ''
-
-                                if USFMBookCode:
-                                    bitResult = f'{match.group(1)}<ref loc="{USFMBookCode} {match.group(3)}">{match.group(2)} {match.group(3)}</ref>{match.group(4)}'
-                            else:
-                                match = re.match( rf'(\s*)({CV_RE}[-–]{CV_RE})(\s*\.?)$', bit )
-                                if match: # e.g., 1:2-3:4
-                                    #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"MatchAA '{match.group(1)}' '{match.group(2)}' '{match.group(3)}'")
-                                    USFMBookCode = getUSFMBookCode( currentBBB )
-                                    if USFMBookCode:
-                                        bitResult = f'{match.group(1)}<ref loc="{USFMBookCode} {match.group(2).replace("–","-")}">{match.group(2)}</ref>{match.group(3)}'
-                                else:
-                                    match = re.match( rf'(\s*)({CV_RE}[-–]{CorV_RE})(\s*\.?)$', bit )
-                                    if match: # e.g., 1:2-6
-                                        #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"MatchBB '{match.group(1)}' '{match.group(2)}' '{match.group(3)}'")
-                                        USFMBookCode = getUSFMBookCode( currentBBB )
-                                        if USFMBookCode:
-                                            bitResult = f'{match.group(1)}<ref loc="{USFMBookCode} {match.group(2).replace("–","-")}">{match.group(2)}</ref>{match.group(3)}'
-                                    else:
-                                        match = re.match( rf'(\s*)({CorV_RE}):({CorV_RE})(, ?)({CorV_RE})(\s*\.?)$', bit )
-                                        if match: # e.g., 3:5,9
-                                            #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"MatchCC '{match.group(1)}' '{match.group(2)}' '{match.group(3)}' '{match.group(4)}' '{match.group(5)}' '{match.group(6)}'")
-                                            USFMBookCode = getUSFMBookCode( currentBBB )
-                                            if USFMBookCode:
-                                                bitResult = f'{match.group(1)}<ref loc="{USFMBookCode} {match.group(2)}:{match.group(3)}">{match.group(2)}:{match.group(3)}</ref>{match.group(4)}<ref loc="{USFMBookCode} {match.group(2)}:{match.group(5)}">{match.group(5)}</ref>{match.group(6)}'
-                                        else:
-                                            match = re.match( rf'(\s*)({CV_RE})(\s*\.?)$', bit )
-                                            if match: # e.g., 3:5
-                                                #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"MatchDD '{match.group(1)}' '{match.group(2)}' '{match.group(3)}'")
-                                                USFMBookCode = getUSFMBookCode( currentBBB )
-                                                if USFMBookCode:
-                                                    bitResult = f'{match.group(1)}<ref loc="{USFMBookCode} {match.group(2)}">{match.group(2)}</ref>{match.group(3)}'
-                                            else: logging.warning( f"toUSX makeRefs couldn't parse {bit!r} at {BBB} {C}:{V} so didn't make a <ref> (but kept the text)" )
+                singleChapterBook = bos_books_codes_py.is_single_chapter_book( refBBB )
+                refParts, refC = [], None # refC is the chapter for following verse numbers in a list, e.g., 3:4,7
+                for j,piece in enumerate( REF_SEPARATOR_RE.split( itemsText ) ):
+                    if j % 2: refParts.append( piece ); continue # It's a separator
+                    itemMatch = REF_ITEM_RE.match( piece )
+                    if not itemMatch: refParts = None; break
+                    n1, n2, _s1, bridge, n3, n4, _s2 = itemMatch.groups() # (verse suffixes aren't used in loc)
+                    if n2: # It starts with chapter:verse
+                        refC = n1
+                        loc = f'{n1}:{n2}'
+                        if bridge: loc += f'-{n3}:{n4}' if n4 else f'-{n3}'
+                    elif n4: refParts = None; break # e.g., 3-4:5 is unexpected
+                    elif refC: # It's a verse (or verse range) in the chapter given earlier
+                        loc = f'{refC}:{n1}-{n3}' if bridge else f'{refC}:{n1}'
+                    elif singleChapterBook: # It's a verse (or verse range)
+                        loc = f'1:{n1}-{n3}' if bridge else f'1:{n1}'
+                    else: # It's a chapter (or chapter range)
+                        loc = f'{n1}-{n3}' if bridge else n1
+                    refText = f'{bookText}{piece}' if j==0 and bookText else piece
+                    refParts.append( f'<ref loc="{USFMBookCode} {loc}">{refText}</ref>' )
+                if refParts is not None:
+                    bitResult = f"{leadingSpace}{''.join(refParts)}{noteText or ''}{finalText}"
+                    currentBBB = refBBB
+        if bitResult == bit and bit.strip():
+            logging.warning( f"toUSX makeRefs couldn't parse {bit!r} at {BBB} {C}:{V} so didn't make a <ref> (but kept the text)" )
         bitResults.append( bitResult )
     refString = ';'.join( bitResults )
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
@@ -1259,9 +1214,16 @@ def testMakeRefs() -> None:
             ('EXO 3:4-5,7', '<ref loc="EXO 3:4-5">EXO 3:4-5</ref>,<ref loc="EXO 3:7">7</ref>'),
             ('PSA 118:1–119:123', '<ref loc="PSA 118:1-119:123">PSA 118:1–119:123</ref>'), # en-dash
 
-            ('3JN 4',   '<ref loc="3JN 4">3JN 4</ref>'),
-            # ('3JN 4-5', '<ref loc="3JN 4-5">3JN 4-5</ref>'),
-            # ('3JN 4,6', '<ref loc="3JN 4">3JN 4</ref>,<ref loc="3JN 6">6</ref>'),
+            ('3JN 4',   '<ref loc="3JN 1:4">3JN 4</ref>'), # Single chapter book
+            ('3JN 4-5', '<ref loc="3JN 1:4-5">3JN 4-5</ref>'),
+            ('3JN 4,6', '<ref loc="3JN 1:4">3JN 4</ref>,<ref loc="3JN 1:6">6</ref>'),
+            ('Jdg 7–8.', '<ref loc="JDG 7-8">Jdg 7–8</ref>.'), # Chapter range
+            ('Psa 59 header.', '<ref loc="PSA 59">Psa 59</ref> header.'),
+            ('Isa 42:1-4 (LXX).', '<ref loc="ISA 42:1-4">Isa 42:1-4</ref> (LXX).'),
+            ('Lev 23:33-36,39-43', '<ref loc="LEV 23:33-36">Lev 23:33-36</ref>,<ref loc="LEV 23:39-43">39-43</ref>'),
+            ('1 Chr. 23:19', '<ref loc="1CH 23:19">1 Chr. 23:19</ref>'),
+            ('Genesis 9:1.', '<ref loc="GEN 9:1">Genesis 9:1</ref>.'),
+            ('Mat 23:35; 14:2,5', '<ref loc="MAT 23:35">Mat 23:35</ref>; <ref loc="MAT 14:2">14:2</ref>,<ref loc="MAT 14:5">5</ref>'),
 
             ('3:4', f'<ref loc="{BBB} 3:4">3:4</ref>'),
             ('3:4-5', f'<ref loc="{BBB} 3:4-5">3:4-5</ref>'),
@@ -1269,7 +1231,9 @@ def testMakeRefs() -> None:
             ('3:4, 7', f'<ref loc="{BBB} 3:4">3:4</ref>, <ref loc="{BBB} 3:7">7</ref>'),
             ('3:4–5:6', f'<ref loc="{BBB} 3:4-5:6">3:4–5:6</ref>'), # en-dash
             ('3:4-5:6', f'<ref loc="{BBB} 3:4-5:6">3:4-5:6</ref>'), # hyphen
-            # ('3:4-5,7', f'<ref loc="{BBB} 3:4-5:6">3:4-5:6</ref>'),
+            ('3:4-5,7', f'<ref loc="{BBB} 3:4-5">3:4-5</ref>,<ref loc="{BBB} 3:7">7</ref>'),
+            ('28:15b.', f'<ref loc="{BBB} 28:15">28:15b</ref>.'), # Verse suffix
+            ('1–41', f'<ref loc="{BBB} 1-41">1–41</ref>'), # Chapter range
             ), start=1 ):
         result = makeRefs( BBB, C,V, genericBRL, string1 )
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:

@@ -42,10 +42,10 @@ from BibleOrgSys.Formats import SwordResources # import SwordType, SwordInterfac
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-12-15' # by RJH
+LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
 SHORT_PROGRAM_NAME = "SwordBible"
 PROGRAM_NAME = "Sword Bible format handler"
-PROGRAM_VERSION = '0.40'
+PROGRAM_VERSION = '0.41'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -481,11 +481,102 @@ class SwordBible( Bible ):
 SWORD_MILESTONED_ELEMENTS = ('div','p','lg','l',) # OSIS containers that can span verses, so Sword needs them as sID/eID milestones (like osis2mod)
 OSIS_TOKEN_RE = re.compile( r'<[^>]*>|[^<]+' )
 OSIS_ATTRIBUTE_RE = re.compile( r'([\w:]+)="([^"]*)"' )
+OSIS_VERSE_START_RE = re.compile( r'<verse\b[^>]*\bsID="[^>]*>' )
+SWORD_BOOK_REMAPS = { 'DanGr': { 13:('Sus',1), 14:('Bel',1) } } # Chapters that a versification without the whole book might have as separate books
+SWORD_DISCARD_KEY = (-1,-1) # For text that has no place in the versification (e.g., the rest of Greek Daniel)
 
-def writeSwordRawTextModule( OSISText:str, dataFolderpath:Path, importerName:str ) -> tuple[str,dict[str,int]]:
+
+def getSwordBookCode( BBB:str|None ) -> str|None:
+    """ Returns the book code as used in Sword's versifications, e.g., DanGr for DNG. """
+    if not BBB: return None
+    return bos_books_codes_py.bos_to_sword_book_code( BBB ) or bos_books_codes_py.bos_to_osis_book_code( BBB )
+# end of getSwordBookCode
+
+
+class SwordVersificationLayout:
+    """
+    The verse index layout of a Sword versification (as compiled into the Sword library) in the ot and nt files:
+        0 = (empty), 1 = testament heading, then for each book: book heading, then for each chapter: chapter heading, verses
+    """
+    def __init__( self, versificationName:str ) -> None:
+        from BibleOrgSys.Formats.SwordVersifications import SWORD_VERSIFICATIONS
+        self.name = versificationName
+        self.books:dict[str,tuple[int,int,list[int],tuple[int,...]]] = {} # SwordBookCode: (testament, bookHeadingIndex, chapterHeadingIndexes, verseCounts)
+        self.testamentSizes = [2, 2]
+        for testament,testamentBooks in enumerate( SWORD_VERSIFICATIONS[versificationName] ):
+            index = 2
+            for swordBookCode,verseCounts in testamentBooks:
+                bookIndex = index
+                index += 1
+                chapterIndexes = []
+                for numVerses in verseCounts:
+                    chapterIndexes.append( index )
+                    index += 1 + numVerses
+                self.books[swordBookCode] = (testament, bookIndex, chapterIndexes, verseCounts)
+            self.testamentSizes[testament] = index
+
+    def getBookStatus( self, swordBookCode:str|None ) -> str|None:
+        """ Returns 'whole', 'partial' (some chapters as separate books), or None. """
+        if swordBookCode in self.books: return 'whole'
+        if any( targetCode in self.books for targetCode,_C in SWORD_BOOK_REMAPS.get( swordBookCode, {} ).values() ): return 'partial'
+        return None
+
+    def getKey( self, swordBookCode:str|None, C:int, V:int ) -> tuple[int,int]|None:
+        """ Returns (testament, index) or None if the reference isn't in the versification. """
+        if swordBookCode not in self.books: # See if this chapter is a separate book in this versification
+            targetCode, C = SWORD_BOOK_REMAPS.get( swordBookCode, {} ).get( C, (None,C) )
+            if targetCode not in self.books: return None
+            swordBookCode = targetCode
+        testament, bookIndex, chapterIndexes, verseCounts = self.books[swordBookCode]
+        if C == 0: return (testament, bookIndex) if V == 0 else None
+        if C > len(chapterIndexes): return None
+        if V == 0: return (testament, chapterIndexes[C-1])
+        if V > verseCounts[C-1]: return None
+        return (testament, chapterIndexes[C-1] + V)
+# end of class SwordVersificationLayout
+
+
+def getOSISVerseReferences( OSISText:str ) -> list[tuple[str|None,int,int]]:
+    """ Returns a list of (SwordBookCode, C, V) for the verses in the OSIS text. """
+    references = []
+    for match in OSIS_VERSE_START_RE.finditer( OSISText ):
+        attributes = dict( OSIS_ATTRIBUTE_RE.findall( match.group() ) )
+        for osisID in attributes.get( 'osisID', attributes['sID'] ).split():
+            bits = osisID.split( '.' )
+            try: BBB = bos_books_codes_py.osis_book_code_to_bos_book_code( bits[0] )
+            except Exception: BBB = None
+            try: references.append( (getSwordBookCode( BBB ), int(bits[1]), int(bits[2])) )
+            except (IndexError, ValueError): pass
+    return references
+# end of getOSISVerseReferences
+
+
+def chooseSwordVersification( OSISText:str ) -> str:
+    """
+    Returns the name of the Sword versification (from those that we have, i.e., those with KJV-style numbering)
+        that would lose (skip or append) the fewest verses of the OSIS text, e.g., NRSVA for a Bible with the deuterocanon.
+
+    (Sword front-ends only know the versifications that are compiled into them,
+        so we can't make a superset one of our own.)
+    """
+    from BibleOrgSys.Formats.SwordVersifications import SWORD_VERSIFICATION_NAMES
+    references = getOSISVerseReferences( OSISText )
+    bestName, bestNumLost = SWORD_VERSIFICATION_NAMES[0], None
+    for versificationName in SWORD_VERSIFICATION_NAMES: # In order of preference (so we only change for fewer lost verses)
+        layout = SwordVersificationLayout( versificationName )
+        numLost = sum( 1 for swordBookCode,C,V in references if layout.getKey( swordBookCode, C, V ) is None )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  chooseSwordVersification: {versificationName} would lose {numLost:,} of {len(references):,} verses" )
+        if bestNumLost is None or numLost < bestNumLost:
+            bestName, bestNumLost = versificationName, numLost
+    return bestName
+# end of chooseSwordVersification
+
+def writeSwordRawTextModule( OSISText:str, dataFolderpath:Path, importerName:str, versificationName:str|None=None ) -> tuple[str,str,dict[str,int]]:
     """
     Split a (valid, milestoned verses and chapters) OSIS document into the entries of a Sword RawText module
-        with the KJV versification (as used by default by Sword), and write the ot, nt, ot.vss and nt.vss files.
+        with the given Sword versification (or else the one that fits the text best, e.g., KJV or NRSVA),
+        and write the ot, nt, ot.vss and nt.vss files.
 
     This follows the conventions of CrossWire's osis2mod:
         - containers that can span verses (div, p, lg, l) become sID/eID milestones (with p becoming div type="x-p"),
@@ -494,49 +585,33 @@ def writeSwordRawTextModule( OSISText:str, dataFolderpath:Path, importerName:str
             go into that verse wrapped in a x-preverse milestone,
         - verse ranges (multiple osisIDs) are linked to the same entry,
         - verses and chapters not in the versification are appended to the last valid entry,
-        - books not in the versification are skipped.
+        - books not in the versification are skipped,
+        - but if the versification has some chapters as separate books (e.g., Greek Daniel 13 as Susanna),
+            those chapters go there and the rest of the book is skipped.
 
-    Returns the Sword module driver ('RawText', or 'RawText4' if an entry is too long for 16-bit sizes)
-        and a dictionary of counts (e.g., for verses that had to be appended).
+    Returns the Sword module driver ('RawText', or 'RawText4' if an entry is too long for 16-bit sizes),
+        the versification name (for the conf file), and a dictionary of counts (e.g., for verses that had to be appended).
     """
     import struct, unicodedata
-    from BibleOrgSys.Reference.BibleVersificationSystems import BibleVersificationSystem
-    versification = BibleVersificationSystem( 'KJV' ) # Matches Sword's KJV
+    from BibleOrgSys.Formats.SwordVersifications import SWORD_VERSIFICATIONS
+    if versificationName not in SWORD_VERSIFICATIONS:
+        if versificationName: logging.error( f"writeSwordRawTextModule: We don't have the {versificationName!r} Sword versification so choosing one" )
+        versificationName = chooseSwordVersification( OSISText )
+    layout = SwordVersificationLayout( versificationName )
+    testamentSizes = layout.testamentSizes
 
-    # Calculate the index of each book, chapter and verse in the testament files:
-    #   0 = (empty), 1 = testament heading, then for each book: book heading, then for each chapter: chapter heading, verses
-    bookInfo:dict[str,tuple[int,int,list[int]]] = {} # BBB: (testament, bookHeadingIndex, chapterHeadingIndexes) with chapterHeadingIndexes[0] for chapter 1
-    testamentSizes = [2, 2]
-    for BBB in bos_books_codes_py.get_all_bos_book_codes():
-        if bos_books_codes_py.is_old_testament_nr( BBB ): testament = 0
-        elif bos_books_codes_py.is_new_testament_nr( BBB ): testament = 1
-        else: continue
-        bookIndex = index = testamentSizes[testament]
-        index += 1
-        chapterIndexes = []
-        for C in range( 1, versification.getNumChapters( BBB ) + 1 ):
-            chapterIndexes.append( index )
-            index += 1 + versification.getNumVerses( BBB, str(C) )
-        bookInfo[BBB] = (testament, bookIndex, chapterIndexes)
-        testamentSizes[testament] = index
-
-    def getKey( BBB:str, C:int, V:int ) -> tuple[int,int]|None:
-        """ Returns (testament, index) or None if the reference isn't in the versification. """
-        testament, bookIndex, chapterIndexes = bookInfo[BBB]
-        if C == 0: return (testament, bookIndex) if V == 0 else None
-        if C > len(chapterIndexes): return None
-        if V == 0: return (testament, chapterIndexes[C-1])
-        if V > versification.getNumVerses( BBB, str(C) ): return None
-        return (testament, chapterIndexes[C-1] + V)
+    def getKey( swordBookCode:str|None, C:int, V:int ) -> tuple[int,int]|None:
+        return layout.getKey( swordBookCode, C, V )
 
     entries:dict[tuple[int,int],list[str]] = {} # The text pieces for each entry
     links:dict[tuple[int,int],tuple[int,int]] = {} # Linked verses (for verse ranges)
-    counts:dict[str,int] = {'appendedVerses':0, 'skippedBooks':0, 'linkedVerses':0}
+    counts:dict[str,int] = {'appendedVerses':0, 'skippedBooks':0, 'skippedVerses':0, 'linkedVerses':0}
     milestoneStack:list[tuple[str,str]] = [] # (OSISTag, eIDMilestoneString)
     buffer:list[tuple[str,bool]] = [] # Material after a verse end or chapter start (string, isEndLike) not yet allocated
     buffering = False
     currentKey:tuple[int,int]|None = None
     currentBBB = skippingBookDepth = None
+    currentBookIsPartial = False # True if only some chapters are in the versification (as separate books)
     lastC = 0
     milestoneNumber = preverseNumber = 0
 
@@ -598,8 +673,12 @@ def writeSwordRawTextModule( OSISText:str, dataFolderpath:Path, importerName:str
                 flushBuffer( validKeys[0], preverse=True )
                 currentKey = validKeys[0]
                 for key in validKeys[1:]: links[key] = currentKey; counts['linkedVerses'] += 1
+            elif currentBookIsPartial: # It's in a part of the book that's not in the versification, so skip it
+                counts['skippedVerses'] += 1
+                flushBuffer( SWORD_DISCARD_KEY )
+                currentKey = SWORD_DISCARD_KEY
             else: # Not in the versification, so append it to the last entry
-                logging.info( f"writeSwordRawTextModule: {attributes['sID']} is not in the KJV versification so appending it to the previous verse" )
+                logging.info( f"writeSwordRawTextModule: {attributes['sID']} is not in the {versificationName} versification so appending it to the previous verse" )
                 counts['appendedVerses'] += 1
                 flushBuffer( currentKey )
             continue
@@ -609,6 +688,7 @@ def writeSwordRawTextModule( OSISText:str, dataFolderpath:Path, importerName:str
             try: lastC = int( attributes.get( 'osisID', attributes['sID'] ).split('.')[1] )
             except (IndexError, ValueError): lastC = 0
             chapterKey = getKey( currentBBB, lastC, 0 ) if lastC else None
+            if chapterKey is None and currentBookIsPartial: chapterKey = SWORD_DISCARD_KEY
             flushBuffer( chapterKey )
             if chapterKey is not None: currentKey = chapterKey
             if currentKey is not None: addText( currentKey, token )
@@ -640,16 +720,22 @@ def writeSwordRawTextModule( OSISText:str, dataFolderpath:Path, importerName:str
                 milestoneStack.append( ('book' if isBook else tagName, f'<{milestoneTag} eID="gen{milestoneNumber}"{eIDAttributes}/>') )
                 token = f'<{milestoneTag}{attributeString} sID="gen{milestoneNumber}"/>'
                 if isBook:
-                    currentBBB = bos_books_codes_py.osis_book_code_to_bos_book_code( attribDict.get('osisID','') )
+                    try: BBB = bos_books_codes_py.osis_book_code_to_bos_book_code( attribDict.get('osisID','') )
+                    except Exception: BBB = None
+                    currentBBB = getSwordBookCode( BBB ) # NOTE: currentBBB is a Sword book code from here on
                     lastC = 0
-                    if currentBBB not in bookInfo:
-                        logging.warning( f"writeSwordRawTextModule: Skipping {attribDict.get('osisID')} book which isn't in the KJV versification" )
+                    bookStatus = layout.getBookStatus( currentBBB )
+                    if bookStatus is None:
+                        logging.warning( f"writeSwordRawTextModule: Skipping {attribDict.get('osisID')} book which isn't in the {versificationName} versification" )
                         counts['skippedBooks'] += 1
                         milestoneStack.pop()
                         skippingBookDepth = len( milestoneStack )
                         continue
+                    currentBookIsPartial = bookStatus == 'partial'
+                    if currentBookIsPartial:
+                        logging.info( f"writeSwordRawTextModule: Only using some chapters of {attribDict.get('osisID')} (as separate books) in the {versificationName} versification" )
                     flushBuffer( None )
-                    currentKey = getKey( currentBBB, 0, 0 )
+                    currentKey = SWORD_DISCARD_KEY if currentBookIsPartial else getKey( currentBBB, 0, 0 )
                     buffering = False
         if currentBBB is None: continue # Outside the books
         isEndLike = isEndTag or (isEmptyTag and ' eID="' in token)
@@ -660,7 +746,7 @@ def writeSwordRawTextModule( OSISText:str, dataFolderpath:Path, importerName:str
     # Now write the module files
     entryTexts = { key: unicodedata.normalize( 'NFC', ' '.join( ''.join( pieces ).split() ) ) for key,pieces in entries.items() }
     for testament in (0,1): entryTexts[(testament,1)] = f'<milestone type="x-importer" subType="x-{importerName}"/>'
-    encodedTexts = { key: text.encode( 'utf-8' ) for key,text in entryTexts.items() if text }
+    encodedTexts = { key: text.encode( 'utf-8' ) for key,text in entryTexts.items() if text and key != SWORD_DISCARD_KEY }
     moduleDriver, indexFormat = ('RawText4','II') if any( len(data) > 0xFFFF for data in encodedTexts.values() ) else ('RawText','IH')
     os.makedirs( dataFolderpath, exist_ok=True )
     for testament,filename in ((0,'ot'),(1,'nt')):
@@ -677,7 +763,7 @@ def writeSwordRawTextModule( OSISText:str, dataFolderpath:Path, importerName:str
             for (linkTestament,index),(_targetTestament,targetIndex) in links.items():
                 if linkTestament == testament: positions[index] = positions[targetIndex]
             indexFile.write( b''.join( struct.pack( indexFormat, *positions[index] ) for index in range( testamentSizes[testament] ) ) )
-    return moduleDriver, counts
+    return moduleDriver, versificationName, counts
 # end of writeSwordRawTextModule
 
 
