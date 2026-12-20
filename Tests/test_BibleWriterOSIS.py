@@ -35,6 +35,12 @@ class OSISHelpersTestCase(unittest.TestCase):
         self.assertEqual( convertUSFMCharacterMarkersToOSIS( '\\sig Paul\\sig*', 'l' ), '<seg type="x-sig">Paul</seg>' )
         self.assertEqual( convertUSFMCharacterMarkersToOSIS( '\\it a \\+add b\\+add*\\it*' ), '<hi type="italic">a <seg type="x-add">b</seg></hi>' )
         self.assertEqual( convertUSFMCharacterMarkersToOSIS( '\\bd Jesus\\bd*', 'speaker' ), 'Jesus' )
+        # OSIS doesn't allow transChange or q inside signed (e.g., OET-RV PHM 1:19)
+        self.assertEqual( convertUSFMCharacterMarkersToOSIS( '\\sig I will pay \\add it\\add* back\\sig*' ),
+                          '<signed>I will pay <seg type="x-add">it</seg> back</signed>' )
+        self.assertEqual( convertUSFMCharacterMarkersToOSIS( '\\sig I will pay \\+add it\\+add* back\\sig*' ),
+                          '<signed>I will pay <seg type="x-add">it</seg> back</signed>' )
+        self.assertEqual( convertUSFMCharacterMarkersToOSIS( '\\sig \\+wj Come\\+wj*\\sig*' ), '<signed><seg type="x-wj">Come</seg></signed>' )
         # Note markers are left for the note processing
         self.assertEqual( convertUSFMCharacterMarkersToOSIS( '+ \\fr 1:1 \\ft \\+bd TR\\+bd* \\xt Rom 9:10\\xt*', 'note' ),
                           '+ \\fr 1:1 \\ft <hi type="bold">TR</hi> \\xt Rom 9:10\\xt*' )
@@ -140,6 +146,30 @@ class SwordModuleTestCase(unittest.TestCase):
             self.assertIn( 'Bel.', OT[layout.getKey( 'Bel', 1, 1 )[1]] )
             self.assertNotIn( 'Daniel one.', ''.join( OT ) )
             self.assertIn( 'Tobit.', OT[layout.getKey( 'Tob', 1, 1 )[1]] )
+
+
+
+@unittest.skipUnless( Path( '/usr/bin/xmllint' ).is_file(), "Needs xmllint" )
+class OSISValidationTestCase( unittest.TestCase ):
+    """
+    The OSIS schema imports http://www.w3.org/2001/xml.xsd, which newer xmllints can't fetch,
+        so check that our local copy is used and the export really is validated.
+    """
+    def test_validation(self) -> None:
+        from BibleOrgSys.Formats.USFMBible import USFMBible
+        from Tests.test_ZefaniaXMLExport import SAMPLE_USFM
+        BibleOrgSysGlobals.setup( 'test_BibleWriterOSIS', '0.1' )
+        with tempfile.TemporaryDirectory() as tempFolderName:
+            tempFolder = Path( tempFolderName )
+            sourceFolder = tempFolder.joinpath( 'source' )
+            sourceFolder.mkdir()
+            sourceFolder.joinpath( '19PSATEST.SFM' ).write_text( SAMPLE_USFM, encoding='utf-8' )
+            bible = USFMBible( sourceFolder, givenAbbreviation='TEST' )
+            bible.load()
+            schemaFilepath = Path( __file__ ).resolve().parent.parent.joinpath( 'ExternalSchemas', 'osisCore.2.1.1.xsd' )
+            returnCode, _output, errorOutput = bible.toOSISXML( tempFolder.joinpath( 'out' ), validationSchema=schemaFilepath )
+            self.assertNotIn( 'failed to compile', errorOutput )
+            self.assertEqual( returnCode, 0, errorOutput )
 
 
 if __name__ == '__main__':

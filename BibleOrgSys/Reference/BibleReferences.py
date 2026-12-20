@@ -79,13 +79,48 @@ import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
+EM_DASH = '—'
+BBB_LIKE_RE = re.compile( r'[A-Z0-9]{3}' )
+
+def _firstBBBInResult( result ) -> str|None:
+    """ Find the first book code in a (possibly nested) parse result. """
+    if isinstance( result, str ):
+        return result if len(result)==3 and BBB_LIKE_RE.fullmatch( result ) and not result.isdigit() else None
+    if isinstance( result, (tuple,list) ):
+        for item in result:
+            BBB = _firstBBBInResult( item )
+            if BBB: return BBB
+    return None
+# end of _firstBBBInResult
+
+def _warnAboutEmDashRanges( parseFunction ):
+    """
+    Decorator for the parse functions that warns (once for each book) about an em dash used for a range,
+        e.g., BSB 'Psalms 1—41' (where an en dash or hyphen is usual).
+    """
+    def wrapper( self, referenceString:str, *args, **kwargs ):
+        result = parseFunction( self, referenceString, *args, **kwargs )
+        if EM_DASH in referenceString and getattr( self, '_emDashIsRangeCharacter', False ):
+            defaultBBB = kwargs.get( 'defaultBBB' ) or (args[1] if len(args) > 1 else None)
+            BBB = _firstBBBInResult( result if not isinstance( result, str ) else None ) or defaultBBB or 'unknown book'
+            if BBB not in self._emDashRangeBooksWarned:
+                self._emDashRangeBooksWarned.add( BBB )
+                location = kwargs.get( 'location' ) or (args[0] if args else None)
+                logging.warning( f"Em dash used for a range (rather than an en dash or hyphen) in Bible reference {referenceString!r}{f' at {location}' if location else ''}"
+                                f" (only the first one for {BBB} is reported)" )
+        return result
+    wrapper.__name__, wrapper.__doc__ = parseFunction.__name__, parseFunction.__doc__
+    return wrapper
+# end of _warnAboutEmDashRanges
+
+
 BOOKLESS_REFERENCE_RE = re.compile( r'\d+(?:[:.]\d|[a-z]?\s*$|[a-z]?\s*[-–,;])' ) # e.g., 8:0 or 15 or 3-5 but not 1 Chr
 
 
-LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleReferences"
 PROGRAM_NAME = "Bible References handler"
-PROGRAM_VERSION = '0.38'
+PROGRAM_VERSION = '0.39'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -122,7 +157,18 @@ class BibleReferenceBase:
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'pSN', punctuationSystemName )
         if punctuationSystemName and punctuationSystemName!='None' and punctuationSystemName!='Unknown': # default (if we know the punctuation system)
             assert BibleObject is None
-            self.punctuationDict = self._BibleOrganisationalSystem.getPunctuationDict()
+            self.punctuationDict = dict( self._BibleOrganisationalSystem.getPunctuationDict() ) # Our own copy, because we might add to it
+            # Typeset ranges often use an en dash (e.g., BSB '3 John 1:1–4') or even an em dash (e.g., BSB 'Psalms 1—41'),
+            #   so accept those as well as a hyphen (unless the punctuation system uses them for something else)
+            otherPunctuation = ''.join( value for key,value in self.punctuationDict.items()
+                                            if isinstance( value, str ) and not key.endswith( 'BridgeCharacter' ) )
+            for bridgeKey in ('bookBridgeCharacter','chapterBridgeCharacter','verseBridgeCharacter'):
+                bridgeCharacters = self.punctuationDict.get( bridgeKey )
+                if bridgeCharacters and '-' in bridgeCharacters:
+                    for dash in '–—':
+                        if dash not in bridgeCharacters and dash not in otherPunctuation:
+                            bridgeCharacters += dash
+                    self.punctuationDict[bridgeKey] = bridgeCharacters
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
                 dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleReferenceBase: punct={BOSObject.getPunctuationSystemName()}" )
         else: # else use a very generic punctuation system
@@ -132,13 +178,17 @@ class BibleReferenceBase:
                                     'booknameLength': '3',
                                     'punctuationAfterBookAbbreviation': '',
                                     'allowedVerseSuffixes': 'ab',
-                                    'bookBridgeCharacter': '-–', 'chapterBridgeCharacter': '-–', 'verseBridgeCharacter': '-–',
+                                    'bookBridgeCharacter': '-–—', 'chapterBridgeCharacter': '-–—', 'verseBridgeCharacter': '-–—',
                                     'bookSeparator': ';', 'bookChapterSeparator': ' ', 'chapterSeparator': ';', 'chapterVerseSeparator': ':.', 'verseSeparator': ',',
                                     'startQuoteLevel1': '“', 'startQuoteLevel2': '‘', 'startQuoteLevel3': '“', 'startQuoteLevel4': '',
                                     'endQuoteLevel1': '”', 'endQuoteLevel2': '’', 'endQuoteLevel3': '”', 'endQuoteLevel4': '',
                                     'sentenceCapitalisation': 'Y', 'properNounCapitalisation': 'Y',
                                     'statementTerminator': '.', 'questionTerminator': '?', 'exclamationTerminator': '!',
                                     'commaPauseCharacter': ',', }
+        self._emDashIsRangeCharacter = any( EM_DASH in self.punctuationDict.get( bridgeKey, '' )
+                            for bridgeKey in ('bookBridgeCharacter','chapterBridgeCharacter','verseBridgeCharacter') )
+        self._emDashRangeBooksWarned:set[str] = set() # So we only warn about the first em dash range for each book
+
         # Handle things differently if we don't know the vernacular book names
         booksNamesSystemName = BOSObject.getOrganisationalSystemValue( 'booksNamesSystem' )
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'bNSN', booksNamesSystemName )
@@ -192,6 +242,7 @@ class BibleSingleReference( BibleReferenceBase ):
         return result
     # end of BibleSingleReference:__str__
 
+    @_warnAboutEmDashRanges
     def parseReferenceString( self, referenceString:str ) -> tuple[bool,bool,str,str,str,str]:
         """
         Returns a 6-tuple with True/False result, haveWarnings, BBB, C, V, S
@@ -228,7 +279,8 @@ class BibleSingleReference( BibleReferenceBase ):
                         bookNameOrAbbreviation += char
                         continue
                 elif bookNameOrAbbreviation and char == ' ': # Could be something like 1 Cor
-                    BBB = self.getBBBFromText( bookNameOrAbbreviation )
+                    # A number alone (like the 3 of 3 John) isn't a book name, even if a guess could match it to one
+                    BBB = None if bookNameOrAbbreviation.isdigit() else self.getBBBFromText( bookNameOrAbbreviation )
                     if BBB is None: # Don't seem to have a valid bookname yet
                         bookNameOrAbbreviation += char
                     else: # we have a valid bookname
@@ -386,6 +438,7 @@ class BibleSingleReferences( BibleReferenceBase ):
         return result
     # end ofBibleSingleReferences: __str__
 
+    @_warnAboutEmDashRanges
     def parseReferenceString( self, referenceString:str ) -> tuple[bool,bool,list[tuple[str,str,str,str]]]:
         """
         Returns a tuple with True/False result, haveWarnings, list of (BBB, C, V, S) tuples
@@ -440,7 +493,8 @@ class BibleSingleReferences( BibleReferenceBase ):
                         bookNameOrAbbreviation += char
                         continue
                 elif bookNameOrAbbreviation and char == ' ': # Could be something like 1 Cor
-                    BBB = self.getBBBFromText( bookNameOrAbbreviation )
+                    # A number alone (like the 3 of 3 John) isn't a book name, even if a guess could match it to one
+                    BBB = None if bookNameOrAbbreviation.isdigit() else self.getBBBFromText( bookNameOrAbbreviation )
                     if BBB is None: # Don't seem to have a valid bookname yet
                         bookNameOrAbbreviation += char
                     else: # we have a valid bookname
@@ -697,6 +751,7 @@ class BibleReferenceList( BibleReferenceBase ):
         return resultString
     # end of BibleReferenceList.makeReferenceString
 
+    @_warnAboutEmDashRanges
     def parseReferenceString( self, referenceString:str, location:str|None=None, defaultBBB:BookCode|None=None ) -> tuple[bool,bool,list[tuple[str,str,str,str]]]:
         """
         A complex state machine that
@@ -827,7 +882,8 @@ class BibleReferenceList( BibleReferenceBase ):
                         bookNameOrAbbreviation += char
                         continue
                 elif bookNameOrAbbreviation and char == ' ': # Could be something like 1 Cor
-                    BBB = self.getBBBFromText( bookNameOrAbbreviation )
+                    # A number alone (like the 3 of 3 John) isn't a book name, even if a guess could match it to one
+                    BBB = None if bookNameOrAbbreviation.isdigit() else self.getBBBFromText( bookNameOrAbbreviation )
                     if BBB is None: # Don't seem to have a valid bookname yet
                         bookNameOrAbbreviation += char
                     else: # we have a valid bookname
@@ -1326,6 +1382,7 @@ class BibleReferenceList( BibleReferenceBase ):
         return result
     # end of BibleReferenceList.getOSISRefList
 
+    @_warnAboutEmDashRanges
     def parseToOSIS( self, referenceString:str, location:str|None=None, defaultBBB:BookCode|None=None ) -> str:
         """ Just combines the two above routines.
                 Parses a vernacular reference string and returns an OSIS reference string

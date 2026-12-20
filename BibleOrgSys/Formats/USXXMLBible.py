@@ -19,6 +19,7 @@ CHANGELOG:
     2023-09-28 Add test for USFMAllExpandedCharacterMarkers in main()
     2025-06-01 Handle missing book file
     2026-12-17 Export milestones as <ms> elements, and USFM attributes as XML attributes
+    2026-12-20 Drop character formatting (e.g., \\sup) from book header paragraphs (e.g., \\h, \\toc1), which USX only allows to contain text
 """
 import os
 from pathlib import Path
@@ -37,10 +38,10 @@ import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleHandler"
 PROGRAM_NAME = "USX XML Bible handler"
-PROGRAM_VERSION = '0.49'
+PROGRAM_VERSION = '0.50'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -390,6 +391,9 @@ class USXXMLBible( Bible ):
 IOR_RE = re.compile( r'<char style="ior">(.+?)</char>' )
 NOTE_FIELD_RE = re.compile( r'\\(\+?)(?!(?:f[a-z]*|x[a-z]+) )([a-y][a-z]*[1-5]?) ([^\\|]*)(?:\|([^\\]*))?\\\1\2\*' ) # A character field inside a note (excludes \\ft, \\xt, etc.)
 USX_CHAR_TAG_RE = re.compile( r'<char style="([^"]+)"[^>]*>|</char>' )
+# USX book header paragraphs (e.g., \h, \toc1, \rem) can only contain text, so character formatting (e.g., \sup) is dropped from them
+USX_TEXT_ONLY_PARA_STYLES = ('ide','h','h1','h2','h3','toc1','toc2','toc3','toca1','toca2','toca3','rem','usfm')
+USX_ANY_CHAR_TAG_RE = re.compile( r'</?char\b[^>]*>' )
 USX_ATTRIBUTES_RE = re.compile( r'\|([^<>|]*)(?=</char>)' ) # e.g., the |lang="ro" in <char style="wl">jeg|lang="ro"</char>
 
 def getUSFMBookCode( BBB:BookCode|None ) -> str:
@@ -1105,7 +1109,11 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                     xw.removeFinalNewline( suppressFollowingIndent=True )
                     xw.writeLineClose( 'para' )
                     haveOpenPara = False
-                xw.writeLineOpenClose( 'para', _handleInternalTextMarkersForUSX(adjText), ('style',originalMarker if originalMarker else marker), noTextCheck=True ) # no checks coz might already have embedded XML
+                paraStyle = originalMarker if originalMarker else marker
+                paraText = _handleInternalTextMarkersForUSX(adjText)
+                if paraStyle in USX_TEXT_ONLY_PARA_STYLES and '<char' in paraText:
+                    paraText = USX_ANY_CHAR_TAG_RE.sub( '', paraText ) # e.g., OET-LV \h Yō\sup ʼēl\sup*/(Joel)
+                xw.writeLineOpenClose( 'para', paraText, ('style',paraStyle), noTextCheck=True ) # no checks coz might already have embedded XML
         # assert not haveOpenPara, f"toUSXXML.writeUSXBook ended with haveOpenPara at end of {BBB}"
         if haveOpenPara: # e.g., a glossary book with no chapters ends with an open paragraph
             xw.removeFinalNewline( suppressFollowingIndent=True )

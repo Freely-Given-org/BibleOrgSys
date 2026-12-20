@@ -80,6 +80,7 @@ CHANGELOG:
     2026-12-19 toSwordModule: use the Sword versification (KJV, KJVA, or NRSVA) that fits the Bible best
     2026-12-20 toSwordModule: choose from all of Sword's versifications (e.g., German for Hebrew OT numbering)
     2026-12-20 BibleDoor: format character markers (e.g., \\sup) in titles and headings; toODF: base the timeout on the amount of text too
+    2026-12-20 toUSX2XML: leave out \\usfm and character formatting in book headers (not allowed in USX 2); toODF: format \\sup and \\ord as superscript, and allow longer for big books
 """
 from typing import Any
 import sys
@@ -119,7 +120,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '1.0.13'
+PROGRAM_VERSION = '1.0.14'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -152,9 +153,28 @@ ODF_JMP_RE = re.compile( r'\\jmp ([^\\|]*)\|([^\\]*)\\jmp\*' ) # e.g., \\jmp Son
 ODF_LINK_SEPARATOR = '\x1f' # So that the link target isn't removed with the other attributes
 SECTION_REF_BOOK_TEXT_RE = re.compile( r'^((?:\d\s*)?\D+?)\s*\d' ) # The book name part of a section reference, e.g., '2 Kgs' from '2 Kgs 8:25-29'
 ODF_MANUAL_LINE_BREAK_RE = re.compile( r'(?<!:)//' ) # USFM manual line break (but not the // in a URL like https://)
+ODF_SUPERSCRIPT_MARKERS = ('sup','ord') # Our ODF template has no superscript character style, so we format these directly
+ODF_SUPERSCRIPT_ESCAPEMENT, ODF_SUPERSCRIPT_HEIGHT = 33, 58 # The usual LibreOffice superscript (raised 33%, at 58% size)
+
+def insertODFSuperscript( text, textCursor, superscriptText:str ) -> None:
+    """
+    Insert the text as superscript at the cursor (in the main text or a note),
+        leaving the cursor ready for normal text again.
+    """
+    if not superscriptText: return
+    text.insertString( textCursor, superscriptText, False )
+    textCursor.goLeft( len(superscriptText), True ) # Select the text that we just inserted
+    textCursor.setPropertyValue( 'CharEscapement', ODF_SUPERSCRIPT_ESCAPEMENT )
+    textCursor.setPropertyValue( 'CharEscapementHeight', ODF_SUPERSCRIPT_HEIGHT )
+    textCursor.collapseToEnd()
+    textCursor.setPropertyToDefault( 'CharEscapement' ) # So following text isn't superscript
+    textCursor.setPropertyToDefault( 'CharEscapementHeight' ) #  (but without direct formatting that would stop footnote callers being raised)
+# end of insertODFSuperscript
+
 ODF_TIMEOUT_MINIMUM_SECONDS = 200
 ODF_TIMEOUT_LINES_PER_SECOND = 50 # BSB PSA ran at ~270 lines/s (LibreOffice 26.2, Dec 2026)
-ODF_TIMEOUT_CHARACTERS_PER_SECOND = 500 # OET-LV books (with long verses) ran at ~2,500 characters/s (LibreOffice 26.2, Dec 2026)
+ODF_TIMEOUT_CHARACTERS_PER_SECOND = 150 # OET-LV JER (314K characters) took ~540s, i.e., ~580 characters/s, and PSA (341K) was even slower
+                                        #   so timed out at 500 characters/s (LibreOffice 26.2, Dec 2026)
 
 
 
@@ -4290,6 +4310,7 @@ class BibleWriter( InternalBible ):
         if self.doExtraChecking: assert self.books
 
         if not self.doneSetupGeneric: self.__setupWriter()
+        from BibleOrgSys.Formats.USXXMLBible import USX_TEXT_ONLY_PARA_STYLES, USX_ANY_CHAR_TAG_RE
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_USX2_Export/' )
         #if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
         filesFolder = os.path.join( outputFolderpath, 'USX2Files/' )
@@ -4616,6 +4637,7 @@ class BibleWriter( InternalBible ):
                 text, extras = removeMilestonesAndAttributes( text, extras ) # This format doesn't have them
                 if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('v=','cl¤'):
                     continue # Just ignore added markers — not needed here
+                if marker == 'usfm': continue # USX 2 has no paragraph style for the USFM version (USX 3 does)
                 if marker in USFM_PRECHAPTER_MARKERS:
                     if self.doExtraChecking:
                         assert C=='-1' or marker=='rem' or marker.startswith('mte')
@@ -4703,7 +4725,11 @@ class BibleWriter( InternalBible ):
                         xw.removeFinalNewline( suppressFollowingIndent=True )
                         xw.writeLineClose( 'para' )
                         haveOpenPara = False
-                    xw.writeLineOpenClose( 'para', handleInternalTextMarkersForUSX2(adjText)+xtra, ('style',originalMarker if originalMarker else marker), noTextCheck=True ) # no checks coz might already have embedded XML
+                    paraStyle = originalMarker if originalMarker else marker
+                    paraText = handleInternalTextMarkersForUSX2(adjText)+xtra
+                    if paraStyle in USX_TEXT_ONLY_PARA_STYLES and '<char' in paraText:
+                        paraText = USX_ANY_CHAR_TAG_RE.sub( '', paraText ) # USX header paragraphs can only contain text
+                    xw.writeLineOpenClose( 'para', paraText, ('style',paraStyle), noTextCheck=True ) # no checks coz might already have embedded XML
             if haveOpenPara:
                 xw.removeFinalNewline( suppressFollowingIndent=True )
                 xw.writeLineClose( 'para' )
@@ -7468,12 +7494,14 @@ class BibleWriter( InternalBible ):
                             noteStyle = getNoteStyle( context[-1] if context else None )
                         else:
                             noteStyle = getNoteStyle( marker )
-                            if marker not in noteStyleDict and marker not in charODFStyleDict and marker != 'xt':
+                            if marker not in noteStyleDict and marker not in charODFStyleDict and marker != 'xt' and marker not in ODF_SUPERSCRIPT_MARKERS:
                                 if marker in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers or marker.startswith('z'):
                                     unhandledMarkers.add( f"{marker} (char style in note)" )
                                 else: logger.error( f"formatODFVerseText.processNote didn't handle {BBB} {C}:{V} {noteType} marker: {marker} (but kept the text)" )
                         noteCursor.setPropertyValue( "CharStyleName", noteStyle )
-                        note.insertString( noteCursor, txt.split( '|', 1 )[0] if '|' in txt and marker not in noteStyleDict else txt,  False )
+                        if marker in ODF_SUPERSCRIPT_MARKERS and nextSignificantChar != '-':
+                            insertODFSuperscript( note, noteCursor, txt.split( '|', 1 )[0] )
+                        else: note.insertString( noteCursor, txt.split( '|', 1 )[0] if '|' in txt and marker not in noteStyleDict else txt,  False )
                 else: # no internal markers found
                     noteCursor.setPropertyValue( "CharStyleName", "Footnote Text" )
                     bits = rawFootnoteContents.split( ' ', 1 )
@@ -7601,11 +7629,15 @@ class BibleWriter( InternalBible ):
                                 textCursor.setPropertyValue( "HyperLinkURL", linkTarget )
                                 textCursor.collapseToEnd()
                             else: document.Text.insertString( textCursor, linkText, 0 )
+                        elif marker in ODF_SUPERSCRIPT_MARKERS and nextSignificantChar in (' ','+'): # e.g., OET-LV Yō\sup ʼēl\sup*
+                            textCursor.setPropertyValue( "CharStyleName", defaultCharacterStyleName )
+                            insertODFSuperscript( document.Text, textCursor, txt.split( ODF_LINK_SEPARATOR, 1 )[0] )
                         elif marker in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers or (marker and marker.startswith('z')):
                             # Other character markers (e.g., \wh) that we don't have a style for: keep the text
                             textCursor.setPropertyValue( "CharStyleName", charODFStyleDict.get( context[-1], defaultCharacterStyleName ) if nextSignificantChar=='-' and context else defaultCharacterStyleName )
                             document.Text.insertString( textCursor, txt.split( ODF_LINK_SEPARATOR, 1 )[0], 0 )
-                            unhandledMarkers.add( f"{marker} (char style)" )
+                            if marker not in ODF_SUPERSCRIPT_MARKERS: # (closing superscript markers come here too)
+                                unhandledMarkers.add( f"{marker} (char style)" )
                         else:
                             logger.critical( f"toODF: {self.abbreviation} lost text in {marker} field in {BBB} {C}:{V} {textSegment!r}" )
                             unhandledMarkers.add( f"{marker} (char)" )

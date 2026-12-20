@@ -31,6 +31,7 @@ CHANGELOG:
                     but line breaks and indents in the XML file are no longer reported as load errors
                 Recognise book files named with English book names (e.g., James.xml, 1Kings.xml, Philemon.xml)
                     and don't assert if a book file isn't recognised
+    2026-12-20 Export \\add (and \\wj) inside \\sig as segments, because OSIS doesn't allow transChange (or q) inside signed
 """
 import logging
 import os
@@ -56,10 +57,10 @@ from bible_organisational_system import parseOsis
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.80'
+PROGRAM_VERSION = '0.81'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -3699,6 +3700,7 @@ OSIS_DISALLOWED_CHILDREN:dict[str,tuple[str,...]] = {
     'divineName':('transChange','q','reference','signed'), 'name':('transChange','q','reference','signed'),
     'foreign':('signed',), 'transChange':('signed',), 'catchWord':('signed',), 'rdg':('signed',),
     'speaker':('transChange','q','seg','hi','signed'), # So any markup is dropped (but the text is kept)
+    'signed':('transChange','q','signed'), # e.g., \add inside \sig (in OET-RV PHM) becomes <seg type="x-add">
     }
 # USFM note content markers to OSIS (following CrossWire's usfm2osis where the schema allows)
 OSIS_NOTE_ELEMENTS:dict[str,tuple[str,str]] = {

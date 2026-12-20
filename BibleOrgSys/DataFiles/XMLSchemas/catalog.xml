@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- An XML catalog so that xmllint can validate against schemas (like the OSIS one) that import the W3C XML namespace schema
+        without fetching it from the web (libxml2 2.13 and later can't fetch over http).
+     xml.xsd is the W3C schema document for the XML namespace (http://www.w3.org/XML/1998/namespace). -->
+<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+  <system systemId="http://www.w3.org/2001/xml.xsd" uri="xml.xsd"/>
+  <system systemId="http://www.w3.org/2005/08/xml.xsd" uri="xml.xsd"/>
+  <uri name="http://www.w3.org/2001/xml.xsd" uri="xml.xsd"/>
+  <uri name="http://www.w3.org/2005/08/xml.xsd" uri="xml.xsd"/>
+</catalog>
