@@ -281,6 +281,27 @@ class BibleReferencesTests( unittest.TestCase ):
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BAR ) # Just print a summary
             self.assertFalse( BAR.matchesAnchorString( ourAnchor ) )
     # end of test_410_BibleAnchorReference
+
+    def test_500_DashRanges( self ) -> None:
+        """ Ranges with an en dash or em dash (as typeset in the BSB) as well as a hyphen. """
+        BRL = BibleReferences.BibleReferenceList( BibleOrganisationalSystems.BibleOrganisationalSystem( 'GENERIC-KJB-80-ENG' ), None )
+        for referenceString, expectedRanges in ( ('3 John 1:1–4', [(('JN3','1','1',''),('JN3','1','4',''))]),
+                                                ('Psalms 1—41', [(('PSA','1','',''),('PSA','41','',''))]),
+                                                ('Genesis 15–22', [(('GEN','15','',''),('GEN','22','',''))]),
+                                                ('Mat 3:2—4:1', [(('MAT','3','2',''),('MAT','4','1',''))]), ):
+            parsedOK, _haveWarnings, refList = BRL.parseReferenceString( referenceString )
+            self.assertTrue( parsedOK, referenceString )
+            self.assertEqual( refList, expectedRanges )
+        # Only the first em dash range for each book gives a warning
+        BRL = BibleReferences.BibleReferenceList( BibleOrganisationalSystems.BibleOrganisationalSystem( 'GENERIC-KJB-80-ENG' ), None )
+        with self.assertLogs( level='WARNING' ) as logs:
+            for referenceString in ('Psalms 1—41', 'Psalms 42—72', 'Psalms 73–89', 'Genesis 4—9'):
+                BRL.parseReferenceString( referenceString )
+        emDashWarnings = [message for message in logs.output if 'Em dash used for a range' in message]
+        self.assertEqual( len(emDashWarnings), 2 )
+        self.assertIn( "'Psalms 1—41'", emDashWarnings[0] )
+        self.assertIn( "'Genesis 4—9'", emDashWarnings[1] )
+    # end of test_500_DashRanges
 # end of BibleReferencesTests class
 
 

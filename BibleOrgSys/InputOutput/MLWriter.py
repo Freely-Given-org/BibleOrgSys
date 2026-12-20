@@ -36,10 +36,10 @@ from bible_organisational_system import InternalBibleExtraList
 ESCAPE_MAP = { '&':'&amp;', '"':'&quot;', '<':'&lt;', '>':'&gt;' } # Must match the Rust escapeCharacters
 
 
-LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MLWriter"
 PROGRAM_NAME = "XML/HTML Writer"
-PROGRAM_VERSION = '0.52'
+PROGRAM_VERSION = '0.53'
 PROGRAM_NAME_VERSION = f'{PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -360,8 +360,14 @@ class MLWriter:
             import subprocess # for running xmllint
             schemaFilepath = str(schemaFilepath)
             parameters = [ '/usr/bin/xmllint', '--noout', '--relaxng' if '.rng' in schemaFilepath else '--schema', schemaFilepath, str(self._outputFilePath) ]
+            # Schemas like OSIS import http://www.w3.org/2001/xml.xsd, but libxml2 2.13 and later can't fetch over http,
+            #   so the schema failed to compile and nothing was validated. Our catalog points to our local copy.
+            ourCatalogFilepath = Path( __file__ ).resolve().parent.parent.joinpath( 'DataFiles/', 'XMLSchemas/', 'catalog.xml' )
+            otherCatalogs = os.environ.get( 'XML_CATALOG_FILES' ) \
+                            or ('file:///etc/xml/catalog' if os.path.isfile( '/etc/xml/catalog' ) else '')
+            xmllintEnvironment = { **os.environ, 'XML_CATALOG_FILES': f"{ourCatalogFilepath.as_uri()} {otherCatalogs}".rstrip() }
             try:
-                checkProcess = subprocess.Popen( parameters, stdout=subprocess.PIPE, stderr=subprocess.PIPE )
+                checkProcess = subprocess.Popen( parameters, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=xmllintEnvironment )
                 checkProgramOutputBytes, checkProgramErrorOutputBytes = checkProcess.communicate()
                 returnCode = checkProcess.returncode
             except FileNotFoundError:
