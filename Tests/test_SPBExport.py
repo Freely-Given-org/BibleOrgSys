@@ -1,0 +1,74 @@
+"""
+Tests for the SoftProjector .spb export (toSPB in BibleWriter.py)
+    and for reading it back in with VPLBible.
+"""
+import unittest
+import shutil
+import tempfile
+from pathlib import Path
+
+from BibleOrgSys import BibleOrgSysGlobals
+from BibleOrgSys.Formats.USFMBible import USFMBible
+from BibleOrgSys.Formats.VPLBible import VPLBibleFileCheck
+
+
+SOURCE_PSA_USFM = '\\id PSA\n\\c 3\n\\d A Psalm.\n\\p\n' \
+    '\\v 1 Yahweh, how my \\w adversaries|strong="H6862"\\w* have increased!\n' \
+    '\\v 2 Many \\add are\\add* saying.\n'
+SOURCE_MAT_USFM = '\\id MAT\n\\c 3\n\\p\n' \
+    '\\v 15 But Jesus said, \\wj Allow \\+add it\\+add* now.\\wj* Then he allowed him.\n'
+
+
+class SPBExportTestCase(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        BibleOrgSysGlobals.setup( 'test_SPBExport', '0.1' )
+        cls.tempFolder = Path( tempfile.mkdtemp() )
+        sourceFolder = cls.tempFolder.joinpath( 'source' )
+        sourceFolder.mkdir()
+        sourceFolder.joinpath( '19PSATEST.SFM' ).write_text( SOURCE_PSA_USFM, encoding='utf-8' )
+        sourceFolder.joinpath( '41MATTEST.SFM' ).write_text( SOURCE_MAT_USFM, encoding='utf-8' )
+        bible = USFMBible( sourceFolder, givenAbbreviation='TEST' )
+        bible.load()
+        bible.settingsDict['Copyright'] = 'Copyright line 1\nCopyright line 2'
+        bible.settingsDict['RightToLeft'] = '1'
+        cls.outputFolder = cls.tempFolder.joinpath( 'out' )
+        cls.result = bible.toSPB( cls.outputFolder )
+        cls.lines = cls.outputFolder.joinpath( 'TEST.spb' ).read_text( encoding='utf-8' ).splitlines()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        shutil.rmtree( cls.tempFolder )
+
+    def test_fileContents(self) -> None:
+        self.assertTrue( self.result )
+        self.assertEqual( self.lines, [
+            '##spDataVersion:\t1',
+            '##Title:\tTEST',
+            '##Abbreviation:\tTEST',
+            '##Information:\tCopyright line 1@%Copyright line 2',
+            '##RightToLeft:\t1',
+            '19\tPsalms\t3',
+            '40\tMatthew\t3',
+            '-----',
+            'B019C003V001\t19\t3\t1\tYahweh, how my adversaries have increased!',
+            'B019C003V002\t19\t3\t2\tMany are saying.',
+            'B040C003V015\t40\t3\t15\tBut Jesus said, Allow it now. Then he allowed him.',
+            ] )
+
+    def test_roundTrip(self) -> None:
+        reloadedBible = VPLBibleFileCheck( self.outputFolder, autoLoadBooks=True )
+        self.assertEqual( list( reloadedBible.books ), ['PSA','MAT'] )
+        self.assertEqual( reloadedBible.getVerseText(('PSA','3','1','')),
+                          'Yahweh, how my adversaries have increased!' )
+        self.assertEqual( reloadedBible.getVerseText(('MAT','3','15','')),
+                          'But Jesus said, Allow it now. Then he allowed him.' )
+        self.assertEqual( reloadedBible.settingsDict['Copyright'],
+                          'Copyright line 1\nCopyright line 2' )
+        self.assertEqual( reloadedBible.settingsDict['RightToLeft'], '1' )
+# end of SPBExportTestCase
+
+
+if __name__ == '__main__':
+    unittest.main()

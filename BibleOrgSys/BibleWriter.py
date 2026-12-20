@@ -6,7 +6,7 @@
 #
 # Module writing out InternalBibles in various formats.
 #
-# Copyright (C) 2010-2023 Robert Hunt
+# Copyright (C) 2010-2026 Robert Hunt
 # Author: Robert Hunt <Freely.Given.org+BOS@gmail.com>
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -37,6 +37,7 @@ Contains functions:
     toESFM( outputFolderpath:Path|None=None )
     toText( outputFolderpath:Path|None=None )
     toVPL( outputFolderpath:Path|None=None )
+    toSPB( outputFolderpath:Path|None=None )
     toMarkdown( outputFolderpath:Path|None=None )
     #toDoor43( outputFolderpath:Path|None=None, controlDict=None, validationSchema=None )
     toHTML5( outputFolderpath:Path|None=None, controlDict=None, validationSchema=None, humanReadable=True )
@@ -81,6 +82,7 @@ CHANGELOG:
     2026-12-20 toSwordModule: choose from all of Sword's versifications (e.g., German for Hebrew OT numbering)
     2026-12-20 BibleDoor: format character markers (e.g., \\sup) in titles and headings; toODF: base the timeout on the amount of text too
     2026-12-20 toUSX2XML: leave out \\usfm and character formatting in book headers (not allowed in USX 2); toODF: format \\sup and \\ord as superscript, and allow longer for big books
+    2026-12-21 Added SoftProjector .spb export
 """
 from typing import Any
 import sys
@@ -117,15 +119,18 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUC
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-21' # by Copilot for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '1.0.14'
+PROGRAM_VERSION = '1.0.15'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
 
 USFM3_CHARACTER_MARKER_RE = re.compile( r'\\(\+?)(wl|pl|ta|rb|jmp|ref)( |\*)' ) # Not in USFM2
+
+VERSE_CHARACTER_MARKER_RE = re.compile( r'\\\+?[a-z][a-z0-9-]*(?:\*| ?)' )
+VERSE_ATTRIBUTES_RE = re.compile( r'\|[^\\|]*(?=\\\+?w[gha]?\*)' )
 
 # Footnote content markers (USFM 3) that the USX and USFX writers turn into <char style="...">
 FOOTNOTE_CONTENT_MARKERS = ('ft','fq','fqa','fk','fl','fw','fp','fv','fdc','fm','xt') # \xt in a footnote runs until the next marker, like \ft
@@ -183,6 +188,17 @@ logger = logging.getLogger( SHORT_PROGRAM_NAME )
 
 
 defaultControlFolderpath = Path( 'ControlFiles/' ) # Relative to the current working directory
+
+
+def _cleanVerseText( adjText:str ) -> str:
+    """
+    Remove milestones and word attributes while leaving character markers intact.
+    """
+    adjText, _ = removeMilestonesAndAttributes( adjText )
+    return VERSE_ATTRIBUTES_RE.sub( '', adjText )
+# end of BibleWriter._cleanVerseText
+
+
 def getSourceMarker( entry ) -> str:
     """
     Returns the marker to write in a USFM or ESFM export.
@@ -1659,19 +1675,15 @@ class BibleWriter( InternalBible ):
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
         VPL_PARAGRAPH_MARKERS = ('p','m','pi1','pi2','pi3','mi1','po','pm','pmo','pc','pr','cls','ph1','ph2','ph3')
-        CHARACTER_MARKER_RE = re.compile( r'\\\+?[a-z][a-z0-9-]*(?:\*| ?)' ) # Opening markers include their following space
-        ATTRIBUTES_RE = re.compile( r'\|[^\\|]*(?=\\\+?w[gha]?\*)' ) # e.g., the |strong="H1234" in \w word|strong="H1234"\w*
-
         def getVPLText( adjText:str ) -> str:
             """
             Convert the (adjusted) text of a line into VPL text.
             """
-            adjText, _ = removeMilestonesAndAttributes( adjText )
-            adjText = ATTRIBUTES_RE.sub( '', adjText )
+            adjText = _cleanVerseText( adjText )
             for marker, openVPL, closeVPL in ( ('add','[',']'), ('wj','<','>') ):
                 adjText = adjText.replace( f'\\{marker} ', openVPL ).replace( f'\\+{marker} ', openVPL ) \
                                 .replace( f'\\{marker}*', closeVPL ).replace( f'\\+{marker}*', closeVPL )
-            return CHARACTER_MARKER_RE.sub( '', adjText ) # Remove any other character markers
+            return VERSE_CHARACTER_MARKER_RE.sub( '', adjText ) # Remove any other character markers
         # end of toVPL.getVPLText
 
         ignoredMarkers, unhandledBooks = set(), []
@@ -1746,6 +1758,107 @@ class BibleWriter( InternalBible ):
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toVPL finished successfully." )
         return numVerses > 0
     # end of BibleWriter.toVPL
+
+
+
+    def toSPB( self, outputFolderpath:Path|None=None ) -> bool:
+        """
+        Write the Bible in SoftProjector .spb format (format version 1).
+
+        The export contains metadata, a book table, and one tab-separated
+        verse record per verse. Headings, introductions, notes, and other
+        non-verse markers aren't included.
+        """
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
+            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Running BibleWriter:toSPB…" )
+        if self.doExtraChecking: assert self.books
+
+        if not self.doneSetupGeneric: self.__setupWriter()
+        if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_SoftProjector_Export/' )
+        if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath )
+
+        def getSPBText( adjText:str ) -> str:
+            return VERSE_CHARACTER_MARKER_RE.sub( '', _cleanVerseText( adjText ) )
+
+        name = self.abbreviation or self.shortName or self.name or 'Bible'
+        filename = BibleOrgSysGlobals.makeSafeFilename( f'{name}.spb' )
+        filepath = os.path.join( outputFolderpath, filename )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, f'  toSPB: Writing {filepath!r}…' )
+
+        bookEntries = []
+        unhandledBooks = []
+        for BBB,bookObject in self.books.items():
+            try:
+                bookNumber = bos_books_codes_py.get_reference_number( BBB )
+                bookName = bos_books_codes_py.get_english_name_nr( BBB )
+            except KeyError:
+                unhandledBooks.append( BBB )
+                continue
+            bookEntries.append( (BBB, bookObject, bookNumber, bookName, bookObject.getNumChapters()) )
+
+        title = self.name or self.shortName or name
+        abbreviation = self.abbreviation or name
+        information = self.getSetting( 'Copyright' ) or self.getSetting( 'Rights' ) or self.getSetting( 'Information' ) or ''
+        information = str(information).replace( '\r\n', '\n' ).replace( '\r', '\n' ).replace( '\n', '@%' )
+        rightToLeft = self.getSetting( 'RightToLeft' )
+        rightToLeftText = '1' if rightToLeft and str(rightToLeft).lower() not in ('0','false','no','f','n','') else ''
+
+        numVerses = 0
+        ignoredMarkers = set()
+        with open( filepath, 'wt', encoding='utf-8' ) as myFile:
+            myFile.write( '##spDataVersion:\t1\n' )
+            myFile.write( f'##Title:\t{title}\n' )
+            myFile.write( f'##Abbreviation:\t{abbreviation}\n' )
+            myFile.write( f'##Information:\t{information}\n' )
+            myFile.write( f'##RightToLeft:\t{rightToLeftText}\n' )
+            for _,_,bookNumber,bookName,chapterCount in bookEntries:
+                myFile.write( f'{bookNumber}\t{bookName}\t{chapterCount}\n' )
+            myFile.write( '-----\n' )
+
+            for BBB,bookObject,bookNumber,_,_ in bookEntries:
+                C = V = None
+                verseBits = []
+
+                def writeVerse() -> None:
+                    nonlocal numVerses
+                    if C is None or V is None: return
+                    verseText = ' '.join( ' '.join( verseBits ).split() )
+                    if not verseText: return
+                    myFile.write( f'B{bookNumber:03}C{int(C):03}V{int(V):03}\t'
+                                  f'{bookNumber}\t{C}\t{V}\t{verseText}\n' )
+                    numVerses += 1
+
+                for entry in bookObject._processedLines:
+                    marker = entry.getMarker()
+                    if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('c#','v=','vp#'):
+                        continue
+                    if marker == 'c':
+                        writeVerse()
+                        C, V, verseBits = entry.getCleanText().strip(), None, []
+                    elif marker == 'v':
+                        writeVerse()
+                        V = re.match( r'\d*', entry.getCleanText().strip() ).group()
+                        if not V or V == '0': V = None
+                        verseBits = []
+                        if C is None: C = '1'
+                    elif marker in ('v~','p~'):
+                        if V is not None: verseBits.append( getSPBText( entry.getAdjustedText() or '' ) )
+                    elif (entry.getCleanText() or '').strip():
+                        ignoredMarkers.add( marker )
+                writeVerse()
+
+        if ignoredMarkers:
+            logger.info( f"toSPB: Ignored markers were {ignoredMarkers}" )
+        if unhandledBooks:
+            logger.warning( f"toSPB: Unable to write books {unhandledBooks} (no reference number)" )
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  toSPB wrote {numVerses:,} verses to {filepath}" )
+
+        if BibleOrgSysGlobals.maxProcesses > 1:
+            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toSPB finished successfully." )
+        return numVerses > 0
+    # end of BibleWriter.toSPB
 
 
 
@@ -8546,6 +8659,7 @@ class BibleWriter( InternalBible ):
         ESFMOutputFolder = os.path.join( givenOutputFolderName, 'BOS_ESFM_' + ('Reexport/' if self.objectTypeString=='ESFM' else 'Export/' ) )
         textOutputFolder = os.path.join( givenOutputFolderName, 'BOS_PlainText_' + ('Reexport/' if self.objectTypeString=='Text' else 'Export/' ) )
         VPLOutputFolder = os.path.join( givenOutputFolderName, 'BOS_VersePerLine_' + ('Reexport/' if self.objectTypeString=='VPL' else 'Export/' ) )
+        SPBOutputFolder = os.path.join( givenOutputFolderName, 'BOS_SoftProjector_Export/' )
         markdownOutputFolder = os.path.join( givenOutputFolderName, 'BOS_Markdown_Export/' )
         #D43OutputFolder = os.path.join( givenOutputFolderName, 'BOS_Door43_' + ('Reexport/' if self.objectTypeString=='Door43' else 'Export/' ) )
         htmlOutputFolder = os.path.join( givenOutputFolderName, 'BOS_HTML5_Export/' )
@@ -8614,6 +8728,7 @@ class BibleWriter( InternalBible ):
             ESFMExportResult = self.toESFM( ESFMOutputFolder )
             textExportResult = self.toText( textOutputFolder )
             VPLExportResult = self.toVPL( VPLOutputFolder )
+            SPBExportResult = self.toSPB( SPBOutputFolder )
             markdownExportResult = self.toMarkdown( markdownOutputFolder )
             #D43ExportResult = self.toDoor43( D43OutputFolder )
             htmlExportResult = self.toHTML5( htmlOutputFolder )
@@ -8649,7 +8764,7 @@ class BibleWriter( InternalBible ):
                                     self.toTeX if wantPDFs else None,
                                     self.toPickledBible, self.makeLists,
                                     self.toBOSBCV, self.toPseudoUSFM,
-                                    self.toUSFM2 if wantUSFM2 else None, self.toUSFM3, self.toESFM, self.toText, self.toVPL,
+                                    self.toUSFM2 if wantUSFM2 else None, self.toUSFM3, self.toESFM, self.toText, self.toVPL, self.toSPB,
                                     self.toMarkdown, #self.toDoor43,
                                     self.toHTML5, self.toEPUB,
                                     self.toBibleDoor, self.toEasyWorshipBible,
@@ -8662,7 +8777,7 @@ class BibleWriter( InternalBible ):
                                     pickledBibleOutputFolder, listOutputFolder,
                                     BCVOutputFolder, pseudoUSFMOutputFolder,
                                     USFM2OutputFolder, USFM3OutputFolder, ESFMOutputFolder,
-                                    textOutputFolder, VPLOutputFolder,
+                                    textOutputFolder, VPLOutputFolder, SPBOutputFolder,
                                     markdownOutputFolder, #D43OutputFolder,
                                     htmlOutputFolder, EPUBOutputFolder, BDOutputFolder, EWBOutputFolder,
                                     USX2OutputFolder, USX3OutputFolder, USFXOutputFolder, OSISOutputFolder,
@@ -8716,7 +8831,7 @@ class BibleWriter( InternalBible ):
             ( PhotoBibleExportResult, #ODFExportResult,
                 TeXExportResult,
                 pickledBibleOutputResult, listOutputResult, BCVExportResult, pseudoUSFMExportResult,
-                USFM2ExportResult, USFM3ExportResult, ESFMExportResult, textExportResult, VPLExportResult,
+                USFM2ExportResult, USFM3ExportResult, ESFMExportResult, textExportResult, VPLExportResult, SPBExportResult,
                 markdownExportResult, #D43ExportResult,
                 htmlExportResult, EPUBExportResult, BDExportResult, EWBExportResult,
                 USX2ExportResult, USX3ExportResult, USFXExportResult, OSISExportResult, ZefExportResult, HagExportResult, OSExportResult,
@@ -8794,6 +8909,11 @@ class BibleWriter( InternalBible ):
                 VPLExportResult = False
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toVPL: Unexpected {err}: {traceback.format_exc()})' )
                 logger.error( f"BibleWriter.doAllExports.toVPL: Oops, failed with {err}!" )
+            try: SPBExportResult = self.toSPB( SPBOutputFolder )
+            except Exception as err:
+                SPBExportResult = False
+                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toSPB: Unexpected {err}: {traceback.format_exc()})' )
+                logger.error( f"BibleWriter.doAllExports.toSPB: Oops, failed with {err}!" )
             try: markdownExportResult = self.toMarkdown( markdownOutputFolder )
             except Exception as err:
                 markdownExportResult = False
@@ -8917,7 +9037,7 @@ class BibleWriter( InternalBible ):
 
         results = { 'Pickle':pickleResult, 'pickledBibleOutput':pickledBibleOutputResult, 'listOutput':listOutputResult, 'BCVOutput':BCVExportResult,
                 'pseudoUSFMExport':pseudoUSFMExportResult, 'USFM2Export':USFM2ExportResult, 'USFM3Export':USFM3ExportResult, 'ESFMExport':ESFMExportResult,
-                'textExport':textExportResult, 'VPLExport':VPLExportResult,
+                'textExport':textExportResult, 'VPLExport':VPLExportResult, 'SPBExport':SPBExportResult,
                 'markdownExport':markdownExportResult, #'D43Export':D43ExportResult,
                 'htmlExport':htmlExportResult, 'EPUBExport':EPUBExportResult,
                 'BibleDoorExport':BDExportResult, 'EasyWorshipBibleExport':EWBExportResult,
