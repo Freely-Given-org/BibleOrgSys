@@ -10,6 +10,7 @@ from pathlib import Path
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.Formats.USFMBible import USFMBible
 from BibleOrgSys.Formats.VPLBible import VPLBibleFileCheck
+from BibleOrgSys.UnknownBible import UnknownBible
 
 
 SOURCE_PSA_USFM = '\\id PSA\n\\c 3\n\\d A Psalm.\n\\p\n' \
@@ -67,6 +68,12 @@ class SPBExportTestCase(unittest.TestCase):
         self.assertEqual( reloadedBible.settingsDict['Copyright'],
                           'Copyright line 1\nCopyright line 2' )
         self.assertEqual( reloadedBible.settingsDict['RightToLeft'], '1' )
+
+    def test_unknownBibleDetection(self) -> None:
+        unknownBible = UnknownBible( self.outputFolder )
+        reloadedBible = unknownBible.search( strictCheck=True, autoLoadBooks=True )
+        self.assertEqual( unknownBible.foundType, 'VPL Bible' )
+        self.assertEqual( list( reloadedBible.books ), ['PSA','MAT'] )
 # end of SPBExportTestCase
 
 

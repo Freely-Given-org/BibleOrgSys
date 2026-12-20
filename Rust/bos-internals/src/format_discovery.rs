@@ -523,7 +523,25 @@ fn check_csv(scan: &DirectoryScan, strict: bool) -> Option<DetectedBible> {
 fn check_vpl(scan: &DirectoryScan, strict: bool) -> Option<DetectedBible> {
     for f in &scan.files {
         let u = f.to_uppercase();
-        if u.ends_with(".VPL") || u.ends_with(".TXT") {
+        if u.ends_with(".SPB") {
+            if strict {
+                if let Ok(file) = fs::File::open(scan.path.join(f)) {
+                    let reader = BufReader::new(file);
+                    if let Some(Ok(line)) = reader.lines().next() {
+                        let mut bits = line.split('\t');
+                        if bits.next() == Some("##spDataVersion:")
+                            && bits.next().map(|version| version.trim()) == Some("1") {
+                            return Some(DetectedBible {
+                                format: BibleFormat::VPL,
+                                path: scan.path.clone(),
+                                name: f.clone(),
+                                confidence: 90,
+                            });
+                        }
+                    }
+                }
+            }
+        } else if u.ends_with(".VPL") || u.ends_with(".TXT") {
             if strict {
                 if let Ok(file) = fs::File::open(scan.path.join(f)) {
                     let reader = BufReader::new(file);
@@ -784,6 +802,22 @@ mod tests {
     fn esfm_is_not_usfm2() {
         let dir = make_folder("esfm", &[("MAT.ESFM.SFM", "\\esfm\n\\id MAT Test\n\\c 1\n\\v 1 Text\n")]);
         assert!(!formats(&dir).contains(&BibleFormat::USFM2));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn spb_version_one_is_vpl() {
+        let dir = make_folder("spb", &[("Bible_English_NIV_UK.spb",
+                                        "##spDataVersion:\t1\n##Title:\tTest\n##Abbreviation:\tTST\n")]);
+        assert_eq!(formats(&dir), vec![BibleFormat::VPL]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unsupported_spb_version_is_not_vpl() {
+        let dir = make_folder("spbunsupported", &[("Test.spb",
+                                                   "##spDataVersion:\t2\n##Title:\tTest\n")]);
+        assert!(!formats(&dir).contains(&BibleFormat::VPL));
         let _ = fs::remove_dir_all(&dir);
     }
 
