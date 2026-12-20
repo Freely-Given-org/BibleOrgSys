@@ -82,6 +82,23 @@ vplType 6 (from BibleHub.com)
     Genesis 1:1	In the beginning God formed the heavens and the earth.
     Genesis 1:2	And the earth was desolation and emptiness, and darkness over the face of the deep: and the spirit of God moved over the face of the waters.
     Genesis 1:3	And God will say there shall be light, and there shall be light.
+or
+vplType 7 (SoftProjector .spb, format version 1)
+    ##spDataVersion:	1
+    ##Title:	New International Version (UK)
+    ##Abbreviation:	NIB
+    ##Information:	Imported from XML file
+    ##RightToLeft:
+    1	Genesis	50
+    2	Exodus	40
+    …
+    -----
+    B001C001V001	1	1	1	In the beginning God created the heavens and the earth.
+
+The metadata lines are tab-separated. The book table follows, with
+one tab-separated book number, name, and chapter count per line. A "-----"
+line separates the book table from verse records. Each verse record contains
+a padded B/C/V identifier, numeric book/chapter/verse fields, and verse text.
 
 
 CHANGELOG:
@@ -92,6 +109,7 @@ CHANGELOG:
     2025-06-29 Added vplType 6 file handing for SLT
     2025-09-26 Improved vplType 6 file handling for BLB and MSB
     2026-06-22 Added USFM id lines, etc. at beginning of each book
+    2026-12-21 Added vplType 7 file handling for SoftProjector .spb files
 """
 from pathlib import Path
 import logging
@@ -106,10 +124,10 @@ from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisational
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-12-17' # by RJH
+LAST_MODIFIED_DATE = '2026-12-21' # by Copilot for RJH
 SHORT_PROGRAM_NAME = "VPLBible"
 PROGRAM_NAME = "VPL Bible format handler"
-PROGRAM_VERSION = '0.47'
+PROGRAM_VERSION = '0.60'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -120,6 +138,28 @@ BOS66 = BOS81 = BOSx = None
 FILENAME_ENDINGS_TO_IGNORE = ('.ZIP.GO', '.ZIP.DATA', '.PICKLE') # Must be UPPERCASE
 EXTENSION_TO_IGNORE = ('ZIP', 'BAK', 'BAK2', 'BAK3', 'BAK4', 'LOG', 'HTM','HTML', 'XML', 'OSIS', 'USX',
                       'STY', 'LDS', 'SSF', 'VRS', 'ASC', 'CSS', 'ODT','DOC', 'JAR', 'SAV', 'SAVE', ) # Must be UPPERCASE
+
+
+def _detectVPLType( lines ) -> int|None:
+    """
+    Detect a supported VPL type from the first nonblank file lines.
+
+    A SoftProjector .spb file is vplType 7 only when its format version is 1.
+    """
+    if isinstance( lines, str ): lines = (lines,)
+    for line in lines:
+        if not line: continue
+        line = line.lstrip( BibleOrgSysGlobals.BOM )
+        if re.search( r'^(\w{2,5}?)\s(\d{1,3})[:\.](\d{1,3})\s', line ): return 1
+        if re.search( r'^(\d{8})\s', line ): return 2
+        if re.search( r'^# language_name:\s', line ): return 3
+        if line.startswith( '##spDataVersion:' ):
+            bits = line.split( '\t', 1 )
+            if len(bits)==2 and bits[1].strip()=='1': return 7
+            return None
+        if line == 'Chapter 1': return 5
+        if line.startswith( 'Genesis 1:1\t' ): return 6
+    return None
 
 
 
@@ -174,7 +214,7 @@ def VPLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=Fal
     lastFilenameFound = None
     for thisFilename in sorted( foundFiles ):
         if thisFilename in ('book_names.txt','Readme.txt' ): looksHopeful = True
-        elif thisFilename.endswith( '.txt' ):
+        elif thisFilename.endswith( ('.txt', '.spb') ):
             if strictCheck or BibleOrgSysGlobals.strictCheckingFlag:
                 firstLines = BibleOrgSysGlobals.peekIntoFile( thisFilename, givenFolderName, numLines=4 )
                 if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
@@ -183,27 +223,10 @@ def VPLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=Fal
                 if firstLines and firstLines[0] and firstLines[0][0]==BibleOrgSysGlobals.BOM:
                     logging.info( f"VPLBibleFileCheck: Detected Unicode Byte Order Marker (BOM) in {thisFilename}" )
                     firstLines[0] = firstLines[0][1:] # Remove the Unicode Byte Order Marker (BOM)
-                for line in firstLines:
-                    # Try to identify the VPL type
-                    match = re.search( '^(\\w{2,5}?)\\s(\\d{1,3})[:\\.](\\d{1,3})\\s', line )
-                    if match: vplType = 1
-                    else:
-                        match = re.search( '^(\\d{8})\\s', line )
-                        if match: vplType = 2
-                        else:
-                            match = re.search( '^# language_name:\\s', line )
-                            if match: vplType = 3
-                            #else:
-                                #match = re.search( '^; TITLE:\\s', firstLine )
-                                # NOTE: These are now moved to a separate module ForgeForSwordSearcherBible.py
-                                #if match: vplType = 4
-                    if match:
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"First line got type #{vplType} {match.group(0)!r} match from {line!r}" )
-                        break
-                    else:
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
-                            vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"VPLBibleFileCheck: (unexpected) line was {thisFilename!r} in {line}" )
+                vplType = _detectVPLType( firstLines )
+                if vplType:
+                    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"First lines got type #{vplType} from {firstLines!r}" )
                 else:
                     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
                         vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"VPLBibleFileCheck: Nothing helpful found in {firstLines} from {thisFilename}" )
@@ -248,7 +271,7 @@ def VPLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=Fal
 
         # See if there's an VPLBible here in this folder
         for thisFilename in sorted( foundSubfiles ):
-            if thisFilename.endswith( '.txt' ):
+            if thisFilename.endswith( ('.txt', '.spb') ):
                 if strictCheck or BibleOrgSysGlobals.strictCheckingFlag:
                     firstLines = BibleOrgSysGlobals.peekIntoFile( thisFilename, tryFolderName )
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, '2', repr(firstLine) )
@@ -256,22 +279,10 @@ def VPLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=Fal
                     if firstLines and firstLines[0]==BibleOrgSysGlobals.BOM:
                         logging.info( f"VPLBibleFileCheck: Detected Unicode Byte Order Marker (BOM) in {thisFilename}" )
                         firstLines = firstLines[1:] # Remove the Unicode Byte Order Marker (BOM)
-                    # Try to identify the VPL type
-                    match = re.search( '^(\\w{2,5}?)\\s(\\d{1,3})[:\\.](\\d{1,3})\\s', firstLines )
-                    if match: vplType = 1
-                    else:
-                        match = re.search( '^(\\d{8})\\s', firstLines )
-                        if match: vplType = 2
-                        else:
-                            match = re.search( '^# language_name:\\s', firstLines )
-                            if match: vplType = 3
-                            #else:
-                                #match = re.search( '^; TITLE:\\s', firstLine )
-                                # NOTE: These are now moved to a separate module ForgeForSwordSearcherBible.py
-                                #if match: vplType = 4
-                    if match:
+                    vplType = _detectVPLType( firstLines )
+                    if vplType:
                         if BibleOrgSysGlobals.debugFlag:
-                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"First line got type #{vplType} {match.group(0)!r} match from {firstLines!r}" )
+                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"First lines got type #{vplType} from {firstLines!r}" )
                     else:
                         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
                             vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"VPLBibleFileCheck: (unexpected) first line was {thisFilename!r} in {firstLines}" )
@@ -386,6 +397,11 @@ class VPLBible( Bible ):
                     if self.encoding.lower()=='utf-8' and line[0]==BibleOrgSysGlobals.BOM:
                         logging.info( "      VPLBible.load: Detected Unicode Byte Order Marker (BOM)" )
                         line = line[1:] # Remove the Unicode Byte Order Marker (BOM)
+                    vplType = _detectVPLType( line )
+                    if vplType:
+                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"First line got type #{vplType} from {line!r}" )
+                        break
                     # Try to identify the VPL type
                     match = re.search( '^(\\w{2,5}?)\\s(\\d{1,3})[:\\.](\\d{1,3})\\s', line )
                     if match:
@@ -426,6 +442,8 @@ class VPLBible( Bible ):
         lastChapterNumber = lastVerseNumber = -1
         lastVerseText = ''
         thisBook = psalmTitle = None
+        spbBooksDict = {}
+        inSpbVerses = False
         with open( filepath, 'rt', encoding=self.encoding ) as myFile: # Automatically closes the file when done
             for lineNumber, line in enumerate( myFile, start=1 ):
                 line = line.rstrip( '\n\r' ) # Removing trailing newline characters
@@ -804,6 +822,104 @@ class VPLBible( Bible ):
                         thisBook.addLine( 'v', f'{verseNumberString} {text}' )
                         lastVerseNumber = verseNumber
                     continue # We've done all our VPL type #6 processing above
+
+                elif vplType == 7:
+                    if line.startswith( '##' ):
+                        if '\t' not in line:
+                            logging.warning( f"VPLBible.load7 is skipping malformed metadata line {lineNumber}: {line!r}" )
+                            continue
+                        metadataName, metadataValue = line.split( '\t', 1 )
+                        metadataName = metadataName[2:-1]
+                        metadataValue = metadataValue.strip()
+                        if metadataName == 'spDataVersion':
+                            if metadataValue != '1':
+                                raise ValueError( f"Unsupported SoftProjector .spb version {metadataValue!r}" )
+                        elif metadataName == 'Title':
+                            settingsDict['TITLE'] = metadataValue
+                            self.workName = metadataValue
+                        elif metadataName == 'Abbreviation':
+                            settingsDict['ABBREVIATION'] = metadataValue
+                            self.abbreviation = metadataValue
+                        elif metadataName == 'Information':
+                            metadataValue = metadataValue.replace( '@%', '\n' )
+                            settingsDict['INFORMATION'] = metadataValue
+                            settingsDict['Copyright'] = metadataValue
+                        elif metadataName == 'RightToLeft':
+                            if metadataValue: settingsDict['RightToLeft'] = metadataValue
+                        else:
+                            logging.warning( f"VPLBible.load7 is skipping unknown metadata line {lineNumber}: {line!r}" )
+                        continue
+
+                    if line == '-----':
+                        inSpbVerses = True
+                        continue
+
+                    if not inSpbVerses:
+                        bits = line.split( '\t' )
+                        if len(bits) != 3:
+                            logging.warning( f"VPLBible.load7 is skipping malformed book line {lineNumber}: {line!r}" )
+                            continue
+                        bookNumberString, bookName, chapterCountString = bits
+                        if not bookNumberString.isdigit() or not chapterCountString.isdigit():
+                            logging.warning( f"VPLBible.load7 is skipping malformed book line {lineNumber}: {line!r}" )
+                            continue
+                        bookNumber = int( bookNumberString )
+                        try: newBBB = bos_books_codes_py.get_bos_book_code_from_reference_number( bookNumber )
+                        except KeyError: newBBB = None
+                        if not newBBB:
+                            newBBB = BOS66.getBBBFromText( bookName )
+                            if not newBBB: newBBB = BOS81.getBBBFromText( bookName )
+                            if not newBBB: newBBB = BOSx.getBBBFromText( bookName )
+                            if not newBBB: newBBB = bos_books_codes_py.english_name_to_bos_book_code( bookName )
+                        if not newBBB:
+                            raise ValueError( f"VPL7 Bible: Unable to determine book code from {bookName!r}" )
+                        spbBooksDict[bookNumber] = (newBBB, int(chapterCountString))
+                        continue
+
+                    bits = line.split( '\t', 4 )
+                    if len(bits) != 5:
+                        logging.warning( f"VPLBible.load7 is skipping malformed verse line {lineNumber}: {line!r}" )
+                        continue
+                    verseID, bookNumberString, chapterNumberString, verseNumberString, verseText = bits
+                    if not bookNumberString.isdigit() or not chapterNumberString.isdigit() or not verseNumberString.isdigit():
+                        logging.warning( f"VPLBible.load7 is skipping malformed verse line {lineNumber}: {line!r}" )
+                        continue
+                    bookNumber, chapterNumber, verseNumber = int(bookNumberString), int(chapterNumberString), int(verseNumberString)
+                    expectedVerseID = f'B{bookNumber:03}C{chapterNumber:03}V{verseNumber:03}'
+                    if verseID != expectedVerseID:
+                        logging.warning( f"VPLBible.load7 is ignoring inconsistent verse ID {verseID!r} at line {lineNumber}; expected {expectedVerseID!r}" )
+                    if bookNumber not in spbBooksDict:
+                        raise ValueError( f"VPL7 Bible: Verse at line {lineNumber} refers to unknown book number {bookNumber}" )
+                    newBBB, chapterCount = spbBooksDict[bookNumber]
+                    if chapterNumber > chapterCount:
+                        raise ValueError( f"VPL7 Bible: Chapter {chapterNumber} exceeds chapter count {chapterCount} for {newBBB}" )
+
+                    if newBBB != lastBBB:
+                        if lastBBB is not None:
+                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+                                vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Saving {BBB} book…" )
+                            self.stashBook( thisBook )
+                        BBB = newBBB
+                        assert BBB
+                        thisBook = BibleBook( self, BBB )
+                        thisBook.objectNameString = 'VPL Bible Book object'
+                        thisBook.objectTypeString = 'VPL'
+                        thisBook.addLine( 'id', bos_books_codes_py.bos_book_code_to_usfm_abbrev(BBB) )
+                        thisBook.addLine( 'usfm', '3.0' )
+                        thisBook.addLine( 'ide', 'UTF-8' )
+                        lastBBB, lastChapterNumber, lastVerseNumber = BBB, 0, 0
+
+                    if chapterNumber != lastChapterNumber:
+                        if chapterNumber != lastChapterNumber+1:
+                            logging.warning( f"VPLBible.load7 has a chapter gap at line {lineNumber}: {chapterNumber} after {lastChapterNumber}" )
+                        thisBook.addLine( 'c', chapterNumberString )
+                        lastChapterNumber, lastVerseNumber = chapterNumber, 0
+
+                    if verseNumber != lastVerseNumber+1:
+                        logging.warning( f"VPLBible.load7 has a verse gap at line {lineNumber}: {verseNumber} after {lastVerseNumber}" )
+                    thisBook.addLine( 'v', f'{verseNumberString} {verseText}' )
+                    lastVerseNumber = verseNumber
+                    continue # We've done all our VPL type #7 processing above
 
                 else:
                     logging.critical( f"Unknown VPL type {vplType} while processing line {lineNumber}: '{line}'" )
