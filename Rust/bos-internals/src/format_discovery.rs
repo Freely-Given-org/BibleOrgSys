@@ -37,6 +37,8 @@ pub enum BibleFormat {
     OpenSong,
     Zefania,
     Haggai,
+    RoundtripXML,
+    Beblia,
     VerseView,
     CSV,
     Forge,
@@ -72,6 +74,8 @@ impl BibleFormat {
             BibleFormat::OpenSong => "OpenSong XML Bible",
             BibleFormat::Zefania => "Zefania XML Bible",
             BibleFormat::Haggai => "Haggai XML Bible",
+            BibleFormat::RoundtripXML => "Roundtrip XML Bible",
+            BibleFormat::Beblia => "Beblia XML Bible",
             BibleFormat::VerseView => "VerseView XML Bible",
             BibleFormat::CSV => "CSV Bible",
             BibleFormat::Forge => "Forge Bible",
@@ -174,6 +178,8 @@ fn check_scan(scan: &DirectoryScan, strict: bool) -> Vec<DetectedBible> {
     if let Some(res) = check_usx(scan, strict) { detected.push(res); }
     if let Some(res) = check_usfx(scan, strict) { detected.push(res); }
     if let Some(res) = check_osis(scan, strict) { detected.push(res); }
+    if let Some(res) = check_roundtrip_xml(scan, strict) { detected.push(res); }
+    if let Some(res) = check_beblia(scan, strict) { detected.push(res); }
     if let Some(res) = check_opensong(scan, strict) { detected.push(res); }
     if let Some(res) = check_zefania(scan, strict) { detected.push(res); }
     if let Some(res) = check_haggai(scan, strict) { detected.push(res); }
@@ -682,6 +688,68 @@ fn check_haggai(scan: &DirectoryScan, _strict: bool) -> Option<DetectedBible> {
             name: f.clone(),
             confidence: 100,
         });
+    }
+    None
+}
+
+fn check_roundtrip_xml(scan: &DirectoryScan, strict: bool) -> Option<DetectedBible> {
+    for f in &scan.files {
+        if f.to_uppercase().ends_with(".XML") {
+            if strict {
+                if let Ok(file) = fs::File::open(scan.path.join(f)) {
+                    let reader = BufReader::new(file);
+                    for line_res in reader.lines().take(15) {
+                        if let Ok(line) = line_res {
+                            if line.contains("urn:BibleMultiConverter.RoundtripXML") {
+                                return Some(DetectedBible {
+                                    format: BibleFormat::RoundtripXML,
+                                    path: scan.path.clone(),
+                                    name: f.clone(),
+                                    confidence: 100,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn check_beblia(scan: &DirectoryScan, strict: bool) -> Option<DetectedBible> {
+    for f in &scan.files {
+        if f.to_uppercase().ends_with(".XML") {
+            if strict {
+                if let Ok(file) = fs::File::open(scan.path.join(f)) {
+                    let reader = BufReader::new(file);
+                    let mut has_bible = false;
+                    let mut has_beblia_marker = false;
+                    let mut has_opensong_marker = false;
+                    let mut has_osis = false;
+                    let mut has_roundtrip = false;
+                    for line_res in reader.lines().take(30) {
+                        if let Ok(line) = line_res {
+                            let ll = line.to_lowercase();
+                            if ll.contains("<bible") { has_bible = true; }
+                            if ll.contains("<testament") { has_beblia_marker = true; }
+                            if ll.contains("<book") && ll.contains(" number=") { has_beblia_marker = true; }
+                            if ll.contains("<b name=") || ll.contains("<c n=") || ll.contains("<v n=") { has_opensong_marker = true; }
+                            if ll.contains("<osis") || ll.contains("<osistext") { has_osis = true; }
+                            if line.contains("urn:BibleMultiConverter.RoundtripXML") { has_roundtrip = true; }
+                        }
+                    }
+                    if has_bible && has_beblia_marker && !has_opensong_marker && !has_osis && !has_roundtrip {
+                        return Some(DetectedBible {
+                            format: BibleFormat::Beblia,
+                            path: scan.path.clone(),
+                            name: f.clone(),
+                            confidence: 100,
+                        });
+                    }
+                }
+            }
+        }
     }
     None
 }

@@ -253,7 +253,7 @@ class MLWriter:
         """
         if not self._rust_inner.remove_final_newline( suppressFollowingIndent ):
             errorMsg = "MLWriter: " + "No newline to remove"
-            logging.error( errorMsg )
+            logging.debug( errorMsg )
             if self.haltOnErrors: raise Exception( errorMsg )
     # end of MLWriter.removeFinalNewline
 
