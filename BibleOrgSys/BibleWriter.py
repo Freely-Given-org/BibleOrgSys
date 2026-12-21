@@ -8099,6 +8099,7 @@ class BibleWriter( InternalBible ):
         # Main code (continued) for toODF()
         # Create and save the ODF files
         createCount = 0
+        failedBooks = []
         for j, (BBB,bookObject) in enumerate( self.books.items() ):
             #if createODFBook( j, BBB, bookObject ):
                 #createCount += 1
@@ -8129,6 +8130,7 @@ class BibleWriter( InternalBible ):
                     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
                         vPrint( 'Quiet', DEBUGGING_THIS_MODULE,
                             f'BibleWriter.toODF: Unexpected {err} with {BBB}: {traceback.format_exc()})' )
+                    failedBooks.append( BBB )
                     logger.error( f"toODF: Oops, creating {BBB} failed with {err}!" )
                     killLibreOfficeServiceManager()
                     keepPartialODFFile( BBB )
@@ -8152,7 +8154,8 @@ class BibleWriter( InternalBible ):
                     except ODFTimeoutException as err:
                         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
                             vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.toODF {BBB} Timeout error:", sys.exc_info()[0], err)
-                        logger.critical( f"BibleWriter.toODF: Oops, {BBB} timed out. Aborting!" )
+                        failedBooks.append( BBB )
+                        logger.critical( f"BibleWriter.toODF: Oops, {BBB} timed out. {'Aborting!' if not restartLOSMForEachBook else 'Continuing with remaining books.'}" )
                         killLibreOfficeServiceManager() # Shut down the locked-up  process
                         keepPartialODFFile( BBB )
                         if not restartLOSMForEachBook: break # No real point in continuing with locked-up system
@@ -8185,7 +8188,8 @@ class BibleWriter( InternalBible ):
                         except Exception as err: # BibleWriter.DisposedException (where does BibleWriter.com.sun.star.lang.DisposedException come from???)
                             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
                                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.toODF {BBB} error: {type(err).__name__} {err}" )
-                            logger.critical( f"BibleWriter.toODF: Oops, {BBB} failed (or timed out) with {type(err).__name__} {err}. Aborting!" )
+                            failedBooks.append( BBB )
+                            logger.critical( f"BibleWriter.toODF: Oops, {BBB} failed (or timed out) with {type(err).__name__} {err}. {'Aborting!' if not restartLOSMForEachBook else 'Continuing with remaining books.'}" )
                             killLibreOfficeServiceManager() # Shut down the locked-up  process
                             keepPartialODFFile( BBB )
                             if not restartLOSMForEachBook: break # No real point in continuing with locked-up system
@@ -8220,12 +8224,18 @@ class BibleWriter( InternalBible ):
                     zf.write( filepath, filename ) # Save in the archive without the path
             zf.close()
 
-            if BibleOrgSysGlobals.maxProcesses > 1:
+            if failedBooks:
+                msg = f"  BibleWriter.toODF finished with {createCount} file(s) but {len(failedBooks)} book(s) failed: {' '.join(failedBooks)} ({datetime.now().strftime('%H:%M')})"
+                logger.error( msg )
                 if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  BibleWriter.toODF finished successfully ({createCount} files) at {datetime.now().strftime('%H:%M')}" )
+                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, msg )
+                return False
+            msg = f"  BibleWriter.toODF finished successfully ({createCount} files) at {datetime.now().strftime('%H:%M')}"
+            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1 or BibleOrgSysGlobals.maxProcesses > 1:
+                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, msg )
             return True
         # else
-        logger.critical( "BibleWriter.toODF produced no files!" )
+        logger.critical( f"BibleWriter.toODF produced no files! (failed books: {' '.join(failedBooks) if failedBooks else 'none'})" )
         return False
     # end of BibleWriter.toODF
 
