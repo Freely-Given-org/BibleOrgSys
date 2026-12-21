@@ -194,6 +194,8 @@ class UnknownBible:
             'OpenSong XML Bible': ('OpenSongXMLBible', 'OpenSongXMLBibleFileCheck'),
             'Zefania XML Bible': ('ZefaniaXMLBible', 'ZefaniaXMLBibleFileCheck'),
             'Haggai XML Bible': ('HaggaiXMLBible', 'HaggaiXMLBibleFileCheck'),
+            'Roundtrip XML Bible': ('RoundtripXMLBible', 'RoundtripXMLBibleFileCheck'),
+            'Beblia XML Bible': ('BebliaXMLBible', 'BebliaXMLBibleFileCheck'),
             'VerseView XML Bible': ('VerseViewXMLBible', 'VerseViewXMLBibleFileCheck'),
             'CSV Bible': ('CSVBible', 'CSVBibleFileCheck'),
             'Forge Bible': ('ForgeForSwordSearcherBible', 'ForgeForSwordSearcherBibleFileCheck'),

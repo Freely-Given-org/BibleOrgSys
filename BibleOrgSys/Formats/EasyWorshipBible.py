@@ -42,10 +42,10 @@ from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisational
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-12-15' # by RJH
+LAST_MODIFIED_DATE = '2026-12-21' # by RJH
 SHORT_PROGRAM_NAME = "EasyWorshipBible"
 PROGRAM_NAME = "EasyWorship Bible format handler"
-PROGRAM_VERSION = '0.20'
+PROGRAM_VERSION = '0.21'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -354,9 +354,20 @@ def createEasyWorshipBible( BibleObject, outputFolder=None ) -> bool:
     filepath = os.path.join( outputFolder, filename )
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
         vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Zipping {filename} EWB file…" )
-    zf = zipfile.ZipFile( filepath+'.zip', 'w', compression=zipfile.ZIP_DEFLATED )
+    zipFilepath = filepath+'.zip'
+    zf = zipfile.ZipFile( zipFilepath, 'w', compression=zipfile.ZIP_DEFLATED )
     zf.write( filepath, filename )
     zf.close()
+    # Only keep the zip if it saves meaningful space (>=10% smaller than the original)
+    try:
+        originalSize = os.path.getsize( filepath )
+        zipSize = os.path.getsize( zipFilepath )
+        if originalSize > 0 and zipSize >= originalSize * 0.9:
+            os.remove( zipFilepath )
+            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+                vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Removed {filename}.zip (only {100*zipSize/originalSize:.1f}% of original size)" )
+    except OSError:
+        pass
 
     if BibleOrgSysGlobals.verbosityLevel > 0 and BibleOrgSysGlobals.maxProcesses > 1:
         vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.createEasyWorshipBible finished successfully." )

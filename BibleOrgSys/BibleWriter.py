@@ -1854,6 +1854,17 @@ class BibleWriter( InternalBible ):
             logger.warning( f"toSPB: Unable to write books {unhandledBooks} (no reference number)" )
         vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  toSPB wrote {numVerses:,} verses to {filepath}" )
 
+        # Also create a zipped version (matches OpenSong/EasyWorship exports)
+        try:
+            import zipfile
+            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+                vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Zipping {filename} SoftProjector file…" )
+            zf = zipfile.ZipFile( str(filepath)+'.zip', 'w', compression=zipfile.ZIP_DEFLATED )
+            zf.write( filepath, filename )
+            zf.close()
+        except Exception as err:
+            logging.warning( f"toSPB: Unable to create zipped copy of {filepath}: {err}" )
+
         if BibleOrgSysGlobals.maxProcesses > 1:
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toSPB finished successfully." )
@@ -5634,6 +5645,62 @@ class BibleWriter( InternalBible ):
 
 
 
+    def toRoundtripXML( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None ) -> tuple|bool:
+        """
+        Using settings from the given control file,
+            converts the Bible to BibleMultiConverter RoundtripXML format
+            and writes it to the given folder.
+
+        Returns True/False for success.
+        """
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
+            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Running BibleWriter:toRoundtripXML…" )
+        if self.doExtraChecking: assert self.books
+
+        if not self.doneSetupGeneric: self.__setupWriter()
+        from BibleOrgSys.Formats.RoundtripXMLBible import createRoundtripXMLFile
+        if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_RoundtripXML_Export/' )
+        if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
+        if not controlDict:
+            controlDict, defaultControlFilename = {}, "To_RoundtripXML_controls.txt"
+            try: ControlFiles.readControlFile( defaultControlFolderpath, defaultControlFilename, controlDict )
+            except FileNotFoundError:
+                logger.warning( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
+        self.__adjustControlDict( controlDict )
+
+        return createRoundtripXMLFile( self, outputFolderpath, controlDict, validationSchema )
+    # end of BibleWriter.toRoundtripXML
+
+
+
+    def toBebliaXML( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None ) -> tuple|bool:
+        """
+        Using settings from the given control file,
+            converts the Bible to Beblia XML format
+            and writes it to the given folder.
+
+        Returns True/False for success.
+        """
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
+            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Running BibleWriter:toBebliaXML…" )
+        if self.doExtraChecking: assert self.books
+
+        if not self.doneSetupGeneric: self.__setupWriter()
+        from BibleOrgSys.Formats.BebliaXMLBible import createBebliaXMLFile
+        if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_Beblia_Export/' )
+        if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
+        if not controlDict:
+            controlDict, defaultControlFilename = {}, "To_BebliaXML_controls.txt"
+            try: ControlFiles.readControlFile( defaultControlFolderpath, defaultControlFilename, controlDict )
+            except FileNotFoundError:
+                logger.warning( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
+        self.__adjustControlDict( controlDict )
+
+        return createBebliaXMLFile( self, outputFolderpath, controlDict, validationSchema )
+    # end of BibleWriter.toBebliaXML
+
+
+
     def toSwordModule( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None ) -> tuple|bool:
         """
         Using settings from the given control file,
@@ -8683,6 +8750,8 @@ class BibleWriter( InternalBible ):
         zefOutputFolder = os.path.join( givenOutputFolderName, 'BOS_Zefania_' + ('Reexport/' if self.objectTypeString=='Zefania' else 'Export/' ) )
         hagOutputFolder = os.path.join( givenOutputFolderName, 'BOS_Haggai_' + ('Reexport/' if self.objectTypeString=='Haggai' else 'Export/' ) )
         OSOutputFolder = os.path.join( givenOutputFolderName, 'BOS_OpenSong_' + ('Reexport/' if self.objectTypeString=='OpenSong' else 'Export/' ) )
+        roundtripOutputFolder = os.path.join( givenOutputFolderName, 'BOS_RoundtripXML_' + ('Reexport/' if self.objectTypeString=='RoundtripXML' else 'Export/' ) )
+        bebliaOutputFolder = os.path.join( givenOutputFolderName, 'BOS_Beblia_' + ('Reexport/' if self.objectTypeString=='Beblia' else 'Export/' ) )
         swOutputFolder = os.path.join( givenOutputFolderName, 'BOS_Sword_' + ('Reexport/' if self.objectTypeString in ('Sword','CrosswireSword') else 'Export/' ) )
         tWOutputFolder = os.path.join( givenOutputFolderName, 'BOS_theWord_' + ('Reexport/' if self.objectTypeString=='theWord' else 'Export/' ) )
         MySwOutputFolder = os.path.join( givenOutputFolderName, 'BOS_MySword_' + ('Reexport/' if self.objectTypeString=='MySword' else 'Export/' ) )
@@ -8752,6 +8821,8 @@ class BibleWriter( InternalBible ):
             ZefExportResult = self.toZefaniaXML( zefOutputFolder )
             HagExportResult = self.toHaggaiXML( hagOutputFolder )
             OSExportResult = self.toOpenSongXML( OSOutputFolder )
+            RoundtripXMLExportResult = self.toRoundtripXML( roundtripOutputFolder )
+            BebliaExportResult = self.toBebliaXML( bebliaOutputFolder )
             swExportResult = self.toSwordModule( swOutputFolder )
             tWExportResult = self.totheWord( tWOutputFolder )
             MySwExportResult = self.toMySword( MySwOutputFolder )
@@ -8780,6 +8851,7 @@ class BibleWriter( InternalBible ):
                                     self.toBibleDoor, self.toEasyWorshipBible,
                                     self.toUSX2XML if wantUSX2 else None, self.toUSXXML, self.toUSFXXML, self.toOSISXML,
                                     self.toZefaniaXML, self.toHaggaiXML, self.toOpenSongXML,
+                                    self.toRoundtripXML, self.toBebliaXML,
                                     self.toSwordModule, self.totheWord, self.toMySword, self.toESword, self.toMyBible,
                                     self.toSwordSearcher, self.toDrupalBible, ]
             self.__outputFolders = [photoOutputFolder, #ODFOutputFolder,
@@ -8792,6 +8864,7 @@ class BibleWriter( InternalBible ):
                                     htmlOutputFolder, EPUBOutputFolder, BDOutputFolder, EWBOutputFolder,
                                     USX2OutputFolder, USX3OutputFolder, USFXOutputFolder, OSISOutputFolder,
                                     zefOutputFolder, hagOutputFolder, OSOutputFolder,
+                                    roundtripOutputFolder, bebliaOutputFolder,
                                     swOutputFolder, tWOutputFolder, MySwOutputFolder, ESwOutputFolder, MyBOutputFolder,
                                     SwSOutputFolder, DrOutputFolder, ]
             assert len(self.__outputFolders) == len(self.__outputProcesses)
@@ -8845,6 +8918,7 @@ class BibleWriter( InternalBible ):
                 markdownExportResult, #D43ExportResult,
                 htmlExportResult, EPUBExportResult, BDExportResult, EWBExportResult,
                 USX2ExportResult, USX3ExportResult, USFXExportResult, OSISExportResult, ZefExportResult, HagExportResult, OSExportResult,
+                RoundtripXMLExportResult, BebliaExportResult,
                 swExportResult, tWExportResult, MySwExportResult, ESwExportResult, MyBExportResult, SwSExportResult,
                 DrExportResult ) = results
             if wantODFs: # Do this one separately (coz it's so much longer, plus often locks up)
@@ -8990,6 +9064,17 @@ class BibleWriter( InternalBible ):
                 OSExportResult = False
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toOpenSongXML: Unexpected {err}: {traceback.format_exc()})' )
                 logger.error( f"BibleWriter.doAllExports.toOpenSongXML: Oops, failed with {err}!" )
+
+            try: RoundtripXMLExportResult = self.toRoundtripXML( roundtripOutputFolder )
+            except Exception as err:
+                RoundtripXMLExportResult = False
+                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toRoundtripXML: Unexpected {err}: {traceback.format_exc()})' )
+                logger.error( f"BibleWriter.doAllExports.toRoundtripXML: Oops, failed with {err}!" )
+            try: BebliaExportResult = self.toBebliaXML( bebliaOutputFolder )
+            except Exception as err:
+                BebliaExportResult = False
+                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toBebliaXML: Unexpected {err}: {traceback.format_exc()})' )
+                logger.error( f"BibleWriter.doAllExports.toBebliaXML: Oops, failed with {err}!" )
             try: swExportResult = self.toSwordModule( swOutputFolder )
             except Exception as err:
                 swExportResult = False
@@ -9053,6 +9138,7 @@ class BibleWriter( InternalBible ):
                 'BibleDoorExport':BDExportResult, 'EasyWorshipBibleExport':EWBExportResult,
                 'USX2Export':USX2ExportResult, 'USX3Export':USX3ExportResult, 'USFXExport':USFXExportResult, 'OSISExport':OSISExportResult,
                 'ZefExport':ZefExportResult, 'HagExport':HagExportResult, 'OSExport':OSExportResult,
+                'RoundtripXMLExport':RoundtripXMLExportResult, 'BebliaExport':BebliaExportResult,
                 'swExport':swExportResult,
                 'tWExport':tWExportResult, 'MySwExport':MySwExportResult, 'ESwExport':ESwExportResult, 'MyBExport':MyBExportResult,
                 'SwSExport':SwSExportResult, 'DrExport':DrExportResult,
