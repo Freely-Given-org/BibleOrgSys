@@ -39,6 +39,7 @@ pub enum BibleFormat {
     Haggai,
     RoundtripXML,
     Beblia,
+    BibleQuote,
     VerseView,
     CSV,
     Forge,
@@ -76,6 +77,7 @@ impl BibleFormat {
             BibleFormat::Haggai => "Haggai XML Bible",
             BibleFormat::RoundtripXML => "Roundtrip XML Bible",
             BibleFormat::Beblia => "Beblia XML Bible",
+            BibleFormat::BibleQuote => "BibleQuote Bible",
             BibleFormat::VerseView => "VerseView XML Bible",
             BibleFormat::CSV => "CSV Bible",
             BibleFormat::Forge => "Forge Bible",
@@ -180,6 +182,7 @@ fn check_scan(scan: &DirectoryScan, strict: bool) -> Vec<DetectedBible> {
     if let Some(res) = check_osis(scan, strict) { detected.push(res); }
     if let Some(res) = check_roundtrip_xml(scan, strict) { detected.push(res); }
     if let Some(res) = check_beblia(scan, strict) { detected.push(res); }
+    if let Some(res) = check_biblequote(scan, strict) { detected.push(res); }
     if let Some(res) = check_opensong(scan, strict) { detected.push(res); }
     if let Some(res) = check_zefania(scan, strict) { detected.push(res); }
     if let Some(res) = check_haggai(scan, strict) { detected.push(res); }
@@ -749,6 +752,20 @@ fn check_beblia(scan: &DirectoryScan, strict: bool) -> Option<DetectedBible> {
                     }
                 }
             }
+        }
+    }
+    None
+}
+
+fn check_biblequote(scan: &DirectoryScan, _strict: bool) -> Option<DetectedBible> {
+    for f in &scan.files {
+        if f.to_lowercase() == "bibleqt.ini" {
+            return Some(DetectedBible {
+                format: BibleFormat::BibleQuote,
+                path: scan.path.clone(),
+                name: f.clone(),
+                confidence: 100,
+            });
         }
     }
     None

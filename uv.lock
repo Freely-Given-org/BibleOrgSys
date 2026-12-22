@@ -15,7 +15,7 @@ supported-markers = [
 ]
 
 [options]
-exclude-newer = "2026-12-09T20:12:18.286084695Z"
+exclude-newer = "2026-12-14T19:07:30.033700387Z"
 exclude-newer-span = "P7D"
 
 [manifest]
@@ -35,7 +35,7 @@ wheels = [
 
 [[package]]
 name = "bibleorgsys"
-version = "0.12.3"
+version = "0.12.4"
 source = { editable = "." }
 dependencies = [
     { name = "bibleorgsys-rust", marker = "python_full_version < '3.16'" },

@@ -392,6 +392,8 @@ def createBebliaXMLFile( BibleObject, outputFolderpath:Path|str|None=None, contr
             for entry in bookObject._processedLines:
                 marker = entry.getMarker()
                 text = entry.getAdjustedText()
+                if marker.startswith('¬'):
+                    continue
                 if marker == 'c':
                     flushVerse()
                     if currentC is not None:

@@ -5701,6 +5701,34 @@ class BibleWriter( InternalBible ):
 
 
 
+    def toBibleQuote( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None ) -> tuple|bool:
+        """
+        Using settings from the given control file,
+            converts the Bible to a BibleQuote module (bibleqt.ini + per-book HTM files)
+            and writes it to the given folder.
+
+        Returns True/False for success.
+        """
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
+            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Running BibleWriter:toBibleQuote…" )
+        if self.doExtraChecking: assert self.books
+
+        if not self.doneSetupGeneric: self.__setupWriter()
+        from BibleOrgSys.Formats.BibleQuoteBible import createBibleQuoteModule
+        if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_BibleQuote_Export/' )
+        if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
+        if not controlDict:
+            controlDict, defaultControlFilename = {}, "To_BibleQuote_controls.txt"
+            try: ControlFiles.readControlFile( defaultControlFolderpath, defaultControlFilename, controlDict )
+            except FileNotFoundError:
+                logger.warning( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
+        self.__adjustControlDict( controlDict )
+
+        return createBibleQuoteModule( self, outputFolderpath, controlDict )
+    # end of BibleWriter.toBibleQuote
+
+
+
     def toSwordModule( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None ) -> tuple|bool:
         """
         Using settings from the given control file,
@@ -8752,6 +8780,7 @@ class BibleWriter( InternalBible ):
         OSOutputFolder = os.path.join( givenOutputFolderName, 'BOS_OpenSong_' + ('Reexport/' if self.objectTypeString=='OpenSong' else 'Export/' ) )
         roundtripOutputFolder = os.path.join( givenOutputFolderName, 'BOS_RoundtripXML_' + ('Reexport/' if self.objectTypeString=='RoundtripXML' else 'Export/' ) )
         bebliaOutputFolder = os.path.join( givenOutputFolderName, 'BOS_Beblia_' + ('Reexport/' if self.objectTypeString=='Beblia' else 'Export/' ) )
+        bibleQuoteOutputFolder = os.path.join( givenOutputFolderName, 'BOS_BibleQuote_' + ('Reexport/' if self.objectTypeString=='BibleQuote' else 'Export/' ) )
         swOutputFolder = os.path.join( givenOutputFolderName, 'BOS_Sword_' + ('Reexport/' if self.objectTypeString in ('Sword','CrosswireSword') else 'Export/' ) )
         tWOutputFolder = os.path.join( givenOutputFolderName, 'BOS_theWord_' + ('Reexport/' if self.objectTypeString=='theWord' else 'Export/' ) )
         MySwOutputFolder = os.path.join( givenOutputFolderName, 'BOS_MySword_' + ('Reexport/' if self.objectTypeString=='MySword' else 'Export/' ) )
@@ -8823,6 +8852,7 @@ class BibleWriter( InternalBible ):
             OSExportResult = self.toOpenSongXML( OSOutputFolder )
             RoundtripXMLExportResult = self.toRoundtripXML( roundtripOutputFolder )
             BebliaExportResult = self.toBebliaXML( bebliaOutputFolder )
+            BibleQuoteExportResult = self.toBibleQuote( bibleQuoteOutputFolder )
             swExportResult = self.toSwordModule( swOutputFolder )
             tWExportResult = self.totheWord( tWOutputFolder )
             MySwExportResult = self.toMySword( MySwOutputFolder )
@@ -8851,7 +8881,7 @@ class BibleWriter( InternalBible ):
                                     self.toBibleDoor, self.toEasyWorshipBible,
                                     self.toUSX2XML if wantUSX2 else None, self.toUSXXML, self.toUSFXXML, self.toOSISXML,
                                     self.toZefaniaXML, self.toHaggaiXML, self.toOpenSongXML,
-                                    self.toRoundtripXML, self.toBebliaXML,
+                                    self.toRoundtripXML, self.toBebliaXML, self.toBibleQuote,
                                     self.toSwordModule, self.totheWord, self.toMySword, self.toESword, self.toMyBible,
                                     self.toSwordSearcher, self.toDrupalBible, ]
             self.__outputFolders = [photoOutputFolder, #ODFOutputFolder,
@@ -8864,7 +8894,7 @@ class BibleWriter( InternalBible ):
                                     htmlOutputFolder, EPUBOutputFolder, BDOutputFolder, EWBOutputFolder,
                                     USX2OutputFolder, USX3OutputFolder, USFXOutputFolder, OSISOutputFolder,
                                     zefOutputFolder, hagOutputFolder, OSOutputFolder,
-                                    roundtripOutputFolder, bebliaOutputFolder,
+                                    roundtripOutputFolder, bebliaOutputFolder, bibleQuoteOutputFolder,
                                     swOutputFolder, tWOutputFolder, MySwOutputFolder, ESwOutputFolder, MyBOutputFolder,
                                     SwSOutputFolder, DrOutputFolder, ]
             assert len(self.__outputFolders) == len(self.__outputProcesses)
@@ -8918,7 +8948,7 @@ class BibleWriter( InternalBible ):
                 markdownExportResult, #D43ExportResult,
                 htmlExportResult, EPUBExportResult, BDExportResult, EWBExportResult,
                 USX2ExportResult, USX3ExportResult, USFXExportResult, OSISExportResult, ZefExportResult, HagExportResult, OSExportResult,
-                RoundtripXMLExportResult, BebliaExportResult,
+                RoundtripXMLExportResult, BebliaExportResult, BibleQuoteExportResult,
                 swExportResult, tWExportResult, MySwExportResult, ESwExportResult, MyBExportResult, SwSExportResult,
                 DrExportResult ) = results
             if wantODFs: # Do this one separately (coz it's so much longer, plus often locks up)
@@ -9075,6 +9105,12 @@ class BibleWriter( InternalBible ):
                 BebliaExportResult = False
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toBebliaXML: Unexpected {err}: {traceback.format_exc()})' )
                 logger.error( f"BibleWriter.doAllExports.toBebliaXML: Oops, failed with {err}!" )
+
+            try: BibleQuoteExportResult = self.toBibleQuote( bibleQuoteOutputFolder )
+            except Exception as err:
+                BibleQuoteExportResult = False
+                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toBibleQuote: Unexpected {err}: {traceback.format_exc()})' )
+                logger.error( f"BibleWriter.doAllExports.toBibleQuote: Oops, failed with {err}!" )
             try: swExportResult = self.toSwordModule( swOutputFolder )
             except Exception as err:
                 swExportResult = False
@@ -9138,7 +9174,7 @@ class BibleWriter( InternalBible ):
                 'BibleDoorExport':BDExportResult, 'EasyWorshipBibleExport':EWBExportResult,
                 'USX2Export':USX2ExportResult, 'USX3Export':USX3ExportResult, 'USFXExport':USFXExportResult, 'OSISExport':OSISExportResult,
                 'ZefExport':ZefExportResult, 'HagExport':HagExportResult, 'OSExport':OSExportResult,
-                'RoundtripXMLExport':RoundtripXMLExportResult, 'BebliaExport':BebliaExportResult,
+                'RoundtripXMLExport':RoundtripXMLExportResult, 'BebliaExport':BebliaExportResult, 'BibleQuoteExport':BibleQuoteExportResult,
                 'swExport':swExportResult,
                 'tWExport':tWExportResult, 'MySwExport':MySwExportResult, 'ESwExport':ESwExportResult, 'MyBExport':MyBExportResult,
                 'SwSExport':SwSExportResult, 'DrExport':DrExportResult,
