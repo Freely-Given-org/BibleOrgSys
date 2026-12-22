@@ -196,6 +196,7 @@ class UnknownBible:
             'Haggai XML Bible': ('HaggaiXMLBible', 'HaggaiXMLBibleFileCheck'),
             'Roundtrip XML Bible': ('RoundtripXMLBible', 'RoundtripXMLBibleFileCheck'),
             'Beblia XML Bible': ('BebliaXMLBible', 'BebliaXMLBibleFileCheck'),
+            'BibleQuote Bible': ('BibleQuoteBible', 'BibleQuoteBibleFileCheck'),
             'VerseView XML Bible': ('VerseViewXMLBible', 'VerseViewXMLBibleFileCheck'),
             'CSV Bible': ('CSVBible', 'CSVBibleFileCheck'),
             'Forge Bible': ('ForgeForSwordSearcherBible', 'ForgeForSwordSearcherBibleFileCheck'),
