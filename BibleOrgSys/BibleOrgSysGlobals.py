@@ -495,12 +495,10 @@ def setupLoggingToFile( SHORT_PROGRAM_NAMEParameter:str, programVersionParameter
 
 def addConsoleLogging( consoleLoggingLevel:int|None=None ) -> None:
     """
-    Adds a handler to also send ERROR and higher to console (depending on verbosity)
+    Adds or updates a handler to also send ERROR and higher to console (depending on verbosity).
     """
     # fnPrint( DEBUGGING_THIS_MODULE, f"BibleOrgSysGlobals.addConsoleLogging( {consoleLoggingLevel}={LOGGING_NAME_DICT[consoleLoggingLevel]} )" )
 
-    stderrHandler = logging.StreamHandler() # StreamHandler with no parameters defaults to sys.stderr
-    stderrHandler.setFormatter( logging.Formatter( loggingConsoleFormat, None ) )
     if consoleLoggingLevel is None: # work it out for ourselves
         if verbosityLevel == 0: # Silent
             consoleLoggingLevel = logging.CRITICAL
@@ -510,8 +508,19 @@ def addConsoleLogging( consoleLoggingLevel:int|None=None ) -> None:
             consoleLoggingLevel = logging.ERROR
     if DEBUGGING_THIS_MODULE: # otherwise the list of strings isn't declared above
         vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"  addConsoleLogging setting it to {consoleLoggingLevel}={LOGGING_NAME_DICT[consoleLoggingLevel]}" )
-    stderrHandler.setLevel( consoleLoggingLevel )
+
     root = logging.getLogger()  # No param means get the root logger
+    # Reuse an existing BOS console handler to avoid duplicate emissions of the same event.
+    for handler in root.handlers:
+        if getattr( handler, '_BOSConsoleHandler', False ):
+            handler.setLevel( consoleLoggingLevel )
+            handler.setFormatter( logging.Formatter( loggingConsoleFormat, None ) )
+            return
+
+    stderrHandler = logging.StreamHandler() # StreamHandler with no parameters defaults to sys.stderr
+    stderrHandler.setFormatter( logging.Formatter( loggingConsoleFormat, None ) )
+    stderrHandler.setLevel( consoleLoggingLevel )
+    stderrHandler._BOSConsoleHandler = True
     root.addHandler(stderrHandler)
 # end of BibleOrgSysGlobals.addConsoleLogging
 
@@ -531,19 +540,18 @@ def addLogfile( projectName:str, folderName:Path|None=None ) -> tuple[Path,loggi
     if not os.access( folderName, os.W_OK ):
         os.makedirs( folderName ) # Works for an absolute or a relative pathname
 
+    # Reuse an existing handler for this file to avoid duplicate emissions of the same event.
+    root = logging.getLogger()
+    for handler in root.handlers:
+        if isinstance( handler, logging.FileHandler ) and Path( handler.baseFilename ) == filepath:
+            return filepath, handler
+
     # Rename the existing file to a backup copy if it already exists
     backupAnyExistingFile( filepath, numBackups=4 )
-    #if os.access( filepath, os.F_OK ):
-        #if __name__ == '__main__':
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, filepath, 'already exists -- renaming it first!' )
-        #if os.access( filepath+'.bak', os.F_OK ):
-            #os.remove( filepath+'.bak' )
-        #os.rename( filepath, filepath+'.bak' )
 
     projectHandler = logging.FileHandler( filepath )
     projectHandler.setFormatter( logging.Formatter( loggingShortFormat, loggingDateFormat ) )
     projectHandler.setLevel( logging.INFO )
-    root = logging.getLogger()
     root.addHandler( projectHandler )
     return filepath, projectHandler
 # end of BibleOrgSysGlobals.addLogfile
@@ -557,7 +565,12 @@ def removeLogfile( projectHandler ) -> None:
         fnPrint( DEBUGGING_THIS_MODULE, f"BibleOrgSysGlobals.removeLogfile( {projectHandler} )" )
 
     root = logging.getLogger()  # No param means get the root logger
-    root.removeHandler( projectHandler )
+    if projectHandler in root.handlers:
+        root.removeHandler( projectHandler )
+    try:
+        projectHandler.close()
+    except Exception:
+        pass
 # end of BibleOrgSysGlobals.removeLogfile
 
 
