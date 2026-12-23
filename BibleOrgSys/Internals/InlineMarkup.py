@@ -29,10 +29,10 @@ from bible_organisational_system import removeMilestonesAndAttributes # Also use
 from BibleOrgSys import BibleOrgSysGlobals
 
 
-LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InlineMarkup"
 PROGRAM_NAME = "USFM inline markup functions"
-PROGRAM_VERSION = '0.11'
+PROGRAM_VERSION = '0.12'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 
@@ -60,6 +60,55 @@ def parseAttributes( marker:str, attributeString:str|None ) -> list[tuple[str,st
     if not attributes and marker in DEFAULT_ATTRIBUTE_NAMES: attributes = [(DEFAULT_ATTRIBUTE_NAMES[marker],attributeString)]
     return attributes
 # end of parseAttributes
+
+
+# USFM optional line break, but not the // in a URL, or without any spaces, e.g., drought//sword (alternative words in the OET-LV)
+USFM_OPTIONAL_LINE_BREAK_RE = re.compile( r'(?:^|\s+)//\s*|(?<!:)//(?:\s+|$)' )
+
+def removeOptionalLineBreaks( text:str ) -> str:
+    """
+    Replace any USFM optional line breaks, e.g., Yosefu, //wanawe, with a single space (for exports that can't use them).
+    """
+    return USFM_OPTIONAL_LINE_BREAK_RE.sub( ' ', text ).strip() if '//' in text else text
+# end of InlineMarkup.removeOptionalLineBreaks
+
+
+USFM_TABLE_CELL_RE = re.compile( r'\s*\\t[hc][rc]?\d*(?:-\d+)?(?![a-z\d*-])\s*' ) # e.g., \\th1, \\tcr2, \\tc1-2 (spans two columns), including any spaces around it
+
+def replaceTableCellMarkers( text:str, extras=None, separator:str=' ', startsRow:bool=True ) -> tuple[str,list[tuple[int,...]]]:
+    """
+    Replace the cell markers in a table row, e.g., \\tc1 Parosh \\tcr2 2,172 with the given separator,
+        for exports that can't make proper tables.
+    If startsRow is set, then there's no separator before the first cell.
+
+    Note that if a verse starts inside a table row, the text of the rest of the row is in the following v~ line
+        (so use startsRow=False for that).
+
+    Returns the new text, and a list of the extras as (type, index, text, cleanText) tuples with their indexes adjusted.
+    """
+    pieces:list[str] = []
+    changes:list[tuple[int,int,int]] = [] # Start and end of each marker in the old text, and the start of its separator in the new text
+    lastIndex = newLength = 0
+    for match in USFM_TABLE_CELL_RE.finditer( text ):
+        pieces.append( text[lastIndex:match.start()] )
+        newLength += len( pieces[-1] )
+        changes.append( (match.start(), match.end(), newLength) )
+        pieces.append( '' if startsRow and match.start()==0 else separator )
+        newLength += len( pieces[-1] )
+        lastIndex = match.end()
+    pieces.append( text[lastIndex:] )
+
+    newExtras = []
+    for extraType, extraIndex, extraText, cleanExtraText in extras or ():
+        newIndex = extraIndex
+        for changeNumber, (start, end, newStart) in enumerate( changes ):
+            if extraIndex < start: break
+            if extraIndex < end: newIndex = newStart # The note belongs to the end of the previous cell
+            else: newIndex = newStart + len( pieces[2*changeNumber+1] ) + extraIndex - end
+        newExtras.append( (extraType, newIndex, extraText, cleanExtraText) )
+    return ''.join( pieces ), newExtras
+# end of InlineMarkup.replaceTableCellMarkers
+
 
 USFM_MARKER_TOKEN_RE = re.compile( r'\\(\+?)([a-z][a-z0-9]*)(\*| |$)' )
 BARE_AMPERSAND_RE = re.compile( r'&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)' )

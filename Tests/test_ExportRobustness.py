@@ -3,12 +3,13 @@
 # SPDX-License-Identifier: MPL-2.0
 """
 Regression tests for export problems found in the December 2026 demo builds:
-    USX word attributes, tables, blank lines inside verses, and mismatched character fields;
+    USX word attributes, tables (also in SwordSearcher, MyBible, and DrupalBible), optional line breaks, blank lines inside verses, and mismatched character fields;
     unclosed character fields (repaired only if mission critical);
     BCV books with only one entry; \\qs* on its own line; limiting the number of export workers; and malformed XML files.
 """
 import re
 import shutil
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -20,6 +21,7 @@ from BibleOrgSys.BibleWriter import findMalformedXMLFiles, getNumExportWorkers
 from BibleOrgSys.Formats.USFMBible import USFMBible
 from BibleOrgSys.Formats.USFMBibleBook import checkCharacterFields
 from BibleOrgSys.Formats.USXXMLBible import USXXMLBible
+from BibleOrgSys.Internals.InlineMarkup import removeOptionalLineBreaks, replaceTableCellMarkers
 
 
 class ExportRobustnessTestCase(unittest.TestCase):
@@ -134,6 +136,48 @@ class ExportRobustnessTestCase(unittest.TestCase):
         bible = self.load( '\\id BAK\n\\h Back\n\\c 1\n\\p Only text.\n', '95BAKTEST.SFM' )
         bible.books['BAK'].writeBOSBCVFiles( self.tempFolder )
         self.assertIn( 'Only text.', self.tempFolder.joinpath( 'BAK_C1V0.txt' ).read_text( encoding='utf-8-sig' ) )
+
+    TABLE_USFM = ( '\\id EZR\n\\ip Intro\n\\tr \\tc1 Intro \\tc2 table\n\\c 1\n\\p\n\\v 1 Start.\n\\c 2\n\\tr \\th1 Family\\f + \\fr 2:1 \\ft Note.\\f* \\thr2 Total\n'
+                    '\\tr \\tc1\n\\v 1 Parosh \\tcr2 2,172\n\\tr \\tc1-2 \\it Both\\it* columns\n\\p\n\\v 2 After.\n' )
+
+    def test_SwordSearcherTables(self) -> None:
+        outputFolder = self.tempFolder.joinpath( 'ss' )
+        self.assertTrue( self.load( self.TABLE_USFM ).toSwordSearcher( outputFolder ) )
+        lines = outputFolder.joinpath( 'Bible.txt' ).read_text( encoding='utf-8-sig' ).splitlines()
+        self.assertEqual( [line for line in lines if not line.startswith( ';' )],
+            ['$$ Ezr 1:1', 'Start.', '$$ Ezr 2:1', 'Family Total Parosh 2,172 Both columns', '$$ Ezr 2:2', 'After.'] )
+
+    def test_MyBibleTables(self) -> None:
+        outputFolder = self.tempFolder.joinpath( 'mb' )
+        self.assertTrue( self.load( self.TABLE_USFM ).toMyBible( outputFolder ) )
+        database = next( path for path in outputFolder.rglob( '*' ) if path.name.endswith( '.SQLite3' ) )
+        connection = sqlite3.connect( database )
+        self.addCleanup( connection.close )
+        text, = connection.execute( 'SELECT text FROM verses WHERE chapter=2 AND verse=1' ).fetchone()
+        self.assertIn( 'Parosh 2,172<br/><i>Both</i> columns', text )
+        allText = ''.join( row[0] for row in connection.execute( 'SELECT text FROM verses ORDER BY chapter,verse' ) )
+        self.assertIn( 'Family<n>Note.</n> Total', allText )
+
+    def test_DrupalBibleTables(self) -> None:
+        outputFolder = self.tempFolder.joinpath( 'dr' )
+        self.assertTrue( self.load( self.TABLE_USFM + '\\v 3 Yosefu, //wanawe.\n' ).toDrupalBible( outputFolder ) )
+        text = outputFolder.joinpath( 'Bible.txt' ).read_text( encoding='utf-8' )
+        self.assertNotIn( '\\', text )
+        self.assertIn( 'EZR|2|1||Parosh 2,172 <Both> columns\n', text.replace( 'Family Total ', '' ) )
+        self.assertIn( 'EZR|2|3||Yosefu, wanawe.\n', text )
+
+    def test_removeOptionalLineBreaks(self) -> None:
+        for text, expected in ( ('Yosefu, //wanawe // na // jamaa//', 'Yosefu, wanawe na jamaa'), ('// Start', 'Start'),
+                    ('drought//sword/knife', 'drought//sword/knife'), ('See https://a.b/c', 'See https://a.b/c'), ('None', 'None') ):
+            with self.subTest( text=text ): self.assertEqual( removeOptionalLineBreaks( text ), expected )
+
+    def test_replaceTableCellMarkers(self) -> None:
+        note = ('fn', 11, '+ \\ft Note.', 'Note.') # Straight after Family
+        self.assertEqual( replaceTableCellMarkers( '\\th1 Family \\thr2 Total', [note], '\t' ), ('Family\tTotal', [('fn',6)+note[2:]]) )
+        self.assertEqual( replaceTableCellMarkers( '\\tc1 \\tc2 B', None, '\t' ), ('\tB', []) )
+        text, extras = replaceTableCellMarkers( 'Parosh \\tcr2-3 2,172', [('fn',20,'','')], ' \t', startsRow=False )
+        self.assertEqual( (text, extras[0][1]), ('Parosh \t2,172', len(text)) )
+        self.assertEqual( replaceTableCellMarkers( '\\tl word\\tl* \\ta x\\ta*' )[0], '\\tl word\\tl* \\ta x\\ta*' )
 
     def test_numExportWorkers(self) -> None:
         GB = 1_000_000_000

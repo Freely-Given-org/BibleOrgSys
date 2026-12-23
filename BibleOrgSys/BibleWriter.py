@@ -83,6 +83,7 @@ CHANGELOG:
     2026-12-20 BibleDoor: format character markers (e.g., \\sup) in titles and headings; toODF: base the timeout on the amount of text too
     2026-12-20 toUSX2XML: leave out \\usfm and character formatting in book headers (not allowed in USX 2); toODF: format \\sup and \\ord as superscript, and allow longer for big books
     2026-12-21 Added SoftProjector .spb export
+    2026-12-24 Keep the text of table rows in toODF and toSwordSearcher, and remove table cell markers and // from toDrupalBible
 """
 from typing import Any
 import sys
@@ -108,7 +109,7 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.InputOutput import ControlFiles
 from BibleOrgSys.InputOutput.MLWriter import MLWriter, getXMLSyntaxError
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, BOS_NESTING_MARKERS, InternalBibleExtraList
-from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, convertUSFMCharacterMarkersToXML
+from BibleOrgSys.Internals.InlineMarkup import USFM_TABLE_CELL_RE, removeMilestonesAndAttributes, removeOptionalLineBreaks, replaceTableCellMarkers, convertUSFMCharacterMarkersToXML
 from BibleOrgSys.Internals.InternalBible import InternalBible
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
@@ -122,7 +123,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '1.0.16'
+PROGRAM_VERSION = '1.0.17'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -6051,19 +6052,22 @@ class BibleWriter( InternalBible ):
 
                 if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie',): # Just ignore these lines
                     ignoredMarkers.add( marker )
-                elif marker == 'c': C, V = text, '0'
+                elif marker == 'c':
+                    if accumulator: writer.write( f"{accumulator}\n" ); accumulator = ''
+                    C, V = text, '0'
                 elif marker in ('c#',):
                     ignoredMarkers.add( marker )
                 elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
                     gotVP = text # Just remember it for now
                 elif marker == 'v':
+                    beforeFirstVerse = V == '0'
                     V = text
                     if gotVP: # this is the verse number to be published
                         text = gotVP
                         gotVP = None
                     started = True
-                    if accumulator: writer.write( f"{accumulator}\n" ); accumulator = ''
-                    writer.write( f"$$ {bookCode} {C}:{text}\n" )
+                    if accumulator and not beforeFirstVerse: writer.write( f"{accumulator}\n" ); accumulator = ''
+                    writer.write( f"$$ {bookCode} {C}:{text}\n" ) # Any table rows before the first verse get included with it
 
                 elif marker in ('mt1','mt2','mt3','mt4', 'mte1','mte2', 'ms1','ms2','ms3', ) \
                 or marker in USFM_ALL_INTRODUCTION_MARKERS \
@@ -6075,8 +6079,12 @@ class BibleWriter( InternalBible ):
                 elif marker in ('b', 'nb', 'ib', ):
                     if self.doExtraChecking: assert not text
                     ignoredMarkers.add( marker )
-                elif marker in ('v~', 'XXXp~',):
-                    if started: accumulator += (' ' if accumulator else '') + text
+                elif marker in ('v~', 'XXXp~', 'tr'): # There's no tables, so we just write the text of the cells
+                    if '\\t' in (adjText := entry.getAdjustedText()) and USFM_TABLE_CELL_RE.search( adjText ): # The clean text still has the -2 from cells like \tc1-2
+                        text = replaceTableCellMarkers( removeMilestonesAndAttributes( adjText )[0], startsRow=marker=='tr' )[0]
+                        text = ' '.join( VERSE_CHARACTER_MARKER_RE.sub( '', text ).split() )
+                    if text and ( started or (marker=='tr' and C!='-1') ): # Tables in the introduction are ignored (like the rest of it)
+                        accumulator += (' ' if accumulator else '') + removeOptionalLineBreaks( text )
                 else:
                     if text:
                         logger.error( f"toSwordSearcher: {self.abbreviation} lost text in {marker} field in {BBB} {C}:{V} {text!r}" )
@@ -6271,7 +6279,9 @@ class BibleWriter( InternalBible ):
                     if self.doExtraChecking: assert not text
                     ignoredMarkers.add( marker )
                 elif marker in ('v~', 'XXXp~', 'tr',):
-                    if started: accumulator += (' ' if accumulator else '') + text
+                    if '\\t' in text: text = USFM_TABLE_CELL_RE.sub( ' ', text ).strip() # There's no tables, so we just write the text of the cells
+                    text = removeOptionalLineBreaks( text )
+                    if started and text: accumulator += (' ' if accumulator else '') + text
                 else:
                     if text:
                         logger.warning( f"toDrupalBible: {self.abbreviation} lost text in {marker} field in {BBB} {C}:{V} {text!r}" )
@@ -8207,8 +8217,18 @@ class BibleWriter( InternalBible ):
                     styleName = "Introduction " if marker[0]=='i' else ""
                     styleName += f"List Item {marker[-1]}"
                     insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
+                elif marker == 'tr': # Put each table row in its own paragraph with tabs between the cells (and a space, in case the text ends right at a tab stop)
+                    # (Verses can start inside a cell, and LibreOffice can be fragile, so we don't try to make real tables)
+                    inIntroduction = C == '-1'
+                    if '\\t' in adjText: adjText, extras = replaceTableCellMarkers( adjText, extras, ' \t' )
+                    insertODFParagraph( BBB, C, V, 'Introduction Flush Left Paragraph' if inIntroduction else 'Flush Left Paragraph',
+                                                    adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
+                    startingNewParagraphFlag = not adjText or adjText[-1]=='\t' # A following verse number doesn't need a space before it
+                    inTextParagraph = not inIntroduction
                 elif marker in ('v~','XXXp~',):
                     if self.doExtraChecking: assert inTextParagraph
+                    if '\\t' in adjText: # The rest of the cells if the verse started inside a table row
+                        adjText, extras = replaceTableCellMarkers( adjText, extras, ' \t', startsRow=False )
                     if adjText or extras:
                         insertFormattedODFText( BBB, C, V, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
                     startingNewParagraphFlag = False
