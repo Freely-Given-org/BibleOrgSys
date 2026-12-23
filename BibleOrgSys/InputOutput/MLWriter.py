@@ -20,6 +20,7 @@ Now powered by Rust for high-performance text generation.
 import os
 import logging
 from pathlib import Path
+from xml.parsers import expat
 
 from bible_organisational_system import (
     MlWriter as RustMlWriter,
@@ -36,10 +37,10 @@ from bible_organisational_system import InternalBibleExtraList
 ESCAPE_MAP = { '&':'&amp;', '"':'&quot;', '<':'&lt;', '>':'&gt;' } # Must match the Rust escapeCharacters
 
 
-LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MLWriter"
 PROGRAM_NAME = "XML/HTML Writer"
-PROGRAM_VERSION = '0.53'
+PROGRAM_VERSION = '0.54'
 PROGRAM_NAME_VERSION = f'{PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -59,6 +60,20 @@ HTML_PREDEFINED_CHARACTER_ENTITIES = (
 ESCAPE_PAIRS = (('&','&amp;'),('"','&quot;'),('<','&lt;'),('>','&gt;'))
 ESCAPE_MAP = { k:v for k,v in ESCAPE_PAIRS}
 assert len(ESCAPE_MAP) == len(ESCAPE_PAIRS)
+
+
+def getXMLSyntaxError( XMLFilepath:Path|str ) -> str|None:
+    """
+    Checks that an XML file is well-formed (which is not the same as being valid according to a schema).
+
+    Returns a description of the first syntax error, or None if there aren't any.
+    """
+    parser = expat.ParserCreate()
+    try:
+        with open( XMLFilepath, 'rb' ) as XMLFile: parser.ParseFile( XMLFile )
+    except (expat.ExpatError, OSError) as err: return str( err )
+    return None
+# end of getXMLSyntaxError
 
 
 class MLWriter:

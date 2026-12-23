@@ -31,6 +31,7 @@ import usfm_markers_py
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.InputOutput.USXFilenames import USXFilenames
+from BibleOrgSys.InputOutput.MLWriter import getXMLSyntaxError
 from BibleOrgSys.Formats.USXXMLBibleBook import USXXMLBibleBook
 from BibleOrgSys.Bible import Bible
 from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, parseAttributes, convertUSFMCharacterMarkersToXML
@@ -38,10 +39,10 @@ import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleHandler"
 PROGRAM_NAME = "USX XML Bible handler"
-PROGRAM_VERSION = '0.50'
+PROGRAM_VERSION = '0.51'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -393,7 +394,10 @@ NOTE_FIELD_RE = re.compile( r'\\(\+?)(?!(?:f[a-z]*|x[a-z]+) )([a-y][a-z]*[1-5]?)
 USX_CHAR_TAG_RE = re.compile( r'<char style="([^"]+)"[^>]*>|</char>' )
 # USX book header paragraphs (e.g., \h, \toc1, \rem) can only contain text, so character formatting (e.g., \sup) is dropped from them
 USX_TEXT_ONLY_PARA_STYLES = ('ide','h','h1','h2','h3','toc1','toc2','toc3','toca1','toca2','toca3','rem','usfm')
+USX_TABLE_CELL_RE = re.compile( r'\\(t[hc])([rc]?)(?:(\d+)(?:-(\d+))?)?(?: +|$|(?=[\\<]))' ) # e.g., \\th1, \\tcr2, \\tc1-2 (spans two columns)
+USX_CELL_ALIGNMENTS = { '':'start', 'c':'center', 'r':'end' }
 USX_ANY_CHAR_TAG_RE = re.compile( r'</?char\b[^>]*>' )
+USX_NESTING_TAG_RE = re.compile( r'<(/?)(para|cell|note|char)\b[^>]*?(/?)>|<verse [^>]*\bsid="([^"]+)"' )
 USX_ATTRIBUTES_RE = re.compile( r'\|([^<>|]*)(?=</char>)' ) # e.g., the |lang="ro" in <char style="wl">jeg|lang="ro"</char>
 
 def getUSFMBookCode( BBB:BookCode|None ) -> str:
@@ -467,6 +471,42 @@ def makeRefs( BBB:BookCode, C:str, V:str, BRL, text:str ) -> str:
 # end of makeRefs for USX3
 
 
+def balanceUSXTags( USXFilepath:Path|str ) -> list[str]:
+    """
+    Encoding errors in the source files (e.g., a missing \\qs* or an extra \\tl*) can give <char> tags that don't match up.
+
+    Fixes the file by closing any unclosed <char> fields at the end of their paragraph (or table cell or note),
+        and by removing any unmatched </char> tags. No Bible text is changed.
+
+    Returns a list of descriptions of what was changed.
+    """
+    with open( USXFilepath, 'rt', encoding='utf-8', newline='' ) as USXFile: USXText = USXFile.read() # Keep any BOM and line endings
+    pieces, changes, openTags = [], [], []
+    lastIndex, verseReference = 0, 'introduction'
+    for match in USX_NESTING_TAG_RE.finditer( USXText ):
+        closeSlash, tag, selfcloseSlash, startReference = match.groups()
+        if startReference: verseReference = startReference; continue
+        if selfcloseSlash: continue
+        if not closeSlash: openTags.append( tag ); continue
+        if tag == 'char':
+            if openTags and openTags[-1] == 'char': openTags.pop()
+            else: # There's nothing to close
+                pieces.append( USXText[lastIndex:match.start()] )
+                lastIndex = match.end()
+                changes.append( f"removed unmatched </char> after {verseReference}" )
+        elif tag in openTags:
+            while openTags[-1] != tag: # Close any unclosed fields first
+                pieces.append( f'{USXText[lastIndex:match.start()]}</{openTags[-1]}>' )
+                lastIndex = match.start()
+                changes.append( f"closed unclosed <{openTags.pop()}> after {verseReference}" )
+            openTags.pop()
+    if changes:
+        pieces.append( USXText[lastIndex:] )
+        with open( USXFilepath, 'wt', encoding='utf-8', newline='' ) as USXFile: USXFile.write( ''.join( pieces ) )
+    return changes
+# end of balanceUSXTags
+
+
 def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationSchema ) -> bool:
     """
     Or toUSX3XML
@@ -503,8 +543,6 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
         """
         Writes a book to the filesFolder.
         """
-        attributeStringStarts = set() # Set of start of string of first /ww attributes (from /w after |)
-
         def _getAttributeString( USFMmarker:str, USFMattributes:str|None ) -> str:
             """
             Convert USFM attributes to XML ones, e.g., |MRK 4:26 from \\vid to ref="MRK 4:26"
@@ -588,9 +626,6 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 endCharMarker = f'\\+{charMarker}*'
                 if endCharMarker in adjText:
                     adjText = adjText.replace( endCharMarker, '</char>' )
-                if charMarker == 'w': # We may have some cleaning up to do
-                    for attributeStringStart in attributeStringStarts:
-                        adjText = adjText.replace( f'<char style="w">{attributeStringStart}=', f'<char style="w" {attributeStringStart}=') # The end marker is already in there
             if '|' in adjText: # Put any USFM attributes into the opening tags
                 adjText = _moveAttributes( adjText )
             if '\\z' in adjText:
@@ -920,23 +955,19 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                     elif extraType == 'vp':
                         extra = f"\\vp {extraText}\\vp*" # Will be handled later
                     elif extraType == 'ww':
-                        # NOTE: The insert point for \ww fields is at the end of the previous \w field (immediately before the \w*)
-                        #       However, if it's only a Strongs number, the \w field was removed completely
-                        # if BBB == 'RUT': print( f"{BBB} {C} {V} ww is {extra} with '{adjText}'"); assert False, "We want to stop here"
-                        ixPipe = extraText.find('|')
-                        assert ixPipe != -1
-                        if extraText.count('=')==1 and '|strong="' in extraText: # e.g., 'And|strong="H1121"'
-                            # dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Got ww extra with only Strongs: {adjText=} {adjIndex=} {ixPipe=}" )
-                            # We need to recreate the \w (or \w+) field that was removed, e.g., <char style="w" strong="H1121">And</char>
-                            # But note that the word is already in the text (and the index points to the end of it)
-                            # Also note that ixPipe is actually the word length
-                            extra = f'<char style="w" {extraText[ixPipe+1:]}>{extraText[:ixPipe]}</char>'
-                            adjText = f'{adjText[:adjIndex-ixPipe]}{extra}{adjText[adjIndex:]}'
-                            offset -= len(extra) - ixPipe
-                            extra = None # to subvert normal processing at bottom of this loop
-                        else: # Assume a remaining \w field and add the extra info to it
-                            extra = f'{extraText[ixPipe+1:]}>'
-                            attributeStringStarts.add(extra[:6])
+                        # The \\w (or \\+w) field was removed when the book was loaded (whatever its attributes), leaving only the word in the text,
+                        #   so we need to recreate the field here, e.g., 'And|strong="H1121"' gives <char style="w" strong="H1121">And</char>
+                        # NOTE: The index points to the end of the word (which is already in the text, and has already been escaped)
+                        word, _bar, attributes = extraText.partition( '|' )
+                        word = MLWriter.escape_characters( word )
+                        wordStart = adjIndex - len(word)
+                        if word and wordStart >= 0 and adjText[wordStart:adjIndex] == word:
+                            extra = f'<char style="w"{_getAttributeString( "w", MLWriter.escape_characters( attributes ) )}>{word}</char>'
+                            adjText = f'{adjText[:wordStart]}{extra}{adjText[adjIndex:]}'
+                            offset -= len(extra) - len(word)
+                        else: # Better to lose the attributes than to put them into the Bible text
+                            logger.warning( f"toUSXXML: Lost word attributes at {BBB} {C}:{V} because {extraText!r} doesn't match the text" )
+                        extra = None # to subvert normal processing at bottom of this loop
                     else:
                         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
                             dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toUSXXML._handleNotesAndExtras: Unexpected {extraType=}" )
@@ -971,26 +1002,95 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
         xw.start( lineEndings='w', writeBOM=True ) # Try to imitate Paratext output as closely as possible
         xw.writeLineOpen( 'usx', (('version','3.0') if version>=3 else None ) )
         haveOpenPara = paraJustOpened = False
-        haveOpenVerse = False
+        haveOpenVerse = haveOpenTable = haveOpenRow = haveOpenCell = False
         gotVP = None
-        for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
+
+        def _closeVerse() -> None:
+            """ Write the verse end milestone. """
+            nonlocal haveOpenVerse
+            xw.removeFinalNewline( suppressFollowingIndent=True )
+            xw.writeLineOpenSelfclose( 'verse', [('eid',f'{USXAbbrev} {C}:{V}')] )
+            haveOpenVerse = False # So we don't do it again
+
+        def _closeCell() -> None:
+            nonlocal haveOpenCell
+            if haveOpenCell:
+                xw.removeFinalNewline( suppressFollowingIndent=True )
+                xw.writeLineClose( 'cell' )
+                haveOpenCell = False
+
+        def _closeRow() -> None:
+            nonlocal haveOpenRow
+            _closeCell()
+            if haveOpenRow:
+                xw.writeLineClose( 'row' )
+                haveOpenRow = False
+
+        def _closeParagraph() -> None:
+            """ Close any open paragraph or table (USFM tables don't have end markers). """
+            nonlocal haveOpenPara, haveOpenTable
+            if haveOpenPara:
+                xw.removeFinalNewline( suppressFollowingIndent=True )
+                xw.writeLineClose( 'para' )
+                haveOpenPara = False
+            _closeRow()
+            if haveOpenTable:
+                xw.writeLineClose( 'table' )
+                haveOpenTable = False
+
+        def _openRow() -> None:
+            """ Start a new table row (and a new table if necessary). """
+            nonlocal haveOpenTable, haveOpenRow, paraJustOpened
+            if haveOpenTable: _closeRow()
+            else:
+                _closeParagraph()
+                xw.writeLineOpen( 'table' )
+                haveOpenTable = True
+            xw.writeLineOpen( 'row', ('style','tr') )
+            haveOpenRow, paraJustOpened = True, False
+
+        def _writeCell( cellType:str, alignment:str, startColumn:str|None, endColumn:str|None, cellText:str ) -> None:
+            """ Start a new table cell -- it's left open in case there's more text on the next line(s), e.g., after a verse number. """
+            nonlocal haveOpenCell
+            _closeCell()
+            attributes = [('style',f"{cellType}{alignment}{startColumn or '1'}"), ('align',USX_CELL_ALIGNMENTS[alignment])]
+            if startColumn and endColumn and int(endColumn) > int(startColumn): attributes.append( ('colspan',int(endColumn)-int(startColumn)+1) )
+            xw.writeLineOpenText( 'cell', _handleInternalTextMarkersForUSX(cellText), attributes, noTextCheck=True )
+            haveOpenCell = True
+
+        def _writeText( textToWrite:str ) -> None:
+            """ Write text into the open paragraph or table cell (starting new table cells as necessary). """
+            cellMatches = list( USX_TABLE_CELL_RE.finditer( textToWrite ) )
+            if cellMatches and not haveOpenRow:
+                logger.warning( f"toUSXXML: Had to start a table for table cells outside of a table row at {BBB} {C}:{V}" )
+            firstText = textToWrite[:cellMatches[0].start()].rstrip() if cellMatches else textToWrite
+            if firstText:
+                if haveOpenRow and not haveOpenCell: _writeCell( 'tc', '', '1', None, firstText )
+                else: xw.writeLineText( _handleInternalTextMarkersForUSX(firstText), noTextCheck=True ) # no checks coz might already have embedded XML
+            if cellMatches and not haveOpenRow: _openRow()
+            for j,cellMatch in enumerate( cellMatches ):
+                cellEnd = cellMatches[j+1].start() if j+1 < len(cellMatches) else len(textToWrite)
+                _writeCell( *cellMatch.groups(), textToWrite[cellMatch.end():cellEnd].strip() )
+
+        # A blank line inside a verse can give more than one end marker for the same verse (e.g., KCV Neh 1:1), but only the last one is the real end
+        lastVerseEndIndexes, gotVerseEnd = set(), False
+        for lineIndex in range( len(bkData._processedLines)-1, -1, -1 ):
+            lineMarker = bkData._processedLines[lineIndex].getMarker()
+            if lineMarker in ('v','c'): gotVerseEnd = False
+            elif lineMarker == '¬v' and not gotVerseEnd:
+                lastVerseEndIndexes.add( lineIndex )
+                gotVerseEnd = True
+
+        for lineIndex,processedBibleEntry in enumerate( bkData._processedLines ): # Process internal Bible data lines
             # lastMarker = marker
             marker, originalMarker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getOriginalMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
             if marker == '¬v':
-                # if not haveOpenPara:
-                #     print( f"toUSXXML: {BBB} {C}:{V} has a end verse marker: but {haveOpenPara=} {paraJustOpened=} {haveOpenVerse=} {needToCloseVerse=}" )
-                assert haveOpenVerse
-                xw.removeFinalNewline( suppressFollowingIndent=True )
-                xw.writeLineOpenSelfclose( 'verse', [('eid',f'{USXAbbrev} {C}:{V}')] )
-                haveOpenVerse = False # So we don't do it again
+                if haveOpenVerse and lineIndex in lastVerseEndIndexes: _closeVerse()
                 continue
             elif marker == '¬c':
                 # if not haveOpenPara:
                 #     print( f"toUSXXML: {BBB} {C}:{V} has a end verse marker: but {haveOpenPara=} {paraJustOpened=} {haveOpenVerse=} {needToCloseVerse=}" )
-                if haveOpenPara:
-                    xw.removeFinalNewline( suppressFollowingIndent=True )
-                    xw.writeLineClose( 'para' )
-                    haveOpenPara = False
+                _closeParagraph()
                 xw.writeLineOpenSelfclose( 'chapter', [('eid',f'{USXAbbrev} {C}')] )
                 continue
             elif '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('v=','cl¤'):
@@ -1024,11 +1124,10 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 #elif not text: logger.error( f"toUSXXML: {BBB} {C}:{V} has a blank id line that was ignored" )
 
             elif marker == 'c':
-                assert not haveOpenVerse
-                if haveOpenPara:
-                    xw.removeFinalNewline( suppressFollowingIndent=True )
-                    xw.writeLineClose( 'para' )
-                    haveOpenPara = False
+                if haveOpenVerse: # Shouldn't happen
+                    logger.error( f"toUSXXML: {BBB} {C}:{V} wasn't closed before the next chapter" )
+                    _closeVerse()
+                _closeParagraph()
                 # else:
                     # print( f"toUSXXML: {BBB} {C}:{V} {marker=} {adjText=} {haveOpenVerse=} {haveOpenPara=} {needToCloseVerse=}" )
                     # assert not needToCloseVerse
@@ -1043,13 +1142,15 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 if not adjText: logger.warning( "toUSXXML: Missing text for c~" ); continue
                 # TODO: We haven't stripped out character fields from within the text — not sure how USX handles them yet
                 xw.removeFinalNewline( suppressFollowingIndent=True )
-                xw.writeLineText( _handleInternalTextMarkersForUSX(adjText), noTextCheck=True ) # no checks coz might already have embedded XML
+                _writeText( adjText )
             elif marker == 'c#': # Chapter number added for printing
                 pass # Just drop this completely for USX
             elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
                 gotVP = adjText # Just remember it for now
             elif marker == 'v':
-                assert not haveOpenVerse
+                if haveOpenVerse: # Shouldn't happen
+                    logger.error( f"toUSXXML: {BBB} {C}:{V} wasn't closed before the next verse" )
+                    _closeVerse()
                 V = adjText
                 haveOpenVerse = True
                 if gotVP: # this is the verse number to be published
@@ -1067,15 +1168,17 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 if not adjText: logger.critical( f"toUSXXML: Missing text for {marker}" ); continue
                 # if not paraJustOpened: # copying Paratext style
                 #     xw.removeFinalNewline( suppressFollowingIndent=True )
-                xw.writeLineText( _handleInternalTextMarkersForUSX(adjText), noTextCheck=True ) # no checks coz might already have embedded XML
+                _writeText( adjText )
                 paraJustOpened = False
+            elif marker == 'tr': # Table row, e.g., \\th1 Day \\th2 Tribe \\thr3 Number
+                if haveOpenVerse and lineIndex+1 in lastVerseEndIndexes and not USX_TABLE_CELL_RE.sub( '', adjText or '' ).strip():
+                    _closeVerse() # The next verse starts in this new row, so the last one finished before it
+                _openRow()
+                if adjText and adjText.strip(): _writeText( adjText.strip() )
             # elif markerContentType == 'S': # S = sometimes, e.g., p,pi,q,q1,q2,q3,q4,m
             elif (markerContentType == 'S' # S = sometimes, e.g., p,pi,q,q1,q2,q3,q4,m
             or marker == 'nb'): # nb -- treated the same in USX 3
-                if haveOpenPara:
-                    xw.removeFinalNewline( suppressFollowingIndent=True )
-                    xw.writeLineClose( 'para' )
-                    haveOpenPara = False
+                _closeParagraph()
                 # if BBB=='RUT': print( f"S Have {C}:{V} oM={originalMarker} adjTxt={adjText}")
                 styles = [('style',originalMarker),('vid',f'{USXAbbrev} {C}:{V}')] \
                                 if haveOpenVerse else ('style',originalMarker)
@@ -1089,10 +1192,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             # elif markerContentType == 'N': # N = never, e.g., b, nb
             elif marker in ('b','ib'):
                 # print( f"toUSXXML: {BBB} {C}:{V} has a {originalMarker} line containing '{adjText}': {haveOpenPara=} {needToCloseVerse=}" )
-                if haveOpenPara:
-                    xw.removeFinalNewline( suppressFollowingIndent=True )
-                    xw.writeLineClose( 'para' )
-                    haveOpenPara = False
+                _closeParagraph()
                 milestones = ''.join( _convertMilestone( match ) for match in USFM_MILESTONE_RE.finditer( adjText ) ) if adjText else ''
                 if adjText and USFM_MILESTONE_RE.sub( '', adjText ).strip():
                     logger.error( f"toUSXXML: {BBB} {C}:{V} has a {originalMarker} line containing text ({adjText!r}) that was ignored" )
@@ -1105,23 +1205,23 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 #assert getMarkerContentType == 'A' # A = always, e.g.,  ide, mt, h, s, ip, etc.
                 if markerContentType != 'A':
                     logger.critical( f"BibleWriter.toUSXXML: ToProgrammer — markerContentType should be 'A': {marker!r} is {markerContentType!r} Why?" )
-                if haveOpenPara:
-                    xw.removeFinalNewline( suppressFollowingIndent=True )
-                    xw.writeLineClose( 'para' )
-                    haveOpenPara = False
+                _closeParagraph()
                 paraStyle = originalMarker if originalMarker else marker
                 paraText = _handleInternalTextMarkersForUSX(adjText)
                 if paraStyle in USX_TEXT_ONLY_PARA_STYLES and '<char' in paraText:
                     paraText = USX_ANY_CHAR_TAG_RE.sub( '', paraText ) # e.g., OET-LV \h Yō\sup ʼēl\sup*/(Joel)
                 xw.writeLineOpenClose( 'para', paraText, ('style',paraStyle), noTextCheck=True ) # no checks coz might already have embedded XML
         # assert not haveOpenPara, f"toUSXXML.writeUSXBook ended with haveOpenPara at end of {BBB}"
-        if haveOpenPara: # e.g., a glossary book with no chapters ends with an open paragraph
-            xw.removeFinalNewline( suppressFollowingIndent=True )
-            xw.writeLineClose( 'para' )
-            haveOpenPara = False
+        _closeParagraph() # e.g., a glossary book with no chapters ends with an open paragraph
         xw.writeLineClose( 'usx' )
         xw.removeFinalNewline()
         xw.close( writeFinalNL=False ) # Try to imitate Paratext output as closely as possible
+        USXFilepath = os.path.join( filesFolder, BibleOrgSysGlobals.makeSafeFilename( f'{USXNumber}{USXAbbrev}.usx' ) )
+        if getXMLSyntaxError( USXFilepath ): # Probably caused by a USFM encoding error
+            for change in balanceUSXTags( USXFilepath ):
+                logger.error( f"toUSXXML: {BBB} had mismatched character fields so {change}" )
+            if syntaxError := getXMLSyntaxError( USXFilepath ):
+                logger.critical( f"toUSXXML: {BBB} USX file is not well-formed XML: {syntaxError}" )
         if validationSchema: return xw.validate( validationSchema ) # Returns a 3-tuple: intCode, logString, errorLogString
     # end of toUSXXML.writeUSXBook
 

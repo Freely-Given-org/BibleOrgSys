@@ -79,10 +79,10 @@ from usfm_markers_py import to_standard_marker, get_newline_markers_list, is_new
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBibleBook"
 PROGRAM_NAME = "Internal Bible book handler"
-PROGRAM_VERSION = '1.0.9'
+PROGRAM_VERSION = '1.0.10'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -2001,7 +2001,7 @@ class InternalBibleBook:
                         myFile.write( introLines )
                     introLines = None # Will now cause an error if we try to do more introduction bits -- should only be one intro
                     CVList.append( ('-1',) )
-                elif verseLines:
+                if verseLines: # Not elif, else the lines before v1 end up in the C1V1 file (and get lost if there's only one entry)
                     with open( os.path.join( bookFolderpath, self.BBB+'_C'+C+'V'+V+'.txt' ), 'wt', encoding='utf-8' ) as myFile:
                         if BibleOrgSysGlobals.prependBOMFlag:
                             myFile.write( BibleOrgSysGlobals.BOM )

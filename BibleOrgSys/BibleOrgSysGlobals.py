@@ -166,10 +166,10 @@ BOOKLIST_88 = BOOKLIST_OT39 + BOOKLIST_DC22 + BOOKLIST_NT27
 assert len( BOOKLIST_88 ) == 88
 
 
-LAST_MODIFIED_DATE = '2026-11-27' # by RJH
+LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleOrgSysGlobals"
 PROGRAM_NAME = "BibleOrgSys (BOS) Globals"
-PROGRAM_VERSION = '0.98'
+PROGRAM_VERSION = '0.99'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1800,6 +1800,48 @@ def preloadCommonData() -> None:
     assert len(internal_SFMs_to_remove) >= 160
     internal_SFMs_to_remove.sort( key=len, reverse=True ) # List longest first
 # end of BibleOrgSysGlobals.preloadCommonData
+
+
+def getProcessMemoryBytes() -> int|None:
+    """
+    Returns the memory (including any that's been swapped out) used by this process,
+        or None if we can't tell (e.g., not on Linux).
+    """
+    try: statusText = Path( '/proc/self/status' ).read_text( encoding='utf-8' )
+    except OSError: return None
+    kilobytes = [int(value) for value in re.findall( r'^(?:VmRSS|VmSwap):\s+(\d+) kB', statusText, re.MULTILINE )]
+    return sum(kilobytes) * 1024 if kilobytes else None
+# end of BibleOrgSysGlobals.getProcessMemoryBytes
+
+
+def getAvailableMemoryBytes() -> int|None:
+    """
+    Returns the memory that's still available to this process, allowing for any (cgroup v2) limits,
+            e.g., from MemoryMax in a systemd service or from a container,
+        or None if we can't tell (e.g., not on Linux).
+    """
+    try: availableMatch = re.search( r'^MemAvailable:\s+(\d+) kB', Path( '/proc/meminfo' ).read_text( encoding='utf-8' ), re.MULTILINE )
+    except OSError: return None
+    if not availableMatch: return None
+    availableBytes = int( availableMatch.group(1) ) * 1024
+
+    try: cgroupMatch = re.search( r'^0::/(.*)$', Path( '/proc/self/cgroup' ).read_text( encoding='utf-8' ), re.MULTILINE )
+    except OSError: cgroupMatch = None
+    if cgroupMatch:
+        cgroupRootFolderpath = Path( '/sys/fs/cgroup' )
+        cgroupFolderpath = cgroupRootFolderpath.joinpath( cgroupMatch.group(1) )
+        while cgroupFolderpath != cgroupRootFolderpath and cgroupRootFolderpath in cgroupFolderpath.parents: # Any of the parents can have a limit
+            try:
+                limitText = cgroupFolderpath.joinpath( 'memory.max' ).read_text().strip()
+                if limitText != 'max':
+                    usedBytes = int( cgroupFolderpath.joinpath( 'memory.current' ).read_text() )
+                    cacheMatch = re.search( r'^inactive_file (\d+)$', cgroupFolderpath.joinpath( 'memory.stat' ).read_text(), re.MULTILINE )
+                    if cacheMatch: usedBytes -= int( cacheMatch.group(1) ) # The file cache gets freed when it's needed
+                    availableBytes = min( availableBytes, max( 0, int(limitText)-usedBytes ) )
+            except (OSError, ValueError): pass # This level doesn't have memory accounting
+            cgroupFolderpath = cgroupFolderpath.parent
+    return availableBytes
+# end of BibleOrgSysGlobals.getAvailableMemoryBytes
 
 
 def addStandardOptionsAndProcess( parserObject, exportAvailable:bool=False ) -> None:
