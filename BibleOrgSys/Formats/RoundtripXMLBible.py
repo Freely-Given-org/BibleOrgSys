@@ -340,15 +340,20 @@ def createRoundtripXMLFile( BibleObject, outputFolderpath:Path|str|None=None, co
         try:
             osisId = bos_books_codes_py.bos_to_osis_book_code( BBB )
         except Exception:
-            osisId = BBB
+            osisId = None
+        if not osisId:
+            # Fall back to BBB for non-OSIS books (e.g. FRT/GLS); skip if nothing usable
+            osisId = BBB or ''
+        if not osisId:
+            continue
         try:
-            englishName = bos_books_codes_py.get_english_name_nr( BBB )
+            englishName = bos_books_codes_py.get_english_name_nr( BBB ) or BBB or osisId
         except Exception:
-            englishName = BBB
+            englishName = BBB or osisId
         abbr = _cleanAbbr(osisId)
         bookEl = SubElement(root, 'book', {
             'abbr': abbr,
-            'id': osisId,
+            'id': str(osisId),
             'shortName': _cleanName(englishName),
             'longName': _cleanName(englishName),
         })
