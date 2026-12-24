@@ -23,6 +23,8 @@ import os
 import logging
 import re
 import multiprocessing
+import tarfile
+import zipfile
 import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
@@ -31,13 +33,18 @@ from BibleOrgSys.InputOutput.USFMFilenames import USFMFilenames
 from BibleOrgSys.Formats.USFMBibleBook import USFMBibleBook
 from BibleOrgSys.Bible import Bible
 from BibleOrgSys.Reference.BookCode import BookCode
+from BibleOrgSys.BibleWriter import PROGRAM_VERSION as BW_PROGRAM_VERSION
+from BibleOrgSys.Internals.InlineMarkup import getSourceMarker
+from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
+from BibleOrgSys.Misc.NoisyReplaceFunctions import noisyRegExDeleteAll
+import usfm_markers_py
 
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFMBible"
 PROGRAM_NAME = "USFM Bible handler"
-PROGRAM_VERSION = '0.80'
+PROGRAM_VERSION = '0.81'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -646,6 +653,184 @@ class USFMBible( Bible ):
         self.loadBooks()
 # end of class USFMBible
 
+
+
+def createUSFM3Files( BibleObject, outputFolderpath:Path, removeVerseBridges:bool=False ) -> bool:
+    """
+    Adjust the pseudo USFM and write the USFM3 files.
+
+    NOTE: We use utf-8 encoding and Windows \r\n line endings for writing USFM files.
+
+    Called by BibleWriter.toUSFM3 (which does the set-up).
+    """
+    includeEmptyVersesFlag = True
+
+    #if not controlDict: controlDict = {}; ControlFiles.readControlFile( 'ControlFiles', "To_XXX_controls.txt", controlDict )
+    #assert controlDict and isinstance( controlDict, dict )
+
+    # ignoredMarkers = set()
+    addedUSFMversionField = False
+
+    # Adjust the extracted outputs
+    for BBB,bookObject in BibleObject.books.items():
+        internalBibleBookData = bookObject._processedLines
+        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "\ninternalBibleBookData", internalBibleBookData[:50] ); assert False, "We want to stop here"
+        USFMAbbreviation = bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB )
+        USFMNumber = bos_books_codes_py.bos_book_code_to_usfm_num_str( BBB )
+
+        if includeEmptyVersesFlag:
+            try:
+                verseList = BibleObject.genericBOS.getNumVersesList( BBB )
+                numC, numV = len(verseList), verseList[0]
+            except KeyError:
+                if BibleObject.doExtraChecking:
+                    assert BBB in ('FRT','BAK','GLS','XXA','XXB','XXC','XXD','XXE','XXF')
+                numC = numV = 0
+
+        bookUSFM = ''
+        # Prepend any important missing (header/title) fields
+        if internalBibleBookData.contains( 'id', 1 ) is None:
+            bookUSFM += f'\\id {USFMAbbreviation.upper()} — BibleOrgSys USFM3 export v{BW_PROGRAM_VERSION}'
+            bookUSFM += '\n\\usfm 3.0'
+            addedUSFMversionField = True
+            if internalBibleBookData.contains( 'h', 8 ) is None:
+                try:
+                    h = BibleObject.suppliedMetadata['File'][BBB+'ShortName']
+                    if h: bookUSFM += f'\n\\h {h}'
+                except (KeyError,TypeError): pass # ok, we've got nothing to add
+            if internalBibleBookData.contains( 'mt1', 12 ) is None:
+                try:
+                    mt = BibleObject.suppliedMetadata['File'][BBB+'LongName']
+                    if mt: bookUSFM += f'\n\\mt1 {mt}'
+                except (KeyError,TypeError): pass # ok, we've got nothing to add
+        inField = None
+        vBridgeStartInt = vBridgeEndInt = None # For printing missing (bridged) verse numbers
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Adjusting USFM3 output…" )
+        for processedBibleEntry in internalBibleBookData:
+            pseudoMarker, fullText = processedBibleEntry.getMarker(), processedBibleEntry.getFullText()
+            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, pseudoMarker, repr(fullText) )
+            #if (not bookUSFM) and pseudoMarker!='id': # We need to create an initial id line
+                #bookUSFM += f'\\id {USFMAbbreviation.upper()} — BibleOrgSys USFM3 export v{BW_PROGRAM_VERSION}'
+            if '¬' in pseudoMarker or pseudoMarker in BOS_CUSTOM_NESTING_MARKERS or pseudoMarker=='v=':
+                continue # Just ignore added markers — not needed here
+            if pseudoMarker in ('c#','vp#',):
+                # ignoredMarkers.add( pseudoMarker )
+                continue
+            if pseudoMarker == 'usfm': # It was already in the file
+                addedUSFMversionField = True # Well, actually it will be added further down!
+            if pseudoMarker not in ('id','usfm') and not addedUSFMversionField:
+                bookUSFM += '\n\\usfm 3.0'
+                addedUSFMversionField = True
+
+            #fullText = cleanText # (temp)
+            #dPrint( 'Never', DEBUGGING_THIS_MODULE, f"toUSFM: pseudoMarker = {pseudoMarker!r} fullText = {fullText!r}" )
+            if removeVerseBridges and pseudoMarker in ('v','c',):
+                if vBridgeStartInt and vBridgeEndInt:
+                    for vNum in range( vBridgeStartInt+1, vBridgeEndInt+1 ): # Fill in missing verse numbers
+                        bookUSFM += f'\n\\v {vNum}'
+                vBridgeStartInt = vBridgeEndInt = None
+
+            if pseudoMarker in ('v','f','fr','x','xo',): # These fields should always end with a space but the processing will have removed them
+                #if BibleObject.doExtraChecking: assert fullText
+                if pseudoMarker=='v' and removeVerseBridges:
+                    vString = fullText
+                    for bridgeChar in ('-', '–', '—'): # hyphen, endash, emdash
+                        ix = vString.find( bridgeChar )
+                        if ix != -1:
+                            fullText = vString[:ix] # Remove verse bridges
+                            vEnd = vString[ix+1:]
+                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, repr(fullText), repr(vEnd) )
+                            try: vBridgeStartInt, vBridgeEndInt = int( fullText ), int( vEnd )
+                            except ValueError:
+                                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+                                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toUSFM3: bridge doesn't seem to be integers in {BBB} {vString!r}" )
+                                vBridgeStartInt = vBridgeEndInt = None # One of them isn't an integer
+                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, ' ', BBB, repr(vBridgeStartInt), repr(vBridgeEndInt) )
+                            break
+                if fullText and fullText[-1]!=' ': fullText += ' ' # Append a space since it didn't have one
+            elif pseudoMarker[-1]=='~' or usfm_markers_py.is_newline_marker(pseudoMarker): # Have a continuation field
+                if inField is not None:
+                    bookUSFM += f'\\{inField}*' # Do a close marker for footnotes and cross-references
+                    inField = None
+
+            if pseudoMarker[-1] == '~':
+                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"psMarker ends with squiggle: {pseudoMarker!r}={fullText!r}" )
+                if BibleObject.doExtraChecking: assert pseudoMarker[:-1] in ('v','p','c')
+                bookUSFM += (' ' if bookUSFM and bookUSFM[-1]!=' ' else '') + fullText
+            else: # not a continuation marker
+                adjValue = fullText
+                #if pseudoMarker in ('it','bk','ca','nd',): # Character markers to be closed — had to remove ft and xt from this list for complex footnotes with f fr fq ft fq ft f*
+                if pseudoMarker in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers: # Character markers to be closed
+                    #if (bookUSFM[-2]=='\\' or bookUSFM[-3]=='\\') and bookUSFM[-1]!=' ':
+                    if bookUSFM[-1] != ' ':
+                        bookUSFM += ' ' # Separate markers by a space e.g., \p\bk Revelation
+                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
+                            dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toUSFM3: Added space to {bookUSFM[-2]!r} before {pseudoMarker!r}" )
+                    adjValue += f'\\{pseudoMarker}*' # Do a close marker
+                elif pseudoMarker in ('f','x',): inField = pseudoMarker # Remember these so we can close them later
+                elif pseudoMarker in ('fr','fq','ft','xo',): bookUSFM += ' ' # These go on the same line just separated by spaces and don't get closed
+                elif bookUSFM: bookUSFM += '\n' # paragraph markers go on a new line
+                outputMarker = getSourceMarker( processedBibleEntry ) # e.g., ili3 that was processed as ili2
+                if not fullText: bookUSFM += f'\\{outputMarker}'
+                else: bookUSFM += f'\\{outputMarker} {adjValue}'
+            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, pseudoMarker, bookUSFM[-200:] )
+
+        # Adjust the bookUSFM output
+        bookUSFM = noisyRegExDeleteAll( bookUSFM, '\\\\str .+?\\\\str\\*' )
+        if BibleObject.doExtraChecking:
+            assert '\\str' not in bookUSFM
+            assert '&quot;' not in bookUSFM
+            assert '&amp;' not in bookUSFM
+            assert '&lt;' not in bookUSFM and '&gt;' not in bookUSFM
+
+        # Write the bookUSFM output
+        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "\nUSFM", bookUSFM[:3000] )
+        filename = f"{USFMNumber}{USFMAbbreviation.upper()}BibleWriter.usfm" # This seems to be the undocumented standard filename format even though it's so ugly with digits running into each other, e.g., 102SA…
+        #if not os.path.exists( USFMOutputFolder ): os.makedirs( USFMOutputFolder )
+        filepath = os.path.join( outputFolderpath, BibleOrgSysGlobals.makeSafeFilename( filename ) )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, f'  toUSFM3: Writing {filepath!r}…' )
+        with open( filepath, 'wt', newline='\r\n', encoding='utf-8' ) as myFile: # Use Windows newline endings for bookUSFM
+            myFile.write( bookUSFM )
+
+    # if ignoredMarkers:
+    #     logger.info( f"toUSFM: Ignored markers were {ignoredMarkers}" )
+    #     vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Ignored toUSFM3 markers were {ignoredMarkers}" )
+
+    # Now create a zipped collection
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Zipping USFM3 files…" )
+    zf = zipfile.ZipFile( os.path.join( outputFolderpath, 'AllUSFM3Files.zip' ), 'w', compression=zipfile.ZIP_DEFLATED )
+    for filename in os.listdir( outputFolderpath ):
+        if filename.endswith( '.usfm' ):
+            filepath = os.path.join( outputFolderpath, filename )
+            zf.write( filepath, filename ) # Save in the archive without the path
+    zf.close()
+    # Now create the gzipped file
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, "  GZipping USFM3 files…" )
+    tar = tarfile.open( os.path.join( outputFolderpath, 'AllUSFM3Files.gzip' ), 'w:gz' )
+    for filename in os.listdir( outputFolderpath ):
+        if filename.endswith( '.usfm' ):
+            filepath = os.path.join( outputFolderpath, filename )
+            tar.add( filepath, arcname=filename, recursive=False )
+    tar.close()
+    # Now create the bz2 file
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, "  BZipping USFM3 files…" )
+    tar = tarfile.open( os.path.join( outputFolderpath, 'AllUSFM3Files.bz2' ), 'w:bz2' )
+    for filename in os.listdir( outputFolderpath ):
+        if filename.endswith( '.usfm' ):
+            filepath = os.path.join( outputFolderpath, filename )
+            tar.add( filepath, arcname=filename, recursive=False )
+    tar.close()
+
+    if BibleOrgSysGlobals.maxProcesses > 1:
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toUSFM3 finished successfully." )
+    return True
+# end of USFMBible.createUSFM3Files
 
 
 def briefDemo() -> None:

@@ -1,5 +1,5 @@
 """
-Tests for the verse-per-line export (toVPL in BibleWriter.py)
+Tests for the verse-per-line export (toVPL in BibleWriter.py and Formats/VPLBible.py)
     and for reading it back in with VPLBible.
 """
 import unittest

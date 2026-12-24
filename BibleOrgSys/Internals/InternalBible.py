@@ -269,8 +269,7 @@ class InternalBible(BibleVersificationMixin):
                               'toOpenSongXML', 'toPhotoBible', 'toPickleObject', 'toPseudoUSFM', 'toSwordModule',
                               'toSwordSearcher', 'toTeX', 'toText', 'toUSFM', 'toUSFXXML', 'toUSXXML',
                               'toZefaniaXML', 'totheWord', 'doAllExports', 'doExportHelper',
-                              '_BibleWriter__adjustControlDict', '_BibleWriter__formatHTMLVerseText',
-                              '_BibleWriter__setupWriter', '_writeSwordLocale',
+                              '_BibleWriter__adjustControlDict', '_BibleWriter__setupWriter',
                               'doneSetupGeneric', ):
                 continue # ignore BibleWriter functions
 

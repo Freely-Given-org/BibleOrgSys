@@ -1,5 +1,5 @@
 """
-Tests for the TeX export (toTeX in BibleWriter.py).
+Tests for the TeX export (toTeX in BibleWriter.py and Formats/TeXBible.py).
 """
 import unittest
 import shutil
@@ -29,7 +29,7 @@ class TeXExportTestCase(unittest.TestCase):
         bible = USFMBible( sourceFolder, givenAbbreviation='TEST' )
         bible.load()
         cls.outputFolder = cls.tempFolder.joinpath( 'out' )
-        with cls().assertLogs( 'BibleWriter', level='WARNING' ) as logContext:
+        with cls().assertLogs( 'TeXBible', level='WARNING' ) as logContext:
             cls.result = bible.toTeX( str(cls.outputFolder) )
         cls.logOutput = logContext.output
         cls.texLines = cls.outputFolder.joinpath( '00-PSA_BOS-BibleWriter.tex' ).read_text( encoding='utf-8' ).splitlines()

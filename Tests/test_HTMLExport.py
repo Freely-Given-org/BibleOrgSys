@@ -1,5 +1,5 @@
 """
-Tests for the character markers in the HTML5 (Rust) and BibleDoor (Python) exports in BibleWriter.py.
+Tests for the character markers in the HTML5 (Rust) and BibleDoor (Python) exports in Formats/HTML5Bible.py and Formats/BibleDoorBible.py.
 """
 import unittest
 import shutil
@@ -7,7 +7,8 @@ import tempfile
 from pathlib import Path
 
 from BibleOrgSys import BibleOrgSysGlobals
-from BibleOrgSys.BibleWriter import BibleWriter
+from BibleOrgSys.Formats.BibleDoorBible import createBibleDoorCHTMLFiles
+from BibleOrgSys.Formats.HTML5Bible import formatHTMLVerseText
 from BibleOrgSys.Formats.USFMBible import USFMBible
 
 
@@ -15,8 +16,6 @@ SOURCE_USFM = '\\id GEN\n\\mt1 Genesis\n\\c 3\n\\s1 The \\em fall\\em*\n\\p\n' \
     '\\v 15 Enmity; \\em he\\em* will crush your head. \\wj Not \\+em this\\+em* \\+no one\\+no*\\wj*\n' \
     '\\v 16 \\vp 16a\\vp* \\pn Eve\\pn* went to \\png Eden\\png* on the \\ord 1st\\ord* day. \\zz Custom\\zz* end.\n' \
     '\\tr \\th1 Day \\thr2 Count\n\\tr \\tc1 One \\tcr2 \\em 1\\em*\n'
-
-formatHTMLVerseText = BibleWriter._BibleWriter__formatHTMLVerseText
 
 
 class HTMLExportTestCase(unittest.TestCase):
@@ -36,7 +35,7 @@ class HTMLExportTestCase(unittest.TestCase):
         shutil.rmtree( cls.tempFolder )
 
     def test_formatHTMLVerseText(self) -> None:
-        with self.assertLogs( 'BibleWriter', level='WARNING' ) as logContext:
+        with self.assertLogs( 'HTML5Bible', level='WARNING' ) as logContext:
             html = formatHTMLVerseText( 'GEN', '3', '15', 'A \\em he\\em* B \\+no one\\+no* C \\vp 15a\\vp*D \\zz E\\zz* \\qac F\\qac*', [], {} )
         self.assertEqual( html, 'A <span class="emphasis">he</span> B <span class="normal">one</span> C D E <span class="acrosticCharacter">F</span>' )
         self.assertEqual( len(logContext.output), 1 )
@@ -107,7 +106,7 @@ class HTMLExportTestCase(unittest.TestCase):
 
     def test_BibleDoor(self) -> None:
         outputFolder = self.tempFolder.joinpath( 'bd' )
-        self.bible._toBibleDoorJSONCHTML( outputFolder )
+        createBibleDoorCHTMLFiles( self.bible, outputFolder )
         chtml = outputFolder.joinpath( 'BySection.1.CHTML', 'BDBook.GEN.1.chtml' ).read_text( encoding='utf-8' )
         self.assertNotIn( '\\', chtml )
         self.assertIn( 'emphasis', chtml )

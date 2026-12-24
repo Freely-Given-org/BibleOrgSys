@@ -1,0 +1,394 @@
+#!/usr/bin/env -S uv run
+# -\*- coding: utf-8 -\*-
+# SPDX-License-Identifier: MPL-2.0
+#
+# TeXBible.py
+#
+# Module exporting a Bible as TeX files (and thence to PDF)
+#
+# Copyright (C) 2010-2026 Robert Hunt
+# Author: Robert Hunt <Freely.Given.org+BOS@gmail.com>
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""
+Module for exporting a Bible as TeX files,
+    and then making PDFs from them with XeLaTeX.
+
+    createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath:Path )
+
+The code was moved here from BibleWriter.py in December 2026.
+"""
+from datetime import datetime
+from pathlib import Path
+import logging
+import os
+import re
+import shutil
+import subprocess
+import zipfile
+
+from BibleOrgSys import BibleOrgSysGlobals
+from BibleOrgSys.BibleOrgSysGlobals import vPrint, dPrint
+from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, advancePrechapterV
+from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
+from BibleOrgSys.Reference.BookCode import BookCode
+from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
+
+
+LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+SHORT_PROGRAM_NAME = "TeXBible"
+PROGRAM_NAME = "TeX Bible exporter"
+PROGRAM_VERSION = '0.01'
+PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
+
+DEBUGGING_THIS_MODULE = False
+
+
+logger = logging.getLogger( SHORT_PROGRAM_NAME )
+
+
+def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath:Path ) -> bool:
+    """
+    Write the pseudo USFM out into a TeX (typeset) format.
+        The format varies, depending on whether or not there are paragraph markers in the text.
+
+    Called by BibleWriter.toTeX (which does the set-up).
+    """
+    ignoredMarkers, unhandledMarkers = set(), set()
+
+    # First determine our format
+    #verseByVerse = True
+
+    # Copy auxiliary XeTeX files to our output folder
+    for filename in ( "lettrine.sty", ):
+        filepath = os.path.join( defaultControlFolderpath, filename )
+        try: shutil.copy( filepath, outputFolderpath )
+        except FileNotFoundError: logger.warning( f"Unable to find TeX control file: {filepath}" )
+    ipMarkerTranslate = { 'ip':'IP','ipi':'IPI', 'im':'IM','imi':'IMI', 'ipq':'IPQ','imq':'IMQ','ipr':'IPR', 'ipc':'IPC',
+                        'iq1':'IQ','iq2':'IQQ','iq3':'IQQQ',
+                        'iot':'IOT', 'io1':'IO', 'io2':'IOO', 'io3':'IOOO', 'io4':'IOOOO',
+                        'iex':'IEX', }
+    ipListMarkerTranslate = { 'ili1':'ILI','ili2':'ILII' }
+    listMarkerTranslate = { 'li1':'LI','li2':'LII','li3':'LIII','li4':'LIIII', 'lh':'LH', 'lf':'LF', 'lim1':'LIM','lim2':'LIMM', }
+    pMarkerTranslate = { 'p':'P','pc':'PC','pr':'PR', 'm':'M','mi1':'MI', 'po':'PO', 'nb':'NB',
+                        'pm':'PM','pmo':'PMO','pmc':'PMC','pmr':'PMR',
+                        'pi1':'PI','pi2':'PII','pi3':'PIII', 'ph1':'PH','ph2':'PHH','ph3':'PHHH',
+                        'q1':'Q','q2':'QQ','q3':'QQQ','q4':'QQQQ', 'qr':'QR','qc':'QC','qd':'QD', 'qm1':'QM','qm2':'QMM','qm3':'QMMM',
+                        'lit':'LIT', 'cls':'CLS', }
+    cMarkerTranslate = { 'bk':'BK', 'add':'ADD', 'nd':'ND', 'wj':'WJ', 'sig':'SIG',
+                        'bdit':'BDIT', 'it':'IT', 'bd':'BD', 'em':'EM', 'sc':'SC', 'no':'NO',
+                        'sup':'SUP', 'ord':'SUP', 'qs':'QS', 'qac':'QAC', 'qt':'QT', 'iqt':'QT', 'tl':'TL', 'wl':'TL', 'pl':'BD',
+                        'ior':'IOR', 'k':'KW', 'va':'VA', 'ca':'CA', }
+    # These character markers are only semantic, so their text is just shown plainly
+    cMarkersShownPlainly = ( 'w','wg','wh','wa', 'pn','png','addpn', 'ndx', 'rb', 'pro', 'dc', 'sls', 'rq', 'jmp', 'ta', 'fm',
+                            'lik','liv','litl', 'xt','xta','ft','fl','fw','fp','fdc','xdc','xot','xnt','xop', )
+    noteSpanTranslate = { 'fr':'BibleFootnoteAnchor', 'xo':'BibleCrossReferenceAnchor', # Within notes, these are closed by the next note marker
+                        'fq':'BibleCharacterStyleIT', 'fqa':'BibleCharacterStyleIT', 'xq':'BibleCharacterStyleIT',
+                        'fk':'BibleCharacterStyleKW', 'xk':'BibleCharacterStyleKW', 'fv':'BibleCharacterStyleSUP', }
+    noteInternalMarkers = set( noteSpanTranslate ) | { marker for marker in cMarkersShownPlainly if marker[0] in 'fx' }
+    imtMarkerTranslate = { 'imte1':'BibleIntroMainEndTitle', 'imt1':'BibleIntroTitle', 'imt2':'BibleIntroTitleTwo', 'imt3':'BibleIntroTitleThree', 'imt4':'BibleIntroTitleFour',
+                           'imte2':'BibleIntroEndTitleTwo', }
+    mtMarkerTranslate = { 'mt1':'BibleMainTitle', 'mt2':'BibleTitleTwo', 'mt3':'BibleTitleThree', 'mt4':'BibleTitleFour', }
+    mteMarkerTranslate = { 'mte1':'BibleMainEndTitle', 'mte2':'BibleEndTitleTwo', }
+    sMarkerTranslate = { 'ms1':'BibleMainSectionHeading', 'ms2':'BibleMainSectionHeadingTwo', 'ms3':'BibleMainSectionHeadingThree',
+                         's1':'BibleSectionHeading', 's2':'BibleSectionHeadingTwo', 's3':'BibleSectionHeadingThree', 's4':'BibleSectionHeadingFour',
+                         'is1':'BibleIntroSectionHeading', 'is2':'BibleIntroSectionHeadingTwo', }
+    otherHeadingTranslate = { 'r':'BibleSectionCrossReference', 'sr':'BibleSectionReference', 'mr':'BibleSectionReference',
+                              'd':'BibleDescriptiveTitle', 'qa':'BibleAcrosticHeading', 'sp':'BibleSpeaker', 'cd':'BibleChapterDescription',
+                              'sd1':'BibleSemanticDivision', 'sd2':'BibleSemanticDivision', 'sd3':'BibleSemanticDivision', 'sd4':'BibleSemanticDivision', }
+    TEX_ESCAPES = { '\\':'\\textbackslash{}', '{':'\\{', '}':'\\}', '$':'\\$', '&':'\\&', '#':'\\#', '%':'\\%',
+                    '^':'\\textasciicircum{}', '_':'\\_', } # Note: ~ is a non-breaking space in both USFM and TeX
+    USFM_MARKER_RE = re.compile( r'\\(\+?)([a-z][a-z0-9-]*)(\*|[ \n]|$)' )
+    ATTRIBUTES_RE = re.compile( r'\|[^\\|]*(?=\\\+?[a-z][a-z0-9-]*\*)' ) # e.g., the |strong="H1234" in \w word|strong="H1234"\w*
+    TABLE_CELL_RE = re.compile( r'\\t[hc][rc]?\d+(?:-\d+)? ?' )
+
+    def writeTeXHeader( writer ) -> None:
+        """
+        Write the XeTeX header data — the file can be processed with xelatex
+            I had to run "sudo apt-get install fonts-linuxlibertine" first.
+        """
+        for line in (
+            "\\documentclass[a4paper]{Bible} % use our own Bible document class found in Bible.cls",
+            "",
+            #"\\usepackage{xltxtra} % Extra customizations for XeLaTeX;",
+            #"% xltxtra automatically loads fontspec and xunicode, both of which you need",
+            #"",
+            #"\\setmainfont[Ligatures=TeX]{Charis SIL}",
+            #"\\setromanfont[Mapping=tex-text]{Linux Libertine O}",
+            #"\\setsansfont[Mapping=tex-text]{Myriad Pro}",
+            #"\\setmonofont[Mapping=tex-text]{Courier New}",
+            #"",
+            #"\\usepackage{geometry}",
+            #"\\geometry{a4paper}",
+            #"",
+            "\\begin{document}",
+            #"\\maketitle",
+            #"",
+            #"\\section{Ligatures}",
+            #"\\fontspec[Ligatures={Common, Historical}]{Linux Libertine O Italic}",
+            #"Questo è strano assai!",
+            #"",
+            #"\\section{Numerals}",
+            #"\\fontspec[Numbers={OldStyle}]{Linux Libertine O}Old style: 1234567\\",
+            #"\\fontspec[Numbers={Lining}]{Linux Libertine O}Lining: 1234567",
+            #"",
+            ):
+            writer.write( f"{line}\n" )
+    # end of createTeXFiles.writeTeXHeader
+
+
+    def escapeTeX( plainText:str ) -> str:
+        """ Escape TeX special characters (and convert USFM optional line breaks) """
+        return ''.join( TEX_ESCAPES.get( char, char ) for char in plainText ).replace( '//', '\\allowbreak{}' )
+
+    def texText( givenText:str ) -> str:
+        """
+        Given some (USFM) text containing possible character formatting, notes, and figures,
+            convert it to TeX, escaping any TeX special characters
+            and making sure that all braces are matched.
+        """
+        text = ATTRIBUTES_RE.sub( '', givenText )
+        output, stack = [], [] # Each stack entry is (USFMMarker, TeXClosingText, isNote)
+        pos = 0
+        def closeEntries( toIndex:int ) -> None:
+            """ Close any open stack entries back to the given index """
+            while len(stack) > toIndex: output.append( stack.pop()[1] )
+        def innermostNoteIndex() -> int|None:
+            """ Return the stack index of the innermost open note (if any) """
+            return next( (ix for ix in range(len(stack)-1, -1, -1) if stack[ix][2]), None )
+        while True:
+            match = USFM_MARKER_RE.search( text, pos )
+            output.append( escapeTeX( text[pos:match.start() if match else len(text)] ) )
+            if not match: break
+            pos = match.end()
+            marker, ending = match.group(2), match.group(3)
+            noteIndex = innermostNoteIndex()
+            if ending == '*': # A closing marker
+                if noteIndex is not None and marker in noteInternalMarkers:
+                    closeEntries( noteIndex+1 )
+                else:
+                    for ix in range( len(stack)-1, -1, -1 ):
+                        if stack[ix][0] == marker: closeEntries( ix ); break
+                    # else it's an unmatched closing marker which we just drop
+            elif marker == 'fig': # Show the caption as a footnote
+                ixEnd = text.find( '\\fig*', pos )
+                if ixEnd == -1: ixEnd = len(text)
+                figureFields = text[pos:ixEnd].split( '|' ) # Our ATTRIBUTES_RE above has already removed USFM3 attributes
+                caption = figureFields[5] if len(figureFields) >= 6 else figureFields[0] # USFM2 or USFM3
+                if caption.strip(): output.append( f'\\BibleFigure{{{escapeTeX(caption.strip())}}}' )
+                pos = ixEnd + 5
+            elif marker in ('vp','cat'): # Not displayed here (the published verse number is handled by the v field)
+                ixEnd = text.find( f'\\{marker}*', pos )
+                pos = len(text) if ixEnd == -1 else ixEnd + len(marker) + 2
+                while text[pos:pos+1] == ' ': pos += 1 # Don't leave a leading space
+            elif marker in ('f','fe','ef','x','ex'):
+                callerMatch = re.match( r'\s*\S+ ?', text[pos:] ) # Skip the note caller, e.g., +
+                if callerMatch: pos += callerMatch.end()
+                output.append( '\\BibleCrossReference{' if marker[-1]=='x' else '\\BibleFootnote{' )
+                stack.append( (marker, '}', True) )
+            elif noteIndex is not None and marker in noteInternalMarkers:
+                closeEntries( noteIndex+1 ) # Each note marker ends the previous one
+                if marker in noteSpanTranslate:
+                    output.append( f'\\{noteSpanTranslate[marker]}{{' )
+                    stack.append( (marker, '}', False) )
+            elif marker in cMarkerTranslate:
+                output.append( f'\\BibleCharacterStyle{cMarkerTranslate[marker]}{{' )
+                stack.append( (marker, '}', False) )
+            else: # Just display the contents
+                if marker not in cMarkersShownPlainly: unhandledMarkers.add( marker )
+                stack.append( (marker, '', False) )
+        closeEntries( 0 ) # Close anything that's still open
+        return ''.join( output )
+    # end of toTeX:texText
+
+
+    def makePDFs( BBB:BookCode, texFilepath, timeout ) -> None:
+        """
+        Call xelatex to make the Bible PDF file(s) from the .tex file.
+        """
+        assert texFilepath.endswith( '.tex' )
+        mainFilepath = texFilepath[:-4] # Remove the .tex bit
+
+        # Work through the various class files for different styles of Bible layouts
+        for filenamePart in ( 'Bible1','Bible2', ):
+            filepath = os.path.join( defaultControlFolderpath, filenamePart+'.cls' )
+            try:
+                shutil.copy( filepath, outputFolderpath ) # Copy it under its own name
+                shutil.copy( filepath, os.path.join( outputFolderpath, 'Bible.cls' ) ) # Copy it also under the generic name
+            except FileNotFoundError: logger.warning( f"Unable to find TeX control file: {filepath}" )
+
+            # Now run xelatex (TeX -> PDF)
+            parameters = ['/usr/bin/timeout', timeout, '/usr/bin/xelatex', '-interaction=batchmode', os.path.abspath(texFilepath) ]
+            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "makeIndividualPDF (xelatex) parameters", parameters )
+            os.chdir( outputFolderpath ) # So the paths for the Bible.cls file are correct
+            myProcess = subprocess.Popen( parameters, stdout=subprocess.PIPE, stderr=subprocess.PIPE )
+            programOutputBytes, programErrorOutputBytes = myProcess.communicate()
+            os.chdir( cwdSave ) # Restore the path again
+            if myProcess.returncode == 124: # it timed out
+                programErrorOutputBytes += f"xelatex {BBB}: Timed out after {timeout}".encode( 'utf-8' )
+            # Process the output
+            if programOutputBytes:
+                programOutputString = programOutputBytes.decode( encoding='utf-8', errors='replace' )
+                #programOutputString = programOutputString.replace( baseFolder + ('' if baseFolder[-1]=='/' else '/'), '' ) # Remove long file paths to make it easier for the user to read
+                #with open( os.path.join( outputFolderpath, 'ScriptOutput.txt" ), 'wt', encoding='utf-8' ) as myFile: myFile.write( programOutputString )
+                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "pOS", programOutputString )
+            if programErrorOutputBytes:
+                programErrorOutputString = programErrorOutputBytes.decode( encoding='utf-8', errors='replace' )
+                #with open( os.path.join( outputFolderpath, 'ScriptErrorOutput.txt" ), 'wt', encoding='utf-8' ) as myFile: myFile.write( programErrorOutputString )
+                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
+                    dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "pEOS", programErrorOutputString )
+
+            # Rename our PDF (and the log file) according to the style
+            try: os.replace( mainFilepath+'.log', mainFilepath+'.'+filenamePart+'.log' )
+            except FileNotFoundError: pass # That's fine
+            try: os.replace( mainFilepath+'.pdf', mainFilepath+'.'+filenamePart+'.pdf' )
+            except FileNotFoundError: pass # That's fine
+    # end of createTeXFiles.makePDFs
+
+
+    # Write the plain text XeTeX file
+    cwdSave = os.getcwd() # Save the current working directory before changing (below) to the output directory
+    allFilename = "All-BOS-BibleWriter.tex"
+    allFilepath = os.path.join( outputFolderpath, BibleOrgSysGlobals.makeSafeFilename( allFilename ) )
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, '  toTeX: ' + f"Writing {allFilepath!r}…" )
+    with open( allFilepath, 'wt', encoding='utf-8' ) as allFile:
+        writeTeXHeader( allFile )
+        for j, (BBB,bookObject) in enumerate( BibleObject.books.items() ):
+            filename = f"{j:02}-{BBB}_BOS-BibleWriter.tex"
+            filepath = os.path.join( outputFolderpath, BibleOrgSysGlobals.makeSafeFilename( filename ) )
+            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+                vPrint( 'Info', DEBUGGING_THIS_MODULE, '  toTeX: ' + f"Writing {filepath!r}…" )
+            with open( filepath, 'wt', encoding='utf-8' ) as bookFile:
+                def writeBoth( texString:str ) -> None:
+                    """ Write to both the book file and the whole Bible file """
+                    allFile.write( texString )
+                    bookFile.write( texString )
+                def endTitlePage() -> None:
+                    """ End the title page (if we're in one) """
+                    nonlocal inTitlePage
+                    if inTitlePage:
+                        writeBoth( "\\BibleTitlePageEnd\n" )
+                        inTitlePage = False
+
+                writeTeXHeader( bookFile )
+                bookName = texText( bookObject.getAssumedBookNames()[0] )
+                writeBoth( f"\n\\BibleBook{{{bookName}}}\n" )
+                bookFile.write( "\n\\BibleBookTableOfContents\n" )
+                inTitlePage = haveIntro = inText = False
+                pendingChapterNumber = None # Written at the start of the first verse text (not before any Psalm title, etc.)
+                C, V = '-1', '-1' # So first/id line starts at -1:0
+                processedLines = bookObject._processedLines
+                for n,entry in enumerate( processedLines ):
+                    marker, text = entry.getMarker(), entry.getFullText()
+                    text, _ = removeMilestonesAndAttributes( text )
+                    if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('v=','vp#'):
+                        continue # Just ignore added markers — not needed here
+                    if marker in USFM_PRECHAPTER_MARKERS:
+                        if BibleObject.doExtraChecking:
+                            assert C=='-1' or marker=='rem' or marker.startswith('mte')
+                        V = advancePrechapterV( V )
+
+                    if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie','cl','pb') or marker[0]=='z': # Just ignore these lines
+                        ignoredMarkers.add( marker )
+                    elif marker in mtMarkerTranslate:
+                        if not inTitlePage and not haveIntro and not inText:
+                            writeBoth( "\n\\BibleTitlePage\n" )
+                            inTitlePage = True
+                        writeBoth( f"\\{mtMarkerTranslate[marker]}{{{texText(text)}}}\n" )
+                    elif marker in imtMarkerTranslate or marker in ipMarkerTranslate or marker in ipListMarkerTranslate:
+                        endTitlePage()
+                        if not haveIntro:
+                            writeBoth( "\n\\BibleIntro\n" )
+                            haveIntro = True
+                        if marker in imtMarkerTranslate:
+                            writeBoth( f"\\{imtMarkerTranslate[marker]}{{{texText(text)}}}\n" )
+                        else:
+                            writeBoth( f"\\BibleParagraphStyle{ipMarkerTranslate[marker] if marker in ipMarkerTranslate else ipListMarkerTranslate[marker]}\n" )
+                            if text: writeBoth( f"{texText(text)}\n" )
+
+                    elif marker=='c':
+                        C, V = text, '0'
+                        endTitlePage()
+                        if not inText: # Assume the first chapter is the start of the actual Bible text
+                            writeBoth( "\n\\BibleText\n" )
+                            inText = True
+                    elif marker=='c#':
+                        pendingChapterNumber = f"\\chapterNumber{{{texText(text)}}}"
+                    elif marker=='v':
+                        V = text
+                        if n+1 < len(processedLines): # See if there's a published verse number in the following verse text
+                            for extra in processedLines[n+1].getExtras() or []:
+                                if extra.getType() == 'vp': text = extra.getText().strip(); break
+                        if pendingChapterNumber: # Don't write a verse number with the chapter number
+                            writeBoth( pendingChapterNumber ) # no NL
+                            pendingChapterNumber = None
+                        elif V != '1': # Don't write verse 1 number
+                            writeBoth( f"\\verseNumber{{{texText(text)}}}" ) # no NL
+
+                    elif marker in sMarkerTranslate:
+                        endTitlePage()
+                        writeBoth( f"\n\\{sMarkerTranslate[marker]}{{{texText(text)}}}\n" )
+                        bookFile.write( f"\\addcontentsline{{toc}}{{section}}{{{texText(entry.getCleanText())}}}\n" )
+                    elif marker in otherHeadingTranslate:
+                        writeBoth( f"\\{otherHeadingTranslate[marker]}{{{texText(text)}}}\n" )
+                    elif marker in mteMarkerTranslate:
+                        writeBoth( f"\\{mteMarkerTranslate[marker]}{{{texText(text)}}}\n" )
+                    elif marker in pMarkerTranslate or marker in listMarkerTranslate:
+                        endTitlePage()
+                        writeBoth( f"\\BibleParagraphStyle{pMarkerTranslate[marker] if marker in pMarkerTranslate else listMarkerTranslate[marker]}\n" )
+                        if text: writeBoth( f"{texText(text)}\n" )
+                    elif marker in ('b','ib'):
+                        writeBoth( "\\BibleBlankLine\n" )
+                    elif marker == 'tr': # Put each table row in a paragraph with the cells separated
+                        writeBoth( "\\BibleParagraphStyleTR\n" )
+                        writeBoth( ' \\BibleTableCellSeparator '.join( texText(cell.strip()) for cell in TABLE_CELL_RE.split( text ) if cell.strip() ) + '\n' )
+                    elif marker in ('v~','p~','c~'):
+                        if pendingChapterNumber and marker == 'v~':
+                            writeBoth( pendingChapterNumber ) # no NL
+                            pendingChapterNumber = None
+                        writeBoth( f"{texText(text)}\n" )
+                    else:
+                        if text:
+                            logger.error( f"toTeX: {BibleObject.abbreviation} lost text in {marker} field in {BBB} {C}:{V} {text!r}" )
+                        unhandledMarkers.add( marker )
+                if inTitlePage: writeBoth( "\\BibleTitlePageEnd\n" )
+                if inText: writeBoth( "\\BibleTextEnd\n" )
+                writeBoth( "\\BibleBookEnd\n" )
+                bookFile.write( "\\end{document}\n" )
+            makePDFs( BBB, filepath, '30s' )
+        allFile.write( "\\end{document}\n" )
+    makePDFs( 'All', allFilepath, '3m' )
+
+    if ignoredMarkers:
+        logger.info( f"toTeX: Ignored markers were {ignoredMarkers}" )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Ignored toTeX markers were {ignoredMarkers}" )
+    if unhandledMarkers:
+        logger.warning( f"toTeX: Unhandled markers were {unhandledMarkers}" )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
+            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled toTeX markers were {unhandledMarkers}" )
+
+    # Now create a zipped collection
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Zipping PDF files…" )
+    zf = zipfile.ZipFile( os.path.join( outputFolderpath, 'AllBible1PDFFiles.zip' ), 'w', compression=zipfile.ZIP_DEFLATED )
+    for filename in os.listdir( outputFolderpath ):
+        if filename.endswith( '.Bible1.pdf' ):
+            filepath = os.path.join( outputFolderpath, filename )
+            zf.write( filepath, filename ) # Save in the archive without the path
+    zf.close()
+    zf = zipfile.ZipFile( os.path.join( outputFolderpath, 'AllBible2PDFFiles.zip' ), 'w', compression=zipfile.ZIP_DEFLATED )
+    for filename in os.listdir( outputFolderpath ):
+        if filename.endswith( '.Bible2.pdf' ):
+            filepath = os.path.join( outputFolderpath, filename )
+            zf.write( filepath, filename ) # Save in the archive without the path
+    zf.close()
+
+    if BibleOrgSysGlobals.maxProcesses > 1:
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  BibleWriter.toTeX finished successfully at {datetime.now().strftime('%H:%M')}" )
+    return True
+# end of TeXBible.createTeXFiles

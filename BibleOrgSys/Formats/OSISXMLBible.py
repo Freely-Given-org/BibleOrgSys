@@ -57,10 +57,10 @@ from bible_organisational_system import parseOsis
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.81'
+PROGRAM_VERSION = '0.82'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -3838,8 +3838,9 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
     except KeyError: xlg = 'eng'
     try: ln = controlDict['LanguageName']
     except KeyError: ln = 'eng'
-    BibleObject._writeSwordLocale( xlg, ln, BOS,
-                getBookNameFunction if getBookNameFunction == BOS.getBookName else BibleObject._getSwordLocaleBookName, # Not the long \toc1 names
+    from BibleOrgSys.Formats.SwordBible import getSwordLocaleBookName, writeSwordLocale # Here because not every OSIS user needs the Sword modules
+    writeSwordLocale( BibleObject, xlg, ln, BOS,
+                getBookNameFunction if getBookNameFunction == BOS.getBookName else lambda BBB: getSwordLocaleBookName( BibleObject, BBB ), # Not the long \toc1 names
                 os.path.join( outputFolderpath, 'SwLocale-utf8.conf' ) )
     #dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Writing Sword locale file {SwLocFilepath}…" )
     #with open( SwLocFilepath, 'wt', encoding='utf-8' ) as SwLocFile:

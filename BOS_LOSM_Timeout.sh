@@ -4,7 +4,7 @@
 #
 # Linux shell script to kill LibreOffice ServiceManager after a timeout
 #
-# This is called from the BOS (BibleOrganizationalSystem) BibleWriter.py (on Linux only)
+# This is called from the BOS (BibleOrganizationalSystem) Formats/ODFBible.py (on Linux only)
 #
 # Written: February 2018 by R.J. Hunt
 #

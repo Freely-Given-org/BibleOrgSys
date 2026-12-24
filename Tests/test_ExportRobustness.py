@@ -12,12 +12,14 @@ import shutil
 import sqlite3
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 from xml.etree import ElementTree
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleWriter import findMalformedXMLFiles, getNumExportWorkers
+from BibleOrgSys.Formats.ODFBible import addODFColumnSection
 from BibleOrgSys.Formats.USFMBible import USFMBible
 from BibleOrgSys.Formats.USFMBibleBook import checkCharacterFields
 from BibleOrgSys.Formats.USXXMLBible import USXXMLBible
@@ -203,6 +205,33 @@ class ExportRobustnessTestCase(unittest.TestCase):
         malformed = findMalformedXMLFiles( self.tempFolder )
         self.assertEqual( [filepath.name for filepath,_error in malformed], ['bad.usx'] )
         self.assertIn( 'mismatched tag', malformed[0][1] )
+
+    def test_addODFColumnSection(self) -> None:
+        """ The columns are added after LibreOffice has saved the file (because it can crash if we ask it to do it) """
+        filepath = self.tempFolder.joinpath( 'book.odt' )
+        def writeODT( body:str ) -> None:
+            with zipfile.ZipFile( filepath, 'w', zipfile.ZIP_DEFLATED ) as zf:
+                zf.writestr( 'mimetype', 'application/vnd.oasis.opendocument.text', zipfile.ZIP_STORED )
+                zf.writestr( 'content.xml', '<d xmlns:office="o" xmlns:style="s" xmlns:fo="f" xmlns:text="t"><office:automatic-styles/>' \
+                                            f'<office:text>{body}</office:text></d>' )
+                zf.writestr( 'styles.xml', '<b/>' )
+
+        writeODT( '<text:p>Title</text:p><text:p text:style-name="P"><text:bookmark text:name="BOSBibleText"/>Yō</text:p><text:p>End</text:p>' )
+        self.assertTrue( addODFColumnSection( filepath ) )
+        with zipfile.ZipFile( filepath ) as zf:
+            self.assertEqual( zf.namelist(), ['mimetype','content.xml','styles.xml'] )
+            self.assertEqual( zf.infolist()[0].compress_type, zipfile.ZIP_STORED )
+            content = zf.read( 'content.xml' ).decode( 'utf-8' )
+        ElementTree.fromstring( content )
+        self.assertIn( '<text:p>Title</text:p><text:section text:style-name="BOSBibleText" text:name="BOSBibleText">'
+                       '<text:p text:style-name="P">Yō</text:p><text:p>End</text:p></text:section></office:text>', content )
+        self.assertIn( '<style:columns fo:column-count="2"', content )
+        self.assertIn( 'text:dont-balance-text-columns="true"', content )
+        self.assertEqual( content.count( '<style:column ' ), 2 )
+
+        writeODT( '<text:p>Introduction only</text:p>' )
+        self.assertFalse( addODFColumnSection( filepath ) ) # Nothing to change
+        self.assertEqual( [path.name for path in self.tempFolder.glob( 'book*' )], ['book.odt'] ) # No temporary file left
 
 
 if __name__ == '__main__':

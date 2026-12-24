@@ -1,0 +1,394 @@
+#!/usr/bin/env -S uv run
+# -\*- coding: utf-8 -\*-
+# SPDX-License-Identifier: MPL-2.0
+#
+# MarkdownBible.py
+#
+# Module exporting a Bible as Markdown files
+#
+# Copyright (C) 2010-2026 Robert Hunt
+# Author: Robert Hunt <Freely.Given.org+BOS@gmail.com>
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""
+Module for exporting a Bible as (GFM) Markdown files.
+
+    createMarkdownFiles( BibleObject, outputFolderpath:Path )
+
+The code was moved here from BibleWriter.py in December 2026.
+"""
+from pathlib import Path
+import logging
+import os
+import re
+import zipfile
+
+from BibleOrgSys import BibleOrgSysGlobals
+from BibleOrgSys.BibleOrgSysGlobals import vPrint, dPrint
+from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, advancePrechapterV
+from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
+from BibleOrgSys.Reference.BookCode import BookCode
+import usfm_markers_py
+from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
+
+
+LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+SHORT_PROGRAM_NAME = "MarkdownBible"
+PROGRAM_NAME = "Markdown Bible exporter"
+PROGRAM_VERSION = '0.01'
+PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
+
+DEBUGGING_THIS_MODULE = False
+
+
+logger = logging.getLogger( SHORT_PROGRAM_NAME )
+
+
+def createMarkdownFiles( BibleObject, outputFolderpath:Path ) -> bool:
+    """
+    Write the Bible data out into GFM markdown format.
+        The format varies, depending on whether or not there are paragraph markers in the text.
+
+    Called by BibleWriter.toMarkdown (which does the set-up).
+    """
+    ignoredMarkers = set()
+
+    # USFM character markers (which can also be nested, e.g., \\+nd) and their Markdown (with some inline HTML)
+    MD_CHARACTER_MARKERS = {
+        # Special text
+        'add':('_','_'), 'addpn':('_','_'), 'bk':('_','_'), 'dc':('',''), 'iqt':('_','_'), 'ior':('[',']'),
+        'k':('',''), 'nd':('',''), 'ord':('<sup>','</sup>'), 'pn':('',''), 'png':('',''), 'qt':('',''), 'rq':('',''),
+        'sig':('',''), 'sls':('',''), 'tl':('_','_'), 'wl':('_','_'), 'ta':('',''), 'pl':('**','**'), 'wj':('',''), 'qs':('',''), 'qac':('',''),
+        'ca':('(',')'), 'va':('(',')'),
+        'litl':('',''), 'lik':('',''), 'liv':('',''), 'liv1':('',''), 'liv2':('',''), 'liv3':('',''),
+        # Character styling
+        'bd':('**','**'), 'bdit':('**_','_**'), 'it':('_','_'), 'em':('_','_'), 'no':('',''), 'sc':('',''), 'sup':('<sup>','</sup>'),
+        # Words, links, and indexes (any attributes are removed first)
+        'w':('_','_'), 'wg':('',''), 'wh':('',''), 'wa':('',''), 'rb':('',''), 'pro':('',''), 'jmp':('',''), 'ndx':('',''), 'xt':('',''),
+        # Inside notes
+        'fv':('',''), 'fp':(' ',''), 'fw':('',''), 'fdc':('',''), 'xq':('_','_'), 'xk':('',''), 'xta':('',''), 'xot':('',''), 'xnt':('',''), 'xdc':('',''),
+        }
+    MD_ATTRIBUTES_RE = re.compile( r'\|[^\\|]*(?=\\\+?(?:w|wg|wh|wa|rb|jmp|xt|ref)\*)' ) # e.g., the |strong="H1234" in \\w word|strong="H1234"\\w*
+    MD_TABLE_CELL_RE = re.compile( r'\\t[hc]([rc]?)\d+(?:-\d+)? ?' ) # e.g., \\th1, \\tcr2, \\tc1-2
+    MD_TABLE_CELL_SEPARATOR = '\x1f' # Followed by the cell alignment (l, c, or r)
+
+    def __formatMarkdownCharacterMarkers( text:str ) -> str:
+        """
+        Convert any USFM character markers (including nested ones) to Markdown.
+        """
+        if '\\' not in text: return text
+        text = MD_ATTRIBUTES_RE.sub( '', text )
+        for marker,(openMD,closeMD) in MD_CHARACTER_MARKERS.items():
+            if f'\\{marker}' in text or f'\\+{marker}' in text:
+                text = text.replace( f'\\{marker} ', openMD ).replace( f'\\+{marker} ', openMD ) \
+                            .replace( f'\\{marker}*', closeMD ).replace( f'\\+{marker}*', closeMD )
+        return text
+    # end of __formatMarkdownCharacterMarkers
+
+    def __formatMarkdownVerseText( BBB:BookCode, C:str, V:str, givenText:str, extras ):
+        """
+        Format character codes within the text into Markdown
+        """
+        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"__formatMarkdownVerseText( {repr(givenText)}, {len(extras)}, {ourGlobals.keys()} )" )
+        if BibleObject.doExtraChecking: assert givenText or extras
+
+        def handleExtras( text, extras ):
+            """
+            Returns the MD text with footnotes and xrefs processed.
+            It also accumulates MD in ourGlobals for the end notes.
+            """
+            def getOrigin( originText:str ) -> str:
+                """ Format a note origin (e.g., from \\fr 4:18 or \\xo 4:18:) for the start of the note. """
+                originText = originText.strip()
+                if originText and originText[-1] in (':','.'): originText = originText[:-1]
+                return f'**{originText}** ' if originText else ''
+            # end of getOrigin
+
+
+            def processNote( rawFootnoteContents:str, noteType:str ) -> str:
+                """
+                Return the GFM footnote reference for the processed footnote or endnote,
+                    e.g., [^fn1]
+                and save the note (to be written at the end of the book), e.g.,
+                    [^fn1]: **1:20** Su ka kaluwasan te Nawumi ‘keupianan.’
+
+                NOTE: The first parameter here already has the /f or (/fe) and /f* (or /fe*) removed, e.g.,
+                    + \\fr 1:20 \\ft Su ka kaluwasan te Nawumi ‘keupianan.’ (Backslashes are shown doubled here)
+                """
+                assert noteType in ('footnote','endnote',)
+                markerList = usfm_markers_py.get_marker_list_from_text( rawFootnoteContents, include_initial_text=True )
+                origin = fnText = closeMD = ''
+                if markerList: # We found some internal footnote markers
+                    for marker, ixBS, nextSignificantChar, fullMarkerText, context, ixEnd, txt in markerList:
+                        if marker is None: # just a caller
+                            pass
+                        elif marker == 'fr':
+                            origin = txt
+                        elif marker in ('ft','fk','fq','fqa','fl'): # These continue until the next one
+                            if closeMD: # Close the previous keyword or quotation (before any trailing space)
+                                stripped = fnText.rstrip()
+                                fnText = stripped + closeMD + fnText[len(stripped):]
+                            openMD, closeMD = {'fk':('**','**'), 'fq':('_','_'), 'fqa':('_','_'), 'fl':('**','**')}.get( marker, ('','') )
+                            if txt.strip(): fnText += openMD + txt
+                            else: fnText += txt; closeMD = ''
+                        elif marker in MD_CHARACTER_MARKERS:
+                            fnText += MD_CHARACTER_MARKERS[marker][1 if fullMarkerText.endswith('*') else 0] + txt
+                        else:
+                            logger.error( f"formatMarkdownVerseText.processNote didn't handle {BBB} {C}:{V} {noteType} marker: {marker}" )
+                            fnText += txt
+                    if closeMD: fnText = fnText.rstrip() + closeMD
+                else: # no internal markers found
+                    bits = rawFootnoteContents.split( ' ', 1 )
+                    fnText = bits[1] if len(bits)==2 else rawFootnoteContents # assume the caller is the first bit
+                fnText = ' '.join( fnText.split() )
+                if not fnText: return '' # Nothing to show
+
+                noteIndexKey = 'nextFootnoteIndex' if noteType=='footnote' else 'nextEndnoteIndex'
+                ourGlobals[noteIndexKey] += 1
+                label = f"{'fn' if noteType=='footnote' else 'en'}{ourGlobals[noteIndexKey]}"
+                ourGlobals['noteDefinitions'].append( f"[^{label}]: {getOrigin( origin )}{fnText}" )
+                return f'[^{label}]'
+            # end of __formatMarkdownVerseText.processNote
+
+
+            def processXRef( MDxref:str ) -> str:
+                """
+                Return the GFM footnote reference for the processed cross-reference (xref),
+                    e.g., [^xr1]
+                and save the note (to be written at the end of the book), e.g.,
+                    [^xr1]: **2:2** Lib 19:9-10; Diy 24:19.
+
+                NOTE: The parameter here already has the /x and /x* removed, e.g.,
+                    - \\xo 2:2: \\xt Lib 19:9-10; Diy 24:19.\\xt* (Backslashes are shown doubled here)
+                """
+                markerList = usfm_markers_py.get_marker_list_from_text( MDxref, include_initial_text=True )
+                origin = xrefText = ''
+                if markerList:
+                    for marker, ixBS, nextSignificantChar, fullMarkerText, context, ixEnd, txt in markerList:
+                        if marker is None: # just a caller
+                            pass
+                        elif marker == 'xo':
+                            if origin: xrefText += txt # Later ones are sub-labels
+                            else: origin = txt
+                        elif marker == 'xt':
+                            xrefText += txt
+                        elif marker in MD_CHARACTER_MARKERS:
+                            xrefText += MD_CHARACTER_MARKERS[marker][1 if fullMarkerText.endswith('*') else 0] + txt
+                        else:
+                            logger.error( f"formatMarkdownVerseText.processXRef didn't handle {BBB} {C}:{V} xref marker: {marker}" )
+                            xrefText += txt
+                else: # there's no USFM markers at all in the xref — presumably a caller and then straight text
+                    if MDxref.startswith('+ ') or MDxref.startswith('- '):
+                        xrefText = MDxref[2:]
+                    else: # don't really know what it is — assume it's all just text
+                        xrefText = MDxref
+                xrefText = ' '.join( xrefText.split() )
+                if not xrefText: return '' # Nothing to show
+
+                ourGlobals['nextXRefIndex'] += 1
+                label = f"xr{ourGlobals['nextXRefIndex']}"
+                ourGlobals['noteDefinitions'].append( f"[^{label}]: {getOrigin( origin or f'{C}:{V}' )}{xrefText}" )
+                return f'[^{label}]'
+            # end of __formatMarkdownVerseText.processXRef
+
+
+            def processFigure( MDfigure ) -> str:
+                """
+                Return the MD for the processed figure.
+
+                NOTE: The parameter here already has the /fig and /fig* removed.
+                """
+                logger.critical( f"toMD: figure not handled yet at {BBB} {C}:{V} {MDfigure!r}" )
+                figureMD = ''
+                #footnoteMD = '<a class="footnoteLinkSymbol" title="{}" href="#FNote{}">[fn]</a>' \
+                                #.format( fnTitle, fnIndex )
+
+                #endMD = f'<p id="FNote{fnIndex}" class="footnote">'
+                #if originCV: # This only handles CV separator of : so far
+                    #endMD += '<a class="footnoteOrigin" title="Go back up to {} in the text" href="{}">{}</a> ' \
+                                                        #.format( originCV, liveCV(originCV), origin )
+                #endMD += f'<span class="footnoteEntry">{fnText}</span>'
+                #endMD += '</p>'
+
+                ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "footnoteMD", BBB, footnoteMD )
+                ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "endMD", endMD )
+                #ourGlobals['footnoteMD'].append( endMD )
+                ##if fnIndex > 2: assert False, "We want to stop here"
+
+                return figureMD
+            # end of __formatMarkdownVerseText.processFigure
+
+
+            adjText = text
+            if extras:
+                offset = 0
+                for extra in extras: # do any footnotes and cross-references
+                    extraType, extraIndex, extraText, cleanExtraText = extra
+                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{BBB} {C}:{V} Text={extraIndex!r} eT={text}, eI={extraType}, eText={extraText!r}" )
+                    adjIndex = extraIndex - offset
+                    lenT = len( adjText )
+                    if adjIndex > lenT: # This can happen if we have verse/space/notes at end (and the space was deleted after the note was separated off)
+                        logger.warning( f"formatMarkdownVerseText: Space before note at end of verse in {BBB} {C}:{V} has been lost" )
+                        # No need to adjust adjIndex because the code below still works
+                    elif adjIndex<0 or adjIndex>lenT: # The extras don't appear to fit correctly inside the text
+                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"formatMarkdownVerseText: Extras don't fit inside verse at {BBB} {C}:{V}: eI={extraIndex} o={offset} len={len(text)} aI={adjIndex}" )
+                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  Verse={text!r}" )
+                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  Extras={extras!r}" )
+                    #assert 0 <= adjIndex <= len(verse)
+                    #adjText = checkText( extraText, checkLeftovers=False ) # do any general character formatting
+                    #if adjText!=extraText: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"processXRefsAndFootnotes: {extraType}@{extraIndex}-{offset}={adjIndex} {extraText!r} now {adjText!r}" )
+                    if extraType == 'fn':
+                        extra = processNote( extraText, 'footnote' )
+                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fn got", extra )
+                    elif extraType == 'en':
+                        extra = processNote( extraText, 'endnote' )
+                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "en got", extra )
+                    elif extraType == 'xr':
+                        extra = processXRef( extraText )
+                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "xr got", extra )
+                    elif extraType == 'fig':
+                        extra = processFigure( extraText )
+                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fig got", extra )
+                    elif extraType == 'str':
+                        extra = ''
+                    elif extraType == 'sem':
+                        extra = ''
+                    elif extraType == 'vp':
+                        extra = '' # The published verse number is handled by the vp# line
+                    elif extraType == 'ww':
+                        extra = '' # temp
+                    else:
+                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
+                            dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"__formatMarkdownVerseText.handleExtras: Unexpected {extraType=}" )
+                        extra = f"--UNKNOWN {extraType} EXTRA--"
+                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "was", verse )
+                    if extra:
+                        adjText = adjText[:adjIndex] + str(extra) + adjText[adjIndex:]
+                        offset -= len( extra )
+                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "now", verse )
+            return adjText
+        # end of __formatMarkdownVerseText.handleExtras
+
+
+        # __formatMarkdownVerseText main code
+        text = handleExtras( givenText, extras )
+
+        text = __formatMarkdownCharacterMarkers( text )
+        text = MD_TABLE_CELL_RE.sub( lambda match: MD_TABLE_CELL_SEPARATOR + (match.group(1) or 'l'), text ) # Split up by the tr line code
+
+        checkText = text.replace( '<sup>', '' ).replace( '</sup>', '' )
+        if '\\' in checkText or '<' in checkText or '>' in checkText:
+            logger.error( f"formatMarkdownVerseText programming error: unprocessed code in {C!r} from {V!r} at {text} {givenText}:{BBB}" )
+            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"formatMarkdownVerseText: unprocessed code in {C!r} from {V!r} at {text} {givenText}:{BBB}" )
+            if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
+        return text
+    # end of __formatMarkdownVerseText
+
+
+    # First determine our format
+    verseByVerse = True
+
+    # Write the formatted text files
+    for BBB,bookObject in BibleObject.books.items():
+        internalBibleBookData = bookObject._processedLines
+
+        filename = f"BOS-BibleWriter-{BBB}.md"
+        filepath = os.path.join( outputFolderpath, BibleOrgSysGlobals.makeSafeFilename( filename ) )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, '  toMarkdown: ' + f"Writing {filepath!r}…" )
+        ourGlobals = {}
+        ourGlobals['nextFootnoteIndex'] = ourGlobals['nextEndnoteIndex'] = ourGlobals['nextXRefIndex'] = 0
+        ourGlobals['noteDefinitions'] = [] # GFM footnotes for the end of the book
+        C, V = '-1', '-1' # So first/id line starts at -1:0
+        textBuffer = ''
+        with open( filepath, 'wt', encoding='utf-8' ) as myFile:
+            gotVP = None
+            inTable = False
+            for entryIndex,entry in enumerate( internalBibleBookData ):
+                marker, adjText, extras = entry.getMarker(), entry.getAdjustedText(), entry.getExtras()
+                adjText, extras = removeMilestonesAndAttributes( adjText, extras )
+                if marker.startswith( '¬' ) or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('c#','v='):
+                    continue # Ignore our added markers (and the repeated chapter and verse numbers)
+                if inTable and marker != 'tr': # A blank line ends the table
+                    myFile.write( '\n' ); inTable = False
+                if marker in USFM_PRECHAPTER_MARKERS:
+                    if BibleObject.doExtraChecking:
+                        assert C=='-1' or marker=='rem' or marker.startswith('mte')
+                    V = advancePrechapterV( V )
+
+                if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie',): # Just ignore these lines
+                    ignoredMarkers.add( marker )
+                elif marker in ('mt1','mt2','mt3','mt4', 'imt1','imt2','imt3','imt4',):
+                    if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
+                    level = int( marker[-1] )
+                    myFile.write( f"\n{'#'*level} {adjText}\n" )
+                elif marker in ('mte1','mte2', 'imte1','imte2',):
+                    if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
+                    level = int( marker[-1] )
+                    myFile.write( f"\n{'#'*level} {adjText}\n\n" )
+                elif marker in ('s1','s2','s3','s4', 'is1','is2', 'ms1','ms2','ms3', ):
+                    if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
+                    level = int( marker[-1] ) + 2 # so s1 becomes header #3
+                    myFile.write( f"\n{'#'*level} {adjText}\n" )
+                elif marker == 'c':
+                    C, V = adjText, '0'
+                    if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
+                    myFile.write( f"\n\nChapter {adjText}" )
+                elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
+                    gotVP = adjText # Just remember it for now
+                elif marker == 'v':
+                    V = adjText
+                    if not gotVP and entryIndex+1 < len(internalBibleBookData): # Look for \\vp at the start of the verse text
+                        for extra in internalBibleBookData[entryIndex+1].getExtras() or ():
+                            if extra.getType() == 'vp': gotVP = extra.getText(); break
+                    if gotVP: # this is the verse number to be published
+                        adjText = gotVP
+                        gotVP = None
+                    if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
+                    myFile.write( f"\n{adjText} " )
+                elif marker in ('p',): # Drop out these fields
+                    ignoredMarkers.add( marker )
+                elif marker == 'tr': # Make a GFM table (using the first row as the header)
+                    if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
+                    cells = __formatMarkdownVerseText( BBB, C, V, adjText, extras ).split( MD_TABLE_CELL_SEPARATOR )[1:]
+                    myFile.write( f"{'' if inTable else chr(10)}\n| {' | '.join( cell[1:].strip().replace( '|', '\\|' ) for cell in cells )} |" )
+                    if not inTable:
+                        myFile.write( f"\n|{'|'.join( {'r':' ---: ','c':' :---: '}.get( cell[:1], ' --- ' ) for cell in cells )}|" )
+                        inTable = True
+                elif adjText:
+                    formattedText = __formatMarkdownVerseText( BBB, C, V, adjText, extras ).strip()
+                    if formattedText: textBuffer += (' ' if textBuffer else '') + formattedText
+            if textBuffer: myFile.write( f"{textBuffer}\n" ) # Write the last bit
+            if ourGlobals['noteDefinitions']: # Write the footnotes, endnotes, and cross-references
+                myFile.write( f"\n{''.join( f'{noteDefinition}{chr(10)}' for noteDefinition in ourGlobals['noteDefinitions'] )}" )
+
+                #if verseByVerse:
+                    #myFile.write( "{} ({}): {!r} {!r} {}\n" \
+                        #.format( entry.getMarker(), entry.getOriginalMarker(), entry.getAdjustedText(), entry.getCleanText(), entry.getExtras() ) )
+
+    if ignoredMarkers:
+        logger.info( f"toMarkdown: Ignored markers were {ignoredMarkers}" )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Ignored toMarkdown markers were {ignoredMarkers}" )
+
+    # Now create a zipped collection
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Zipping markdown files…" )
+    zf = zipfile.ZipFile( os.path.join( outputFolderpath, 'AllMarkdownFiles.zip' ), 'w', compression=zipfile.ZIP_DEFLATED )
+    for filename in os.listdir( outputFolderpath ):
+        if not filename.endswith( '.zip' ):
+            filepath = os.path.join( outputFolderpath, filename )
+            zf.write( filepath, filename ) # Save in the archive without the path
+    zf.close()
+
+    if BibleOrgSysGlobals.maxProcesses > 1:
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toMarkdown finished successfully." )
+    return True
+# end of MarkdownBible.createMarkdownFiles

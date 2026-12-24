@@ -1,5 +1,5 @@
 """
-Tests for the footnote content markers in the USX and USFX exports in BibleWriter.py.
+Tests for the footnote content markers in the USX and USFX exports (in Formats/USXXMLBible.py and Formats/USFXXMLBible.py).
 """
 import unittest
 import shutil

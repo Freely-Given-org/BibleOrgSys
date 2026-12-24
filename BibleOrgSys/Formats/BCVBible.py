@@ -19,6 +19,8 @@ import os
 from pathlib import Path
 import logging
 import multiprocessing
+import shutil
+import zipfile
 import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
@@ -28,10 +30,10 @@ from bible_organisational_system import InternalBibleEntryList, InternalBibleEnt
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BCVBible"
 PROGRAM_NAME = "BCV Bible handler"
-PROGRAM_VERSION = '0.22'
+PROGRAM_VERSION = '0.23'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -565,6 +567,36 @@ class BCVBibleBook( BibleBook ):
         self.makeBookCVIndex()
     # end of load
 # end of class BCVBibleBook
+
+
+
+def createBCVFiles( BibleObject, outputFolderpath:Path ) -> bool:
+    """
+    Write the internal pseudoUSFM out directly with one file per verse.
+
+    Called by BibleWriter.toBOSBCV (which does the set-up).
+    """
+    if os.access( outputFolderpath, os.F_OK ): # We need to delete it
+        shutil.rmtree( outputFolderpath, ignore_errors=True )
+    os.makedirs( outputFolderpath ) # Make the empty folder
+
+    BibleObject.writeBOSBCVFiles( outputFolderpath ) # This function is part of InternalBible
+
+    # Now create a zipped collection (for easier download)
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Zipping BCV files…" )
+    zf = zipfile.ZipFile( os.path.join( outputFolderpath, 'AllFiles.zip' ), 'w', compression=zipfile.ZIP_DEFLATED )
+    for filename in os.listdir( outputFolderpath ):
+        if not filename.endswith( '.zip' ):
+            filepath = os.path.join( outputFolderpath, filename )
+            zf.write( filepath, filename ) # Save in the archive without the path
+    zf.close()
+
+    if BibleOrgSysGlobals.maxProcesses > 1:
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toBOSBCV finished successfully." )
+    return True
+# end of BCVBible.createBCVFiles
 
 
 

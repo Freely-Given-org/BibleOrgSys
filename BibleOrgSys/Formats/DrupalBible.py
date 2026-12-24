@@ -65,20 +65,28 @@ from pathlib import Path
 import logging
 import os
 import multiprocessing
+import re
+import zipfile
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
 import bos_books_codes_py
+from BibleOrgSys.Internals.InlineMarkup import USFM_TABLE_CELL_RE, removeMilestonesAndAttributes, removeOptionalLineBreaks, advancePrechapterV
+from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
+from BibleOrgSys.Reference.BookCode import BookCode
+from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, USFM_PRECHAPTER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "DrupalBible"
 PROGRAM_NAME = "DrupalBible Bible format handler"
-PROGRAM_VERSION = '0.13'
+PROGRAM_VERSION = '0.14'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
+
+logger = logging.getLogger( SHORT_PROGRAM_NAME )
 
 
 filenameEndingsToAccept = ('.BC',) # Must be UPPERCASE
@@ -306,6 +314,194 @@ class DrupalBible( Bible ):
     # end of DrupalBible.load
 # end of DrupalBible class
 
+
+
+def createDrupalBible( BibleObject, outputFolderpath:Path ) -> bool:
+    """
+    Write the pseudo USFM out into the DrupalBible format.
+
+    Called by BibleWriter.toDrupalBible (which does the set-up).
+    """
+    ignoredMarkers, unhandledMarkers, unhandledBooks = set(), set(), []
+
+    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'status' in BibleObject ) # False
+    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'status' in BibleObject.__dict__ ) # True
+    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, '\nself', dir(BibleObject) )
+    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, '\nsettings', dir(BibleObject.settingsDict) )
+
+
+    def writeDrupalBibleHeader( writer ) -> None:
+        """
+        Write the header data
+        """
+        #writer.write( "\ufeff*Bible\n#shortname fullname language\n" ) # Starts with BOM
+        writer.write( "*Bible\n#shortname fullname language\n" ) # No BOM
+        fullName = BibleObject.getAName()
+        shortName = BibleObject.shortName if BibleObject.shortName else BibleObject.name
+        if shortName is None \
+        or BibleObject.abbreviation and len(shortName)>5:
+            shortName = BibleObject.abbreviation
+        if shortName is None: shortName = fullName
+        shortName = shortName[:5] # Maximum of five characters
+        writer.write( f"{shortName}|{fullName}|{'en'}\n\n" )
+    # end of createDrupalBible.writeDrupalBibleHeader
+
+
+    def writeDrupalBibleChapters( writer ) -> None:
+        """
+        Write the header data
+        """
+        writer.write( "*Chapter\n#book,fullname,shortname,chap-count\n" )
+        for BBB,bookObject in BibleObject.books.items():
+            numChapters = None
+            try: bookCode = bos_books_codes_py.bos_to_drupal_book_code( BBB ).upper()
+            except AttributeError: # Don't know how to encode this book
+                logger.warning( f"toDrupalBible: ignoring book: {BBB}" )
+                continue
+            for entry in bookObject._processedLines:
+                marker = entry.getMarker()
+                if marker == 'c': numChapters = entry.getCleanText()
+            if numChapters:
+                writer.write( f"{bookCode}|{bookObject.assumedBookName}|{bookCode}|{numChapters}\n" )
+        writer.write( '\n*Context\n#Book,Chapter,Verse,LineMark,Context\n' )
+    # end of createDrupalBible.writeDrupalBibleChapters
+
+
+    def doDrupalTextFormat( givenTextField ) -> str:
+        """
+        """
+        textField = givenTextField
+        textField = textField.replace( ' ', ' ' ) # Replace non-breaking spaces (temp)
+        while '  ' in textField: textField = textField.replace( '  ', ' ' ) # Remove multiple spaces
+        textField = textField.replace( '\\it ', '<' ).replace( '\\it*', '>' ) \
+                                    .replace( '\\add ', '<' ).replace( '\\add*', '>' )
+        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, repr(textField) )
+        #textField = re.sub( r'(\\[a-z][a-z0-9]{0,3} )', '', textField ) # Remove any remaining character fields, e.g., '\tcr1 '
+        #textField = re.sub( r'(\\[a-z][a-z0-9]{0,3}\*)', '', textField ) # Remove any remaining character end fields, e.g., '\tcr1*'
+        #textField = re.sub( r'(\\\+?[a-z][a-z0-9]{0,3} )', '', textField ) # Remove any remaining character fields, e.g., '\+add '
+        textField = re.sub( r'(\\\+?[a-z][a-z0-9]{0,3}[ \*])', '', textField ) # Remove any remaining character end fields, e.g., '\+add*'
+        if '\\' in textField: # Catch any left-overs
+            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toDrupalBible.doDrupalTextFormat: unprocessed code in {textField!r} from {givenTextField!r}" )
+            if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
+        return textField
+    # end of doDrupalTextFormat
+
+
+    def writeDrupalBibleBook( writer, BBB:BookCode, bookObject ) -> None:
+        """
+        Convert the internal Bible data to DrupalBible output.
+        """
+        try: bookCode = bos_books_codes_py.bos_to_drupal_book_code( BBB ).upper()
+        except AttributeError:
+            logger.warning( "writeDrupalBibleBook: " + f"don't know how to encode {BBB} — ignored" )
+            unhandledBooks.append( BBB )
+            return
+        started, gotVP, accumulator = False, None, "" # Started flag ignores fields in the book introduction
+        linemark = ''
+        C, V = '-1', '-1' # So first/id line starts at -1:0
+        for entry in bookObject._processedLines:
+            marker, text = entry.getMarker(), entry.getAdjustedText()
+            text, _ = removeMilestonesAndAttributes( text )
+            if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=':
+                continue # Just ignore added markers — not needed here
+            if marker in USFM_PRECHAPTER_MARKERS:
+                if BibleObject.doExtraChecking:
+                    assert C=='-1' or marker=='rem' or marker.startswith('mte')
+                V = advancePrechapterV( V )
+
+            if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie',): # Just ignore these lines
+                ignoredMarkers.add( marker )
+            elif marker == 'c':
+                if accumulator:
+                    writer.write( f"{bookCode}|{C}|{V}|{linemark}|{doDrupalTextFormat( accumulator )}\n" )
+                    accumulator, linemark = '', ''
+                C, V = text, '0'
+            elif marker in ( 'c#', ): # Just ignore these unneeded fields
+                ignoredMarkers.add( marker )
+            elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
+                gotVP = text # Just remember it for now
+            elif marker == 'v':
+                started = True
+                if accumulator:
+                    writer.write( f"{bookCode}|{C}|{V}|{linemark}|{doDrupalTextFormat( accumulator )}\n" )
+                    accumulator, linemark = '', ''
+                V = text
+                if gotVP: # this is the verse number to be published
+                    V = gotVP
+                    gotVP = None
+                if not V.isdigit(): # Remove verse bridges
+                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toDrupalBible V was", repr(V) )
+                    Vcopy, V = V, ''
+                    for char in Vcopy:
+                        if not char.isdigit(): break
+                        V += char
+                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toDrupalBible V is now", repr(V) )
+
+            elif marker in ('mt1','mt2','mt3','mt4', 'mte1','mte2', 'ms1','ms2','ms3', ) \
+            or marker in USFM_ALL_INTRODUCTION_MARKERS \
+            or marker in ('s1','s2','s3','s4', 'r','sr','mr', 'd','sp','cd','qa', 'cl','lit', ):
+                ignoredMarkers.add( marker )
+            elif marker in USFM_BIBLE_PARAGRAPH_MARKERS:
+                if BibleObject.doExtraChecking: assert not text
+                ignoredMarkers.add( marker )
+            elif marker in ('b', 'nb', 'ib', ):
+                if BibleObject.doExtraChecking: assert not text
+                ignoredMarkers.add( marker )
+            elif marker in ('v~', 'XXXp~', 'tr',):
+                if '\\t' in text: text = USFM_TABLE_CELL_RE.sub( ' ', text ).strip() # There's no tables, so we just write the text of the cells
+                text = removeOptionalLineBreaks( text )
+                if started and text: accumulator += (' ' if accumulator else '') + text
+            else:
+                if text:
+                    logger.warning( f"toDrupalBible: {BibleObject.abbreviation} lost text in {marker} field in {BBB} {C}:{V} {text!r}" )
+                    #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
+                unhandledMarkers.add( marker )
+            #if extras and marker not in ('v~','XXXp~',): logger.critical( f"toDrupalBible: extras not handled for {marker} at {BBB} {C}:{V}" )
+        if accumulator: writer.write( f"{bookCode}|{C}|{V}|{linemark}|{doDrupalTextFormat( accumulator )}\n" )
+    # end of toDrupalBible:writeDrupalBibleBook
+
+
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Exporting to DrupalBible format…" )
+    filename = "Bible.txt"
+    filepath = os.path.join( outputFolderpath, BibleOrgSysGlobals.makeSafeFilename( filename ) )
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, '  toDrupalBible: ' + f"Writing {filepath!r}…" )
+    with open( filepath, 'wt', encoding='utf-8' ) as myFile:
+        writeDrupalBibleHeader( myFile )
+        writeDrupalBibleChapters( myFile )
+        for BBB,bookObject in BibleObject.books.items():
+            if BibleOrgSysGlobals.debugFlag: writeDrupalBibleBook( myFile, BBB, bookObject ) # halts on errors
+            else:
+                writeDrupalBibleBook( myFile, BBB, bookObject )
+                #except: logger.critical( f"BibleWriter.toDrupalBible: Unable to output {BBB}" )
+
+    if ignoredMarkers:
+        logger.info( f"toDrupalBible: Ignored markers were {ignoredMarkers}" )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Ignored toDrupalBible markers were {ignoredMarkers}" )
+    if unhandledMarkers:
+        logger.warning( f"toDrupalBible: Unhandled markers were {unhandledMarkers}" )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
+            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled toDrupalBible markers were {unhandledMarkers}" )
+    if unhandledBooks:
+        logger.warning( f"toDrupalBible: Unhandled books were {unhandledBooks}" )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
+            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled toDrupalBible books were {unhandledBooks}" )
+
+    # Now create a zipped version
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Zipping {filename} DrupalBible file…" )
+    zf = zipfile.ZipFile( filepath+'.zip', 'w', compression=zipfile.ZIP_DEFLATED )
+    zf.write( filepath )
+    zf.close()
+
+    if BibleOrgSysGlobals.maxProcesses > 1:
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toDrupalBible finished successfully." )
+    return True
+# end of DrupalBible.createDrupalBible
 
 
 def testDB( TUBfilename ) -> None:

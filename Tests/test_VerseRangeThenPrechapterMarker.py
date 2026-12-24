@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 from BibleOrgSys import BibleOrgSysGlobals
-from BibleOrgSys.BibleWriter import advancePrechapterV
+from BibleOrgSys.Internals.InlineMarkup import advancePrechapterV
 from BibleOrgSys.Formats.USFMBible import USFMBible
 
 

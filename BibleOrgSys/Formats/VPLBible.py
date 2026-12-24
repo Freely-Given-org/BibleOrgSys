@@ -116,21 +116,26 @@ import logging
 import os
 import re
 import multiprocessing
+import zipfile
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 import bos_books_codes_py
+from BibleOrgSys.Internals.InlineMarkup import VERSE_CHARACTER_MARKER_RE, removeOptionalLineBreaks, cleanVerseText
+from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-21' # by Copilot for RJH
+LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "VPLBible"
 PROGRAM_NAME = "VPL Bible format handler"
-PROGRAM_VERSION = '0.60'
+PROGRAM_VERSION = '0.61'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
+
+logger = logging.getLogger( SHORT_PROGRAM_NAME )
 
 
 BOS66 = BOS81 = BOSx = None
@@ -1064,6 +1069,113 @@ class VPLBible( Bible ):
     # end of VPLBible.loadBooks
 # end of VPLBible class
 
+
+
+def createVPLFile( BibleObject, outputFolderpath:Path ) -> bool:
+    """
+    Write the pseudo USFM out into a simple verse-per-line (VPL) text file
+        (as read by VPLBible as vplType 1, similar to the eBible.org VPL files), e.g.,
+            GEN 1:1 ¶ In the beginning, God created the heavens and the earth.
+            PSA 3:1 «A Psalm by David.» Yahweh, how my adversaries have increased!
+            MAT 3:15 But Jesus, answering, said to him, <Allow it now, for this is the fitting way.> Then he allowed him.
+        with USFM book codes,
+            ¶ at the start of a verse which starts a new paragraph,
+            [square brackets] around added words (\\add),
+            <angle brackets> around the words of Jesus (\\wj),
+            and «chevrons» around Psalm titles (\\d) at the start of verse one (before any ¶).
+    Headings, introductions, and notes aren't included.
+    The text of a verse range (e.g., 3-4) is put in the first verse, and empty verses are omitted.
+    Note: The format has no way to escape any square or angle brackets already in the text
+        so VPLBible will read them back as \\add or \\wj markers.
+
+    Note: The Forge for SwordSearcher format is written by toSwordSearcher.
+
+    Called by BibleWriter.toVPL (which does the set-up).
+    """
+    VPL_PARAGRAPH_MARKERS = ('p','m','pi1','pi2','pi3','mi1','po','pm','pmo','pc','pr','cls','ph1','ph2','ph3')
+    def getVPLText( adjText:str ) -> str:
+        """
+        Convert the (adjusted) text of a line into VPL text.
+        """
+        adjText = removeOptionalLineBreaks( cleanVerseText( adjText ) )
+        for marker, openVPL, closeVPL in ( ('add','[',']'), ('wj','<','>') ):
+            adjText = adjText.replace( f'\\{marker} ', openVPL ).replace( f'\\+{marker} ', openVPL ) \
+                            .replace( f'\\{marker}*', closeVPL ).replace( f'\\+{marker}*', closeVPL )
+        return VERSE_CHARACTER_MARKER_RE.sub( '', adjText ) # Remove any other character markers
+    # end of createVPLFile.getVPLText
+
+    ignoredMarkers, unhandledBooks = set(), []
+    name = BibleObject.abbreviation or BibleObject.shortName or BibleObject.name or 'Bible'
+    filename = BibleOrgSysGlobals.makeSafeFilename( f'{name}_vpl.txt' )
+    filepath = os.path.join( outputFolderpath, filename )
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, f'  toVPL: Writing {filepath!r}…' )
+    numVerses = 0
+    with open( filepath, 'wt', encoding='utf-8' ) as myFile:
+        for BBB,bookObject in BibleObject.books.items():
+            try: bookCode = bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB ).upper()
+            except KeyError:
+                unhandledBooks.append( BBB )
+                continue
+            C = V = None
+            verseBits, psalmTitle = [], ''
+            startsParagraph = pendingParagraph = False # A paragraph marker before a verse sets pendingParagraph
+
+            def writeVerse() -> None:
+                """ Write any accumulated verse (but not empty ones) """
+                nonlocal numVerses, pendingParagraph
+                if C is None or V is None: return
+                verseText = ' '.join( ' '.join( verseBits ).split() )
+                if not verseText: # e.g., a verse which was combined with an earlier one
+                    if startsParagraph: pendingParagraph = True # Move the paragraph break onto the next verse
+                    return
+                if startsParagraph and verseText[0] != '¶': verseText = f'¶ {verseText}' # Some texts (e.g., KJB-1611) already contain them
+                if psalmTitle and V == '1': verseText = f'«{psalmTitle}» {verseText}' # VPLBible expects the title first
+                myFile.write( f'{bookCode} {C}:{V} {verseText}'.rstrip() + '\n' )
+                numVerses += 1
+            # end of createVPLFile.writeVerse
+
+            for entry in bookObject._processedLines:
+                marker = entry.getMarker()
+                if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('c#','v=','vp#'):
+                    continue # Just ignore added markers — not needed here
+                if marker == 'c':
+                    writeVerse()
+                    C, V, verseBits, psalmTitle = entry.getCleanText().strip(), None, [], ''
+                elif marker == 'v':
+                    writeVerse()
+                    V = re.match( r'\d*', entry.getCleanText().strip() ).group() # Just the first number of a verse range like 3-4
+                    if not V or V == '0': V = None # Nothing we can write
+                    verseBits, startsParagraph, pendingParagraph = [], pendingParagraph, False
+                    if C is None: C = '1' # Some single chapter books have no \c
+                elif marker in VPL_PARAGRAPH_MARKERS:
+                    pendingParagraph = True
+                elif marker == 'd' and BBB == 'PSA' and V is None:
+                    psalmTitle = ' '.join( getVPLText( entry.getAdjustedText() or '' ).split() )
+                elif marker in ('v~','p~'):
+                    if V is not None: verseBits.append( getVPLText( entry.getAdjustedText() or '' ) )
+                    pendingParagraph = False # We can't show a paragraph break inside a verse
+                elif (entry.getCleanText() or '').strip():
+                    ignoredMarkers.add( marker ) # e.g., headings and introductions
+            writeVerse()
+
+    if ignoredMarkers:
+        logger.info( f"toVPL: Ignored markers were {ignoredMarkers}" )
+    if unhandledBooks:
+        logger.warning( f"toVPL: Unable to write books {unhandledBooks} (no USFM book code)" )
+    vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  toVPL wrote {numVerses:,} verses to {filepath}" )
+
+    # Now create a zipped version
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Zipping VPL text file…" )
+    with zipfile.ZipFile( f'{filepath}.zip', 'w', compression=zipfile.ZIP_DEFLATED ) as zf:
+        zf.write( filepath, filename ) # Save in the archive without the path
+
+    if BibleOrgSysGlobals.maxProcesses > 1:
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toVPL finished successfully." )
+    return numVerses > 0
+# end of VPLBible.createVPLFile
 
 
 def testVPL( VPLfolder ) -> None:

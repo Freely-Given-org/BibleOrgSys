@@ -29,10 +29,10 @@ from bible_organisational_system import removeMilestonesAndAttributes # Also use
 from BibleOrgSys import BibleOrgSysGlobals
 
 
-LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InlineMarkup"
 PROGRAM_NAME = "USFM inline markup functions"
-PROGRAM_VERSION = '0.12'
+PROGRAM_VERSION = '0.13'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 
@@ -164,3 +164,49 @@ def convertUSFMCharacterMarkersToXML( text:str ) -> tuple[str,list[str]]:
     closeAll()
     return ''.join( pieces ), problems
 # end of InlineMarkup.convertUSFMCharacterMarkersToXML
+
+
+VERSE_CHARACTER_MARKER_RE = re.compile( r'\\\+?[a-z][a-z0-9-]*(?:\*| ?)' )
+VERSE_ATTRIBUTES_RE = re.compile( r'\|[^\\|]*(?=\\\+?w[gha]?\*)' )
+
+def cleanVerseText( adjText:str ) -> str:
+    """
+    Remove milestones and word attributes while leaving character markers intact.
+    """
+    adjText, _ = removeMilestonesAndAttributes( adjText )
+    return VERSE_ATTRIBUTES_RE.sub( '', adjText )
+# end of InlineMarkup.cleanVerseText
+
+
+# Footnote content markers (USFM 3) that the USX and USFX writers turn into <char style="...">
+FOOTNOTE_CONTENT_MARKERS = ('ft','fq','fqa','fk','fl','fw','fp','fv','fdc','fm','xt') # \xt in a footnote runs until the next marker, like \ft
+FOOTNOTE_CONTENT_MARKER_OPENERS = tuple( f'{marker} ' for marker in FOOTNOTE_CONTENT_MARKERS )
+FOOTNOTE_CONTENT_MARKER_CLOSERS = tuple( f'{marker}*' for marker in FOOTNOTE_CONTENT_MARKERS )
+
+
+def getSourceMarker( entry ) -> str:
+    """
+    Returns the marker to write in a USFM or ESFM export.
+
+    This is the processed marker, except if the source had a numbered level above what USFM3 allows (e.g., ili3)
+        which was processed as the highest valid level (e.g., ili2) but kept as the original marker
+        (i.e., if not loaded in mission critical mode).
+    """
+    marker, originalMarker = entry.getMarker(), entry.getOriginalMarker()
+    if originalMarker != marker and BibleOrgSysGlobals.getValidNewlineMarkerLevel( originalMarker ) == marker:
+        return originalMarker
+    if marker == 'mi1':
+        return 'mi' # Same meaning, but mi only became numberable in USFM 3.1 so older software rejects \mi1
+    return marker
+# end of InlineMarkup.getSourceMarker
+
+
+def advancePrechapterV( V:str ) -> str:
+    """
+    Pre-chapter markers (like \\rem, \\ip or \\iex) step V on, as a line counter in the introduction.
+
+    But markers like \\iex or \\rem can also follow a verse range (e.g., \\v 38-39)
+        and that V isn't a number, so it's left as it is.
+    """
+    return str( int(V) + 1 ) if V.isdigit() else V
+# end of InlineMarkup.advancePrechapterV

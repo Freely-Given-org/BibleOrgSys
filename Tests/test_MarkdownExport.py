@@ -1,5 +1,5 @@
 """
-Tests for the Markdown export (toMarkdown in BibleWriter.py).
+Tests for the Markdown export (toMarkdown in BibleWriter.py and Formats/MarkdownBible.py).
 """
 import unittest
 import shutil

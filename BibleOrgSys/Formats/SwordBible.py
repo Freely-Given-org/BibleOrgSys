@@ -40,15 +40,20 @@ from BibleOrgSys.Bible import Bible #, BibleBook
 from BibleOrgSys.Formats import SwordResources # import SwordType, SwordInterface -- the SwordType gets the old value if SwordType is rebound 
                       # Normally it wouldn't be a problem, but we adjust SwordType in DemoTests to test both modes
 import bos_books_codes_py
+from BibleOrgSys.BibleWriter import PROGRAM_VERSION as BW_PROGRAM_VERSION
+from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
+from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "SwordBible"
 PROGRAM_NAME = "Sword Bible format handler"
-PROGRAM_VERSION = '0.43'
+PROGRAM_VERSION = '0.44'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
+
+logger = logging.getLogger( SHORT_PROGRAM_NAME )
 
 
 # Must be lowercase
@@ -810,6 +815,196 @@ def writeSwordRawTextModule( OSISText:str, dataFolderpath:Path, importerName:str
             indexFile.write( b''.join( struct.pack( indexFormat, *positions[index] ) for index in range( testamentSizes[testament] ) ) )
     return moduleDriver, versificationName, counts
 # end of writeSwordRawTextModule
+
+
+def getSwordLocaleBookName( BibleObject, BBB:BookCode ) -> str|None:
+    """
+    Returns the short book name (from \\h or else \\toc2) for a Sword locale if there is one,
+        because the assumed book name is usually the long \\toc1 name (e.g., "The Book of Genesis"),
+        which gives the same abbreviations (like "THE") for many books.
+    """
+    try: shortName = BibleObject.books[BBB].getField( 'h' ) or BibleObject.getShortTOCName( BBB )
+    except (KeyError, AttributeError): shortName = None
+    return shortName.strip() if shortName and shortName.strip() else BibleObject.getAssumedBookName( BBB ) # from BibleOrgSys.Formats.USFMBible (which gets it from BibleOrgSys.Formats.USFMBibleBook)
+# end of SwordBible.getSwordLocaleBookName
+
+
+def writeSwordLocale( BibleObject, name, description, BibleOrganisationalSystem, getBookNameFunction, localeFilepath ) -> None:
+    """
+    Writes a UTF-8 Sword locale file containing the book names and abbreviations.
+    """
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
+        vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Writing Sword locale file {localeFilepath}…" )
+
+    # Books without a Sword book code (e.g., front matter or glossaries) can't be in the locale
+    swordBookList = [BBB for BBB in BibleOrganisationalSystem.getBookList()
+                        if BBB in BibleObject.books and bos_books_codes_py.bos_to_sword_book_code( BBB )]
+
+    with open( localeFilepath, 'wt', encoding='utf-8' ) as SwLocFile:
+        SwLocFile.write( f'[Meta]\nName={name}\n' )
+        SwLocFile.write( f'Description={description}\n' )
+        SwLocFile.write( 'Encoding=UTF-8\n\n[Text]\n' )
+
+        # This first section contains EnglishBookName=VernacularBookName
+        bookList = []
+        for BBB in swordBookList:
+            vernacularName = getBookNameFunction(BBB)
+            SwLocFile.write( f'{bos_books_codes_py.get_english_name_nr(BBB)}={vernacularName}\n' ) # Write the first English book name and the language book name
+            bookList.append( vernacularName )
+
+        # This second section contains many VERNACULARABBREV=SwordBookAbbrev
+        SwLocFile.write( '\n[Book Abbrevs]\n' )
+        abbreviationList = []
+        for BBB in swordBookList: # First pass writes the full vernacular book names (with and without spaces removed)
+            swordAbbrev = bos_books_codes_py.bos_to_sword_book_code( BBB )
+            vernacularName = getBookNameFunction(BBB).upper()
+            #assert vernacularName not in abbreviationList
+            if vernacularName in abbreviationList:
+                if BibleOrgSysGlobals.debugFlag:
+                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter._writeSwordLocale: ToProgrammer — vernacular name IS in abbreviationList — what does this mean? Why? {abbreviationList!r} {vernacularName}" )
+                logger.debug( f"BibleWriter._writeSwordLocale: ToProgrammer — vernacular name IS in abbreviationList — what does this mean? Why? {abbreviationList!r} {vernacularName}" )
+            SwLocFile.write( f'{vernacularName}={swordAbbrev}\n' ) # Write the UPPER CASE language book name and the Sword abbreviation
+            abbreviationList.append( vernacularName )
+            if ' ' in vernacularName:
+                vernacularAbbrev = vernacularName.replace( ' ', '' )
+                if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert vernacularAbbrev not in abbreviationList
+                SwLocFile.write( f'{vernacularAbbrev}={swordAbbrev}\n' ) # Write the UPPER CASE language book name and the Sword abbreviation
+                abbreviationList.append( vernacularAbbrev )
+        for BBB in swordBookList: # Second pass writes the shorter vernacular book abbreviations
+            swordAbbrev = bos_books_codes_py.bos_to_sword_book_code( BBB )
+            vernacularName = getBookNameFunction(BBB).replace( ' ', '' ).upper()
+            vernacularAbbrev = vernacularName
+            if len(vernacularName)>4  or (len(vernacularName)>3 and not vernacularName[0].isdigit):
+                vernacularAbbrev = vernacularName[:4 if vernacularName[0].isdigit() else 3]
+                if vernacularAbbrev in abbreviationList:
+                    if swordAbbrev == 'Philem':
+                        vernacularAbbrev = vernacularName[:5]
+                        if vernacularAbbrev not in abbreviationList:
+                            SwLocFile.write( f'{vernacularAbbrev}={swordAbbrev}\n' ) # Write the UPPER CASE language book name and the Sword abbreviation
+                            abbreviationList.append( vernacularAbbrev )
+                    else: logger.info( f"   Didn't write ambiguous {vernacularAbbrev} (could also be {swordAbbrev}) to Sword locale file" )
+                else:
+                    SwLocFile.write( f'{vernacularAbbrev}={swordAbbrev}\n' ) # Write the UPPER CASE language book name and the Sword abbreviation
+                    abbreviationList.append( vernacularAbbrev )
+            changed = False
+            for somePunct in ".''̉΄": # Remove punctuation and glottals (all UPPER CASE here)
+                if somePunct in vernacularAbbrev:
+                    vernacularAbbrev = vernacularAbbrev.replace( somePunct, '' )
+                    changed = True
+            if changed:
+                if vernacularAbbrev in abbreviationList:
+                    logger.info( f"   Didn't write ambiguous {vernacularAbbrev} (could also be {swordAbbrev}) to Sword locale file" )
+                else:
+                    SwLocFile.write( f'{vernacularAbbrev}={swordAbbrev}\n' )
+                    abbreviationList.append( vernacularAbbrev )
+                changed = False
+            for vowel in 'AΆÁÂÃÄÅEÈÉÊËIÌÍÎÏOÒÓÔÕÖUÙÚÛÜ': # Remove vowels (all UPPER CASE here)
+                if vowel in vernacularAbbrev:
+                    vernacularAbbrev = vernacularAbbrev.replace( vowel, '' )
+                    changed = True
+            if changed:
+                if vernacularAbbrev in abbreviationList:
+                    logger.info( f"   Didn't write ambiguous {vernacularAbbrev} (could also be {swordAbbrev}) to Sword locale file" )
+                else:
+                    SwLocFile.write( f'{vernacularAbbrev}={swordAbbrev}\n' )
+                    abbreviationList.append( vernacularAbbrev )
+
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
+        vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  Wrote {len(bookList)} book names and {len(abbreviationList)} abbreviations." )
+# end of SwordBible.writeSwordLocale
+
+
+def createSwordModule( BibleObject, outputFolderpath:Path, controlDict:dict, defaultControlFolderpath:Path, validationSchema:str|None=None ) -> tuple|bool:
+    """
+    Using settings from the given control file,
+        converts the Bible to a UTF-8 OSIS-XML-based (uncompressed) Sword module
+        with the Sword versification that fits it best (e.g., KJV, NRSVA if it has the deuterocanon, or German for Hebrew Old Testament numbering)
+        unless the sample conf file gives a Versification.
+
+    The module text is made by toOSISXML (so it's the same OSIS as that export)
+        and then split into Sword's verse entries like CrossWire's osis2mod program does.
+
+    If a schema is given, the intermediate OSIS XML is validated (as in toOSISXML),
+        and the validation results are returned.
+
+    Called by BibleWriter.toSwordModule (which does the set-up).
+    """
+    import tempfile
+
+    # Set-up our Bible reference system (for the book names in the Sword locale)
+    if 'PublicationCode' not in controlDict or controlDict['PublicationCode'] == 'GENERIC':
+        BOS = BibleObject.genericBOS
+    else:
+        BOS = BibleOrganisationalSystem( controlDict['PublicationCode'] )
+    booksNamesSystemName = BOS.getOrganisationalSystemValue( 'booksNamesSystem' )
+    if booksNamesSystemName and booksNamesSystemName!='None' and booksNamesSystemName!='Unknown': # default (if we know the book names system)
+        getBookNameFunction = BOS.getBookName
+    else: # else use our local function from our deduced book names
+        getBookNameFunction = lambda BBB: getSwordLocaleBookName( BibleObject, BBB )
+
+    # Let's write a Sword locale while we're at it
+    try: xL = controlDict['xmlLanguage']
+    except KeyError: xL = 'eng'
+    try: lN = controlDict['LanguageName']
+    except KeyError: lN = 'eng'
+    writeSwordLocale( BibleObject, xL, lN, BOS, getBookNameFunction, os.path.join( outputFolderpath, 'SwLocale-utf8.conf' ) )
+
+    # The module name is used for the conf file, the conf section, and the data folder (which must all match)
+    moduleName = re.sub( r'[^A-Za-z0-9_]+', '_', BibleObject.projectName or '' ).strip( '_' ).lower() or 'bible'
+    modsdFolder = os.path.join( outputFolderpath, 'mods.d' )
+    os.makedirs( modsdFolder, exist_ok=True )
+    dataFolder = os.path.join( outputFolderpath, 'modules', 'texts', 'rawtext', moduleName )
+
+    # Make the OSIS text (using a temporary file)
+    OSISControlDict = { **controlDict, 'osisFiles':'byBible', 'osisOutputFilename':'SwordModuleSource.osis.xml', 'osisZipFile':'No' }
+    with tempfile.TemporaryDirectory() as tempFolder:
+        OSISResult = BibleObject.toOSISXML( outputFolderpath=Path(tempFolder), controlDict=OSISControlDict, validationSchema=validationSchema )
+        with open( os.path.join( tempFolder, OSISControlDict['osisOutputFilename'] ), 'rt', encoding='utf-8' ) as OSISFile:
+            OSISText = OSISFile.read()
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Exporting to Sword RawText module…" )
+    # Read the sample conf (settings) file (in case it specifies the versification)
+    try:
+        with open( os.path.join( defaultControlFolderpath, 'SwordProject.conf' ), 'rt', encoding='utf-8' ) as confFile: confText = confFile.read()
+    except FileNotFoundError:
+        logger.warning( "toSwordModule: Unable to read sample conf file SwordProject.conf so using a minimal one" )
+        confText = '[__ADJUSTED_PROJECT_NAME__]\nDataPath=./modules/texts/rawtext/__ADJUSTED_PROJECT_NAME__/\nDescription=__PROJECT_NAME__ Scriptures\n' \
+                    'ModDrv=RawText\nBlockType=BOOK\nGlobalOptionFilter=OSISFootnotes\nDirection=LtoR\nSourceType=OSIS\nEncoding=UTF-8\n' \
+                    'Abbreviation=__ABBREVIATION__\nVersion=__VERSION__\nCategory=Biblical Texts\nLang=__LANGUAGE__\nTextSource=Assembled by __NAME__\n'
+    versificationMatch = re.search( r'^Versification=(\w+)', confText, flags=re.MULTILINE )
+
+    moduleDriver, versificationName, counts = writeSwordRawTextModule( OSISText, Path(dataFolder), 'BibleWriter',
+                                                versificationName=versificationMatch.group(1) if versificationMatch else None )
+    if counts['appendedVerses']:
+        logger.warning( f"toSwordModule: Appended {counts['appendedVerses']} verses which aren't in the {versificationName} versification to the previous verse" )
+    if counts['skippedBooks']:
+        logger.warning( f"toSwordModule: Skipped {counts['skippedBooks']} books which aren't in the {versificationName} versification" )
+    if counts['skippedVerses']:
+        logger.info( f"toSwordModule: Skipped {counts['skippedVerses']} verses in books only partly in the {versificationName} versification" )
+
+    # Make the conf (settings) file
+    confText = confText.replace( '__ADJUSTED_PROJECT_NAME__', moduleName ).replace( '__PROJECT_NAME__', BibleObject.projectName or moduleName ) \
+                        .replace( '__EMAIL__', 'Unknown' ).replace( '__NAME__', 'Unknown' ).replace( '__VERSION__', BW_PROGRAM_VERSION ) \
+                        .replace( '__ABBREVIATION__', BibleObject.getSetting( 'Name' ) or 'NONE' ) \
+                        .replace( '__LANGUAGE__', BibleObject.getSetting( 'Language' ) or ('id' if 'INDONESIA' in (BibleObject.projectName or '').upper() else 'UNKNOWN') )
+    confText = re.sub( r'^CompressType=.*\n', '', confText, flags=re.MULTILINE ) # We don't compress the module
+    confText = re.sub( r'^ModDrv=.*$', f'ModDrv={moduleDriver}', confText, flags=re.MULTILINE )
+    confText = re.sub( r'^Versification=.*$', f'Versification={versificationName}', confText, flags=re.MULTILINE ) # In case we didn't have the one asked for
+    extraConfLines = [ f'Versification={versificationName}' ] if 'Versification=' not in confText else []
+    for optionFilter,wanted in ( ('OSISHeadings',True), ('OSISScripref','type="crossReference"' in OSISText),
+                                 ('OSISRedLetterWords','who="Jesus"' in OSISText), ('OSISStrongs','lemma="strong:' in OSISText),
+                                 ('OSISLemma','lemma="lemma:' in OSISText), ('OSISGlosses',' gloss="' in OSISText), ):
+        if wanted and f'GlobalOptionFilter={optionFilter}\n' not in confText: extraConfLines.append( f'GlobalOptionFilter={optionFilter}' )
+    if extraConfLines: confText = confText.rstrip( '\n' ) + '\n' + '\n'.join( extraConfLines ) + '\n'
+    with open( os.path.join( modsdFolder, f'{moduleName}.conf' ), 'wt', encoding='utf-8' ) as confFile:
+        confFile.write( confText )
+
+    if BibleOrgSysGlobals.maxProcesses > 1:
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toSwordModule finished successfully." )
+    if validationSchema: return OSISResult
+    return True
+# end of SwordBible.createSwordModule
 
 
 def testSwB( SwFolderpath, SwModuleName=None ) -> SwordBible:

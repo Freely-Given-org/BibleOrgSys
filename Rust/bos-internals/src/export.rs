@@ -202,7 +202,7 @@ struct Html5Globals {
 }
 
 /// HTML classes for the character markers that format_html_verse_text doesn't handle individually
-///   (keep these in step with HTML_OTHER_CHARACTER_CLASSES in BibleOrgSys/BibleWriter.py and with ControlFiles/BibleBook.css)
+///   (keep these in step with HTML_OTHER_CHARACTER_CLASSES in BibleOrgSys/Formats/HTML5Bible.py and with ControlFiles/BibleBook.css)
 static HTML_OTHER_CHARACTER_CLASSES: &[(&str, &str)] = &[
     ("em", "emphasis"), ("no", "normal"), ("sup", "superscript"), ("ord", "ordinal"),
     ("pn", "properName"), ("png", "geographicName"), ("addpn", "addedProperName"),
