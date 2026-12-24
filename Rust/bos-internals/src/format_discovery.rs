@@ -447,18 +447,18 @@ fn check_opensong(scan: &DirectoryScan, strict: bool) -> Option<DetectedBible> {
         if f.to_uppercase().ends_with(".XML") {
             if strict {
                 if let Ok(file) = fs::File::open(scan.path.join(f)) {
-                    let reader = BufReader::new(file);
-                    for line_res in reader.lines().take(10) {
-                        if let Ok(line) = line_res {
-                            if line.contains("<bible") {
-                                return Some(DetectedBible {
-                                    format: BibleFormat::OpenSong,
-                                    path: scan.path.clone(),
-                                    name: f.clone(),
-                                    confidence: 100,
-                                });
-                            }
-                        }
+                    let first_lines: Vec<String> = BufReader::new(file).lines().take(30).map_while(Result::ok).collect();
+                    // Roundtrip XML and Beblia XML Bibles also have a <bible> root element
+                    let is_other_format = first_lines.iter().any(|line| {
+                        line.contains("urn:BibleMultiConverter.RoundtripXML") || line.contains("<testament") || line.contains("<book ")
+                    });
+                    if !is_other_format && first_lines.iter().take(10).any(|line| line.contains("<bible")) {
+                        return Some(DetectedBible {
+                            format: BibleFormat::OpenSong,
+                            path: scan.path.clone(),
+                            name: f.clone(),
+                            confidence: 100,
+                        });
                     }
                 }
             }

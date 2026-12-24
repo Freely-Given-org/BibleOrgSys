@@ -15,7 +15,14 @@
 """
 Module for exporting a Bible as (GFM) Markdown files.
 
-    createMarkdownFiles( BibleObject, outputFolderpath:Path )
+    createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=False )
+
+With forObsidian, writes a folder of linked notes which can be copied into (or opened as) an Obsidian vault:
+    WEB.md                      The index, with links to the books
+    01 Genesis/Genesis.md       Any introduction, and links to the chapters
+    01 Genesis/Genesis 1.md     One note for each chapter, with its footnotes and cross-references at the end
+Each verse has its own (level 6) heading, so it can be linked to or embedded,
+    e.g., [[Genesis 1#3]] or ![[Genesis 1#3]] (See https://help.obsidian.md/links)
 
 The code was moved here from BibleWriter.py in December 2026.
 """
@@ -37,7 +44,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_M
 LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MarkdownBible"
 PROGRAM_NAME = "Markdown Bible exporter"
-PROGRAM_VERSION = '0.01'
+PROGRAM_VERSION = '0.02'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -46,7 +53,22 @@ DEBUGGING_THIS_MODULE = False
 logger = logging.getLogger( SHORT_PROGRAM_NAME )
 
 
-def createMarkdownFiles( BibleObject, outputFolderpath:Path ) -> bool:
+# Characters which might be taken as formatting (or as an Obsidian tag) if they're in the text,
+#   are replaced by single private-use characters while we work on the text (so that the indexes of any notes are still correct)
+MD_SPECIAL_CHARACTERS = '*_`~$#<>[]' # including [[ ]] which are used in some Greek texts but would be a link in Obsidian
+MD_PROTECT_TABLE = { ord(char):0xE100+n for n,char in enumerate( MD_SPECIAL_CHARACTERS ) }
+MD_RESTORE_TABLE = { 0xE100+n:f'&#{ord(char)};' for n,char in enumerate( MD_SPECIAL_CHARACTERS ) }
+USFM_CLOSING_MARKER_RE = re.compile( r'(\\\+?[a-z\d-]+\*)' )
+
+def protectSpecialCharacters( text:str ) -> str:
+    """
+    Protect any special characters in the text except for the asterisks in USFM closing markers, e.g., \\nd*
+    """
+    return ''.join( bit if n%2 else bit.translate( MD_PROTECT_TABLE ) for n,bit in enumerate( USFM_CLOSING_MARKER_RE.split( text ) ) )
+# end of MarkdownBible.protectSpecialCharacters
+
+
+def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=False ) -> bool:
     """
     Write the Bible data out into GFM markdown format.
         The format varies, depending on whether or not there are paragraph markers in the text.
@@ -101,6 +123,7 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path ) -> bool:
             """
             def escapeAngleBrackets( noteText:str ) -> str:
                 """ Otherwise something like <the> is taken for an HTML tag and isn't displayed. """
+                if forObsidian: return protectSpecialCharacters( noteText )
                 return noteText.replace( '<', '&lt;' ).replace( '>', '&gt;' )
             # end of escapeAngleBrackets
 
@@ -297,11 +320,122 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path ) -> bool:
     # end of __formatMarkdownVerseText
 
 
+    def writeObsidianBook( BBB:BookCode, bookObject, bookName:str, bookFolderpath:Path ) -> list[str]:
+        """
+        Write a note for each chapter of the book, plus one for the book itself with any introduction.
+
+        Returns the list of the chapter numbers.
+        """
+        nonlocal ourGlobals
+        def resetGlobals() -> None:
+            nonlocal ourGlobals
+            ourGlobals = { 'nextFootnoteIndex':0, 'nextEndnoteIndex':0, 'nextXRefIndex':0, 'noteDefinitions':[] }
+        # end of resetGlobals
+
+        resetGlobals()
+        notes:list[tuple[str,str]] = [] # Chapter number (or empty for the introduction) and contents
+        C, V = '', '0'
+        text = '' # for the current note
+        gotVP, inTable = None, False
+
+        def finishNote() -> None:
+            nonlocal text
+            if ourGlobals['noteDefinitions']: text = f"{text.rstrip()}\n\n{'\n'.join( ourGlobals['noteDefinitions'] )}"
+            notes.append( (C, text.strip()) )
+            text = ''
+            resetGlobals()
+        # end of finishNote
+
+        for entryIndex,entry in enumerate( bookObject._processedLines ):
+            marker, adjText, extras = entry.getMarker(), entry.getAdjustedText() or '', entry.getExtras()
+            if marker.startswith( '¬' ) or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('c#','c~','v=','cl¤'): continue
+            adjText, extras = removeMilestonesAndAttributes( adjText, extras )
+            if inTable and marker != 'tr': text += '\n\n'; inTable = False
+
+            if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie','mt1','mt2','mt3','mt4'): # We use the book name for the title
+                ignoredMarkers.add( marker )
+            elif marker == 'c':
+                finishNote()
+                C, V = adjText.strip(), '0'
+            elif marker == 'vp#': gotVP = adjText # This precedes a v field and has the verse number to be printed
+            elif marker == 'v':
+                V = adjText.strip()
+                if not gotVP and entryIndex+1 < len(bookObject._processedLines): # Look for \\vp at the start of the verse text
+                    for extra in bookObject._processedLines[entryIndex+1].getExtras() or ():
+                        if extra.getType() == 'vp': gotVP = extra.getText(); break
+                text = f'{text.rstrip()}\n\n###### {gotVP or V}\n'
+                gotVP = None
+            else:
+                formattedText = __formatMarkdownVerseText( BBB, C, V, protectSpecialCharacters( adjText ), extras ).strip( ' \n' ) if adjText or extras else '' # Don't lose any table cell separator
+                if marker == 'tr': # Make a table (using the first row as the header)
+                    cells = formattedText.split( MD_TABLE_CELL_SEPARATOR )[1:]
+                    text = f"{text.rstrip()}{'' if inTable else chr(10)}\n| {' | '.join( cell[1:].strip().replace( '|', '\\|' ) for cell in cells )} |"
+                    if not inTable:
+                        text += f"\n|{'|'.join( {'r':' ---: ','c':' :---: '}.get( cell[:1], ' --- ' ) for cell in cells )}|"
+                        inTable = True
+                elif re.fullmatch( r'(?:ms|s|is|imt|imte|mte)\d?', marker ):
+                    if formattedText: # Verses are level six
+                        level = min( 5, int( marker[-1] if marker[-1].isdigit() else 1 ) + (1 if marker.startswith( ('ms','im','mt') ) else 2) )
+                        text = f"{text.rstrip()}\n\n{'#'*level} {formattedText}\n\n"
+                elif marker in ('d','r','sr','mr','sp','qa','cd'): # Psalm titles, etc.
+                    if formattedText: text = f'{text.rstrip()}\n\n*{formattedText}*\n\n'
+                else:
+                    if marker not in ('v~','p~'): # A new paragraph or line, but nothing's needed straight after a heading
+                        isNewLine = re.fullmatch( r'q\d?|qm\d?|li\d?|ili\d?|io\d?|qr|qc|qd', marker )
+                        if not re.search( r'(?:^|\n)#+ [^\n]*\n*$', text ): text = text.rstrip() + ('\n' if isNewLine else '\n\n')
+                    if formattedText: text += ('' if not text or text[-1].isspace() else ' ') + formattedText
+        finishNote()
+
+        chapterNumbers = [chapterNumber for chapterNumber,_text in notes[1:]]
+        introduction = notes[0][1]
+        chapterLinks = ' '.join( f'[[{bookName} {chapterNumber}|{chapterNumber}]]' for chapterNumber in chapterNumbers )
+        notes[0] = ('', '\n\n'.join( part for part in (chapterLinks,introduction) if part ))
+        for n,(chapterNumber,noteText) in enumerate( notes ):
+            noteName = f'{bookName} {chapterNumber}'.strip()
+            if n > 0:
+                links = [f'[[{bookName}]]']
+                if n > 1: links.insert( 0, f'[[{bookName} {chapterNumbers[n-2]}|←]]' )
+                if n < len(chapterNumbers): links.append( f'[[{bookName} {chapterNumbers[n]}|→]]' )
+                noteText = f"{' '.join( links )}\n\n{noteText}"
+            with open( bookFolderpath.joinpath( f'{noteName}.md' ), 'wt', encoding='utf-8' ) as myFile:
+                myFile.write( f'# {noteName}\n\n{noteText}\n'.translate( MD_RESTORE_TABLE ) )
+        return chapterNumbers
+    # end of writeObsidianBook
+
+
+    def writeObsidianNotes() -> None:
+        """
+        Write all the books, and then the index note.
+        """
+        def getNoteName( name:str ) -> str:
+            """ Remove any characters that aren't allowed in file names or in Obsidian links. """
+            return ' '.join( re.sub( r'[\\/:*?"<>|#^\[\]]', ' ', name ).split() ).strip( '. ' )
+        # end of getNoteName
+
+        BibleName = getNoteName( BibleObject.abbreviation or BibleObject.getAName() or '' ) or 'Bible'
+        usedNames = { BibleName.lower() }
+        bookLinks = []
+        for bookNumber,(BBB,bookObject) in enumerate( BibleObject.books.items(), start=1 ):
+            # Use the short name if there is one, e.g., Genesis rather than The First Book of Moses…
+            bookName = next( filter( None, map( getNoteName, (bookObject.getField( 'toc2' ) or '', bookObject.getField( 'h' ) or '', *bookObject.getAssumedBookNames()) ) ), str( BBB ) )
+            if bookName.lower() in usedNames: bookName = f'{bookName} ({BBB})' # e.g., for a second version of Daniel
+            usedNames.add( bookName.lower() )
+            bookFolderpath = Path( outputFolderpath ).joinpath( f'{bookNumber:02} {bookName}' ) # So they sort in the right order
+            bookFolderpath.mkdir( exist_ok=True )
+            writeObsidianBook( BBB, bookObject, bookName, bookFolderpath )
+            bookLinks.append( f'- [[{bookName}]]\n' )
+        with open( Path( outputFolderpath ).joinpath( f'{BibleName}.md' ), 'wt', encoding='utf-8' ) as myFile:
+            myFile.write( f"# {BibleObject.getAName() or BibleName}\n\n{''.join( bookLinks )}" )
+    # end of writeObsidianNotes
+
+
     # First determine our format
     verseByVerse = True
 
     # Write the formatted text files
-    for BBB,bookObject in BibleObject.books.items():
+    ourGlobals = {}
+    if forObsidian: writeObsidianNotes()
+    for BBB,bookObject in ({} if forObsidian else BibleObject.books).items():
         internalBibleBookData = bookObject._processedLines
 
         filename = f"BOS-BibleWriter-{BBB}.md"
@@ -387,10 +521,8 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path ) -> bool:
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
         vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Zipping markdown files…" )
     zf = zipfile.ZipFile( os.path.join( outputFolderpath, 'AllMarkdownFiles.zip' ), 'w', compression=zipfile.ZIP_DEFLATED )
-    for filename in os.listdir( outputFolderpath ):
-        if not filename.endswith( '.zip' ):
-            filepath = os.path.join( outputFolderpath, filename )
-            zf.write( filepath, filename ) # Save in the archive without the path
+    for filepath in sorted( Path( outputFolderpath ).rglob( '*.md' ) ):
+        zf.write( filepath, filepath.relative_to( outputFolderpath ) ) # Save in the archive without the path to the output folder
     zf.close()
 
     if BibleOrgSysGlobals.maxProcesses > 1:

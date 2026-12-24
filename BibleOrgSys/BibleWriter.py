@@ -38,7 +38,7 @@ Contains functions:
     toText( outputFolderpath:Path|None=None )
     toVPL( outputFolderpath:Path|None=None )
     toSPB( outputFolderpath:Path|None=None )
-    toMarkdown( outputFolderpath:Path|None=None )
+    toMarkdown( outputFolderpath:Path|None=None, forObsidian:bool=False )
     #toDoor43( outputFolderpath:Path|None=None, controlDict=None, validationSchema=None )
     toHTML5( outputFolderpath:Path|None=None, controlDict=None, validationSchema=None, humanReadable=True )
     toBibleDoor( outputFolderpath:Path|None=None, removeVerseBridges=False )
@@ -547,10 +547,12 @@ class BibleWriter( InternalBible ):
 
 
 
-    def toMarkdown( self, outputFolderpath:Path|None=None ) -> bool:
+    def toMarkdown( self, outputFolderpath:Path|None=None, forObsidian:bool=False ) -> bool:
         """
         Write the Bible data out into GFM markdown format.
             The format varies, depending on whether or not there are paragraph markers in the text.
+
+        If forObsidian is set, writes a folder of linked notes for Obsidian instead, with one note for each chapter.
 
         See createMarkdownFiles in Formats/MarkdownBible.py for the details.
         """
@@ -561,10 +563,10 @@ class BibleWriter( InternalBible ):
         if self.doExtraChecking: assert self.books
 
         if not self.doneSetupGeneric: self.__setupWriter()
-        if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_Markdown_Export/' )
+        if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_Obsidian_Export/' if forObsidian else 'BOS_Markdown_Export/' )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        return createMarkdownFiles( self, outputFolderpath )
+        return createMarkdownFiles( self, outputFolderpath, forObsidian )
     # end of BibleWriter.toMarkdown
 
 

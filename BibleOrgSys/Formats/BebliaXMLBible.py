@@ -39,10 +39,10 @@ Books may also appear directly under <bible> without a <testament> wrapper.
 Book numbers follow the standard Zefania/1-based Bible book numbering.
 """
 
-LAST_MODIFIED_DATE = '2026-12-21' # by RJH
+LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BebliaBible"
 PROGRAM_NAME = "Beblia XML Bible format handler"
-PROGRAM_VERSION = '0.01'
+PROGRAM_VERSION = '0.02'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -50,12 +50,16 @@ DEBUGGING_THIS_MODULE = False
 
 import logging
 import os
+import re
 from pathlib import Path
 from xml.etree.ElementTree import ElementTree
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
+from BibleOrgSys.Internals.InlineMarkup import cleanVerseText, removeOptionalLineBreaks, replaceCharacterMarkers, replaceTableCellMarkers
+from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
+from BibleOrgSys.Reference.BookCode import BookCode
 import bos_books_codes_py
 
 
@@ -210,9 +214,9 @@ class BebliaXMLBible( Bible ):
         self.suppliedMetadata['Beblia'] = {}
 
         if BibleOrgSysGlobals.verbosityLevel > 2 or BibleOrgSysGlobals.debugFlag:
-            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, _("Preloading {}…").format( self.sourceFilepath ) )
+            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Preloading {self.sourceFilepath}…" )
         self.tree = ElementTree().parse( self.sourceFilepath )
-        assert self.tree # Fail here if we didn't load anything at all
+        assert len(self.tree) # Fail here if we didn't load anything at all
 
         if self.tree.tag == BebliaXMLBible.xmlRootTag:
             for attrib,value in self.tree.items():
@@ -235,7 +239,7 @@ class BebliaXMLBible( Bible ):
         """
         Load a single source XML file and load book elements.
         """
-        vPrint( 'Info', DEBUGGING_THIS_MODULE, _("Loading {}…").format( self.sourceFilepath ) )
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Loading {self.sourceFilepath}…" )
 
         if self.suppliedMetadata is None: self.suppliedMetadata = {}
         self.suppliedMetadata['Beblia'] = self.suppliedMetadata.get('Beblia', {})
@@ -318,6 +322,38 @@ class BebliaXMLBible( Bible ):
 
 
 
+NON_VERSE_TEXT_MARKER_RE = re.compile( r'(?:mte?|imte?|ms|s|sd|toc|toca)\d?|mr|sr|r|d|sp|qa|cd|cl|cl¤|cp|ca|c#|c~|v=|vp#|id|ide|h|sts|usfm|iex|ie|rem' )
+
+def getPlainVerses( BBB:BookCode, bookObject ) -> list[tuple[int,list[tuple[str,str]]]]:
+    """
+    Get the plain text of the verses in a book (without any headings, notes, or character formatting).
+        This is also used by RoundtripXMLBible.py.
+
+    Returns a list of (chapterNumber, [(verseNumberString,text), …]) tuples
+        where the verse number string may be a range but always starts with a positive number.
+    """
+    chapters:list[tuple[int,list[tuple[str,list[str]]]]] = []
+    for entry in bookObject._processedLines:
+        marker, text = entry.getMarker(), entry.getAdjustedText() or ''
+        if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or NON_VERSE_TEXT_MARKER_RE.fullmatch( marker ): continue
+        if marker == 'c':
+            match = re.match( r'[1-9][0-9]*', text.strip() )
+            if match: chapters.append( (int( match.group() ),[]) )
+            else: logging.error( f"getPlainVerses: Bad chapter number in {BBB}: {text!r}" )
+        elif not chapters: pass # Still in the introduction
+        elif marker == 'v':
+            V = text.strip()
+            if re.match( r'[1-9]', V ): chapters[-1][1].append( (V,[]) )
+            else: logging.error( f"getPlainVerses: Bad verse number in {BBB} {chapters[-1][0]}: {V!r}" )
+        elif text and chapters[-1][1]:
+            text = cleanVerseText( text )
+            if '\\t' in text: text = replaceTableCellMarkers( text )[0]
+            text = replaceCharacterMarkers( removeOptionalLineBreaks( text ), { 'va':(('(',')'),), 'ca':(('(',')'),) } )
+            chapters[-1][1][-1][1].append( text )
+    return [(C,[(V,' '.join( ' '.join( pieces ).split() )) for V,pieces in verses]) for C,verses in chapters if verses]
+# end of BebliaXMLBible.getPlainVerses
+
+
 def createBebliaXMLFile( BibleObject, outputFolderpath:Path|str|None=None, controlDict:dict|None=None, validationSchema=None ) -> bool:
     """
     Export the BibleObject as a Beblia XML Bible file.
@@ -377,57 +413,13 @@ def createBebliaXMLFile( BibleObject, outputFolderpath:Path|str|None=None, contr
                 otherBooks.append( (BBB, bookObject) )
 
         def writeBook(outf, refNum, BBB, bookObject):
+            chapters = getPlainVerses( BBB, bookObject )
+            if not chapters: return # e.g., front matter or a glossary
             outf.write(f'  <book number="{refNum}">\n')
-            # iterate chapters/verses
-            currentC = None
-            currentV = None
-            verseTextParts = []
-            def flushVerse():
-                nonlocal currentV, verseTextParts
-                if currentC is not None and currentV is not None:
-                    text = ' '.join(verseTextParts).strip()
-                    outf.write(f'      <verse number="{currentV}">{_escText(text)}</verse>\n')
-                currentV = None
-                verseTextParts = []
-            for entry in bookObject._processedLines:
-                marker = entry.getMarker()
-                text = entry.getAdjustedText()
-                if marker.startswith('¬'):
-                    continue
-                if marker == 'c':
-                    flushVerse()
-                    if currentC is not None:
-                        outf.write('    </chapter>\n')
-                    cStr = str(text).strip().split()[0] if text else '1'
-                    try: currentC = int(cStr)
-                    except ValueError: currentC = 1
-                    outf.write(f'    <chapter number="{currentC}">\n')
-                    currentV = None
-                elif marker == 'v':
-                    flushVerse()
-                    vStr = str(text).strip().split()[0] if text else '1'
-                    # handle verse ranges like 1-2 by taking first
-                    vStr = vStr.split('-')[0].split(',')[0]
-                    try: currentV = int(vStr)
-                    except ValueError:
-                        digits = ''.join(ch for ch in vStr if ch.isdigit())
-                        currentV = int(digits) if digits else 1
-                    # rest of line is verse text
-                    rest = str(text).strip()
-                    parts = rest.split(None, 1)
-                    verseTextParts = [parts[1]] if len(parts) > 1 else []
-                elif marker in ('p','q','q1','q2','q3','m','pi','pi1','pi2','li','li1','nb','b'):
-                    if currentV is not None and verseTextParts:
-                        verseTextParts.append(' ')
-                elif marker in ('s1','s2','s','r','d','mt','mt1','mt2','ms','mr','toc1','toc2','toc3','id','h','rem'):
-                    pass # skip headings/metadata in simple Beblia verse text
-                else:
-                    # append any other text content
-                    if currentV is not None and text:
-                        if verseTextParts: verseTextParts.append(' ')
-                        verseTextParts.append(str(text).strip())
-            flushVerse()
-            if currentC is not None:
+            for C, verses in chapters:
+                outf.write(f'    <chapter number="{C}">\n')
+                for V, text in verses:
+                    outf.write(f'      <verse number="{re.match( r"[0-9]+", V ).group()}">{_escText(text)}</verse>\n') # Verse ranges just use the first number
                 outf.write('    </chapter>\n')
             outf.write('  </book>\n')
 
