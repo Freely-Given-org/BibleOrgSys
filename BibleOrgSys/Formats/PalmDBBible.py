@@ -13,23 +13,38 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 """
-Module reading and loading PalmDB Bible files.
+Module reading and loading PalmBible+ (also called Bible Plus) PDB files.
 
 See documentation of the format here:
     http://yohan.es/bible-pdb/bible-plus-pdb-format/
-e.g.,
 
-    …
+A PDB file is just a list of binary records:
+    Record 0 has the version details and the list of books.
+    Then come the word lists. Longer "words" are pairs of the numbers of earlier words.
+    Then each book has an index record (with the position of every verse) followed by its verses,
+        which are just lists of word numbers. (In a "byte-shifted" file, each number only takes 14 bits.)
+    There are special word numbers for the start of a book title, chapter title, description (i.e., section heading), or verse text.
+
+Punctuation characters are separate words, so the original spacing around them has to be deduced.
+
+Within the text:
+    {…} is a footnote (or a Strong's number)
+    \x0ei\x0e starts and stops italics (used for added words)
+    \x0er\x0e starts and stops red letters
+    \x0eb\x0e starts and stops bold (used for Psalm titles)
+    \x0en\x0e is a new line (as is a newline character)
 
 Limitations:
-    …
+    Chapter titles which are just a name and the chapter number (e.g., Genesis 1) are dropped.
+    A decimal comma can't be distinguished from a list, so 2,5 is loaded as 2, 5.
+    Greek files (with their own character set and filenames starting with z) haven't been tested, because we don't have any.
 """
 from pathlib import Path
 import logging
 import os
+import re
 import struct
 import multiprocessing
-from binascii import hexlify
 import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
@@ -38,16 +53,173 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "PDBBible"
 PROGRAM_NAME = "PDB Bible format handler"
-PROGRAM_VERSION = '0.67'
+PROGRAM_VERSION = '0.70'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
 
 
 filenameEndingsToAccept = ('.PDB',) # Must be UPPERCASE
+
+
+# Book numbers which don't fit the regular pattern in getBBBFromPalmDBNumber() below
+PALM_EXTRA_BOOK_CODES = { 145:'GES', 146:'LES', 170:'TOB', 180:'JDT', 190:'EST', 200:'MA1', 210:'MA2', 215:'MA3', 216:'MA4',
+                        231:'PSA', # Psalms from the Hebrew
+                        235:'ODE', 270:'WIS', 280:'SIR', 285:'PSS', 315:'LJE', 320:'BAR', 335:'SUS', 345:'PAZ', 346:'BEL',
+                        740:'GES', 750:'LES', 760:'LJE', 770:'PAZ', 780:'BEL', 790:'MAN', 900:'DNA', 980:'ESA', 991:'PS2', 1802:'LAO' }
+
+def getBBBFromPalmDBNumber( number:int ) -> BookCode|None:
+    """ Returns the book code for the number used in PDB files, or None if we don't know it. """
+    if number in PALM_EXTRA_BOOK_CODES: return PALM_EXTRA_BOOK_CODES[number]
+    if number % 10: return None
+    for first,last,offset in ( (10,160,0), (220,260,40), (290,310,60), (330,730,70) ): # The gaps are for the deuterocanonical books
+        if first <= number <= last: return bos_books_codes_py.get_bos_book_code_from_reference_number( (number-offset) // 10 )
+    return None
+# end of getBBBFromPalmDBNumber
+
+
+# The upper halves of the character sets for the special Hebrew and Greek fonts -- \uFEFF is for an unused character
+PALM_HEBREW_CHARACTERS = 'Ä\uFB1FÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü' \
+        + '\uFEFF'*6 + '\u20AA' + '\uFEFF'*25 \
+        + '\uFEFF\u201E\uFEFF\uFEFF\u05D1\uFEFF\u05BC\uFB4B\uFB35\u2026\u00A0\u05B8\u05B7\u05B5\u05B6\u05B4' \
+        + '\u2013\u2014\u201C\u201D\u2018\u2019\uFB2A\uFB2B\u05BF\u05B0\u05B2\u05B1\u05BB\u05B9\uFEFF\u05B3' \
+        + ''.join( chr( n ) for n in range( 0x05D0, 0x05EB ) ) + '\uFEFF'*5
+PALM_GREEK_CHARACTERS = \
+        ' ϲ"ϋ\u231Eϲᾳ\'()?ͺ,-./0123456789\u0387\u037E<ῥ>?' \
+        + 'ΰΑΒΨΔΕΦΓΗΙΞΚΛΜΝΟΠϠΡΣΤΥΩϜΧΘΖ[\\]?[' \
+        + '\u0323αβψδεφγηιξκλμνοπϞρστυωςχθζ{|}\u2020?' \
+        + '\u0080\u0081\u0082\u0083\u0084\u0085\u0086\u0087\u0088\u0089\u008Aάὰᾶἀἁἄἅἂἃἆἇᾴᾲᾷᾀᾁᾄᾅᾂᾃᾆ' \
+        + '?έὲῢἐἑἔἕἒἓᾇ]??ήὴῆἠἡἤἥἢἣἦἧῄῂῇᾐᾑᾔᾕ' \
+        + 'ᾒᾓᾖᾗῳώὼῶὠὡὤὥὢὣὦὧῴῲῷᾠᾡᾤᾥᾢᾣᾦᾧίὶῖἰἱ' \
+        + 'ἴἵἲἳἶἷύὺῦὐὑὔὕὒὓὖὗόὸϊὀὁὄὅὂὃῃϚ\u231Fΐῒ?'
+assert len( PALM_HEBREW_CHARACTERS ) == 128 and len( PALM_GREEK_CHARACTERS ) == 224
+
+
+BOOK_TITLE, CHAPTER_TITLE, DESCRIPTION, VERSE_TEXT = 0xFFFF, 0xFFFE, 0xFFFD, 0xFFFC # The special word numbers
+FIRST_SPECIAL_NUMBER = 0xFFF0
+PALM_FORMATS = { 'i':'add', 'r':'wj', 'b':'bd' }
+FORMATTING_CODE_RE = re.compile( r'(\x0e[^\x0e]+\x0e)' )
+NEW_LINE_CODES = ( '\n', '\x0en\x0e' )
+
+OPENING_CHARACTERS = '([{-<“‘«'
+CLOSING_CHARACTERS = ')]}.,:;?!->”»'
+CLOSING_QUOTES_RE = re.compile( r'["\'”’»]+' ) # A quote mark on its own is always a closing one -- opening ones are left on their word
+NUMBER_PUNCTUATION_RE = re.compile( r'\d+[:.]\d+|\d{1,3},\d{3}' ) # e.g., 3:16, 2.5, 12,000
+
+
+def needsPalmDBSpace( words:list[str], nextWord:str ) -> bool:
+    """
+    Decide whether there should be a space between the last of the given words and the next word.
+    """
+    if not words: return False
+    lastWord, wordBefore = words[-1], words[-2] if len(words) > 1 else ''
+    if lastWord[-1] in OPENING_CHARACTERS or nextWord[0] in CLOSING_CHARACTERS or CLOSING_QUOTES_RE.fullmatch( nextWord ): return False
+    if '\u2E80' <= lastWord[-1] <= '\u9FFF' or '\u2E80' <= nextWord[0] <= '\u9FFF': return False # Chinese, etc.
+    if CLOSING_QUOTES_RE.fullmatch( lastWord ):
+        if not wordBefore or wordBefore[-1] in OPENING_CHARACTERS: return False # It must have been an opening quote after all
+        if lastWord in ("'",'’') and wordBefore[-1].isalpha() and nextWord in ('s','t','d','m','ll','re','ve'): return False # e.g., Christ's
+    if nextWord[0]=='—' and not any( character.isalnum() for character in lastWord ): return False # e.g., Barabbas!"—
+    if lastWord in (':','.',',') and NUMBER_PUNCTUATION_RE.fullmatch( f'{wordBefore}{lastWord}{nextWord}' ): return False
+    return True
+# end of needsPalmDBSpace
+
+
+def assemblePalmDBText( words:list[str], problems:list[str], strongsLetter:str='', reverseNotes:bool=False, inNote:bool=False ) -> list[str]:
+    """
+    Put the given words (including the punctuation, notes, and formatting codes) together into USFM paragraphs.
+
+    If strongsLetter is given, notes which are only a number are taken as the Strong's number for the word before.
+    Right-to-left files have the digits and letters of the notes backwards.
+
+    Returns a list of strings. Appends any problems to the given list.
+    """
+    paragraphs:list[str] = []
+    pieces:list[str] = []
+    textWords:list[str] = [] # The words without any formatting
+    openFormats:list[str] = []
+    waitingFormats:list[str] = [] # We put the opening markers right before the next word
+    lastWordIndex, lastStrongs = None, []
+
+    def closeFormat( marker:str ) -> None:
+        """ Also closes and reopens any formats inside it. """
+        while True:
+            closedMarker = openFormats.pop()
+            pieces.append( f"\\{'+' if openFormats or inNote else ''}{closedMarker}*" )
+            if closedMarker == marker: break
+            waitingFormats.append( closedMarker )
+
+    def endParagraph() -> None:
+        nonlocal lastWordIndex
+        stillOpen = list( openFormats )
+        if openFormats: closeFormat( openFormats[0] )
+        if text := ''.join( pieces ).strip(): paragraphs.append( text )
+        waitingFormats[:] = stillOpen + [marker for marker in waitingFormats if marker not in stillOpen]
+        pieces.clear(); textWords.clear()
+        lastWordIndex = None
+
+    index = 0
+    while index < len( words ):
+        word = words[index]
+        index += 1
+        if word in NEW_LINE_CODES:
+            if inNote: continue
+            endParagraph()
+        elif word[0] == '\x0e':
+            marker = PALM_FORMATS.get( word.strip( '\x0e' ) )
+            if marker is None: problems.append( f"unknown formatting code {word!r}" )
+            elif marker in waitingFormats: waitingFormats.remove( marker ) # There was nothing inside it
+            elif marker in openFormats: closeFormat( marker )
+            else: waitingFormats.append( marker )
+        elif word == '{' and '}' in words[index:]:
+            endIndex = words.index( '}', index )
+            noteWords = words[index:endIndex]
+            index = endIndex + 1
+            noteText = ' '.join( assemblePalmDBText( noteWords, problems, inNote=True ) )
+            if reverseNotes: noteText = noteText[::-1]
+            if strongsLetter and noteText.isdigit() and lastWordIndex is not None:
+                lastStrongs.append( f'{strongsLetter}{int(noteText)}' )
+                plus = '+' if openFormats else ''
+                pieces[lastWordIndex] = f"\\{plus}w {textWords[-1]}|strong=\"{','.join(lastStrongs)}\"\\{plus}w*"
+            elif noteText: pieces.append( f'\\f + \\ft {noteText}\\f*' )
+        else:
+            if word in ('{','}'): problems.append( f"unmatched {word}" )
+            if needsPalmDBSpace( textWords, word ): pieces.append( ' ' )
+            for marker in waitingFormats:
+                pieces.append( f"\\{'+' if openFormats or inNote else ''}{marker} " )
+                openFormats.append( marker )
+            waitingFormats.clear()
+            pieces.append( word )
+            textWords.append( word )
+            lastWordIndex, lastStrongs = len(pieces) - 1, []
+    if openFormats: problems.append( f"unclosed formatting: {', '.join( openFormats )}" )
+    endParagraph()
+    return paragraphs
+# end of assemblePalmDBText
+
+
+
+def isPalmDBBibleFile( filepath ) -> bool:
+    """
+    Check the database type in the header, because other kinds of files are also named .pdb,
+        e.g., debugging symbols, protein structures, and other Palm databases.
+    """
+    try:
+        with open( filepath, 'rb' ) as myFile: return myFile.read( 68 )[60:64] == b'bibl'
+    except OSError: return False
+# end of isPalmDBBibleFile
+
+
+def readPalmDBRecords( fileData:bytes ) -> list[bytes]:
+    """
+    Split the contents of a PDB file into its records.
+    """
+    numRecords, = struct.unpack_from( '>H', fileData, 76 )
+    offsets = [struct.unpack_from( '>I', fileData, 78 + 8*n )[0] for n in range( numRecords )] + [len(fileData)]
+    return [fileData[start:end] for start,end in zip( offsets, offsets[1:] )]
+# end of readPalmDBRecords
 
 
 
@@ -96,12 +268,7 @@ def PalmDBBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=
     numFound = 0
     lastFilenameFound = None
     for thisFilename in sorted( foundFiles ):
-        if thisFilename.endswith( '.PDB' ):
-            #if strictCheck or BibleOrgSysGlobals.strictCheckingFlag:
-                #firstLine = BibleOrgSysGlobals.peekIntoFile( thisFilename, givenFolderName )
-                #if not firstLine.startswith( "info\t"):
-                    #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"PalmDBBible (unexpected) first line was {thisFilename!r} in {firstLine}" )
-                    #continue
+        if isPalmDBBibleFile( os.path.join( givenFolderName, thisFilename ) ):
             lastFilenameFound = thisFilename
             numFound += 1
     if numFound:
@@ -137,12 +304,7 @@ def PalmDBBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=
 
         # See if there's an PalmDBBible project here in this folder
         for thisFilename in sorted( foundSubfiles ):
-            if thisFilename.endswith( '.PDB' ):
-                #if strictCheck or BibleOrgSysGlobals.strictCheckingFlag:
-                    #firstLine = BibleOrgSysGlobals.peekIntoFile( thisFilename, tryFolderName )
-                    #if not firstLine.startswith( "info\t"):
-                        #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"PalmDBBible (unexpected) first line was {thisFilename!r} in {firstLine}" ); assert False, "We want to stop here"
-                        #continue
+            if isPalmDBBibleFile( os.path.join( tryFolderName, thisFilename ) ):
                 foundProjects.append( (tryFolderName, thisFilename,) )
                 lastFilenameFound = thisFilename
                 numFound += 1
@@ -174,17 +336,15 @@ class PalmDBBible( Bible ):
 
         # Now we can set our object variables
         self.sourceFolder, self.givenName, self.encoding = sourceFolder, givenName, encoding
-        self.sourceFilepath =  os.path.join( self.sourceFolder, self.givenName+'.PDB' )
-        if not os.access( self.sourceFilepath, os.R_OK ):
-            self.sourceFilepath =  os.path.join( self.sourceFolder, self.givenName+'.pdb' )
+        for extension in ( '.PDB', '.pdb', '.Pdb' ):
+            self.sourceFilepath = os.path.join( self.sourceFolder, f'{self.givenName}{extension}' )
+            if os.access( self.sourceFilepath, os.R_OK ): break
 
         # Do a preliminary check on the readability of our file
         if not os.access( self.sourceFilepath, os.R_OK ):
             logging.critical( f"PalmDBBible: File {self.sourceFilepath!r} is unreadable" )
 
         self.name = self.givenName
-        #if self.name is None:
-            #pass
     # end of PalmDBBible.__init__
 
 
@@ -194,675 +354,214 @@ class PalmDBBible( Bible ):
         """
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Loading {self.sourceFilepath}…" )
+
         loadErrors:list[str] = []
-        mainDBIndex = []
+        def logError( errorString:str ) -> None:
+            loadErrors.append( errorString )
+            logging.error( f"PalmDBBible: {errorString}" )
 
+        def finish() -> None:
+            if loadErrors: self.checkResultsDictionary['Load Errors'] = loadErrors
+            self.doPostLoadProcessing()
 
-        def readRecord( recordNumber, thisFile ):
-            """
-            Uses mainDBIndex to read in the specified PalmDB record.
-                dataOffset gives the file offset from the beginning of the file.
-            """
-            if BibleOrgSysGlobals.debugFlag:
-                if DEBUGGING_THIS_MODULE:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"readRecord( {recordNumber}, {thisFile} )" )
-                assert recordNumber < len(mainDBIndex)
-            dataOffset, recordLength, recordAttributes, id0, id1, id2 = mainDBIndex[recordNumber]
-            #recordLength = 99999 if recordNumber==len(mainDBIndex)-1 else (mainDBIndex[recordNumber+1][0] - dataOffset)
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f" dataOffset={dataOffset} recordLength={recordLength}" )
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f" recordAttributes={recordAttributes} id0={id0} id1={id1} id2={id2}" )
-            thisFile.seek( dataOffset )
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Reading {recordLength} bytes from record {recordNumber} at offset {dataOffset}" )
-            binaryInfo = thisFile.read( recordLength )
-            if recordNumber < len(mainDBIndex)-1: assert len(binaryInfo) == recordLength
-            return binaryInfo
-        # end of readRecord
-
-        characterReplacements = ( ( '\xe2\x80\x94', '—' ), ( '\xe2\x80\x96', 'WWW' ),
-                                  ( '\xe2\x80\x98', '’' ), ( '\xe2\x80\x99', '’' ),
-                                  ( '\xe2\x80\x9c', '“' ), ( '\xe2\x80\x9d', '”' ),
-                                  ( 'Ã\x83Æ\x92Ã\x82Â¡', 'á' ), ( 'Ã\x83Æ\x92Ã\x82Â©', 'é' ), ( 'Ã\x83Æ\x92Ã\x82Â\xad', 'í' ), )
-        def getBinaryString( binary, numBytes ) -> str:
-            """
-            Gets bytes out of the binary and converts them to characters.
-            Stops when numBytes is reached, or a NULL is encountered.
-
-            Returns the string.
-            """
-            #if BibleOrgSysGlobals.debugFlag:
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"getBinaryString( {hexlify(binary)}={binary}, {numBytes} )" )
-            if len(binary) < numBytes: assert False, "We want to stop here" # Too few bytes provided
-            binary = binary[:numBytes]
-            if DEBUGGING_THIS_MODULE:
-                for someInt in binary:
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, repr(someInt) )
-                    if someInt == 0xe2:
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"getBinaryString( {hexlify(binary)}={binary}, {numBytes} ) found e2" )
-            result = ''
-            errorFlag = False
-            for j, value in enumerate( binary ):
-                if j>=numBytes or value==0: break
-                if value > 0x7F:
-                    if DEBUGGING_THIS_MODULE:
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"getBinaryString( {hexlify(binary)}={binary}, {numBytes} ) found non-ascii" )
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{j} Got non-ASCII character {value:02x}->{chr(value)!r}" )
-                    errorFlag = True
-                result += chr( value )
-            if errorFlag:
-                if DEBUGGING_THIS_MODULE:
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{ord('“'):04x}" ) # ”
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Got1 invalid string {result!r}" )
-                result = result.replace( '\x97', '—' )
-                if numBytes == 1:
-                    if result == '\x92': result = '’'
-                    #elif result == '\x97': result = '—'
-                elif numBytes >= 3:
-                    bits = binary[1:3]
-                    if DEBUGGING_THIS_MODULE:
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"bits {bits!r}" )
-                        bitInt, = struct.unpack( ">H", bits )
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"bitInt {bitInt:04x}" )
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "try", repr(bits.decode(encoding='latin-1')) )
-                    for byteSeries, replacement in characterReplacements:
-                        ix =  result.find( byteSeries )
-                        if DEBUGGING_THIS_MODULE and ix != -1: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"found {byteSeries}" )
-                        result = result.replace( byteSeries, replacement )
-                    #if   result.startswith( '\xe2\x80\x94' ): result = 'XXX' + result[3:]
-                    #elif result.startswith( '\xe2\x80\x98' ): result = 'YYY' + result[3:]
-                    #elif result.startswith( '\xe2\x80\x99' ): result = 'ZZZ' + result[3:]
-                    #elif result.startswith( '\xe2\x80\x9c' ): result = 'PPP' + result[3:]
-                    #elif result.startswith( '\xe2\x80\x9d' ): result = 'QQQ' + result[3:]
-                    #else: assert False, "We want to stop here"
-                    if DEBUGGING_THIS_MODULE:
-                        if '\xe2' in result: assert False, "We want to stop here"
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Got2 invalid string {result!r}" )
-            return result
-        # end of getBinaryString
-
-
-        def getFileString( thisFile, numBytes ):
-            """
-            Used for reading the PalmDB header information from the file.
-            """
-            #if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"getFileString( {thisFile}, {numBytes} )" )
-            return getBinaryString( thisFile.read( numBytes ), numBytes )
-        # end of getFileString
-
-
-        words = []
-        def loadWordlists() -> None:
-            """
-            """
-            nonlocal words
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
-                fnPrint( DEBUGGING_THIS_MODULE, "loadWordlists()" )
-
-            # Now read the word index info
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-                vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Loading word index info…" )
-            binary = readRecord( wordIndexIndex, myFile )
-            byteOffset = 0
-            totalIndicesCount, = struct.unpack( ">H",  binary[byteOffset:byteOffset+2] ); byteOffset += 2
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, " totalIndicesCount =",totalIndicesCount )
-            wordIndexMetadata = []
-            expectedWords = 0
-            for n in range( totalIndicesCount ):
-                wordLength, numFixedLengthWords, compressedFlag, ignored = struct.unpack( ">HHBB",  binary[byteOffset:byteOffset+6] ); byteOffset += 6
-                if BibleOrgSysGlobals.verbosityLevel > 3:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"   {n:2}: wordLength={wordLength} numFixedLengthWords={numFixedLengthWords} compressedFlag={compressedFlag}" )
-                wordIndexMetadata.append( (wordLength, numFixedLengthWords, compressedFlag) )
-                expectedWords += numFixedLengthWords
-            assert byteOffset == len(binary)
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, " expectedWords =", expectedWords )
-            #if BibleOrgSysGlobals.debugFlag:
-                #assert False, "We want to stop here"
-
-            # Now read in the word lists
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                vPrint( 'Info', DEBUGGING_THIS_MODULE, "\nLoading word lists…" )
-            #binary = readRecord( wordIndexIndex+1, myFile )
-            recordOffset = byteOffset = 0
-            binary = b''
-            numRegularWords = numCompressedWords = 0
-            wordCountIndexes = {}
-            for wordLength, numFixedLengthWords, compressedFlag in wordIndexMetadata:
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"   Got {len(words)} {len(words):04x}" )
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                    vPrint( 'Info', DEBUGGING_THIS_MODULE, f"    Loading wordLength={wordLength} numFixedLengthWords={numFixedLengthWords} compressedFlag={compressedFlag}…" )
-                wordStart = wordCountIndexes[wordLength] = len(words) # Remember where certain lengths of words start
-                #else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, wordCountIndexes )
-                for n in range( numFixedLengthWords ):
-                    numRemainingBufferBytes = len(binary) - byteOffset
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Got {numRemainingBufferBytes} bytes available in buffer" )
-                    if numRemainingBufferBytes < wordLength: # Need to continue to the next record
-                        #binary += myFile.read( 256 ) # These records are assumed here to be contiguous
-                        binary += readRecord( wordIndexIndex+recordOffset+1, myFile )
-                        recordOffset += 1
-                    if not compressedFlag:
-                        # We have a pointer to an array of characters
-                        #if len(binary)-byteOffset < wordLength: # Need to continue to the next record
-                            #binary += myFile.read( 256 )
-                        wordBytes = binary[byteOffset:byteOffset+wordLength]; byteOffset += wordLength
-                        word = getBinaryString( wordBytes, wordLength )
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-                            vPrint( 'Never', DEBUGGING_THIS_MODULE, f"@{len(words):04x}={len(words)} {wordLength} {word!r}" )
-                        if word == '\t': word = '    '
-                        elif word == '\n': word = '<NEWLINE>'
-                        elif '\\' in repr(word):
-                            if word[0] == '\\': word = '«' + word[1:] # Not sure what this should mean or should be???
-                            if word[-1] == '\\': word = word[:-1] + '»' # Not sure what this should mean or should be???
-                            ok = False
-                            for stuff in ( '\'', '\x0eb\x0e', '\x0ei\x0e', '\x0en\x0e', '\x0er\x0e', ):
-                                if '\\' not in repr(word.replace( stuff, '' )): ok = True
-                            if not ok:
-                                logging.warning( f"PalmDBBible: Found unexpected slash in dictionary word {word!r} @ {len(words):04x}={len(words)} from {hexlify(wordBytes)}" )
-                                loadErrors.append( f"PalmDBBible: Found unexpected slash in dictionary word {word!r} @ {len(words):04x}={len(words)}" )
-                                #thisBook.addPriorityError( 20, C, V, f"Found unexpected slash in dictionary word {word!r} @ {len(words):04x}={len(words)}" )
-                                if DEBUGGING_THIS_MODULE:
-                                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"      Found unexpected slash in dictionary word {word!r} @ {len(words):04x}={len(words)}" )
-                                    assert False, "We want to stop here"
-                        words.append( word )
-                        numRegularWords += 1
-                    else: # it's a compressed word
-                        # We have pointers to smaller words
-                        assert wordLength == 4 # But this is the number of bytes, not the number of word characters!
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-                            vPrint( 'Never', DEBUGGING_THIS_MODULE, "compressed", byteOffset, hexlify(binary[byteOffset:byteOffset+4]) )
-                        ix1,ix2 = struct.unpack( ">HH",  binary[byteOffset:byteOffset+4] ); byteOffset += 4
-                        if   ix1 == 0xFFFF: word1 = '<BOOK>'
-                        elif ix1 == 0xFFFE: word1 = '<CHAPTER>'
-                        elif ix1 == 0xFFFD: word1 = '<DESC>'
-                        elif ix1 == 0xFFFC: word1 = '<VERSE>'
-                        else: word1 = words[ix1-1]
-                        if   ix2 == 0xFFFF: word2 = '<BOOK>'
-                        elif ix2 == 0xFFFE: word2 = '<CHAPTER>'
-                        elif ix2 == 0xFFFD: word2 = '<DESC>'
-                        elif ix2 == 0xFFFC: word2 = '<VERSE>'
-                        else: word2 = words[ix2-1]
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-                            vPrint( 'Never', DEBUGGING_THIS_MODULE, f"@{len(words):04x}={len(words)} word1={word1!r} word2={word2!r}" )
-                        word = word1 + separatorCharacter + word2
-                        if 0:
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f' ix1={ix1:04x}={ix1}' )
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'   word1={word1!r}' )
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f' ix2={ix2:04x}={ix2}' )
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'   word2={word2!r}' )
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Assembled word={word!r}" )
-                        words.append( word )
-                        numCompressedWords += 1
-                if DEBUGGING_THIS_MODULE:
-                    numLoaded = len(words) - wordStart
-                    wordDisplay = words[wordStart:] if numLoaded < 10 else repr(words[wordStart])+'..'+repr(words[-1])
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"      Loaded {numLoaded} {wordLength}-char words (now have {len(words)}={len(words):04x} total): {wordDisplay}" )
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'xyz', byteOffset, len(binary) )
-            assert byteOffset == len(binary)
-        # end of loadWordlists
-
-
-        remainder14count = remainder14bits = 0
-        def get14( binary16 ):
-            """
-            Get the next 14-bits from the 16 binary bits supplied
-                plus any remainder from the last call.
-            """
-            nonlocal remainder14count, remainder14bits
-            #if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"get14( {hexlify(binary16)} ) {remainder14count} {remainder14bits:04x}" )
-            if binary16: next16, = struct.unpack( ">H", binary16 )
-            else:
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-                    vPrint( 'Never', DEBUGGING_THIS_MODULE, "Added error zero bits (should only be at the end of a book)" )
-                next16 = 0
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"next16 {next16:04x} {next16}" )
-            if remainder14count == 0:
-                result = next16 >> 2
-                remainder14count = 2
-                remainder14bits = (next16 & 0x0003) << 12
-                bytesUsed = 2
-            elif remainder14count == 2:
-                result = (next16 >> 4) | remainder14bits
-                remainder14count = 4
-                remainder14bits = (next16 & 0x000F) << 10
-                bytesUsed = 2
-            elif remainder14count == 4:
-                result = (next16 >> 6) | remainder14bits
-                remainder14count = 6
-                remainder14bits = (next16 & 0x003F) << 8
-                bytesUsed = 2
-            elif remainder14count == 6:
-                result = (next16 >> 8) | remainder14bits
-                remainder14count = 8
-                remainder14bits = (next16 & 0x00FF) << 6
-                bytesUsed = 2
-            elif remainder14count == 8:
-                result = (next16 >> 10) | remainder14bits
-                remainder14count = 10
-                remainder14bits = (next16 & 0x03FF) << 4
-                bytesUsed = 2
-            elif remainder14count == 10:
-                result = (next16 >> 12) | remainder14bits
-                remainder14count = 12
-                remainder14bits = (next16 & 0x0FFF) << 2
-                bytesUsed = 2
-            elif remainder14count == 12:
-                result = (next16 >> 14) | remainder14bits
-                remainder14count = 14
-                remainder14bits = next16 & 0x03FFF
-                bytesUsed = 2
-            elif remainder14count == 14:
-                result = remainder14bits
-                remainder14count = 0
-                bytesUsed = 0
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f" returning {result:04x}={result}, {bytesUsed} ({remainder14count})" )
-            return result, bytesUsed
-        # end of get14
-
-
-        hadP = False
-        def saveSegment( BBB:BookCode, C:str, V:str, verseText ) -> None:
-            """
-            Used to save the verse data into the global thisBook.
-            """
-            nonlocal hadP
-            if BibleOrgSysGlobals.debugFlag:
-                if DEBUGGING_THIS_MODULE:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"saveSegment( {BBB} {C}:{V}, {verseText!r} )" )
-                assert verseText
-                if 'SQ' in verseText or 'AAA' in verseText or 'XXX' in verseText or 'WWW' in verseText:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "What's this here for:", repr(verseText) )
-                    if DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-
-            adjText = verseText.strip().replace( ' .', '.' ).replace( ' ,', ',' ) \
-                                       .replace( ' :', ':' ).replace( ' ;', ';' ).replace( ' ?', '?' ) \
-                                       .replace( '[ ', '[' ).replace( ' ]', ']' ) \
-                                       .replace( ' ”', '”' ).replace( ' ’', '’' )
-            for fChar, fSFM in ( ('i','add'), ('r','wj'), ('b','b'), ('n','i'), ):
-                inside = False
-                while '\x0e'+fChar+'\x0e' in adjText:
-                    adjText = adjText.replace( '\x0e'+fChar+'\x0e', '\\'+fSFM+'*' if inside else '\\'+fSFM, 1 )
-                    inside = not inside
-                if '\x0en\x0e' not in verseText: # WHY ???
-                    assert not inside # Would be uneven number of matches
-                adjText = adjText.replace( ' \\'+fSFM+'*', '\\'+fSFM+'*' ) # Remove unwanted spaces before closing field
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  adjText1={adjText!r}" )
-            if '\x0en\x0e' not in adjText: # WHY ???
-                assert '\x0e' not in adjText
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  adjText2={adjText1!r}" )
-            if '\\x' in repr(adjText):
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "What's this slash here for:", repr(adjText) )
-                if DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-            #adjText1 = adjText
-
-            # Put footnotes in properly
-            while '{' in adjText and '}' in adjText: # assume it's a footnote
-                ixStart = adjText.index( '{' )
-                ixEnd = adjText.index( '}' )
-                assert ixEnd > ixStart
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Replacing footnote from {ixStart}-{ixEnd} in {adjText!r}" )
-                adjText = adjText[:ixStart].rstrip() + f'\\f + \\ft {adjText[ixStart+1:ixEnd].strip()}\\f*' + adjText[ixEnd+1:]
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  Now have: {adjText!r}" )
-
-            # Split verse data into separate logical fields where necessary
-            adjText = adjText.replace( '<NEWLINE>', '\\m ' )
-            if adjText.startswith( '<BOOK>' ):
-                assert C == 0
-                adjText = adjText[6:].lstrip()
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-                    vPrint( 'Never', DEBUGGING_THIS_MODULE, f"  adjText BOOK={adjText!r}" )
-                thisBook.addLine( 'mt', adjText ); adjText = ''
-            elif adjText.startswith( '<CHAPTER>' ):
-                assert C > 0
-                adjText = adjText[9:].lstrip()
-                thisBook.addLine( 'c', str(C) )
-                thisBook.addLine( 's', adjText ); adjText = ''
-                thisBook.addLine( 'p', '' ); hadP = True
-            elif adjText.startswith( '<VERSE>' ):
-                assert C > 0
-                adjText = adjText[7:].lstrip()
-            elif adjText.startswith( '<DESC>' ):
-                adjText = adjText[6:].lstrip()
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-                    vPrint( 'Never', DEBUGGING_THIS_MODULE, f"  adjText DESC={adjText!r}" )
-                marker = 'ip' if C==0 else 's'
-                thisBook.addLine( marker, adjText ); adjText = ''
-                if marker == 's': thisBook.addLine( 'p', '' ); hadP = True
-            if adjText:
-                if not hadP:
-                    thisBook.addLine( 'p', '' ); hadP = True
-                #if adjText != adjText1: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  adjText3={adjText!r}" )
-                thisBook.addLine( 'v', f'{V} {adjText}' )
-        # end of saveSegment
-
-
-        # main code for load()
+        if not isPalmDBBibleFile( self.sourceFilepath ):
+            logError( f"{self.sourceFilepath} isn't a PalmBible+ file" )
+            finish(); return
         with open( self.sourceFilepath, 'rb' ) as myFile: # Automatically closes the file when done
-            # Read the PalmDB header info
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-                vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Loading PalmDB header info…" )
-            name = getFileString( myFile, 32 )
-            binary4 = myFile.read( 4 )
-            attributes, version = struct.unpack( ">hh", binary4 )
-            binary12 = myFile.read( 12 )
-            creationDate, lastModificationDate, lastBackupDate = struct.unpack( ">III", binary12 )
-            binary12 = myFile.read( 12 )
-            modificationNumber, appInfoID, sortInfoID = struct.unpack( ">III", binary12 )
-            appType = getFileString( myFile, 4 )
-            creator = getFileString( myFile, 4 )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-                vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  name = {name!r} appType = {appType!r} creator = {creator!r}" )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
-                vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"  attributes={attributes} version={version}" )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
-                vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"  creationDate={creationDate} lastModificationDate={lastModificationDate} lastBackupDate={lastBackupDate}" )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
-                vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"  modificationNumber={modificationNumber} appInfoID={appInfoID} sortInfoID={sortInfoID}" )
-            binary4 = myFile.read( 4 )
-            uniqueIDseed = struct.unpack( ">I", binary4 )
-            binary6 = myFile.read( 6 )
-            nextRecordListID, numDBRecords = struct.unpack( ">IH", binary6 )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
-                vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"  uniqueIDseed={uniqueIDseed} nextRecordListID={nextRecordListID} numDBRecords={numDBRecords}" )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
-                vPrint( 'Verbose', DEBUGGING_THIS_MODULE, "  numDBRecords =", numDBRecords )
-            tmpIndex = []
-            for n in range( numDBRecords ):
-                binary8 = myFile.read( 8 )
-                dataOffset, recordAttributes, id0, id1, id2 = struct.unpack( ">IBBBB", binary8 )
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, '', dataOffset, recordAttributes, id0, id1, id2 )
-                assert recordAttributes + id0 + id1 + id2 == 0
-                tmpIndex.append( (dataOffset, recordAttributes, id0, id1, id2) )
-            for recordNumber in range( len(tmpIndex) ):
-                dataOffset, recordAttributes, id0, id1, id2 = tmpIndex[recordNumber]
-                recordLength = 4096 if recordNumber==len(tmpIndex)-1 else (tmpIndex[recordNumber+1][0] - dataOffset)
-                mainDBIndex.append( (dataOffset, recordLength, recordAttributes, id0, id1, id2) )
-            if 0:
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  {myFile.tell()} DB header bytes read" )
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, '' )
-                for recordNumber in range( len(mainDBIndex) ):
-                    dataOffset, recordLength, recordAttributes, id0, id1, id2 = mainDBIndex[recordNumber]
-                    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Record {recordNumber} @ {dataOffset} len={recordLength} attribs={recordAttributes} {id0} {id1} {id2}" )
-                    #assert recordLength <= 4096
-                    if 0:
-                        recordBytes = readRecord( recordNumber, myFile )
-                        if recordNumber < 8 or recordLength < 200:
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"    {hexlify(recordBytes)}\n    {recordBytes}" )
-                        else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"    {hexlify(recordBytes)}" )
-            #if BibleOrgSysGlobals.debugFlag:
-                #assert False, "We want to stop here"
+            fileData = myFile.read()
 
-            # Now read the first record of actual Bible data which is the Bible header info
+        # Read the version details, the list of books, and the lists of words
+        try:
+            records = readPalmDBRecords( fileData )
+            infoRecord = records[0]
+            separator = infoRecord[144:145].strip( b'\0' )
+            versionAttributes, wordIndexNumber, numWordRecords, numBooks = struct.unpack_from( '>BHHH', infoRecord, 145 )
+            isByteShifted, isRightToLeft = not versionAttributes & 2, bool( versionAttributes & 4 )
+            bookList = [struct.unpack_from( '>HHH8s32s', infoRecord, 152 + 46*n ) for n in range( numBooks )]
+
+            wordIndexRecord = records[wordIndexNumber]
+            wordData = b''.join( records[wordIndexNumber+1 : wordIndexNumber+1+numWordRecords] )
+            wordTable:list[bytes|tuple[int,...]] = [b''] # The word numbers start from one
+            offset = 0
+            for n in range( struct.unpack_from( '>H', wordIndexRecord )[0] ):
+                wordLength, numWords, isCompressed, _unused = struct.unpack_from( '>HHBB', wordIndexRecord, 2 + 6*n )
+                for _count in range( numWords ):
+                    if isCompressed: wordTable.append( struct.unpack_from( f'>{wordLength//2}H', wordData, offset ) )
+                    else: wordTable.append( wordData[offset:offset+wordLength] )
+                    offset += wordLength
+        except (struct.error, IndexError) as err:
+            logError( f"{self.sourceFilepath} is damaged: {err}" )
+            finish(); return
+        if versionAttributes & 1: logging.warning( f"PalmDBBible: {self.sourceFilepath} is marked as copy-protected" )
+
+        # Work out the character set
+        filenameLetter, characterTable = self.givenName[:1].lower(), None
+        allWordBytes = b'\n'.join( word for word in wordTable if isinstance( word, bytes ) )
+        encoding, strongsLetter = self.encoding, ''
+        try: allWordBytes.decode( encoding )
+        except UnicodeDecodeError:
+            if filenameLetter == 'q' and isRightToLeft: characterTable, strongsLetter = bytes( range( 128 ) ).decode( 'ascii' ) + PALM_HEBREW_CHARACTERS, 'H'
+            elif filenameLetter == 'z': characterTable, strongsLetter = bytes( range( 32 ) ).decode( 'ascii' ) + PALM_GREEK_CHARACTERS, 'G'
+            else:
+                encoding = 'cp1252'
+                logging.warning( f"PalmDBBible: {self.sourceFilepath} isn't {self.encoding} so will try {encoding}" )
+
+        def decode( someBytes:bytes ) -> str:
+            if characterTable: return ''.join( characterTable[value] for value in someBytes ).replace( '\uFEFF', '' )
+            return someBytes.decode( encoding, errors='replace' )
+
+        def decodeField( someBytes:bytes ) -> str:
+            """ These have a fixed length, so might be cut off in the middle of a character. """
+            someBytes = someBytes.split( b'\0' )[0]
+            return (decode( someBytes ) if characterTable or someBytes.isascii() else someBytes.decode( encoding, errors='ignore' )).strip()
+
+        words:list[str] = []
+        for wordEntry in wordTable:
+            if isinstance( wordEntry, tuple ): break # There's only pairs of word numbers from here on
+            word = decode( wordEntry )
+            if 'Ãƒ' in word: # It was mistakenly converted to UTF-8 more than once
+                try: word = word.encode( 'cp1252' ).decode( 'utf-8' ).encode( 'latin-1' ).decode( 'utf-8' )
+                except UnicodeError: pass
+                logError( f"Badly encoded word {decode( wordEntry )!r} changed to {word!r}" )
+            if '\\' in word: # That would cause havoc in USFM
+                fixedWord = re.sub( r'\\$', '»', re.sub( r'^\\', '«', word ) ).replace( '\\', '/' )
+                logError( f"Backslash in word {word!r} changed to {fixedWord!r}" )
+                word = fixedWord
+            words.append( word if word == '\n' else word.strip( ' \t\r\0' ) )
+
+        def expandWordNumber( number:int ) -> list[int]:
+            """ Convert the number of a pair of words, etc. (which might themselves be pairs) to the numbers of the actual words. """
+            if number >= FIRST_SPECIAL_NUMBER or number < len(words): return [number]
+            if number >= len(wordTable): raise IndexError( f"word number {number} is too big" )
+            result = []
+            for smallerNumber in wordTable[number]:
+                if isByteShifted and 0x3FF0 <= smallerNumber < 0x4000: smallerNumber |= 0xC000
+                if number <= smallerNumber < FIRST_SPECIAL_NUMBER: raise IndexError( f"word {number} contains later word {smallerNumber}" )
+                result += expandWordNumber( smallerNumber )
+            return result
+
+        # Save the version details
+        versionName, versionInfo = decodeField( infoRecord[:16] ), decodeField( infoRecord[16:144] )
+        if '{#}' in versionName and not strongsLetter: strongsLetter = '?' # It has Strong's numbers
+        self.abbreviation = versionName.replace( '{#}', '' ).strip() or self.givenName
+        self.name = versionInfo.split( '\n' )[0].strip() or self.abbreviation
+        for settingName,setting in ( ('Abbreviation',self.abbreviation), ('FullName',self.name), ('Description',' '.join( versionInfo.split() )) ):
+            if setting: self.settingsDict[settingName] = setting
+        if separator not in (b'',b' '): logging.warning( f"PalmDBBible: Ignored unusual word separator {separator!r}" )
+
+        # Now process the books
+        numDoubledTitles = 0
+        for bookNumber,bookIndexNumber,numBookRecords,shortNameBytes,longNameBytes in bookList:
+            shortName, longName = decodeField( shortNameBytes ), decodeField( longNameBytes )
+            BBB = getBBBFromPalmDBNumber( bookNumber )
+            if BBB is None:
+                logError( f"Unknown book number {bookNumber} for {longName or shortName!r}" )
+                continue
+            if BBB in self.books:
+                logError( f"Ignored extra {BBB} book: number {bookNumber} {longName or shortName!r}" )
+                continue
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                vPrint( 'Info', DEBUGGING_THIS_MODULE, "\nLoading Bible header info…" )
-            binary = readRecord( 0, myFile )
-            byteOffset = 0
-            versionName = getBinaryString( binary, 16 ); byteOffset += 16
-            versionInfo = getBinaryString( binary[byteOffset:], 128 ); byteOffset += 128
-            separatorCharacter = getBinaryString( binary[byteOffset:], 1 ); byteOffset += 1
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                vPrint( 'Info', DEBUGGING_THIS_MODULE, repr(versionName), repr(versionInfo), repr(separatorCharacter) )
-            assert separatorCharacter == ' '
-            versionAttribute, wordIndexIndex, numWordListRecords, numBooks = struct.unpack( ">BHHH",  binary[byteOffset:byteOffset+7] ); byteOffset += 7
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  versionAttribute =",versionAttribute )
-            copyProtectedFlag = versionAttribute & 1
-            byteShiftedFlag = not versionAttribute & 2
-            RTLFlag = versionAttribute & 4
-            if BibleOrgSysGlobals.verbosityLevel > 1:
-                if copyProtectedFlag: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, " Copy protected!" ); assert False, "We want to stop here"
-                else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, " Not copy protected." )
-                if byteShiftedFlag: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BYTE SHIFTED! # See http://en.wikipedia.org/wiki/Shift_JIS for Japanese" )
-                else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, " Not byte shifted." )
-                if RTLFlag: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, " Right-aligned (RTL languages)!" ); assert False, "We want to stop here"
-                else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, " Left-aligned (LTR languages)." )
-                if BibleOrgSysGlobals.verbosityLevel > 3:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  wordIndexIndex={wordIndexIndex} numWordListRecords={numWordListRecords} numBooks={numBooks}" )
-            bookIndexMetadata = []
-            for n in range(  0, numBooks ):
-                bookNumber, bookRecordLocation, numBookRecords = struct.unpack( ">HHH",  binary[byteOffset:byteOffset+6] ); byteOffset += 6
-                shortName = getBinaryString( binary[byteOffset:], 8 ); byteOffset += 8
-                longName = getBinaryString( binary[byteOffset:], 32 ); byteOffset += 32
-                if BibleOrgSysGlobals.verbosityLevel > 3:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'    Book {n+1:2}: {shortName!r} {longName!r} bkNum={bookNumber} loc={bookRecordLocation} numBookRecords={numBookRecords}' )
-                bookIndexMetadata.append( (shortName, longName, bookNumber, bookRecordLocation, numBookRecords) )
-            assert byteOffset == len(binary)
-            #if BibleOrgSysGlobals.debugFlag:
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "bookIndexMetadata", len(bookIndexMetadata), bookIndexMetadata )
-                #assert False, "We want to stop here"
+                vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Loading {self.name} {BBB}…" )
 
-            # Now load the word lists
-            loadWordlists()
-            numWords = len(words)
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 5:
-                dPrint( 'Never', DEBUGGING_THIS_MODULE, "numWords =", numWords )
-            #if BibleOrgSysGlobals.debugFlag:
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "words", numWords, words[:200], words[-80:] )
-                #assert False, "We want to stop here"
+            # The index gives the running totals: verses per chapter, words before each chapter, then words within the chapter up to the end of each verse
+            try:
+                indexRecord = records[bookIndexNumber]
+                numChapters, = struct.unpack_from( '>H', indexRecord )
+                verseTotals = struct.unpack_from( f'>{numChapters}H', indexRecord, 2 )
+                chapterStarts = struct.unpack_from( f'>{numChapters}I', indexRecord, 2 + 2*numChapters )
+                verseEnds = struct.unpack_from( f'>{verseTotals[-1]}H', indexRecord, 2 + 6*numChapters )
+                bookData = b''.join( records[bookIndexNumber+1 : bookIndexNumber+1+numBookRecords] )
+            except (struct.error, IndexError) as err:
+                logError( f"Damaged index for {BBB} {longName}: {err}" )
+                continue
+            if isByteShifted: # Every seven bytes has four 14-bit numbers
+                wordNumbers = []
+                for n in range( 0, len(bookData), 7 ):
+                    bits = int.from_bytes( bookData[n:n+7].ljust( 7, b'\0' ), 'big' )
+                    wordNumbers += [(bits >> shift) & 0x3FFF for shift in (42,28,14,0)]
+                wordNumbers = [number | 0xC000 if number >= 0x3FF0 else number for number in wordNumbers]
+            else: wordNumbers = struct.unpack_from( f'>{len(bookData)//2}H', bookData )
 
-            # Now read in the Bible book chapter/verse data
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-                vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Loading Bible book chapter/verse lists…" )
-            ## There seems to be no absolute standard for these :-(
-            #convertSNtoBBB = {'GE':'GEN', 'EX':'EXO', 'DTN':'DEU', '1SAM':'SA1', '2SAM':'SA2', '1SA':'SA1', '2SA':'SA2', '1KI':'KI1', '2KI':'KI2',
-                            #'1CHR':'CH1', '2CHR':'CH2', '1CH':'CH1', '2CH':'CH2', 'PS':'PSA', 'PRV':'PRO', 'SONG':'SNG', 'EZK':'EZE', 'JOEL':'JOL',
-                            #'AM':'AMO', 'NAM':'NAH', 'OBD':'OBA', 'JON':'JNA', 'MI':'MIC',
-                            #'MT':'MAT', 'MK':'MRK', 'LK':'LUK', 'JOHN':'JHN', '1COR':'CO1', '2COR':'CO2', '1CO':'CO1', '2CO':'CO2',
-                            #'PHIL':'PHP', '1THESS':'TH1', '2THESS':'TH2', '1TH':'TH1', '2TH':'TH2', '1TIM':'TI1', '2TIM':'TI2', '1TI':'TI1', '2TI':'TI2',
-                            #'JAS':'JAM', 'PHLM':'PHM', '1PET':'PE1', '2PET':'PE2', '1PE':'PE1', '2PE':'PE2', '1JO':'JN1', '2JO':'JN2', '3JO':'JN3', '1JN':'JN1', '2JN':'JN2', '3JN':'JN3',
-                            #'JUDE':'JDE', 'JUD':'JDE', }
-            #convertBNtoBBB = {10:'GEN', 20:'EXO', 30:'LEV', 40:'NUM', 50:'DEU', '1SAM':'SA1', '2SAM':'SA2', '1SA':'SA1', '2SA':'SA2', '1KI':'KI1', '2KI':'KI2',
-                            #'1CHR':'CH1', '2CHR':'CH2', '1CH':'CH1', '2CH':'CH2', 'PS':'PSA', 'PRV':'PRO', 'SONG':'SNG', 'EZK':'EZE', 'JOEL':'JOL',
-                            #'AM':'AMO', 'NAM':'NAH', 'OBD':'OBA', 'JON':'JNA', 'MI':'MIC',
-                            #'MT':'MAT', 'MK':'MRK', 'LK':'LUK', 'JOHN':'JHN', '1COR':'CO1', '2COR':'CO2', '1CO':'CO1', '2CO':'CO2',
-                            #'PHIL':'PHP', '1THESS':'TH1', '2THESS':'TH2', '1TH':'TH1', '2TH':'TH2', '1TIM':'TI1', '2TIM':'TI2', '1TI':'TI1', '2TI':'TI2',
-                            #'JAS':'JAM', 'PHLM':'PHM', '1PET':'PE1', '2PET':'PE2', '1PE':'PE1', '2PE':'PE2', '1JO':'JN1', '2JO':'JN2', '3JO':'JN3', '1JN':'JN1', '2JN':'JN2', '3JN':'JN3',
-                            #'JUDE':'JDE', 'JUD':'JDE', }
-            for shortName, longName, bookNumber, bookRecordLocation, numBookRecords in bookIndexMetadata:
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                    vPrint( 'Info', DEBUGGING_THIS_MODULE, f"\n{bookRecordLocation!r} {numBookRecords!r} bookNumber={shortName} bookRecordLocation={longName} numBookRecords={bookNumber}" )
-                #myFile.seek( mainDBIndex[bookRecordLocation] )
-                #binary = myFile.read( 102400 )
-                # Read the header record
-                binary = readRecord( bookRecordLocation, myFile )
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, binary )
-                byteOffset = 0
-                numChapters, = struct.unpack( ">H",  binary[byteOffset:byteOffset+2] ); byteOffset += 2
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, longName, "numChapters", numChapters )
-                accumulatedVersesList = []
-                for c in range( numChapters ):
-                    accumulatedVerses, = struct.unpack( ">H",  binary[byteOffset:byteOffset+2] ); byteOffset += 2
-                    accumulatedVersesList.append( accumulatedVerses )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, c+1, accumulatedVerses, "accumulatedVerses" )
-                accumulatedTokensPerChapterList = []
-                for c in range( numChapters ):
-                    accumulatedTokensPerChapter, = struct.unpack( ">I",  binary[byteOffset:byteOffset+4] ); byteOffset += 4
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, c+1, accumulatedTokensPerChapter, "accumulatedTokensPerChapter" )
-                    accumulatedTokensPerChapterList.append( accumulatedTokensPerChapter )
-                accumulatedTokensPerVerseList = []
-                totalAccumulatedVerses = 0
-                for n in range( accumulatedVerses ):
-                    accumulatedTokensPerVerse, = struct.unpack( ">H",  binary[byteOffset:byteOffset+2] ); byteOffset += 2
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, n+1, accumulatedTokensPerVerse, "accumulatedTokensPerVerse" )
-                    accumulatedTokensPerVerseList.append( accumulatedTokensPerVerse )
-                    totalAccumulatedVerses += accumulatedTokensPerVerse
-                if DEBUGGING_THIS_MODULE:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "accumulatedVerses", len(accumulatedVersesList), accumulatedVersesList )
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "accumulatedTokensPerChapter", len(accumulatedTokensPerChapterList), accumulatedTokensPerChapterList )
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "accumulatedTokensPerVerse", len(accumulatedTokensPerVerseList), accumulatedTokensPerVerseList )
-                assert len(accumulatedTokensPerVerseList) == accumulatedVerses
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Acc V & T", totalAccumulatedVerses, accumulatedTokensPerChapter )
-                assert byteOffset == len(binary)
-
-                # Find total characters
-                #totalCharacters = 0
-                #for accumulatedVerses in accumulatedVersesList:
-                    #totalCharacters += accumulatedTokensPerVerseList[accumulatedVerses]
-                totalCharacters = accumulatedTokensPerChapterList[-1] + accumulatedTokensPerVerseList[-1]
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "totalCharacters", totalCharacters )
-
-                # Read the Bible word data records
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                    vPrint( 'Info', DEBUGGING_THIS_MODULE, f"\nReading {totalCharacters}{' byte-shifted' if byteShiftedFlag else ''} Bible words for {name} {shortName}/{longName}…" )
-                BBB = None
-                if bookNumber % 10 == 0:
-                    if bookNumber <= 160:
-                        BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( bookNumber / 10 )
-                    elif bookNumber == 170: BBB = 'TOB'
-                    elif bookNumber == 180: BBB = 'JDT'
-                    elif bookNumber == 190: BBB = 'EST'
-                    elif 220 <= bookNumber <= 260:
-                        BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( (bookNumber-40) / 10 )
-                    elif 290 <= bookNumber <= 310:
-                        BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( (bookNumber-60) / 10 )
-                    elif bookNumber == 320: BBB = 'BAR'
-                    elif 330 <= bookNumber <= 730:
-                        BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( (bookNumber-70) / 10 )
-                elif bookNumber == 315: BBB = 'LJE'
-                #BBB = convertBNtoBBB[bookNumber]
-                #shortNameUpper = shortName.upper()
-                #BBB = convertSNtoBBB[shortNameUpper] if shortNameUpper in convertSNtoBBB else shortNameUpper
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                    vPrint( 'Info', DEBUGGING_THIS_MODULE, f" Loading {name} {BBB}…" )
-                #if self.name == 'kjv' and BBB=='GAL': continue
-                thisBook = BibleBook( self, BBB )
-                thisBook.objectNameString = 'Palm Bible Book object'
-                thisBook.objectTypeString = 'Palm'
-                #thisBook.addLine( 'id', BBB ) # Would need to be USFM code not BBB!
+            thisBook = BibleBook( self, BBB )
+            thisBook.objectNameString = 'Palm Bible Book object'
+            thisBook.objectTypeString = 'Palm'
+            thisBook.addLine( 'id', f'{bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB ).upper()} {self.name}' )
+            if longName:
                 thisBook.addLine( 'h', longName )
-                thisBook.addLine( 'toc1', longName )
-                thisBook.addLine( 'toc1', longName )
-                thisBook.addLine( 'toc3', shortName )
-                hadP = False
+                thisBook.addLine( 'toc2', longName )
+            if shortName: thisBook.addLine( 'toc3', shortName )
+            bookStrongsLetter = ('G' if bos_books_codes_py.is_new_testament_nr( BBB ) else 'H') if strongsLetter == '?' else strongsLetter
 
-                C = V = 0
-                nextRecordNumber = bookRecordLocation+1
-                accumulatedVerseCount = verseCount = recordCount = 0
-                remainder14count = remainder14bits = 0
-                byteOffset = 0
-                binary = b''
-                verse = ''
-                for j in range( totalCharacters ):
-                    #if BBB=='EXO' and V==3: assert False, "We want to stop here"
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, self.name )
-                    #if (name == 'kjv' and BBB=='GAL' and V>5) \
-                    #or (name == 'kjv' and BBB=='TI2' and V>24) \
-                    #or (name in ('hcsba','i_tb','AYT','i_bis',) and BBB=='GAL' and V>24):
-                        #logging.error( f"PalmDBBible: Aborted book {BBB} at {C}:{V} because of formatting issue" )
-                        #loadErrors.append( f"PalmDBBible: Aborted book {BBB} at {C}:{V} because of formatting issue" )
-                        #thisBook.addPriorityError( 50, C, V, "Aborted load because of decoding issue" )
-                        #break # WHY does it fail???
-                    if byteOffset+1 >= len(binary) + int(remainder14count/8) \
-                    and bookRecordLocation+recordCount+1 < len(mainDBIndex): # Need to continue to the next record
-                        #binary += myFile.read( 256 ) # These records are assumed here to be contiguous
-                        binary += readRecord( bookRecordLocation+recordCount+1, myFile )
-                        recordCount += 1
-                        if DEBUGGING_THIS_MODULE:
-                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Record {recordCount}/{numBookRecords}" )
-                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWords {byteOffset}/{len(binary)}={hexlify(binary[byteOffset:byteOffset+32])}…" )
-                        #byteOffset = 0
-                        #if j==0:
-                            #assert binary[byteOffset:byteOffset+2] == b'\xFF\xFF'
-                            #byteOffset = 2
-                    if byteShiftedFlag:
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "offset", byteOffset, hexlify(binary[byteOffset:byteOffset+4]) )
-                        ix, bytesUsed = get14( binary[byteOffset:byteOffset+2] )
-                        byteOffset += bytesUsed
-                        if ix >= 0x3FF0: ix = ix | 0xC000 # To get it into the original range
-                    else: ix, = struct.unpack( ">H",  binary[byteOffset:byteOffset+2] ); byteOffset += 2
-                    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-                        vPrint( 'Never', DEBUGGING_THIS_MODULE, f"  here bO was {byteOffset-2} ix={ix:04x}={ix}" )
-                    if ix > len(words):
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Got HUGE ix {ix:04x} {ix}/{len(words)}" )
-                        #ix = ix | 0xC000 # To get it into the original range
-                        #assert 0xFFFC <= ix <= 0xFFFF
-                        if   ix == 0xFFFF: word = '<BOOK>'
-                        elif ix == 0xFFFE: word = '<CHAPTER>'
-                        elif ix == 0xFFFD: word = '<DESC>'
-                        elif ix == 0xFFFC: word = '<VERSE>'
-                        #elif ix == 0xFFF4: word = '<44444>'
-                        else:
-                            if DEBUGGING_THIS_MODULE:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"\n\n\nGot HUGE ix {ix:04x} {ix}/{len(words)} @ {byteOffset}/{len(binary)}" )
-                            word = '<UNKNOWN>'
-                            if DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-                            #if C==0: C = 1
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{BBB} {C}:{V} tC={j} vC={verseCount} acc={accumulatedTokensPerVerseList[verseCount]} {verse!r}" )
-                    else:
-                        if ix == 0: word = ''
-                        else: word = words[ix-1]
-                    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-                        vPrint( 'Never', DEBUGGING_THIS_MODULE, f"  {BBB} {C}:{V} {'compressed ' if ix>numWords else ''}word={word!r}" )
-                    for wordBit in word.split(): # Handle each part of combined words separately to ensure correct handling of each part
-                        if wordBit.startswith( '<BOOK>' ):
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "\n<BOOK>" )
-                            #if not word.startswith( '<BOOK>' ): vPrint( 'Quiet', DEBUGGING_THIS_MODULE, repr(verse), '+', repr(word) ); assert False, "We want to stop here"
-                            if verse: saveSegment( BBB, C, V, verse ); verse = ''
-                            C = V = 0
-                        elif wordBit.startswith( '<CHAPTER>' ):
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "\n<CHAPTER>" )
-                            #if not word.startswith( '<CHAPTER>' ): vPrint( 'Quiet', DEBUGGING_THIS_MODULE, repr(verse), '+', repr(word) ); assert False, "We want to stop here"
-                            if verse: saveSegment( BBB, C, V, verse ); verse = ''
-                            accumulatedVerseCount += verseCount
-                            verseCount = 0
-                            C += 1; V = 0
-                        elif wordBit.startswith( '<DESC>' ):
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-                                vPrint( 'Never', DEBUGGING_THIS_MODULE, "\n<DESC>" )
-                            #if not word.startswith( '<DESC>' ): vPrint( 'Quiet', DEBUGGING_THIS_MODULE, repr(verse), '+', repr(word) ); assert False, "We want to stop here"
-                            if verse: saveSegment( BBB, C, V, verse ); verse = ''
-                        elif wordBit.startswith( '<VERSE>' ):
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "\n<VERSE>" )
-                            #if not word.startswith( '<VERSE>' ): vPrint( 'Quiet', DEBUGGING_THIS_MODULE, repr(verse), '+', repr(word) ); assert False, "We want to stop here"
-                            if C==0: C = 1; vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Correct C to one!" )
-                            if verse: saveSegment( BBB, C, V, verse ); verse = ''
-                            if V==0: V = 1
-                        elif wordBit.startswith( '<UNKNOWN>' ):
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-                                vPrint( 'Never', DEBUGGING_THIS_MODULE, "\n<UNKNOWN>" )
-                            if verse: saveSegment( BBB, C, V, verse ); verse = ''
-                        verse += wordBit + separatorCharacter
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, repr(word), repr(verse) )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{BBB} {C}:{V} tC={j} vC={verseCount} acc={accumulatedTokensPerVerseList[verseCount]} {word!r}" )
-                    maxCount = accumulatedTokensPerVerseList[verseCount+accumulatedVerseCount]
-                    if C > 1: maxCount += accumulatedTokensPerChapterList[C-1]
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"cC={accumulatedVerseCount} vC={verseCount} mC={maxCount}" )
-                    if j+1 >= maxCount:
-                        if verse: saveSegment( BBB, C, V, verse ); verse = ''
-                        verseCount += 1
-                        V += 1
-                    if 'throne of God and of the Lamb . In the midst of the street' in verse:
-                        if BibleOrgSysGlobals.verbosityLevel > 1:
-                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Handle Rev 22:1-2 special case in KJV", repr(verse) )
-                        logging.warning( "PalmDBBible: Handled special verse-split case for Rev 22:1-2" )
-                        loadErrors.append( "PalmDBBible: Handled special verse-split case for Rev 22:1-2" )
-                        thisBook.addPriorityError( 10, C, V, "Handled special verse-split case for Rev 22:1-2" )
-                        bits = verse.split( '.', 1 )
-                        saveSegment( BBB, C, V, bits[0]+'.' )
-                        verse = bits[1]
-                        #verseCount += 1
-                        V += 1
-                    #tokenCount += 1
-                    #if len(verse)>200: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, repr(verse) ); assert False, "We want to stop here"
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "verse", repr(verse[:100]) )
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Done", byteOffset, len(binary) )
-                #assert byteOffset == len(binary)
-                self.stashBook( thisBook )
-            #if BibleOrgSysGlobals.debugFlag:
-                #assert False, "We want to stop here"
+            hadBookTitle, needsParagraph = False, True
+            waitingHeadings:list[str] = [] # They might be at the end of the verse before
+            def addHeadings() -> None:
+                nonlocal needsParagraph
+                for heading in waitingHeadings:
+                    thisBook.addLine( 'r' if re.fullmatch( r'\(.*\d.*\)', heading ) else 's1', heading )
+                    needsParagraph = True
+                waitingHeadings.clear()
 
-        if loadErrors:
-            self.checkResultsDictionary['Load Errors'] = loadErrors
+            verseIndex = 0
+            for C,(chapterStart,verseTotal) in enumerate( zip( chapterStarts, verseTotals ), start=1 ):
+                verseStart = V = 0
+                while verseIndex < verseTotal:
+                    V += 1
+                    problems:list[str] = []
 
-        self.doPostLoadProcessing()
+                    # Get the words for this verse and divide them into the different kinds of text
+                    verseEnd = verseEnds[verseIndex]
+                    verseIndex += 1
+                    sections:list[tuple[int,list[str]]] = [(VERSE_TEXT,[])]
+                    if chapterStart + verseEnd > len(wordNumbers): problems.append( "is cut off" )
+                    try:
+                        for wordNumber in wordNumbers[chapterStart+verseStart:chapterStart+verseEnd]:
+                            for number in expandWordNumber( wordNumber ):
+                                if number >= VERSE_TEXT: sections.append( (number,[]) )
+                                elif number >= FIRST_SPECIAL_NUMBER: problems.append( f"unknown special number {number:X}" )
+                                elif words[number]: # There might be a formatting code stuck on the front
+                                    sections[-1][1].extend( bit for bit in FORMATTING_CODE_RE.split( words[number] ) if bit )
+                    except IndexError as err: problems.append( f"has bad data: {err}" )
+                    verseStart = max( verseStart, verseEnd )
+
+                    for sectionType,sectionWords in sections:
+                        if sectionType == BOOK_TITLE and sectionWords and not hadBookTitle:
+                            thisBook.addLine( 'mt1', ' '.join( assemblePalmDBText( sectionWords, problems ) ) )
+                            hadBookTitle = True
+                    if V == 1:
+                        if C==1 and longName and not hadBookTitle: thisBook.addLine( 'mt1', longName )
+                        thisBook.addLine( 'c', str(C) )
+                        needsParagraph = True
+
+                    hadVerseNumber = False
+                    for sectionType,sectionWords in sections:
+                        if not sectionWords or sectionType == BOOK_TITLE: continue
+                        paragraphs = assemblePalmDBText( sectionWords, problems, bookStrongsLetter, isRightToLeft and bool( characterTable ) )
+                        if sectionType == CHAPTER_TITLE:
+                            chapterTitle = ' '.join( paragraphs )
+                            if not re.fullmatch( rf'(?:.*\D)?{C}', chapterTitle ): thisBook.addLine( 'cl', chapterTitle )
+                        elif sectionType == DESCRIPTION: waitingHeadings += paragraphs
+                        else: # it's verse text
+                            addHeadings()
+                            if BBB=='PSA' and V==1 and not hadVerseNumber:
+                                titles = []
+                                while len(paragraphs) > 1 and (match := re.fullmatch( r'\\bd ((?:(?!\\bd).)+)\\bd\*', paragraphs[0] )):
+                                    if titles and titles[-1] == match.group(1): numDoubledTitles += 1 # Seems to be how these files are made
+                                    else: titles.append( match.group(1) )
+                                    paragraphs.pop( 0 )
+                                for title in titles: thisBook.addLine( 'd', title )
+                            for paragraph in paragraphs:
+                                if not hadVerseNumber:
+                                    if needsParagraph: thisBook.addLine( 'p', '' )
+                                    thisBook.addLine( 'v', f'{V} {paragraph}' )
+                                    hadVerseNumber = True
+                                else: thisBook.addLine( 'p' if needsParagraph else 'm', paragraph )
+                                needsParagraph = False
+                    if not hadVerseNumber: thisBook.addLine( 'v', str(V) )
+                    for problem in problems: logError( f"{BBB} {C}:{V} {problem}" )
+            addHeadings() # in case there's any after the last verse
+            self.stashBook( thisBook )
+        if numDoubledTitles: logging.warning( f"PalmDBBible: Dropped the second copy of {numDoubledTitles} Psalm titles" )
+        finish()
     # end of PalmDBBible.load
 # end of PalmDBBible class
 

@@ -89,7 +89,7 @@ ACCORDANCE_BOOK_NAMES = { 'GEN':'Gen.', 'EXO':'Ex.', 'LEV':'Lev.', 'NUM':'Num.',
                     'JN1':'1John', 'JN2':'2John', 'JN3':'3John', 'JDE':'Jude', 'REV':'Rev.' }
 ACCORDANCE_DEUTEROCANON_NAMES = { 'TOB':'Tob.', 'JDT':'Judith', 'WIS':'Wis.', 'SIR':'Sir.', 'BAR':'Bar.', 'LJE':'LetterJ.',
                     'SUS':'Sus.', 'BEL':'Bel', 'MA1':'1Mac.', 'MA2':'2Mac.', 'MA3':'3Mac.', 'MA4':'4Mac.',
-                    'ES1':'1Esdr.', 'ES2':'2Esdr.', 'MAN':'Man.' }
+                    'GES':'1Esdr.', 'LES':'2Esdr.', 'MAN':'Man.' }
 
 # The Psalms with titles in the KJV, i.e., where verse zero can be used
 KJV_TITLED_PSALMS = frozenset( psalmNumber for first,last in ( (3,9), (11,32), (34,42), (44,70), (72,90), (92,92), (98,98),

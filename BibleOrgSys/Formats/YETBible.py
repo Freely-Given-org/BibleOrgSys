@@ -109,8 +109,8 @@ logger = logging.getLogger( SHORT_PROGRAM_NAME )
 
 
 # Book numbers after the usual 1 to 66
-YET_EXTRA_BOOK_NUMBERS = { 'ES1':67, 'ES2':68, 'TOB':69, 'JDT':70, 'MA1':71, 'MA2':72, 'MA3':73, 'MA4':74, 'ODE':76, 'WIS':77, 'SIR':78, 'PSS':79,
-                        'LJE':80, 'BAR':81, 'SUS':82, 'PAZ':83, 'BEL':84, 'MAN':85, 'ESG':86, 'PS2':87, 'LAO':88, 'DAG':89 }
+YET_EXTRA_BOOK_NUMBERS = { 'GES':67, 'LES':68, 'TOB':69, 'JDT':70, 'MA1':71, 'MA2':72, 'MA3':73, 'MA4':74, 'ODE':76, 'WIS':77, 'SIR':78, 'PSS':79,
+                        'LJE':80, 'BAR':81, 'SUS':82, 'PAZ':83, 'BEL':84, 'MAN':85, 'ESG':86, 'PS2':87, 'LAO':88, 'DNA':89 }
 YET_EXTRA_BOOK_CODES = { number:BBB for BBB,number in YET_EXTRA_BOOK_NUMBERS.items() }
 
 def getYETBookNumber( BBB:BookCode ) -> int|None:

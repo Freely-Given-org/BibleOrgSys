@@ -4511,7 +4511,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
         xw.setHumanReadable( 'All' ) # Can be set to 'All', 'Header', or 'None' — one output file went from None/Header=4.7MB to All=5.7MB
         xw.start()
         xw.writeLineOpen( 'osis', [('xmlns',OSISNameSpace), ('xmlns:xsi',"http://www.w3.org/2001/XMLSchema-instance"), ('xsi:schemaLocation',OSISNameSpace+' '+OSISSchemaLocation)] )
-        xw.writeLineOpen( 'osisText', [('osisRefWork',"Bible" ), ('xml:lang',controlDict['xmlLanguage']), ('osisIDWork',makeOSISWorkName(controlDict['osisIDWork']))] )
+        xw.writeLineOpen( 'osisText', [('osisRefWork',"Bible" ), ('xml:lang',controlDict.get( 'xmlLanguage', 'eng' )), ('osisIDWork',makeOSISWorkName( controlDict.get( 'osisIDWork', 'Bible' ) ))] )
         xw.setSectionName( 'Header' )
         writeHeader( xw )
         xw.setSectionName( 'Main' )
