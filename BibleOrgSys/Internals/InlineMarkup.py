@@ -167,6 +167,32 @@ def convertUSFMCharacterMarkersToXML( text:str ) -> tuple[str,list[str]]:
 
 
 VERSE_CHARACTER_MARKER_RE = re.compile( r'\\\+?[a-z][a-z0-9-]*(?:\*| ?)' )
+CHAR_ELEMENT_RE = re.compile( r'<char style="([^"]+)"(?: closed="false")?>|</char>' )
+
+def replaceCharacterMarkers( text:str, formats:dict[str,tuple[tuple[str,str],...]] ) -> str:
+    """
+    Replace the USFM character markers in the text with some other formatting,
+        given a dictionary with one or more (opening,closing) codes for each marker, e.g., { 'bdit':(('<b>','</b>'),('<i>','</i>')) }.
+    Any other markers are removed (but not the text inside them).
+
+    The new formatting is always closed and nested properly, and isn't repeated inside itself (e.g., for \\add inside \\it).
+    Milestones and attributes should have already been removed, e.g., by cleanVerseText.
+    """
+    if '\\' not in text: return text
+    hadEscapedAmpersand = '&amp;' in text
+    text, _problems = convertUSFMCharacterMarkersToXML( text ) # Any problems have already been logged when the Bible was loaded
+
+    openCodes:list[list[tuple[str,str]]] = []
+    def replaceElement( match ) -> str:
+        marker = match.group( 1 )
+        if marker is None: return ''.join( closer for _opener,closer in reversed( openCodes.pop() ) )
+        alreadyOpen = [codes for codesList in openCodes for codes in codesList]
+        openCodes.append( [codes for codes in formats.get( marker, () ) if codes not in alreadyOpen] )
+        return ''.join( opener for opener,_closer in openCodes[-1] )
+    text = VERSE_CHARACTER_MARKER_RE.sub( '', CHAR_ELEMENT_RE.sub( replaceElement, text ) )
+    return text if hadEscapedAmpersand else text.replace( '&amp;', '&' )
+# end of InlineMarkup.replaceCharacterMarkers
+
 VERSE_ATTRIBUTES_RE = re.compile( r'\|[^\\|]*(?=\\\+?w[gha]?\*)' )
 
 def cleanVerseText( adjText:str ) -> str:

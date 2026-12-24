@@ -57,8 +57,7 @@ from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import vPrint
-from BibleOrgSys.Internals.InlineMarkup import VERSE_CHARACTER_MARKER_RE, cleanVerseText, convertUSFMCharacterMarkersToXML, \
-                                                removeOptionalLineBreaks, replaceTableCellMarkers
+from BibleOrgSys.Internals.InlineMarkup import cleanVerseText, removeOptionalLineBreaks, replaceCharacterMarkers, replaceTableCellMarkers
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BibleVersificationSystems import BibleVersificationSystem
 from BibleOrgSys.Reference.BookCode import BookCode
@@ -97,14 +96,12 @@ KJV_TITLED_PSALMS = frozenset( psalmNumber for first,last in ( (3,9), (11,32), (
                                     (100,103), (108,110), (120,134), (138,145) ) for psalmNumber in range( first, last+1 ) )
 
 # Formatting for USFM character markers — any others just have their text exported
-ACCORDANCE_FORMATS = { 'nd':('c',), 'sc':('c',), 'wj':('color=red',),
-                    'bd':('b',), 'bdit':('b','i'), 'sup':('sup',),
-                    **{ marker:('i',) for marker in ('it','em','add','sls','tl','bk','qs','dc') } }
+ACCORDANCE_FORMATS = { 'nd':(('<c>','</c>'),), 'sc':(('<c>','</c>'),), 'wj':(('<color=red>','</color>'),),
+                    'bd':(('<b>','</b>'),), 'bdit':(('<b>','</b>'),('<i>','</i>')), 'sup':(('<sup>','</sup>'),),
+                    **{ marker:(('<i>','</i>'),) for marker in ('it','em','add','sls','tl','bk','qs','dc') } }
 
 HEADING_MARKER_RE = re.compile( r'(?:mte?|ms|s)\d?|mr|sr|r|sp|sd\d?|qa|cd|cl|cl¤|cp|ca|iex|ie|rem' ) # Not exported
 LINE_MARKER_RE = re.compile( r'q(?:m?\d?|r|c|d)|li\d?|lim\d?|lh|lf|tr' ) # These start a new line, but not a new paragraph
-
-CHARACTER_XML_RE = re.compile( r'<char style="([^"]+)"[^>]*>|</char>' )
 
 
 def convertToAccordanceText( adjText:str ) -> str:
@@ -116,19 +113,7 @@ def convertToAccordanceText( adjText:str ) -> str:
     text = cleanVerseText( adjText )
     if '\\t' in text: text = replaceTableCellMarkers( text )[0]
     text = removeOptionalLineBreaks( text ).replace( '<', '〈' ).replace( '>', '〉' ) # They would be taken as formatting
-    text, _problems = convertUSFMCharacterMarkersToXML( text ) # Any problems have already been logged when the Bible was loaded
-
-    openTags:list[tuple[str,...]] = []
-    def convertTag( match ) -> str:
-        marker = match.group( 1 )
-        if marker is None: # It's a closing tag
-            return ''.join( f"</{tag.split('=')[0]}>" for tag in reversed( openTags.pop() ) )
-        alreadyOpen = { tag for tags in openTags for tag in tags }
-        openTags.append( tuple( tag for tag in ACCORDANCE_FORMATS.get( marker, () ) if tag not in alreadyOpen ) )
-        return ''.join( f'<{tag}>' for tag in openTags[-1] )
-    text = CHARACTER_XML_RE.sub( convertTag, text )
-
-    text = VERSE_CHARACTER_MARKER_RE.sub( '', text ).replace( '&amp;', '&' )
+    text = replaceCharacterMarkers( text, ACCORDANCE_FORMATS )
     text = re.sub( r'<([^/>=]+)(?:=[^>]*)?>\s*</\1>', '', text ) # Remove any empty formatting
     text = re.sub( r'</([^>]+)>(\s*)<\1(?:=red)?>', r'\2', text ) # Join adjacent formatting, e.g., where red letters stop and start again
     return ' '.join( text.split() )

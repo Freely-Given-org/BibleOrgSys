@@ -13,7 +13,8 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 """
-Module reading and loading YET Bible files.
+Module reading and loading YET Bible files,
+    and also writing them for the Quick Bible (Alkitab) Android app.
 
 e.g.,
     info    shortName       KJV
@@ -45,41 +46,193 @@ Plus optional
     parallel        Jhn. 3:2-7
     …
 
+The documentation is at https://github.com/yukuku/androidbible/blob/develop/docs/developer/yet.md
+    with the numbers for the deuterocanonical books at https://github.com/yukuku/androidbible/blob/develop/publication/doc/book%20numbers.txt
+
+The app can't open a YET file, so it has to be converted to a (binary) YES file first,
+    with java -jar YetToYes2.jar Bible.yet (see the documentation above for where to get it).
+    (We don't yet read or write .yes files.)
+
+The codes in the text are:
+    @@ at the start means that the text contains codes
+    @^ new paragraph        @0 to @4 new line with that level of indentation        @8 line break
+    @6…@5 words of Jesus    @9…@7 italics
+    @<f1@>@/ and @<x1@>@/ show where the numbered footnotes and cross-references go
+    @<ta:1443598@>Isa. 7:14@/ links to a verse (ta: is a number, to: is an OSIS reference, tlid: is a KJV verse count)
+
 Limitations:
-    Unsure whether italic codes in verse text could just be /it instead of /add
-    Currently ignores encoded verse references in cross-references
+    Unsure whether italic codes in verse text could just be \\it instead of \\add
+    When exporting:
+        Headings can only go before a verse, so one in the middle of a verse goes before the whole verse (like the app developer's own converter does).
+        Every verse number has to be there, so missing verses are left blank (and the app doesn't display those).
+        Verse ranges, etc., go into the first verse with the actual verse numbers in front of the text.
+        Introductions aren't included, and nor is formatting other than italics and red letters.
 
-As of 2019-05-05, there's documentation here:
-    https://docs.google.com/document/d/1SGk70g7R3UfN1MTF5jFE9u5bNCY7J9Jeftiq5RjZA0A/edit
-
-Seems that a YES Bible file is a binary version of a YET text Bible file.
-    (We don't yet read .yes files.)
-
-CHANGELOG
+CHANGELOG:
     2022-04-24 Disable asserts in non-debug mode
+    2026-12-25 Fixed loading (it failed on the book names), put headings after the chapter number, handle more than nine notes in a verse,
+                    keep multiple headings, book names, and the targets of cross-references, and handle deuterocanonical books
+    2026-12-25 Added export
 """
 import logging
 import os
 from pathlib import Path
 import re
 import multiprocessing
+import zipfile
+
 import bos_books_codes_py
+from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
+from BibleOrgSys.Formats.theWordBible import _findBookNumber, makeTheWordBookNameMap
+from BibleOrgSys.Internals.InlineMarkup import cleanVerseText, removeOptionalLineBreaks, replaceCharacterMarkers, replaceTableCellMarkers
+from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
+from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "YETBible"
 PROGRAM_NAME = "YET Bible format handler"
-PROGRAM_VERSION = '0.11'
+PROGRAM_VERSION = '0.20'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
 
 
 filenameEndingsToAccept = ( '.YET', ) # Must be UPPERCASE
+
+
+logger = logging.getLogger( SHORT_PROGRAM_NAME )
+
+
+# Book numbers after the usual 1 to 66
+YET_EXTRA_BOOK_NUMBERS = { 'ES1':67, 'ES2':68, 'TOB':69, 'JDT':70, 'MA1':71, 'MA2':72, 'MA3':73, 'MA4':74, 'ODE':76, 'WIS':77, 'SIR':78, 'PSS':79,
+                        'LJE':80, 'BAR':81, 'SUS':82, 'PAZ':83, 'BEL':84, 'MAN':85, 'ESG':86, 'PS2':87, 'LAO':88, 'DAG':89 }
+YET_EXTRA_BOOK_CODES = { number:BBB for BBB,number in YET_EXTRA_BOOK_NUMBERS.items() }
+
+def getYETBookNumber( BBB:BookCode ) -> int|None:
+    """ Returns the number used for the book in YET files, or None if there isn't one. """
+    if BBB in YET_EXTRA_BOOK_NUMBERS: return YET_EXTRA_BOOK_NUMBERS[BBB]
+    number = bos_books_codes_py.get_reference_number( BBB )
+    return number if number and 1 <= number <= 66 else None
+# end of getYETBookNumber
+
+def getBBBFromYETNumber( number:int ) -> BookCode|None:
+    """ Returns the book code for the number used in YET files, or None if we don't know it. """
+    if 1 <= number <= 66: return bos_books_codes_py.get_bos_book_code_from_reference_number( number )
+    return YET_EXTRA_BOOK_CODES.get( number )
+# end of getBBBFromYETNumber
+
+
+
+def _decodeAri( ariString:str ) -> tuple[BookCode,int,int]|None:
+    """ Decode a (decimal or hexadecimal) verse number, e.g., 1443598 or 0x16070e for Isaiah 7:14. """
+    try: ari = int( ariString, 0 )
+    except ValueError: return None
+    BBB = getBBBFromYETNumber( (ari >> 16) + 1 )
+    return (BBB, (ari >> 8) & 255, ari & 255) if BBB else None
+
+def _decodeOSIS( OSISString:str ) -> tuple[BookCode,int,int]|None:
+    """ Decode an OSIS reference, e.g., Isa.7.14 """
+    match = re.fullmatch( r'(\w+)\.(\d+)(?:\.(\d+))?', OSISString )
+    if not match: return None
+    try: BBB = bos_books_codes_py.osis_book_code_to_bos_book_code( match.group(1) )
+    except KeyError: return None
+    return (BBB, int( match.group(2) ), int( match.group(3) or 0 )) if BBB else None
+
+def decodeYETTarget( target:str ) -> str|None:
+    """
+    Convert the target of a link, e.g., ta:1202955-1202956 or to:Ps.91.11-Ps.91.12, to a USFM reference, e.g., PSA 91:11-12.
+
+    Returns None if we can't.
+    """
+    if target.startswith( 'ta:' ): decode, target = _decodeAri, target[3:]
+    elif target.startswith( 'to:' ): decode, target = _decodeOSIS, target[3:]
+    else: return None
+    results = []
+    for part in target.split( ',' ):
+        ends = [decode( end.strip() ) for end in part.split( '-' )]
+        if None in ends or len(ends) > 2: return None
+        BBB, C, V = ends[0]
+        result = f'{bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB ).upper()} {C}' + (f':{V}' if V else '')
+        if len(ends)==2 and ends[1]!=ends[0]:
+            BBB2, C2, V2 = ends[1]
+            if BBB2 != BBB or not V or not V2: return None
+            result += f'-{V2}' if C2==C else f'-{C2}:{V2}'
+        results.append( result )
+    return '; '.join( results )
+# end of decodeYETTarget
+
+
+YET_CODE_RE = re.compile( r'@(?:<([^@]*)@>|(.))' )
+
+def decodeYETText( encodedText:str, italicMarker:str, notes:dict[str,str]|None=None, problems:list[str]|None=None ) -> list[tuple[str,str]]:
+    """
+    Convert the text of a YET field to USFM.
+
+    notes has the finished USFM for the footnotes and cross-references in this verse, with keys like f1 and x1.
+    Any problems are appended to the problems list.
+
+    Returns a list of (newlineMarker,text) pairs. The first marker is empty if the text doesn't start with a new line or paragraph.
+    """
+    if problems is None: problems = []
+    lines:list[list[str]] = [['','']]
+    openMarkers:list[str] = [] # Character markers
+    linkTargets:list[str|None] = []
+
+    def openMarker( marker:str ) -> str:
+        openMarkers.append( marker )
+        return f"\\{'+' if len(openMarkers)>1 else ''}{marker} "
+    def closeMarker( marker:str ) -> str:
+        if marker not in openMarkers:
+            problems.append( f"Unexpected end of {marker} formatting" )
+            return ''
+        result = ''
+        while openMarkers:
+            thisMarker = openMarkers.pop()
+            result += f"\\{'+' if openMarkers else ''}{thisMarker}*"
+            if thisMarker == marker: break
+        return result
+    def closeAll() -> str:
+        return closeMarker( openMarkers[0] ) if openMarkers else ''
+
+    lastIndex = 0
+    for match in YET_CODE_RE.finditer( encodedText ):
+        lines[-1][1] += encodedText[lastIndex:match.start()]
+        lastIndex = match.end()
+        tag, code = match.groups()
+        if tag is not None:
+            if tag[:1] in ('f','x') and tag[1:].isdigit():
+                if notes and tag in notes: lines[-1][1] += notes[tag]
+                else: problems.append( f"Missing note for {tag}" )
+                linkTargets.append( None )
+            else:
+                linkTargets.append( decodeYETTarget( tag ) )
+                if linkTargets[-1]: lines[-1][1] += '\\+xt '
+                elif not tag.startswith( 'tlid:' ): problems.append( f"Unknown {tag!r} tag" )
+        elif code == '/': # End of tag
+            if linkTargets and (target := linkTargets.pop()): lines[-1][1] += f'|{target}\\+xt*'
+        elif code == '@': pass # Just means that there's codes in the text
+        elif code in '^012348':
+            lines[-1][1] += closeAll()
+            if code == '8': # It's a blank line if there's nothing after it
+                rest = encodedText[lastIndex:].lstrip()
+                marker = 'b' if not rest or re.match( '@[@^0-48]', rest ) else 'm'
+            else: marker = { '^':'p', '0':'m' }.get( code, f'q{code}' )
+            lines.append( [marker,''] )
+        elif code == '6': lines[-1][1] += openMarker( 'wj' )
+        elif code == '5': lines[-1][1] += closeMarker( 'wj' )
+        elif code == '9': lines[-1][1] += openMarker( italicMarker )
+        elif code == '7': lines[-1][1] += closeMarker( italicMarker )
+        else: problems.append( f"Unknown '@{code}' code" )
+    lines[-1][1] += encodedText[lastIndex:]
+    lines[-1][1] += closeAll()
+    if len(lines) > 1 and not lines[0][1].strip(): lines.pop( 0 )
+    return [(marker,text.strip()) for marker,text in lines]
+# end of decodeYETText
 
 
 
@@ -174,7 +327,7 @@ def YETBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=Fal
                 if strictCheck or BibleOrgSysGlobals.strictCheckingFlag:
                     firstLine = BibleOrgSysGlobals.peekIntoFile( thisFilename, tryFolderName )
                     if not firstLine.startswith( "info\t"):
-                        vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"YETBible (unexpected) first line was {thisFilename!r} in {firstLine}" ); assert False, "We want to stop here"
+                        vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"YETBible (unexpected) first line was {thisFilename!r} in {firstLine}" )
                         continue
                 foundProjects.append( (tryFolderName, thisFilename,) )
                 lastFilenameFound = thisFilename
@@ -184,7 +337,7 @@ def YETBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=Fal
             vPrint( 'Info', DEBUGGING_THIS_MODULE, "YETBibleFileCheck foundProjects", numFound, foundProjects )
         if numFound == 1 and (autoLoad or autoLoadBooks):
             if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert len(foundProjects) == 1
-            uB = YETBible( foundProjects[0][0], foundProjects[0][1][:-9] ) # Remove the end of the actual filename "_utf8.txt"
+            uB = YETBible( foundProjects[0][0], foundProjects[0][1][:-4] ) # Remove the end of the actual filename ".yet"
             if autoLoadBooks: uB.load() # Load and process the file
             return uB
         return numFound
@@ -227,218 +380,355 @@ class YETBible( Bible ):
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Loading {self.sourceFilepath}…" )
 
         loadErrors:list[str] = []
-        def decodeVerse( encodedVerseString ) -> str:
-            """
-            Decodes the verse which has @ format codes.
+        def logError( errorString:str ) -> None:
+            loadErrors.append( errorString )
+            logging.error( f"YETBible: {errorString}" )
 
-            Uses nonlocal BBB, chapterNumberString, verseNumberString for assembling error messages
-            """
-            verseString = encodedVerseString
-            if verseString.startswith( '@@' ): # This simply means that encoding follows
-                verseString = verseString[2:]
-            if verseString.startswith( '@@' ): # This simply means that encoding follows
-                verseString = verseString[2:]
-            # Paragraph markers (marked now with double backslash)
-            verseString = verseString.replace( '@^', '\\\\p ' )
-            verseString = verseString.replace( '@0', '\\\\m ' )
-            verseString = verseString.replace( '@1', '\\\\q1 ' ).replace( '@2', '\\\\q2 ' ).replace( '@3', '\\\\q3 ' ).replace( '@4', '\\q4 ' )
-            verseString = verseString.replace( '@8', '\\\\m ' )
-            # Character markers (marked now with single backslash)
-            verseString = verseString.replace( '@6', '\\wj ' ).replace( '@5', '\\wj*' )
-            verseString = verseString.replace( '@9', '\\add ' ).replace( '@7', '\\add*' ) # or \\i ???
-            verseString = re.sub( r'@<f([0-9])@>@/', r'\\ff\1', verseString )
-            verseString = re.sub( r'@<x([0-9])@>@/', r'\\xx\1', verseString )
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, repr( verseString ) )
-            if '@' in verseString: # still -- did we miss something or was there an error????
-                loadErrors.append( f"{BBB} {chapterNumberString}:{verseNumberString} Found unrecognised @ format fields in '{verseString}'" )
-                logging.error( f"Found unrecognised @ format fields in {BBB} {chapterNumberString}:{verseNumberString} '{verseString}'" )
-            if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert '@' not in verseString
-            return verseString
-        # end of decodeVerse
-
-        # Read all the lines into bookDict
-        lastLine, lineCount = '', 0
-        bookNameDict, bookDict, footnoteDict, xrefDict, headingDict = {}, {}, {}, {}, {}
-        BBB = bookNumberString = chapterNumberString = verseNumberString = encodedVerseString = ''
-        lastBBB = lastBookNumberString = lastChapterNumberString = lastVerseNumberString = None
+        # Read all the lines first
+        info:dict[str,str] = {}
+        bookNames:dict[BookCode,tuple[str,str]] = {}
+        bookVerses:dict[BookCode,dict[tuple[int,int],str]] = {}
+        verseHeadings:dict[tuple[BookCode,int,int],list[tuple[str,list[str]]]] = {}
+        verseNotes:dict[tuple[BookCode,int,int],dict[str,str]] = {} # The inside dictionary has keys like f1 and x1
+        lastHeading = None
+        numFields = { 'verse':5, 'pericope':5, 'footnote':6, 'xref':6 }
         with open( self.sourceFilepath, encoding=self.encoding ) as myFile: # Automatically closes the file when done
-            for line in myFile:
-                lineCount += 1
-                #if lineCount==1 and self.encoding.lower()=='utf-8' and line[0]==BibleOrgSysGlobals.BOM:
-                    #logging.info( "      YETBible.load: Detected Unicode Byte Order Marker (BOM)" )
-                    #line = line[1:] # Remove the Unicode Byte Order Marker (BOM)
-                if line and line[-1]=='\n': line=line[:-1] # Removing trailing newline character
-                if not line: continue # Just discard blank lines
-                lastLine = line
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'YETBible file line is "' + line + '"' )
-
+            for lineNumber,line in enumerate( myFile, start=1 ):
+                line = line.rstrip( '\n' ).lstrip( BibleOrgSysGlobals.BOM )
+                if not line.strip() or line.lstrip().startswith( '#' ): continue # Blank lines and comments
                 bits = line.split( '\t' )
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, self.givenName, BBB, bits )
-                if bits[0] == 'info':
-                    if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert len(bits) == 3
-                    if bits[1] == 'shortName':
-                        shortName = bits[2]
-                        self.name = shortName
-                    elif bits[1] == 'longName':
-                        longName = bits[2]
-                    elif bits[1] == 'description':
-                        description = bits[2]
-                    elif bits[1] == 'locale':
-                        locale = bits[2]
-                        if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert 2 <= len(locale) <= 3
-                        if locale == 'in': locale = 'id' # Fix a quirk in the locale encoding
-                    else:
-                        logging.warning( "YETBible: unknown {} info field in {} {} {}:{}" \
-                            .format( repr(bits[1]), BBB, chapterNumberString, verseNumberString ) )
-                    continue
-                elif bits[0] == 'book_name':
-                    if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert 3 <= len(bits) <= 4
-                    thisBBB = bos_books_codes_py.get_bos_book_code_from_reference_number( bits[1] )
-                    if len(bits) == 3:
-                        bookNameDict[thisBBB] = bits[2], ''
-                    elif len(bits) == 4:
-                        bookNameDict[thisBBB] = bits[2], bits[3]
-                    continue
-                elif bits[0] == 'verse':
-                    if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert len(bits) == 5
-                    bookNumberString, chapterNumberString, verseNumberString, encodedVerseString = bits[1:]
-                    if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag:
-                        assert bookNumberString.isdigit()
-                        assert chapterNumberString.isdigit()
-                        assert verseNumberString.isdigit()
-                    BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( bookNumberString )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{BBB} {chapterNumberString}:{verseNumberString} = {repr(encodedVerseString)}" )
-                    if BBB != lastBBB: # We have a new book
-                        if lastBBB is not None: # We have a completed book to save
-                            bookDict[lastBBB] = bookLines
-                        if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert BBB in bookNameDict
-                        bookLines = {} # Keys are (C,V) strings
-                    verseString = decodeVerse( encodedVerseString )
-                    bookLines[(chapterNumberString,verseNumberString)] = verseString # Just store it for now
-                    lastBBB = BBB
-                    continue
-                elif bits[0] == 'pericope':
-                    if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert len(bits) == 5
-                    bookNumberString, chapterNumberString, verseNumberString, encodedHeadingString = bits[1:]
-                    if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag:
-                        assert bookNumberString.isdigit()
-                        assert chapterNumberString.isdigit()
-                        assert verseNumberString.isdigit()
-                    BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( bookNumberString )
-                    headingString = encodedHeadingString.replace( '@9', '\\it ' ).replace( '@7', '\\it*' )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, repr(encodedHeadingString), repr(headingString) )
-                    if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert '@' not in headingString
-                    headingDict[(BBB,chapterNumberString,verseNumberString)] = headingString, [] # Blank refList
-                    continue
-                elif bits[0] == 'parallel': # These lines optionally follow pericope lines
-                    if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert len(bits) == 2
-                    heading, refList = headingDict[(BBB,chapterNumberString,verseNumberString)]
-                    refList.append( bits[1] )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "parallel2", repr(heading), refList )
-                    headingDict[(BBB,chapterNumberString,verseNumberString)] = heading, refList
-                    continue
-                elif bits[0] == 'xref':
-                    if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert len(bits) == 6
-                    bookNumberString, chapterNumberString, verseNumberString, indexNumberString, encodedNoteString = bits[1:]
-                    if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag:
-                        assert bookNumberString.isdigit()
-                        assert chapterNumberString.isdigit()
-                        assert verseNumberString.isdigit()
-                        assert indexNumberString.isdigit()
-                    BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( bookNumberString )
-                    noteString = encodedNoteString.replace( '@9', '\\it ' ).replace( '@7', '\\it*' )
-                    noteString = re.sub( r'@<ta(.+?)@>', r'', noteString ) # Get rid of these encoded BCV references for now
-                    noteString = re.sub( r'@<to(.+?)@>', r'', noteString ) # Get rid of these OSIS BCV references for now
-                    noteString = noteString.replace( '@/', '' )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, repr(encodedNoteString), repr(noteString) )
-                    if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert '@' not in noteString
-                    xrefDict[(BBB,chapterNumberString,verseNumberString,indexNumberString)] = noteString
-                    continue
-                elif bits[0] == 'footnote':
-                    if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert len(bits) == 6
-                    bookNumberString, chapterNumberString, verseNumberString, indexNumberString, encodedNoteString = bits[1:]
-                    if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag:
-                        assert bookNumberString.isdigit()
-                        assert chapterNumberString.isdigit()
-                        assert verseNumberString.isdigit()
-                        assert indexNumberString.isdigit()
-                    BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( bookNumberString )
-                    noteString = encodedNoteString.replace( '@9', '\\it ' ).replace( '@7', '\\it*' )
-                    if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert '@' not in noteString
-                    footnoteDict[(BBB,chapterNumberString,verseNumberString,indexNumberString)] = noteString
-                    continue
-                else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "YETBible: Unknown line type", self.givenName, BBB, chapterNumberString, verseNumberString, len(bits), bits ); assert False, "We want to stop here"
-            bookDict[lastBBB] = bookLines # Save the last book
+                lineType = bits[0]
+                if lineType == 'info' and len(bits) >= 3: info[bits[1]] = bits[2].strip()
+                elif lineType == 'parallel' and len(bits) >= 2: # These lines optionally follow pericope lines
+                    if lastHeading is None: logError( f"Line {lineNumber}: parallel reference without a heading" )
+                    else: lastHeading[1].append( re.sub( r'^@(?:o|a|lid):\S+\s*', '', bits[1] ).strip() or bits[1] )
+                elif lineType in ('book_name',*numFields) and len(bits) >= numFields.get( lineType, 3 ):
+                    BBB = getBBBFromYETNumber( int( bits[1] ) ) if bits[1].isdigit() else None
+                    if BBB is None:
+                        logError( f"Line {lineNumber}: unknown book number {bits[1]!r}" )
+                        lastHeading = None
+                        continue
+                    if lineType == 'book_name':
+                        bookNames[BBB] = bits[2].strip(), bits[3].strip() if len(bits) > 3 else ''
+                        continue
+                    try: C, V = int( bits[2] ), int( bits[3] )
+                    except ValueError:
+                        logError( f"Line {lineNumber}: bad reference {BBB} {bits[2]}:{bits[3]}" )
+                        continue
+                    if lineType == 'verse':
+                        if (C,V) in bookVerses.setdefault( BBB, {} ): logError( f"Line {lineNumber}: duplicate verse {BBB} {C}:{V}" )
+                        else: bookVerses[BBB][(C,V)] = bits[4]
+                    elif lineType == 'pericope':
+                        lastHeading = bits[4], []
+                        verseHeadings.setdefault( (BBB,C,V), [] ).append( lastHeading )
+                    else: verseNotes.setdefault( (BBB,C,V), {} )[f'{lineType[0]}{bits[4]}'] = bits[5]
+                else: logError( f"Line {lineNumber}: unknown line {line[:60]!r}" )
 
+        self.abbreviation = info.get( 'shortName' ) or self.abbreviation
+        self.name = info.get( 'longName' ) or info.get( 'shortName' ) or self.givenName
+        for fieldName,settingName in ( ('shortName','Abbreviation'), ('longName','FullName'), ('description','Description'), ('locale','Language') ):
+            if info.get( fieldName ): self.settingsDict[settingName] = info[fieldName]
+        if self.settingsDict.get( 'Language' ) == 'in': self.settingsDict['Language'] = 'id' # YET uses the old code for Indonesian
 
         # Now process the books
-        for BBB,bkData in bookDict.items():
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Processing", BBB )
+        for BBB,verses in bookVerses.items():
             thisBook = BibleBook( self, BBB )
             thisBook.objectNameString = 'YET Bible Book object'
             thisBook.objectTypeString = 'YET'
-            lastChapterNumberString = None
-            for (chapterNumberString,verseNumberString), verseString in bkData.items():
-                # Insert headings (can only occur before verses)
-                if (BBB,chapterNumberString,verseNumberString) in headingDict:
-                    heading, refList = headingDict[(BBB,chapterNumberString,verseNumberString)]
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 's', BBB, chapterNumberString, verseNumberString, repr(heading), refList )
-                    thisBook.addLine( 's', heading )
-                    if refList:
-                        refString = ""
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 's', BBB, chapterNumberString, verseNumberString, repr(heading), refList )
-                        for ref in refList:
-                            refString += ('; ' if refString else '') + ref
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 's', BBB, chapterNumberString, verseNumberString, repr(heading), refList, repr(refString) )
-                        thisBook.addLine( 'r', '('+refString+')' )
-                # Insert footnotes and cross-references
-                while '\\ff' in verseString:
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "footnote", repr(verseString) )
-                    fIx = verseString.index( '\\ff' )
-                    caller = verseString[fIx+3]
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fcaller", repr(caller) )
-                    if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert caller.isdigit()
-                    note = footnoteDict[(BBB,chapterNumberString,verseNumberString,caller)]
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fnote", repr(note) )
-                    verseString = verseString[:fIx] + '\\f + \\ft ' + note + '\\f*' + verseString[fIx+4:]
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fvS", repr(verseString) )
-                while '\\xx' in verseString:
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "xref", repr(verseString) )
-                    fIx = verseString.index( '\\xx' )
-                    caller = verseString[fIx+3]
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "xcaller", repr(caller) )
-                    if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert caller.isdigit()
-                    note = xrefDict[(BBB,chapterNumberString,verseNumberString,caller)]
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "xnote", repr(note) )
-                    verseString = verseString[:fIx] + '\\x - \\xt ' + note + '\\x*' + verseString[fIx+4:]
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "xvS", repr(verseString) )
-                # Save the Bible data fields
-                if chapterNumberString != lastChapterNumberString:
-                    thisBook.addLine( 'c', chapterNumberString )
-                    lastChapterNumberString = chapterNumberString
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, chapterNumberString, verseNumberString, repr(verseString) )
-                if verseString.startswith( '\\\\' ):  # It's an initial paragraph marker
-                    if verseString[3]==' ': marker, verseString = verseString[2], verseString[4:]
-                    elif verseString[4]==' ': marker, verseString = verseString[2:4], verseString[5:]
-                    else: assert False, "We want to stop here"
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, '', '\\'+marker )
-                    thisBook.addLine( marker, '' )
-                if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert not verseString.startswith( '\\\\' )
-                bits = verseString.split( '\\\\' ) # Split on paragraph markers (but not character markers)
-                for j,bit in enumerate(bits):
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "loop", j, repr(bit), repr(verseString) )
-                    if j==0: thisBook.addLine( 'v', verseNumberString + ' ' + verseString.rstrip() )
+            bookName, bookAbbreviation = bookNames.get( BBB, ('','') )
+            thisBook.addLine( 'id', f'{bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB ).upper()} {self.name}' )
+            if bookName:
+                thisBook.addLine( 'h', bookName )
+                thisBook.addLine( 'toc2', bookName )
+                if bookAbbreviation: thisBook.addLine( 'toc3', bookAbbreviation )
+                thisBook.addLine( 'mt1', bookName )
+            lastC = None
+            for (C,V),encodedVerse in verses.items():
+                problems:list[str] = []
+                if C != lastC:
+                    thisBook.addLine( 'c', str(C) )
+                    lastC = C
+
+                for encodedHeading,references in verseHeadings.get( (BBB,C,V), () ): # They can only occur before verses
+                    heading = ' '.join( text for _marker,text in decodeYETText( encodedHeading, 'it', problems=problems ) ).strip()
+                    if BBB=='PSA' and V==1 and (match := re.fullmatch( r'\\it ([^\\]+)\\it\*', heading )): thisBook.addLine( 'd', match.group(1) ) # Our own export does this
+                    else: thisBook.addLine( 's1', heading )
+                    if references: thisBook.addLine( 'r', f"({'; '.join( references )})" )
+
+                notes:dict[str,str] = {}
+                for key,encodedNote in verseNotes.get( (BBB,C,V), {} ).items():
+                    noteText = ' '.join( text for _marker,text in decodeYETText( encodedNote, 'fq' if key[0]=='f' else 'xk', problems=problems ) ).strip()
+                    if key[0] == 'f':
+                        origin = ''
+                        if (match := re.match( rf'{C}[:.]{V}\s+', noteText )): origin, noteText = f'\\fr {C}:{V} ', noteText[match.end():]
+                        noteText = re.sub( r'\\fq\*\s*', r'\\ft ', re.sub( r'\s*\\fq\*', r' \\fq*', noteText ) )
+                        notes[key] = f"\\f + {origin}{'' if noteText.startswith( chr(92)+'fq ' ) else chr(92)+'ft '}{noteText.removesuffix( chr(92)+'ft ' ).strip()}\\f*"
                     else:
-                        if bit[1]==' ': marker, bit = bit[0], bit[2:]
-                        elif bit[2]==' ': marker, bit = bit[0:2], bit[3:]
-                        else: assert False, "We want to stop here"
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "mV", marker, repr(bit), repr(verseString) )
-                        thisBook.addLine( marker, bit.rstrip() )
+                        noteText = re.sub( r'\\xk\*\s*', r'\\xt ', noteText )
+                        notes[key] = f"\\x - {'' if noteText.startswith( chr(92)+'xk ' ) else chr(92)+'xt '}{noteText}\\x*"
+
+                for j,(marker,text) in enumerate( decodeYETText( encodedVerse, 'add', notes, problems ) ):
+                    if j == 0:
+                        if marker: thisBook.addLine( marker, '' )
+                        thisBook.addLine( 'v', f'{V} {text}'.rstrip() )
+                    else: thisBook.addLine( marker, text )
+                for problem in problems: logError( f"{BBB} {C}:{V} {problem}" )
             self.stashBook( thisBook )
         if loadErrors: self.checkResultsDictionary['Load Errors'] = loadErrors
         self.doPostLoadProcessing()
     # end of YETBible.load
 # end of YETBible class
+
+
+
+YET_ITALICS = (('@9','@7'),)
+YET_FORMATS = { 'wj':(('@6','@5'),), **{ marker:YET_ITALICS for marker in ('it','em','add','sls','tl','bk','qs','dc','bd','bdit') } }
+YET_ITALIC_FORMATS = { marker:codes for marker,codes in YET_FORMATS.items() if marker != 'wj' }
+
+HEADING_MARKER_RE = re.compile( r'(?:ms|s)\d?|sp|sd\d?|qa|d' )
+REFERENCE_MARKER_RE = re.compile( r'mr|sr|r' )
+IGNORED_MARKER_RE = re.compile( r'mte?\d?|cd|cl|cl¤|cp|ca|iex|ie|rem' )
+INDENTED_MARKER_RE = re.compile( r'(?:q|qm|li|lim|pi|ph)([1-4])' )
+
+REFERENCE_RE = re.compile( r'(?P<book>(?:[1-4]\.?\s*)?[^\W\d_][^\d]*?)?\s*(?P<c>\d+)(?:\s*[:.]\s*(?P<v>\d+))?[a-z]?(?:\s*[-–—]\s*(?:(?P<c2>\d+)\s*[:.]\s*)?(?P<v2>\d+)[a-z]?)?' )
+REFERENCE_SEPARATOR_RE = re.compile( r'(\s*[;,]\s*)' )
+
+def findYETTargets( text:str, BBB:BookCode, bookNameMap:dict[str,int] ) -> list[tuple[str,str|None]]:
+    """
+    Divide a list of references, e.g., 'Ps 90:2; Jes 40:21-22; 41:3 (LXX)', into (text,target) pairs,
+        where the target is a YET verse number or range, e.g., '1202690' or '1452053-1452054',
+        or None for the separators and anything that we can't understand.
+
+    A reference without a book name stays in the book of the previous one (or the current book),
+        and a number by itself after a comma is a verse in the previous chapter.
+    """
+    bookNumber, C = getYETBookNumber( BBB ), None
+    results:list[tuple[str,str|None]] = []
+    for part in REFERENCE_SEPARATOR_RE.split( text ):
+        stripped = re.sub( r'\s*\([^()]*\)$', '', part.strip().rstrip( '.' ) ) # Allow for a comment, e.g., Isa 40:3 (LXX)
+        match = REFERENCE_RE.fullmatch( stripped )
+        target = None
+        if match:
+            if match.group( 'book' ):
+                bookNumber, C = _findBookNumber( match.group( 'book' ), bookNameMap ), None
+            first, V = int( match.group( 'c' ) ), match.group( 'v' )
+            if V is not None: C, V = first, int( V )
+            elif C is not None and results and results[-1][0].strip() == ',': V = first # A verse in the same chapter
+            elif bookNumber and match.group( 'book' ) and bos_books_codes_py.is_single_chapter_book( getBBBFromYETNumber( bookNumber ) ): C, V = 1, first
+            else: C = None # We can't link to a whole chapter
+            if bookNumber and C and V:
+                C2, V2 = int( match.group( 'c2' ) or C ), int( match.group( 'v2' ) or V )
+                if max( C, V, C2, V2 ) <= 255:
+                    start, end = ( ((bookNumber-1) << 16) | (c << 8) | v for c,v in ((C,V),(C2,V2)) )
+                    target = f'{start}-{end}' if end > start else str( start )
+                C = C2
+        elif stripped and not REFERENCE_SEPARATOR_RE.fullmatch( part ): bookNumber = C = None # We've lost track of where we are
+        if part: results.append( (part,target) )
+    return results
+# end of findYETTargets
+
+
+NOTE_FIELD_RE = re.compile( r'\\\+?(f[a-z]+|xta|xt|xo[pt]?|xnt|xdc|xk|xq)(\*| |$)' )
+
+def createYETNote( noteText:str, BBB:BookCode, bookNameMap:dict[str,int] ) -> str:
+    """
+    Convert the text of a USFM footnote or cross-reference, e.g., '+ \\fr 1:3 \\fq light \\ft Or, \\+it lamp\\+it*',
+        to the text for a YET footnote or xref line, e.g., '@9light@7 Or, @9lamp@7'.
+    """
+    noteText = re.sub( r'^\s*\S+\s+(?=\\)', '', noteText ).replace( '@', '﹫' ) # Remove the caller
+    pieces = NOTE_FIELD_RE.split( noteText ) # Text, then marker, ending, text, marker, ending, text…
+    result = ''
+    for marker,ending,text in zip( ['']+pieces[1::3], ['']+pieces[2::3], pieces[0::3] ):
+        if ending == '*': marker = ''
+        if marker in ('fr','xo'): continue # The app shows the verse reference itself
+        if marker == 'xt':
+            text, _bar, link = text.partition( '|' )
+            linkTargets = [target for _text,target in findYETTargets( link, BBB, bookNameMap ) if target] if link else []
+            if linkTargets: text = f"@<ta:{','.join( linkTargets )}@>{text.strip()}@/"
+            else:
+                text = replaceCharacterMarkers( text, {} )
+                text = ''.join( f'@<ta:{target}@>{part}@/' if target else part for part,target in findYETTargets( text, BBB, bookNameMap ) )
+        elif marker in ('fk','fq','fqa','xk','xq'):
+            spaces = ' ' if text.endswith( ' ' ) else ''
+            text = replaceCharacterMarkers( cleanVerseText( text ), {} ).strip()
+            text = f'@9{text}@7{spaces}' if text else ''
+        else: text = replaceCharacterMarkers( cleanVerseText( text ), YET_ITALIC_FORMATS )
+        result += text
+    return ' '.join( result.split() )
+# end of createYETNote
+
+
+def createYETBible( BibleObject, outputFolderpath:Path ) -> bool:
+    """
+    Write the Bible as a YET file (and also a zipped copy) for the Quick Bible app.
+
+    Called by BibleWriter.toYET (which does the set-up).
+    """
+    bookNameMap = makeTheWordBookNameMap( BibleObject ) # Has the same numbers for the 66 books
+    unhandledMarkers, unhandledBooks = set(), []
+
+    def cleanField( text ) -> str:
+        return ' '.join( replaceCharacterMarkers( str( text or '' ), {} ).split() )
+
+    def getText( adjText:str, formats ) -> str:
+        """ Convert text with USFM character formatting. """
+        text = cleanVerseText( adjText.replace( '@', '﹫' ) )
+        if '\\t' in text: text = replaceTableCellMarkers( text )[0] # There's no tables, so we just write the text of the cells
+        text = replaceCharacterMarkers( removeOptionalLineBreaks( text ), formats )
+        text = re.sub( r'@9(\s*)@7|@6(\s*)@5', lambda match: match.group(1) or match.group(2) or '', text ) # Remove any empty formatting
+        text = re.sub( r'@7(\s*)@9|@5(\s*)@6', lambda match: match.group(1) or match.group(2) or '', text ) # Join adjacent formatting
+        return ' '.join( text.split() )
+
+    verseLines, headingLines, footnoteLines, xrefLines, bookLines = [], [], [], [], []
+
+    def processBook( bookNumber:int, BBB:BookCode, bookObject ) -> None:
+        verses:dict[tuple[int,int],str] = {}
+        headings:dict[tuple[int,int],list[tuple[str,list[str]]]] = {}
+        numNotes:dict[tuple[str,int,int],int] = {}
+        pendingHeadings:list[tuple[str,list[str]]] = []
+        pendingCode = label = ''
+        pendingBlankLine = False
+        currentKey = previousKey = None
+        chapterOffset = 0
+
+        def placeHeadings() -> None:
+            nonlocal pendingHeadings
+            if pendingHeadings: headings.setdefault( currentKey, [] ).extend( pendingHeadings )
+            pendingHeadings = []
+
+        def addNote( noteType:str, noteText:str ) -> str:
+            """ Save the note, and return the code for the verse text. """
+            content = createYETNote( noteText, BBB, bookNameMap )
+            noteKey = (noteType, *currentKey)
+            if not content or numNotes.get( noteKey, 0 ) >= 255: return ''
+            numNotes[noteKey] = noteNumber = numNotes.get( noteKey, 0 ) + 1
+            fields = f'{bookNumber}\t{currentKey[0]}\t{currentKey[1]}\t{noteNumber}\t'
+            if noteType == 'f': footnoteLines.append( f"footnote\t{fields}{'@@' if '@' in content else ''}{content}" )
+            else: xrefLines.append( f'xref\t{fields}{content}' )
+            return f'@<{noteType}{noteNumber}@>@/'
+
+        def addText( entry ) -> None:
+            nonlocal pendingCode, pendingBlankLine, label, previousKey
+            adjText = entry.getAdjustedText() or ''
+            # Use private characters to mark the places for the notes while the text gets changed
+            notes = [extra for extra in entry.getExtras() or () if extra.getType() in ('fn','en','xr')]
+            for j,extra in reversed( list( enumerate( notes ) ) ):
+                adjText = f'{adjText[:extra.getIndex()]}{chr( 0xE000+j )}{adjText[extra.getIndex():]}'
+            text = getText( adjText, YET_FORMATS )
+            if not text: return
+            placeHeadings()
+            for j,extra in enumerate( notes ):
+                text = text.replace( chr( 0xE000+j ), addNote( 'x' if extra.getType()=='xr' else 'f', extra.getText() ) )
+            if label: text, label = f'{label} {text}', ''
+            verseText = verses.get( currentKey, '' )
+            if pendingBlankLine and previousKey and previousKey[0]==currentKey[0]:
+                if verseText: verseText += '@8'
+                else: verses[previousKey] += '@8'
+            separator = pendingCode or ( ' ' if verseText else '' )
+            verses[currentKey] = f'{verseText}{separator}{text}'
+            pendingCode, pendingBlankLine, previousKey = '', False, currentKey
+
+        chapterNumbers = [int( match.group() ) for entry in bookObject._processedLines
+                            if entry.getMarker()=='c' and (match := re.match( r'\d+', entry.getCleanText() ))]
+        if len(chapterNumbers)==1 and bookNumber > 66 and bos_books_codes_py.is_single_chapter_book( BBB ):
+            chapterOffset = chapterNumbers[0] - 1 # e.g., Psalm 151, or Letter of Jeremiah as Baruch 6
+
+        for entry in bookObject._processedLines:
+            marker, text = entry.getMarker(), entry.getAdjustedText() or ''
+            if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('c#','c~','v=','vp#'): continue
+
+            if marker == 'c':
+                match = re.match( r'\d+', text.strip() )
+                if match and 0 < int( match.group() ) - chapterOffset <= 255:
+                    currentKey, label, pendingBlankLine = (int( match.group() )-chapterOffset,1), '', False
+                else: logger.error( f"toYET: Bad chapter number in {BBB}: {text!r}" )
+            elif currentKey is None: pass # Ignore the book headers and introduction
+            elif marker == 'v':
+                V = text.strip()
+                match = re.match( r'\d+', V )
+                if not match or int( match.group() ) > 255:
+                    logger.error( f"toYET: Bad verse number in {BBB} {currentKey[0]}: {V!r}" )
+                    label = f'@9({V})@7' if V else ''
+                    continue
+                currentKey = currentKey[0], max( 1, int( match.group() ) )
+                alreadyExists = currentKey in verses and currentKey != (currentKey[0],1)
+                label = f'@9({V})@7' if V!=str( currentKey[1] ) or alreadyExists else '' # e.g., for a verse range
+                verses.setdefault( currentKey, '' )
+                placeHeadings()
+            elif HEADING_MARKER_RE.fullmatch( marker ):
+                heading = getText( text, YET_ITALIC_FORMATS )
+                if marker == 'd' and heading: heading = f"@9{heading.replace( '@9', '' ).replace( '@7', '' )}@7"
+                if heading: pendingHeadings.append( (heading,[]) )
+            elif REFERENCE_MARKER_RE.fullmatch( marker ):
+                references = getText( text, {} ).strip( '()[] ' )
+                if pendingHeadings: parallels = pendingHeadings[-1][1]
+                else:
+                    if references: pendingHeadings.append( (f'({references})',[]) )
+                    continue
+                target = previousPart = ''
+                for part,partTarget in [*findYETTargets( references, BBB, bookNameMap ), (';',None)]:
+                    if part.strip() == ';':
+                        if previousPart.strip(): parallels.append( f'@a:{target} {previousPart.strip()}' if target else previousPart.strip() )
+                        target = previousPart = ''
+                    else:
+                        previousPart += part
+                        target = target or partTarget # Just use the first one
+            elif IGNORED_MARKER_RE.fullmatch( marker ) or marker == 'nb': pass
+            else:
+                if marker == 'b': pendingBlankLine = True
+                elif (match := INDENTED_MARKER_RE.fullmatch( marker )): pendingCode = f'@{match.group(1)}'
+                elif marker.startswith( ('q','li','pi','ph') ): pendingCode = '@1'
+                elif marker in ('m','mi','mi1','tr','lh','lf','pc'): pendingCode = '@0'
+                elif marker in USFM_BIBLE_PARAGRAPH_MARKERS or marker == 'pb': pendingCode = '@^'
+                elif marker not in ('v~','p~','XXXp~') and text: unhandledMarkers.add( marker ) # but still keep the text
+                if text: addText( entry )
+
+        if not verses: return
+        for C in range( 1, max( C for C,_V in verses )+1 ): # Every chapter and verse number must be there
+            for V in range( 1, max( (V for c,V in verses if c==C), default=1 )+1 ):
+                text = verses.get( (C,V), '' )
+                verseLines.append( f"verse\t{bookNumber}\t{C}\t{V}\t{'@@' if '@' in text else ''}{text}" )
+                for heading,parallels in headings.get( (C,V), () ):
+                    headingLines.append( f'pericope\t{bookNumber}\t{C}\t{V}\t{heading}' )
+                    for parallel in parallels: headingLines.append( f'parallel\t{parallel}' )
+        bookName = cleanField( BibleObject.getShortTOCName( BBB ) or BibleObject.getAssumedBookName( BBB ) or bos_books_codes_py.get_english_name_nr( BBB ) or BBB )
+        abbreviation = cleanField( BibleObject.getBooknameAbbreviation( BBB ) )
+        bookLines.append( f'book_name\t{bookNumber}\t{bookName}' + ( f'\t{abbreviation}' if 1 <= len(abbreviation) <= 3 else '' ) ) # The app recommends this maximum
+    # end of createYETBible.processBook
+
+    numberedBooks = []
+    for BBB,bookObject in BibleObject.books.items():
+        if (bookNumber := getYETBookNumber( BBB )): numberedBooks.append( (bookNumber,BBB,bookObject) )
+        else: unhandledBooks.append( str(BBB) )
+    for bookNumber,BBB,bookObject in sorted( numberedBooks, key=lambda item: item[0] ): processBook( bookNumber, BBB, bookObject )
+
+    if unhandledMarkers: logger.warning( f"toYET: Unhandled markers were {unhandledMarkers}" )
+    if unhandledBooks: logger.warning( f"toYET: Unhandled books were {unhandledBooks}" )
+    if not verseLines:
+        logger.error( "toYET: No verses to export" )
+        return False
+
+    name = cleanField( BibleObject.abbreviation or BibleObject.shortName or BibleObject.name ) or 'Bible'
+    infoLines = [f'info\tshortName\t{name}', f'info\tlongName\t{cleanField( BibleObject.name or BibleObject.getAName() ) or name}']
+    description = cleanField( BibleObject.getSetting( 'Description' ) or BibleObject.getSetting( 'Copyright' ) or BibleObject.getSetting( 'Rights' ) )
+    if description: infoLines.append( f'info\tdescription\t{description}' )
+    language = cleanField( BibleObject.getSetting( 'Language' ) or BibleObject.getSetting( 'ISOLanguageCode' ) )
+    if re.fullmatch( '[a-z]{2,3}', language ): infoLines.append( f"info\tlocale\t{'in' if language in ('id','ind') else language}" ) # The app uses the old code for Indonesian
+
+    filename = BibleOrgSysGlobals.makeSafeFilename( f'{name}.yet' )
+    filepath = os.path.join( outputFolderpath, filename )
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, f'  toYET: Writing {len(verseLines):,} verses to {filepath!r}…' )
+    with open( filepath, 'wt', encoding='utf-8', newline='\n' ) as myFile: # Mustn't have a BOM
+        for line in infoLines + bookLines + verseLines + headingLines + footnoteLines + xrefLines: myFile.write( f'{line}\n' )
+    with zipfile.ZipFile( filepath+'.zip', 'w', compression=zipfile.ZIP_DEFLATED ) as zf:
+        zf.write( filepath, filename )
+
+    if BibleOrgSysGlobals.maxProcesses > 1:
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toYET finished successfully." )
+    return True
+# end of YETBible.createYETBible
 
 
 
