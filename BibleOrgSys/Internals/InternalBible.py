@@ -264,7 +264,7 @@ class InternalBible(BibleVersificationMixin):
                               'check', 'getCheckResults', 'makeErrorHTML', 'getNumVerses', 'getNumChapters', 'getContextVerseData',
                               'getVerseDataList', 'getVerseText', 'writeBOSBCVFiles' ):
                 continue # ignore my own functions
-            if myPropertyName in ( 'toBOSBCV', 'toBibleDoor', 'toDoor43', 'toDrupalBible', 'toESFM', 'toESword',
+            if myPropertyName in ( 'toAccordance', 'toBOSBCV', 'toBibleDoor', 'toDoor43', 'toDrupalBible', 'toESFM', 'toESword',
                               'toHTML5', 'toHaggaiXML', 'toMarkdown', 'toMySword', 'toODF', 'toOSISXML',
                               'toOpenSongXML', 'toPhotoBible', 'toPickleObject', 'toPseudoUSFM', 'toSwordModule',
                               'toSwordSearcher', 'toTeX', 'toText', 'toUSFM', 'toUSFXXML', 'toUSXXML',
