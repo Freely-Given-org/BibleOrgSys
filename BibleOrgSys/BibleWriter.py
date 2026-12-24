@@ -83,6 +83,7 @@ CHANGELOG:
     2026-12-20 BibleDoor: format character markers (e.g., \\sup) in titles and headings; toODF: base the timeout on the amount of text too
     2026-12-20 toUSX2XML: leave out \\usfm and character formatting in book headers (not allowed in USX 2); toODF: format \\sup and \\ord as superscript, and allow longer for big books
     2026-12-21 Added SoftProjector .spb export
+    2026-12-24 Keep the text of table rows in toODF and toSwordSearcher, and remove table cell markers and // from toDrupalBible
 """
 from typing import Any
 import sys
@@ -106,9 +107,9 @@ import bos_books_codes_py
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.InputOutput import ControlFiles
-from BibleOrgSys.InputOutput.MLWriter import MLWriter
+from BibleOrgSys.InputOutput.MLWriter import MLWriter, getXMLSyntaxError
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, BOS_NESTING_MARKERS, InternalBibleExtraList
-from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, convertUSFMCharacterMarkersToXML
+from BibleOrgSys.Internals.InlineMarkup import USFM_TABLE_CELL_RE, removeMilestonesAndAttributes, removeOptionalLineBreaks, replaceTableCellMarkers, convertUSFMCharacterMarkersToXML
 from BibleOrgSys.Internals.InternalBible import InternalBible
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
@@ -119,10 +120,10 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUC
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-21' # by Copilot for RJH
+LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '1.0.15'
+PROGRAM_VERSION = '1.0.18'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -176,6 +177,7 @@ def insertODFSuperscript( text, textCursor, superscriptText:str ) -> None:
     textCursor.setPropertyToDefault( 'CharEscapementHeight' ) #  (but without direct formatting that would stop footnote callers being raised)
 # end of insertODFSuperscript
 
+ODF_CONNECTION_TIMEOUT_SECONDS = 60 # LibreOffice usually starts within a second or two, but can be much slower on a busy system
 ODF_TIMEOUT_MINIMUM_SECONDS = 200
 ODF_TIMEOUT_LINES_PER_SECOND = 50 # BSB PSA ran at ~270 lines/s (LibreOffice 26.2, Dec 2026)
 ODF_TIMEOUT_CHARACTERS_PER_SECOND = 150 # OET-LV JER (314K characters) took ~540s, i.e., ~580 characters/s, and PSA (341K) was even slower
@@ -327,6 +329,37 @@ pqHTMLClassDict = {'p':'proseParagraph', 'm':'flushLeftParagraph',
                     'q1':'poetryParagraph1','q2':'poetryParagraph2','q3':'poetryParagraph3','q4':'poetryParagraph4',
                     'qr':'rightAlignedPoetryParagraph', 'qc':'centeredPoetryParagraph', 'qd':'poetryNoteParagraph',
                     'qm1':'embeddedPoetryParagraph1','qm2':'embeddedPoetryParagraph2','qm3':'embeddedPoetryParagraph3', }
+
+
+MINIMUM_EXPORT_WORKER_BYTES = 500_000_000
+def getNumExportWorkers( numExports:int ) -> int:
+    """
+    Returns the number of processes to use for doAllExports.
+
+    Each worker process has its own copy of the Bible object, so running too many at once
+        can use up all of the memory (and then the kernel kills the program, e.g., for the ULT and UST with 28 workers and a 24GB limit).
+    From the kernel logs, idle workers use about 40-65% of the memory of this process, and the largest exports use about 100%.
+    """
+    numWorkers = max( 1, min( BibleOrgSysGlobals.maxProcesses, numExports ) )
+    availableBytes, ourBytes = BibleOrgSysGlobals.getAvailableMemoryBytes(), BibleOrgSysGlobals.getProcessMemoryBytes()
+    if availableBytes is None or ourBytes is None: return numWorkers # We can't tell
+    bytesPerWorker = max( MINIMUM_EXPORT_WORKER_BYTES, ourBytes )
+    numAffordableWorkers = max( 1, availableBytes // bytesPerWorker )
+    if numAffordableWorkers < numWorkers:
+        logger.info( f"doAllExports: Limited to {numAffordableWorkers} workers (not {numWorkers}) because there's {availableBytes/1e9:.1f}GB of memory available and each one might need {bytesPerWorker/1e9:.1f}GB" )
+        numWorkers = numAffordableWorkers
+    return numWorkers
+# end of getNumExportWorkers
+
+
+def findMalformedXMLFiles( folderpath:Path|str ) -> list[tuple[Path,str]]:
+    """
+    Returns a list of (filepath, error description) for any XML files in the folder (and subfolders) that aren't well-formed.
+    """
+    return [(filepath,syntaxError) for filepath in sorted( Path( folderpath ).rglob( '*' ) )
+                if filepath.suffix.lower() in ('.xml','.usx','.osis') and filepath.is_file()
+                    and (syntaxError := getXMLSyntaxError( filepath ))]
+# end of findMalformedXMLFiles
 
 
 def killLibreOfficeServiceManager() -> None:
@@ -1679,7 +1712,7 @@ class BibleWriter( InternalBible ):
             """
             Convert the (adjusted) text of a line into VPL text.
             """
-            adjText = _cleanVerseText( adjText )
+            adjText = removeOptionalLineBreaks( _cleanVerseText( adjText ) )
             for marker, openVPL, closeVPL in ( ('add','[',']'), ('wj','<','>') ):
                 adjText = adjText.replace( f'\\{marker} ', openVPL ).replace( f'\\+{marker} ', openVPL ) \
                                 .replace( f'\\{marker}*', closeVPL ).replace( f'\\+{marker}*', closeVPL )
@@ -6019,19 +6052,22 @@ class BibleWriter( InternalBible ):
 
                 if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie',): # Just ignore these lines
                     ignoredMarkers.add( marker )
-                elif marker == 'c': C, V = text, '0'
+                elif marker == 'c':
+                    if accumulator: writer.write( f"{accumulator}\n" ); accumulator = ''
+                    C, V = text, '0'
                 elif marker in ('c#',):
                     ignoredMarkers.add( marker )
                 elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
                     gotVP = text # Just remember it for now
                 elif marker == 'v':
+                    beforeFirstVerse = V == '0'
                     V = text
                     if gotVP: # this is the verse number to be published
                         text = gotVP
                         gotVP = None
                     started = True
-                    if accumulator: writer.write( f"{accumulator}\n" ); accumulator = ''
-                    writer.write( f"$$ {bookCode} {C}:{text}\n" )
+                    if accumulator and not beforeFirstVerse: writer.write( f"{accumulator}\n" ); accumulator = ''
+                    writer.write( f"$$ {bookCode} {C}:{text}\n" ) # Any table rows before the first verse get included with it
 
                 elif marker in ('mt1','mt2','mt3','mt4', 'mte1','mte2', 'ms1','ms2','ms3', ) \
                 or marker in USFM_ALL_INTRODUCTION_MARKERS \
@@ -6043,8 +6079,12 @@ class BibleWriter( InternalBible ):
                 elif marker in ('b', 'nb', 'ib', ):
                     if self.doExtraChecking: assert not text
                     ignoredMarkers.add( marker )
-                elif marker in ('v~', 'XXXp~',):
-                    if started: accumulator += (' ' if accumulator else '') + text
+                elif marker in ('v~', 'XXXp~', 'tr'): # There's no tables, so we just write the text of the cells
+                    if '\\t' in (adjText := entry.getAdjustedText()) and USFM_TABLE_CELL_RE.search( adjText ): # The clean text still has the -2 from cells like \tc1-2
+                        text = replaceTableCellMarkers( removeMilestonesAndAttributes( adjText )[0], startsRow=marker=='tr' )[0]
+                        text = ' '.join( VERSE_CHARACTER_MARKER_RE.sub( '', text ).split() )
+                    if text and ( started or (marker=='tr' and C!='-1') ): # Tables in the introduction are ignored (like the rest of it)
+                        accumulator += (' ' if accumulator else '') + removeOptionalLineBreaks( text )
                 else:
                     if text:
                         logger.error( f"toSwordSearcher: {self.abbreviation} lost text in {marker} field in {BBB} {C}:{V} {text!r}" )
@@ -6239,7 +6279,9 @@ class BibleWriter( InternalBible ):
                     if self.doExtraChecking: assert not text
                     ignoredMarkers.add( marker )
                 elif marker in ('v~', 'XXXp~', 'tr',):
-                    if started: accumulator += (' ' if accumulator else '') + text
+                    if '\\t' in text: text = USFM_TABLE_CELL_RE.sub( ' ', text ).strip() # There's no tables, so we just write the text of the cells
+                    text = removeOptionalLineBreaks( text )
+                    if started and text: accumulator += (' ' if accumulator else '') + text
                 else:
                     if text:
                         logger.warning( f"toDrupalBible: {self.abbreviation} lost text in {marker} field in {BBB} {C}:{V} {text!r}" )
@@ -6881,7 +6923,7 @@ class BibleWriter( InternalBible ):
         """
         import uno
         from com.sun.star.lang import IllegalArgumentException
-        from time import sleep
+        from time import sleep, monotonic
 
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Running BibleWriter:toODF… {datetime.now().strftime('%H:%M')}" )
@@ -6945,6 +6987,28 @@ class BibleWriter( InternalBible ):
             sleep( 1 ) # Wait a second to get sure that LibreOffice has time to start up
         # end of startLibreOfficeServiceManager
 
+        def connectToLibreOffice():
+            """
+            Returns the LibreOffice component context.
+
+            LibreOffice can take a while to start accepting connections on a busy system,
+                so keep trying, and then restart it once before giving up.
+            """
+            localContext = uno.getComponentContext()
+            urlResolver = localContext.ServiceManager.createInstanceWithContext( "com.sun.star.bridge.UnoUrlResolver", localContext )
+            for attemptNumber in (1,2):
+                giveUpTime = monotonic() + ODF_CONNECTION_TIMEOUT_SECONDS
+                while True:
+                    try: return urlResolver.resolve( f"uno:socket,host=localhost,port={DEFAULT_OPENOFFICE_PORT};urp;StarOffice.ComponentContext" )
+                    except Exception as err: # Usually NoConnectException (which can't be imported until uno is running)
+                        if monotonic() < giveUpTime: sleep( 0.5 ); continue
+                        if attemptNumber == 2: raise
+                        logger.warning( f"toODF: Restarting LibreOffice because we couldn't connect to it after {ODF_CONNECTION_TIMEOUT_SECONDS}s: {type(err).__name__} {err}" )
+                        break
+                killLibreOfficeServiceManager()
+                startLibreOfficeServiceManager()
+        # end of connectToLibreOffice
+
         # NOTE: 'Standard' is the programmatic (API) name of the default character style
         #   (the UI name 'Default Style' was rejected with IllegalArgumentException by LibreOffice 26.2)
         DEFAULT_ODF_CHARACTER_STYLE_NAME = 'Standard'
@@ -6958,9 +7022,7 @@ class BibleWriter( InternalBible ):
             weStartedLibreOffice = True
 
             # Set-up LibreOffice
-            localContext = uno.getComponentContext()
-            urlResolver = localContext.ServiceManager.createInstanceWithContext( "com.sun.star.bridge.UnoUrlResolver", localContext )
-            componentContext = urlResolver.resolve( f"uno:socket,host=localhost,port={DEFAULT_OPENOFFICE_PORT};urp;StarOffice.ComponentContext" )
+            componentContext = connectToLibreOffice()
             serviceManager = componentContext.ServiceManager
             frameDesktop = serviceManager.createInstanceWithContext( "com.sun.star.frame.Desktop", componentContext )
             #model = frameDesktop.getCurrentComponent()
@@ -8155,8 +8217,18 @@ class BibleWriter( InternalBible ):
                     styleName = "Introduction " if marker[0]=='i' else ""
                     styleName += f"List Item {marker[-1]}"
                     insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
+                elif marker == 'tr': # Put each table row in its own paragraph with tabs between the cells (and a space, in case the text ends right at a tab stop)
+                    # (Verses can start inside a cell, and LibreOffice can be fragile, so we don't try to make real tables)
+                    inIntroduction = C == '-1'
+                    if '\\t' in adjText: adjText, extras = replaceTableCellMarkers( adjText, extras, ' \t' )
+                    insertODFParagraph( BBB, C, V, 'Introduction Flush Left Paragraph' if inIntroduction else 'Flush Left Paragraph',
+                                                    adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
+                    startingNewParagraphFlag = not adjText or adjText[-1]=='\t' # A following verse number doesn't need a space before it
+                    inTextParagraph = not inIntroduction
                 elif marker in ('v~','XXXp~',):
                     if self.doExtraChecking: assert inTextParagraph
+                    if '\\t' in adjText: # The rest of the cells if the verse started inside a table row
+                        adjText, extras = replaceTableCellMarkers( adjText, extras, ' \t', startsRow=False )
                     if adjText or extras:
                         insertFormattedODFText( BBB, C, V, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
                     startingNewParagraphFlag = False
@@ -8194,7 +8266,7 @@ class BibleWriter( InternalBible ):
         # Main code (continued) for toODF()
         # Create and save the ODF files
         createCount = 0
-        failedBooks = []
+        failedBooks, numConsecutiveConnectionFailures = [], 0
         for j, (BBB,bookObject) in enumerate( self.books.items() ):
             #if createODFBook( j, BBB, bookObject ):
                 #createCount += 1
@@ -8206,11 +8278,21 @@ class BibleWriter( InternalBible ):
                 weStartedLibreOffice = True
 
                 # Set-up LibreOffice
-                localContext = uno.getComponentContext()
-                urlResolver = localContext.ServiceManager.createInstanceWithContext( "com.sun.star.bridge.UnoUrlResolver", localContext )
-                componentContext = urlResolver.resolve( f"uno:socket,host=localhost,port={DEFAULT_OPENOFFICE_PORT};urp;StarOffice.ComponentContext" )
-                serviceManager = componentContext.ServiceManager
-                frameDesktop = serviceManager.createInstanceWithContext( "com.sun.star.frame.Desktop", componentContext )
+                try:
+                    componentContext = connectToLibreOffice()
+                    serviceManager = componentContext.ServiceManager
+                    frameDesktop = serviceManager.createInstanceWithContext( "com.sun.star.frame.Desktop", componentContext )
+                except Exception as err: # Don't let this one book stop all of the others
+                    failedBooks.append( BBB )
+                    numConsecutiveConnectionFailures += 1
+                    logger.critical( f"BibleWriter.toODF: Oops, couldn't connect to LibreOffice for {BBB}: {type(err).__name__} {err}" )
+                    killLibreOfficeServiceManager()
+                    if numConsecutiveConnectionFailures >= 2: # It's not going to work
+                        logger.critical( "BibleWriter.toODF: Aborting because we can't connect to LibreOffice" )
+                        failedBooks.extend( list( self.books )[j+1:] )
+                        break
+                    continue
+                numConsecutiveConnectionFailures = 0
                 #model = frameDesktop.getCurrentComponent()
 
                 # Locate our empty template file (with all the styles there already) that we'll start from
@@ -8898,7 +8980,8 @@ class BibleWriter( InternalBible ):
                                     swOutputFolder, tWOutputFolder, MySwOutputFolder, ESwOutputFolder, MyBOutputFolder,
                                     SwSOutputFolder, DrOutputFolder, ]
             assert len(self.__outputFolders) == len(self.__outputProcesses)
-            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.doAllExports: Running {len(self.__outputProcesses)} exports on {BibleOrgSysGlobals.maxProcesses} CPUs" )
+            numWorkers = getNumExportWorkers( len(self.__outputProcesses) )
+            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.doAllExports: Running {len(self.__outputProcesses)} exports on {numWorkers} CPUs" )
             if BibleOrgSysGlobals.verbosityLevel > 1:
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  NOTE: Outputs (including error and warning messages) from various exports may be interspersed." )
             BibleOrgSysGlobals.alreadyMultiprocessing = True
@@ -8922,8 +9005,9 @@ class BibleWriter( InternalBible ):
             if wantPDFs: timeoutFactor += 12 # seems about 2 minutes for 68 books
             processorFactor = 1.0 # Make bigger for a slower CPU, or can make smaller for a fast one
             timeoutSeconds = max( 60, int(timeoutFactor*len(self.books)*processorFactor) ) # (was 1200s=20m but failed for projects with > 66 books)
-            pool = multiprocessing.Pool( processes=BibleOrgSysGlobals.maxProcesses )
-            asyncResultObject = pool.map_async( self.doExportHelper, zip(self.__outputProcesses,self.__outputFolders) ) # have the pool do our loads
+            # Use a new process for each export so that memory from the previous export is always released
+            pool = multiprocessing.Pool( processes=numWorkers, maxtasksperchild=1 )
+            asyncResultObject = pool.map_async( self.doExportHelper, zip(self.__outputProcesses,self.__outputFolders), chunksize=1 ) # have the pool do our loads
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "async results1 are", asyncResultObject )
             pool.close() # Can't add more workers to the pool now
             asyncResultObject.wait( timeoutSeconds ) # Wait for every worker to finish
@@ -9179,6 +9263,15 @@ class BibleWriter( InternalBible ):
                 'tWExport':tWExportResult, 'MySwExport':MySwExportResult, 'ESwExport':ESwExportResult, 'MyBExport':MyBExportResult,
                 'SwSExport':SwSExportResult, 'DrExport':DrExportResult,
                 'PhotoBibleExport':PhotoBibleExportResult, 'ODFExport':ODFExportResult, 'TeXExport':TeXExportResult, }
+
+        # Don't report success for XML files that can't even be parsed
+        for exportName,exportFolder in ( ('USX2Export',USX2OutputFolder), ('USX3Export',USX3OutputFolder), ('USFXExport',USFXOutputFolder),
+                                        ('OSISExport',OSISOutputFolder), ('ZefExport',zefOutputFolder), ('HagExport',hagOutputFolder),
+                                        ('OSExport',OSOutputFolder), ('RoundtripXMLExport',roundtripOutputFolder), ('BebliaExport',bebliaOutputFolder) ):
+            if results[exportName]: # Not if it wasn't requested or has already failed
+                for malformedFilepath,syntaxError in findMalformedXMLFiles( exportFolder ):
+                    logger.critical( f"BibleWriter.doAllExports: {exportName} failed because {malformedFilepath.name} is not well-formed XML: {syntaxError}" )
+                    results[exportName] = False
 
         if BibleOrgSysGlobals.verbosityLevel > 1:
             skipped = [name for name,result in results.items() if result is None]

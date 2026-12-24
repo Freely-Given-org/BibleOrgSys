@@ -84,15 +84,15 @@ import bos_books_codes_py
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
-from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes
+from BibleOrgSys.Internals.InlineMarkup import USFM_TABLE_CELL_RE, removeMilestonesAndAttributes, removeOptionalLineBreaks
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MyBibleBible"
 PROGRAM_NAME = "MyBible Bible format handler"
-PROGRAM_VERSION = '0.30'
+PROGRAM_VERSION = '0.31'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -991,6 +991,8 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
         for verseDataEntry in verseData:
             marker, text = verseDataEntry.getMarker(), verseDataEntry.getFullText()
             text, _ = removeMilestonesAndAttributes( text )
+            text = removeOptionalLineBreaks( text )
+            if '\\t' in text: text = USFM_TABLE_CELL_RE.sub( ' ', text ) # MyBible has no tables (these can also be in v~ lines if a verse starts inside a table row)
             if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS: continue # Just ignore added markers -- not needed here
             if marker in ('c','c#','cl','cp','rem',): lastMarker = marker; continue  # ignore all of these for this
             if marker == 'v=': continue # The (non-printed) verse number that a following section heading belongs to
@@ -1085,6 +1087,11 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                     ourGlobals['lastLine'] += '<pb/>' # append the new quotation paragraph marker to the previous line
                 else: composedLine += '<pb/>'
                 #composedLine += '~^~line<PI4>'+adjustLine(BBB,C,V,text)
+            elif marker == 'tr': # Put each table row on a new line
+                if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
+                    ourGlobals['lastLine'] = ourGlobals['lastLine'].rstrip() + '<br/>' # append the new line to the previous line
+                else: composedLine += '<br/>'
+                composedLine += adjustLine(BBB,C,V,text.strip())
             elif marker == 'li1': composedLine += '• '+adjustLine(BBB,C,V,text)
             elif marker == 'li2': composedLine += '• '+adjustLine(BBB,C,V,text)
             elif marker == 'li3': composedLine += '• '+adjustLine(BBB,C,V,text)
@@ -1160,6 +1167,12 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                             verseData18, context18 = result18
                             verseData.extend( verseData18 )
                         except KeyError: pass #  just ignore it
+                    if V == 1 and verseData and not isRemapped: # Don't lose any table rows between the chapter number and the first verse
+                        try:
+                            verseData0, _context0 = bkData.getContextVerseData( (BBB,str(C),'0',) )
+                            rowEntries = [entry for entry in verseData0 if entry.getMarker()=='tr' and entry.getCleanText()]
+                            if rowEntries: verseData = rowEntries + list( verseData )
+                        except KeyError: pass # There's nothing before the first verse
                     composedLine = ''
                     if verseData:
                         composedLine = composeVerseLine( BBB, C, V, verseData, ourGlobals )

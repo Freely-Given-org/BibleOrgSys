@@ -30,6 +30,9 @@ CHANGELOG:
                 (They're only repaired if mission critical)
     2026-12-17 Keep self-closed milestones at the start of a line (e.g., \\ts-s\\*, \\vid|MRK 4:26\\*) instead of crashing
     2026-12-18 Only log note markers at the start of a line in strict mode (common in uW files), but still record them as load errors
+    2026-12-24 Handle character markers immediately followed by an alignment milestone or word, e.g., \\it\\zaln-s … (e.g., HI-IRV PRO 1:2)
+                and guess where to close unclosed character fields (only if mission critical, otherwise they're just reported)
+    2026-12-24 Keep \\qs* when it's on a line by itself (e.g., ULT Psa 3:2) so that the \\qs field gets closed
 """
 from typing import Any
 import os
@@ -45,10 +48,10 @@ import usfm_markers_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFMBibleBook"
 PROGRAM_NAME = "USFM Bible book handler"
-PROGRAM_VERSION = '0.75'
+PROGRAM_VERSION = '0.76'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -60,6 +63,104 @@ ALIGNMENT_END = '\\zaln-e\\*'
 ALIGNMENT_TOKEN_RE = re.compile( r'((?:\\zaln-e ?\\\*)+|\\zaln-e|\\zaln-s[^\\]*(?:\\\*)?|\\v \d+)' ) # Consecutive end markers are a single token
 LEADING_MILESTONES_RE = re.compile( r'(?:\\(?!ts\\|zaln-)[a-z][a-z0-9-]*\s*(?:\|[^\\]*)?\\\*\s*)+' ) # e.g., \\qt-s |who="Pilate"\\* or \\list-e\\*\\table-s\\*
 LEFTOVER_ALIGNMENT_RE = re.compile( r'\\zaln-s[^\\]*(?:\\\*)?|\\zaln-e(?: ?\\\*)?' )
+
+
+# Character formatting fields that always need a closing marker (so excludes words, table cells, note fields, etc.)
+CLOSED_CHARACTER_MARKERS = ('add','addpn','bd','bdit','bk','dc','em','it','k','lit','nd','no','ord','pn','png','qs','qt','rq','sc','sig','sls','sup','tl','wj')
+CHARACTER_FIELD_TOKEN_RE = re.compile( r'\\(\+?)([a-z]+\d?)(\*|(?![a-z0-9*-]))|(?:(?<=\s)|^)\*(?!\w)' ) # An opening or closing marker, or else an asterisk by itself
+UNSPACED_MARKER_RE = re.compile( r'(\\\+?[a-z]+\d?)(?=\\(?:zaln-s|\+?[a-z]+\d?[ \\]))' ) # e.g., the \\it in \\it\\zaln-s … or \\it\\w …
+
+def checkCharacterFields( lines:list[tuple[str,str]], repair:bool ) -> list[tuple[str,str,str]]:
+    """
+    Finds any character formatting fields (e.g., \\it …\\it*) with a missing closing marker (or a missing opening marker).
+
+    If repair is set (for mission-critical mode), we guess what was intended and adjust the lines (in place):
+        1/ An asterisk by itself after an unclosed field is assumed to be a damaged closing marker, e.g., \\it word * becomes \\it word \\it*
+        2/ An asterisk by itself immediately after a closing marker is assumed to be left over, e.g., \\it* * becomes \\it*
+        3/ Any other unclosed field is closed where the same field is started again, or else at the end of the paragraph
+        4/ A closing marker without any opening marker is removed.
+    Otherwise the lines aren't changed. (The words are never changed in either case.)
+
+    Fields can continue across verses, but not across paragraphs. The contents of notes are ignored.
+
+    Returns a list of (C, V, problem description) 3-tuples.
+    """
+    C, V = '-1', '0'
+    problems:list[tuple[str,str,str]] = []
+    edits:dict[int,list[tuple[int,int,str]]] = {} # For each lineIndex: a list of start index, end index, replacement text
+    openFields:list[tuple[str,str,str,str]] = [] # nesting, marker, C, V
+    noteMarker = lastTextLineIndex = None
+    lastClose = None # The line index and the end index of the last closing marker
+
+    def addEdit( lineIndex:int, startIndex:int, endIndex:int, replacement:str ) -> None:
+        if repair: edits.setdefault( lineIndex, [] ).append( (startIndex,endIndex,replacement) )
+
+    def closeAll( lineIndex:int|None ) -> None:
+        """ Called at the end of each paragraph. """
+        nonlocal noteMarker
+        while openFields: # Close the innermost ones first
+            nesting, marker, startC, startV = openFields.pop()
+            problems.append( (startC, startV, f"Unclosed \\{nesting}{marker} field{' (closed at end of paragraph)' if repair else ''}") )
+            if lineIndex is not None: # Put it at the end of the text, but before any spaces
+                endIndex = len( lines[lineIndex][1].rstrip() )
+                openingMarker = f'\\{nesting}{marker}'
+                if lines[lineIndex][1].rstrip().endswith( openingMarker ): addEdit( lineIndex, endIndex-len(openingMarker), endIndex, '' ) # It's an empty field
+                else: addEdit( lineIndex, endIndex, endIndex, f'{openingMarker}*' )
+        noteMarker = None
+
+    for lineIndex,(lineMarker,lineText) in enumerate( lines ):
+        lineText = lineText or ''
+        if lineMarker == 'c' or ( lineMarker and lineMarker not in ('v','ts','ts\\*') and BibleOrgSysGlobals.isNewlineMarker( lineMarker ) ):
+            closeAll( lastTextLineIndex )
+            lastTextLineIndex = lastClose = None
+        if lineMarker=='c' and lineText.strip(): C, V = lineText.split()[0], '0'
+        elif lineMarker=='v' and lineText.strip(): V = lineText.split()[0]
+
+        # Lines can start with a character marker (which we can't edit here)
+        prefix = f"\\{lineMarker}{'' if lineMarker.endswith('*') else ' '}" if lineMarker else ''
+        fullText = prefix + lineText
+        for match in CHARACTER_FIELD_TOKEN_RE.finditer( fullText ):
+            nesting, marker, closing = match.groups()
+            startIndex, endIndex = match.start()-len(prefix), match.end()-len(prefix) # Can be negative
+            if noteMarker: # Ignore everything inside notes
+                if marker==noteMarker and closing: noteMarker = None
+                continue
+            if marker is None: # It's an asterisk by itself
+                if startIndex < 0: continue
+                if openFields:
+                    nesting, marker, startC, startV = openFields.pop()
+                    problems.append( (startC, startV, f"Damaged closing marker for \\{nesting}{marker} field") )
+                    addEdit( lineIndex, startIndex, endIndex, f'\\{nesting}{marker}*' )
+                elif lastClose and lastClose[0]==lineIndex and not lineText[lastClose[1]:startIndex].strip():
+                    problems.append( (C, V, "Extra asterisk after a closing marker") )
+                    addEdit( lineIndex, lastClose[1], endIndex, '' )
+            elif marker in ('f','fe','x','ef','ex','fig') and not closing: noteMarker = marker
+            elif marker not in CLOSED_CHARACTER_MARKERS: continue
+            elif closing:
+                openMarkers = [openField[1] for openField in openFields]
+                if marker in openMarkers:
+                    del openFields[len(openMarkers)-1-openMarkers[::-1].index( marker )]
+                    lastClose = (lineIndex,endIndex)
+                else:
+                    problems.append( (C, V, f"Unexpected \\{nesting}{marker}* closing marker") )
+                    if startIndex >= 0: addEdit( lineIndex, startIndex, endIndex, '' )
+            else: # it's an opening marker
+                if openFields and openFields[-1][1] == marker: # The same field again, so the last one can't have been closed
+                    lastNesting, _marker, startC, startV = openFields.pop()
+                    problems.append( (startC, startV, f"Unclosed \\{lastNesting}{marker} field before another one") )
+                    if startIndex >= 0: addEdit( lineIndex, startIndex, startIndex, f'\\{lastNesting}{marker}*' )
+                openFields.append( (nesting,marker,C,V) )
+        if lineText.strip(): lastTextLineIndex = lineIndex
+    closeAll( lastTextLineIndex )
+
+    for lineIndex,lineEdits in edits.items():
+        lineMarker, lineText = lines[lineIndex]
+        # Work backwards so that the earlier indexes stay correct (and edits at the same place stay in order)
+        for _editIndex,(startIndex,endIndex,replacement) in sorted( enumerate( lineEdits ), key=lambda item: (item[1][0],item[0]), reverse=True ):
+            lineText = f'{lineText[:startIndex]}{replacement}{lineText[endIndex:]}'
+        lines[lineIndex] = (lineMarker, lineText)
+    return problems
+# end of checkCharacterFields
 
 
 def checkAlignmentMarkers( lines:list[tuple[str,str]], repair:bool ) -> list[tuple[str,str,str]]:
@@ -653,6 +754,14 @@ class USFMBibleBook( BibleBook ):
         C, V = '-1', '-1' # So first/id line starts at -1:0
         lastMarker = lastText = None
         loadErrors:list[str] = []
+        # Make sure that character markers stay separate from the word when the alignment or word markers get removed, e.g., \\it\\zaln-s …\\*\\w word
+        for lineIndex,(marker,text) in enumerate( originalBook.lines ):
+            if text and UNSPACED_MARKER_RE.search( text ):
+                originalBook.lines[lineIndex] = (marker, UNSPACED_MARKER_RE.sub( r'\1 ', text ))
+        for problemC,problemV,problem in checkCharacterFields( originalBook.lines, repair=BibleOrgSysGlobals.missionCriticalFlag ):
+            loadErrors.append( f"{self.BBB} {problemC}:{problemV} {problem}" )
+            logging.error( f"{problem} in {self.workName} {self.BBB} {problemC}:{problemV}" )
+            self.addPriorityError( 40, problemC, problemV, problem )
         if gotUWEncoding:
             for problemC,problemV,problem in checkAlignmentMarkers( originalBook.lines, repair=BibleOrgSysGlobals.missionCriticalFlag ):
                 if BibleOrgSysGlobals.strictCheckingFlag: raise ValueError( f"{self.workName} {self.BBB} {problemC}:{problemV} {problem}" )
@@ -822,8 +931,9 @@ class USFMBibleBook( BibleBook ):
                     elif marker == 'v~' and lastMarker == 'ts': # A common unfoldingWord USFM encoding error
                         logging.error( f"USFMBibleBook.load() '{self.workName}' {self.BBB}_{C}:{V} added new paragraph for encoding error after {lastMarker}='{lastText}': {marker}='{text}'" )
                         marker = 'p'
-                    elif marker=='qs*' and not text.strip(): # selah character ending marker on its own line
-                        pass
+                    elif marker=='qs*' and not text.strip() and lastMarker: # selah character ending marker on its own line, e.g., ULT Psa 3:2
+                        lastText = f'{lastText.rstrip()}\\qs*' # Otherwise the \\qs field would never be closed
+                        marker = text = None
                     elif marker=='qa' and text: # Hebrew letters in Psalm 119
                         pass
                     else:

@@ -38,10 +38,10 @@ import usfm_markers_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleBookHandler"
 PROGRAM_NAME = "USX XML Bible book handler"
-PROGRAM_VERSION = '0.32'
+PROGRAM_VERSION = '0.33'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -770,9 +770,11 @@ class USXXMLBibleBook( BibleBook ):
                             if sub2element.tag == 'cell':
                                 # Process the cell attributes
                                 cellStyle = alignMode = None
+                                columnSpan = 1
                                 for attrib,value in sub2element.items():
                                     if attrib=='style': cellStyle = value
                                     elif attrib=='align': alignMode = value
+                                    elif attrib=='colspan': columnSpan = int( value )
                                     else:
                                         logging.error( f"LP16 Unprocessed {attrib} attribute ({value}) in {sub2location}" )
                                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
@@ -780,6 +782,8 @@ class USXXMLBibleBook( BibleBook ):
                                 if BibleOrgSysGlobals.strictCheckingFlag:
                                     assert cellStyle in ('th1','th2','th3','th4', 'thr1','thr2','thr3','thr4', 'tc1','tc2','tc3','tc4', 'tcr1','tcr2','tcr3','tcr4')
                                     assert alignMode in (None, 'start', 'end')
+                                if columnSpan > 1 and cellStyle and cellStyle[-1].isdigit() and '-' not in cellStyle: # e.g., tc1 over two columns is \\tc1-2
+                                    cellStyle += f"-{int(cellStyle.lstrip('thcr'))+columnSpan-1}"
                                 tableCode += f"\\{cellStyle} {sub2element.text if not BibleOrgSysGlobals.isBlank(sub2element.text) else ''}"
                                 assert '\n' not in tableCode
                                 for sub3element in sub2element:
