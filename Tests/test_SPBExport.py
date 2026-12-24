@@ -69,6 +69,18 @@ class SPBExportTestCase(unittest.TestCase):
                           'Copyright line 1\nCopyright line 2' )
         self.assertEqual( reloadedBible.settingsDict['RightToLeft'], '1' )
 
+    def test_tablesAndOptionalLineBreaks(self) -> None:
+        sourceFolder = self.tempFolder.joinpath( 'tableSource' )
+        sourceFolder.mkdir()
+        sourceFolder.joinpath( '15EZRTEST.SFM' ).write_text( '\\id EZR\n\\c 2\n\\p\n\\v 1 There, // were:\n'
+                    '\\tr \\tc1 Parosh \\tcr2 2,172\n\\tr \\tc1\n\\v 2 Arah \\tcr2 775\n\\p\n\\v 3 After.\n', encoding='utf-8' )
+        bible = USFMBible( sourceFolder, givenAbbreviation='TABLE' )
+        bible.load()
+        outputFolder = self.tempFolder.joinpath( 'tableOut' )
+        self.assertTrue( bible.toSPB( outputFolder ) )
+        lines = outputFolder.joinpath( 'TABLE.spb' ).read_text( encoding='utf-8' ).splitlines()
+        self.assertEqual( [line.split( '\t' )[-1] for line in lines[-3:]], ['There, were: Parosh 2,172', 'Arah 775', 'After.'] )
+
     def test_unknownBibleDetection(self) -> None:
         unknownBible = UnknownBible( self.outputFolder )
         reloadedBible = unknownBible.search( strictCheck=True, autoLoadBooks=True )

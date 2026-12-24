@@ -157,6 +157,19 @@ def convertUSFMCharacterMarkersToHTML( text:str, BBB:BookCode, C:str, V:str ) ->
 # end of HTML5Bible.convertUSFMCharacterMarkersToHTML
 
 
+def escapeNoteText( noteText:str ) -> str:
+    """
+    Escape any special HTML characters in the text of a note,
+        because a browser takes something like <the> for an unknown tag and doesn't display it,
+        and because the text of the note is also used in a title attribute.
+
+    Leaves any existing entities (e.g., &nbsp;) alone.
+    """
+    noteText = re.sub( r'&(?!#?\w+;)', '&amp;', noteText )
+    return noteText.replace( '<', '&lt;' ).replace( '>', '&gt;' ).replace( '"', '&quot;' )
+# end of HTML5Bible.escapeNoteText
+
+
 def formatHTMLVerseText( BBB:BookCode, C:str, V:str, givenText:str, extras:InternalBibleExtraList, ourGlobals:dict ):
     """
     Format character codes within the text into HTML
@@ -397,13 +410,13 @@ def formatHTMLVerseText( BBB:BookCode, C:str, V:str, givenText:str, extras:Inter
             #adjText = checkText( extraText, checkLeftovers=False ) # do any general character formatting
             #if adjText!=extraText: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"processXRefsAndFootnotes: {extraType}@{extraIndex}-{offset}={adjIndex} {extraText!r} now {adjText!r}" )
             if extraType == 'fn':
-                extra = processNote( extraText, ourGlobals, 'footnote' )
+                extra = processNote( escapeNoteText( extraText ), ourGlobals, 'footnote' )
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fn got", extra )
             elif extraType == 'en':
-                extra = processNote( extraText, ourGlobals, 'endnote' )
+                extra = processNote( escapeNoteText( extraText ), ourGlobals, 'endnote' )
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "en got", extra )
             elif extraType == 'xr':
-                extra = processXRef( extraText, ourGlobals )
+                extra = processXRef( escapeNoteText( extraText ), ourGlobals )
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "xr got", extra )
             elif extraType == 'fig':
                 extra = processFigure( extraText, ourGlobals )

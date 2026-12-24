@@ -1239,10 +1239,10 @@ def createUSFXXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                     #adjText = checkText( extraText, checkLeftovers=False ) # do any general character formatting
                     #if adjText!=extraText: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"processXRefsAndFootnotes: {extraType}@{extraIndex}-{offset}={adjIndex} {extraText!r} now {adjText!r}" )
                     if extraType == 'fn':
-                        extra = processFootnote( extraText )
+                        extra = processFootnote( MLWriter.escape_characters( extraText ) )
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fn got", extra )
                     elif extraType == 'xr':
-                        extra = processXRef( extraText )
+                        extra = processXRef( MLWriter.escape_characters( extraText ) )
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "xr got", extra )
                     elif extraType == 'fig':
                         logger.critical( "USXFXML figure not handled yet" )

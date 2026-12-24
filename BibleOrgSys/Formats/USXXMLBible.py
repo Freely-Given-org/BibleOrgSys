@@ -946,10 +946,10 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                     #adjText = checkText( extraText, checkLeftovers=False ) # do any general character formatting
                     #if adjText!=extraText: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"_processXRefsAndFootnotes: {extraType}@{extraIndex}-{offset}={adjIndex} {extraText!r} now {adjText!r}" )
                     if extraType == 'fn':
-                        extra = _processFootnote( _convertNoteFields( extraText ) )
+                        extra = _processFootnote( _convertNoteFields( MLWriter.escape_characters( extraText ) ) )
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fn got", extra )
                     elif extraType == 'xr':
-                        extra = _processXRef( _convertNoteFields( extraText ) )
+                        extra = _processXRef( _convertNoteFields( MLWriter.escape_characters( extraText ) ) )
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "xr got", extra )
                     elif extraType == 'fig':
                         logger.critical( "USXXML figure not handled yet" )
@@ -1578,10 +1578,10 @@ def createUSX2XMLFiles( BibleObject, outputFolderpath:Path, controlDict:dict, va
                     #adjText = checkText( extraText, checkLeftovers=False ) # do any general character formatting
                     #if adjText!=extraText: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"processXRefsAndFootnotes: {extraType}@{extraIndex}-{offset}={adjIndex} {extraText!r} now {adjText!r}" )
                     if extraType == 'fn':
-                        extra = processFootnote( extraText )
+                        extra = processFootnote( MLWriter.escape_characters( extraText ) )
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fn got", extra )
                     elif extraType == 'xr':
-                        extra = processXRef( extraText )
+                        extra = processXRef( MLWriter.escape_characters( extraText ) )
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "xr got", extra )
                     elif extraType == 'fig':
                         logger.critical( "USXXML figure not handled yet" )

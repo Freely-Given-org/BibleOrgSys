@@ -586,6 +586,8 @@ class MyBibleBible( Bible ):
                     vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"importVerseLine( {V!r} failed at {name} {BBB}:{C} {line!r} from {originalLine!r} )" )
                 if DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
 
+            line = line.replace( '&lt;', '<' ).replace( '&gt;', '>' ) # As escaped by our own exporter
+
             # Ok, use the adjusted info
             if C!=lastC:
                 bookObject.addLine( 'c', str(C) )
@@ -796,7 +798,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
 
         Returns a string with the backslash codes replaced by MyBible RTF formatting codes.
         """
-        line = originalLine # Keep a copy of the original line for error messages
+        line = originalLine.replace( '<', '&lt;' ).replace( '>', '&gt;' ) # So they're not taken for MyBible tags (and keep a copy of the original line for error messages)
         line, foundStrongs = convertUSFMWordFields( line, 'MyBible' ) # USFM 3 \\w fields, e.g., with Strong's numbers
         if foundStrongs: strongsNumbersFound[0] = True
 

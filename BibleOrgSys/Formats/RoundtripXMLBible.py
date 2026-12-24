@@ -36,10 +36,10 @@ extracts plain text from formatted verse content. Export writes a valid
 RoundtripXML file with plain text verse content.
 """
 
-LAST_MODIFIED_DATE = '2026-12-21' # by RJH
+LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "RoundtripXMLBible"
 PROGRAM_NAME = "Roundtrip XML Bible format handler"
-PROGRAM_VERSION = '0.01'
+PROGRAM_VERSION = '0.02'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -54,6 +54,7 @@ from xml.etree.ElementTree import ElementTree, Element, SubElement, tostring
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
+from BibleOrgSys.Formats.BebliaXMLBible import getPlainVerses
 import bos_books_codes_py
 
 
@@ -72,15 +73,34 @@ def _localTag( tag:str ) -> str:
     return tag.split('}', 1)[-1] if '}' in tag else tag
 
 
-def _textOf( el ) -> str:
-    """Extract all text content from an element (including nested formatting)."""
+FORMATTING_MARKERS = { 'bold':'bd', 'italic':'it', 'superscript':'sup', 'divineName':'nd', 'wordsOfJesus':'wj', 'addition':'add' }
+
+def _getUSFM( el, headlines:list[str], inNote:bool=False ) -> str:
+    """
+    Get the text content of an element (including nested formatting) as USFM.
+
+    Any headlines are appended to the given list rather than being included in the text.
+    """
     if el is None: return ''
-    parts = []
-    if el.text: parts.append(el.text)
+    parts = [el.text or '']
     for child in el:
-        parts.append(_textOf(child))
-        if child.tail: parts.append(child.tail)
-    return ''.join(parts)
+        tag = _localTag( child.tag )
+        if tag == 'headline':
+            headlines.append( ' '.join( _getUSFM( child, [], inNote ).split() ) )
+        elif tag == 'footnote' and not inNote:
+            noteText = ' '.join( _getUSFM( child, [], True ).split() )
+            if noteText:
+                parts.append( f'\\x - \\xt {noteText}\\x*' if child.get( 'ofCrossReferences' )=='true' else f'\\f + \\ft {noteText}\\f*' )
+        elif tag == 'lineBreak': parts.append( ' ' )
+        elif tag == 'verseSeparator': parts.append( '/' )
+        elif tag == 'rawHTML': pass
+        else:
+            text = _getUSFM( child, headlines, inNote )
+            marker = None if inNote else FORMATTING_MARKERS.get( child.get( 'kind', '' ) )
+            parts.append( f'\\{marker} {text}\\{marker}*' if marker and text.strip() and '\\' not in text else text )
+        parts.append( child.tail or '' )
+    return ''.join( parts )
+# end of RoundtripXMLBible._getUSFM
 
 
 def RoundtripXMLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=False, autoLoadBooks:bool=False ):
@@ -213,9 +233,9 @@ class RoundtripXMLBible( Bible ):
         self.suppliedMetadata['RoundtripXML'] = {}
 
         if BibleOrgSysGlobals.verbosityLevel > 2 or BibleOrgSysGlobals.debugFlag:
-            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, _("Preloading {}…").format( self.sourceFilepath ) )
+            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Preloading {self.sourceFilepath}…" )
         self.tree = ElementTree().parse( self.sourceFilepath )
-        assert self.tree
+        assert len(self.tree)
 
         rootTag = _localTag(self.tree.tag)
         if rootTag == RoundtripXMLBible.xmlRootTag:
@@ -231,7 +251,7 @@ class RoundtripXMLBible( Bible ):
 
 
     def load( self ) -> None:
-        vPrint( 'Info', DEBUGGING_THIS_MODULE, _("Loading {}…").format( self.sourceFilepath ) )
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Loading {self.sourceFilepath}…" )
 
         if self.suppliedMetadata is None: self.suppliedMetadata = {}
         self.suppliedMetadata['RoundtripXML'] = self.suppliedMetadata.get('RoundtripXML', {})
@@ -285,7 +305,9 @@ class RoundtripXMLBible( Bible ):
             for child in chapterEl:
                 ctag = _localTag(child.tag)
                 if ctag == 'prolog':
-                    prologText = _textOf(child).strip()
+                    headlines = []
+                    prologText = ' '.join( _getUSFM( child, headlines ).split() )
+                    for headline in headlines: thisBook.addLine( 's1', headline )
                     if prologText:
                         # Store as a paragraph line in chapter context
                         thisBook.addLine( 'p', prologText )
@@ -293,7 +315,9 @@ class RoundtripXMLBible( Bible ):
                     vNumber = (child.get('number') or '').strip()
                     if not vNumber:
                         continue
-                    verseText = _textOf(child).strip()
+                    headlines = []
+                    verseText = ' '.join( _getUSFM( child, headlines ).split() )
+                    for headline in headlines: thisBook.addLine( 's1', headline )
                     thisBook.addLine( 'v', vNumber + ' ' + verseText )
                     haveVerses = True
 
@@ -337,6 +361,8 @@ def createRoundtripXMLFile( BibleObject, outputFolderpath:Path|str|None=None, co
     })
 
     for BBB, bookObject in BibleObject.books.items():
+        chapters = getPlainVerses( BBB, bookObject )
+        if not chapters: continue # e.g., front matter or a glossary (books must have a chapter)
         try:
             osisId = bos_books_codes_py.bos_to_osis_book_code( BBB )
         except Exception:
@@ -358,67 +384,11 @@ def createRoundtripXMLFile( BibleObject, outputFolderpath:Path|str|None=None, co
             'longName': _cleanName(englishName),
         })
 
-        # Collect chapters as list of (prologParts, versesList[(vnum,text)])
-        chapters = [] # each: {'prolog':[], 'verses':[]}
-        currentChapter = None
-        currentVerseNum = None
-        currentVerseParts = []
-
-        def flushVerse():
-            nonlocal currentVerseNum, currentVerseParts
-            if currentChapter is not None and currentVerseNum is not None:
-                text = ' '.join(currentVerseParts).strip()
-                currentChapter['verses'].append((currentVerseNum, text))
-            currentVerseNum = None
-            currentVerseParts = []
-
-        for entry in bookObject._processedLines:
-            marker = entry.getMarker()
-            text = entry.getAdjustedText()
-            if marker == 'c':
-                flushVerse()
-                cStr = str(text).strip().split()[0] if text else '1'
-                try: cNum = int(cStr)
-                except ValueError: cNum = len(chapters) + 1
-                # ensure sequential chapter slots
-                while len(chapters) < cNum:
-                    chapters.append({'prolog':[], 'verses':[]})
-                currentChapter = chapters[cNum-1]
-                currentVerseNum = None
-            elif marker == 'v':
-                flushVerse()
-                if currentChapter is None:
-                    chapters.append({'prolog':[], 'verses':[]})
-                    currentChapter = chapters[-1]
-                vStr = str(text).strip().split()[0] if text else '1'
-                currentVerseNum = vStr
-                rest = str(text).strip()
-                parts = rest.split(None, 1)
-                currentVerseParts = [parts[1]] if len(parts) > 1 else []
-            elif marker in ('p','q','q1','q2','q3','m','pi','pi1','pi2','li','li1','nb','b'):
-                if currentVerseNum is not None and currentVerseParts:
-                    currentVerseParts.append(' ')
-            elif marker in ('s1','s2','s','r','d','mt','mt1','mt2','ms','mr','toc1','toc2','toc3','id','h','rem','c#','cl'):
-                pass
-            else:
-                if currentVerseNum is not None and text:
-                    if currentVerseParts: currentVerseParts.append(' ')
-                    currentVerseParts.append(str(text).strip())
-        flushVerse()
-
-        # Ensure at least one chapter
-        if not chapters:
-            continue
-
-        for ch in chapters:
-            chEl = SubElement(bookEl, 'chapter')
-            prologText = ' '.join(ch['prolog']).strip()
-            if prologText:
-                prologEl = SubElement(chEl, 'prolog')
-                prologEl.text = prologText
-            for vNum, vText in ch['verses']:
-                vEl = SubElement(chEl, 'verse', {'number': str(vNum)})
-                vEl.text = vText
+        # Chapters don't have numbers, so any missing ones must be included (but empty)
+        chapterElements = [SubElement(bookEl, 'chapter') for _C in range( max( C for C,_verses in chapters ) )]
+        for C, verses in chapters:
+            for V, text in verses:
+                SubElement(chapterElements[C-1], 'verse', {'number': V}).text = text
 
     # Write
     xmlBytes = tostring(root, encoding='unicode')

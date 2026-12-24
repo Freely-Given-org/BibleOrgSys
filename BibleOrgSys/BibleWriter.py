@@ -38,7 +38,7 @@ Contains functions:
     toText( outputFolderpath:Path|None=None )
     toVPL( outputFolderpath:Path|None=None )
     toSPB( outputFolderpath:Path|None=None )
-    toMarkdown( outputFolderpath:Path|None=None )
+    toMarkdown( outputFolderpath:Path|None=None, forObsidian:bool=False )
     #toDoor43( outputFolderpath:Path|None=None, controlDict=None, validationSchema=None )
     toHTML5( outputFolderpath:Path|None=None, controlDict=None, validationSchema=None, humanReadable=True )
     toBibleDoor( outputFolderpath:Path|None=None, removeVerseBridges=False )
@@ -56,6 +56,8 @@ Contains functions:
     toMyBible( outputFolderpath:Path|None=None )
     toSwordSearcher( outputFolderpath:Path|None=None )
     toDrupalBible( outputFolderpath:Path|None=None )
+    toAccordance( outputFolderpath:Path|None=None )
+    toYET( outputFolderpath:Path|None=None ) for the Quick Bible app
     toPhotoBible( outputFolderpath:Path|None=None )
     toODF( outputFolderpath:Path|None=None ) for LibreOffice/OpenOffice exports
     toTeX( outputFolderpath:Path|None=None ) and thence to PDF
@@ -86,6 +88,7 @@ CHANGELOG:
     2026-12-21 Added SoftProjector .spb export
     2026-12-24 Keep the text of table rows in toODF and toSwordSearcher, and remove table cell markers and // from toDrupalBible
     2026-12-25 Moved most of the remaining export code into the Formats modules
+    2026-12-25 Added Accordance and YET (Quick Bible) exports
 """
 from typing import Any
 import os
@@ -544,10 +547,12 @@ class BibleWriter( InternalBible ):
 
 
 
-    def toMarkdown( self, outputFolderpath:Path|None=None ) -> bool:
+    def toMarkdown( self, outputFolderpath:Path|None=None, forObsidian:bool=False ) -> bool:
         """
         Write the Bible data out into GFM markdown format.
             The format varies, depending on whether or not there are paragraph markers in the text.
+
+        If forObsidian is set, writes a folder of linked notes for Obsidian instead, with one note for each chapter.
 
         See createMarkdownFiles in Formats/MarkdownBible.py for the details.
         """
@@ -558,10 +563,10 @@ class BibleWriter( InternalBible ):
         if self.doExtraChecking: assert self.books
 
         if not self.doneSetupGeneric: self.__setupWriter()
-        if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_Markdown_Export/' )
+        if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_Obsidian_Export/' if forObsidian else 'BOS_Markdown_Export/' )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        return createMarkdownFiles( self, outputFolderpath )
+        return createMarkdownFiles( self, outputFolderpath, forObsidian )
     # end of BibleWriter.toMarkdown
 
 
@@ -1192,6 +1197,48 @@ class BibleWriter( InternalBible ):
 
 
 
+    def toAccordance( self, outputFolderpath:Path|None=None ) -> bool:
+        """
+        Write the Bible as a text file that can be imported into Accordance.
+
+        See createAccordanceBible in Formats/AccordanceBible.py for the details.
+        """
+        from BibleOrgSys.Formats.AccordanceBible import createAccordanceBible
+
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
+            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Running BibleWriter:toAccordance…" )
+        if self.doExtraChecking: assert self.books
+
+        if not self.doneSetupGeneric: self.__setupWriter()
+        if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_Accordance_Export/' )
+        if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
+
+        return createAccordanceBible( self, outputFolderpath )
+    # end of BibleWriter.toAccordance
+
+
+
+    def toYET( self, outputFolderpath:Path|None=None ) -> bool:
+        """
+        Write the Bible as a YET text file for the Quick Bible Android app.
+
+        See createYETBible in Formats/YETBible.py for the details.
+        """
+        from BibleOrgSys.Formats.YETBible import createYETBible
+
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
+            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Running BibleWriter:toYET…" )
+        if self.doExtraChecking: assert self.books
+
+        if not self.doneSetupGeneric: self.__setupWriter()
+        if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_YET_' + ('Reexport/' if self.objectTypeString=='YET' else 'Export/') )
+        if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
+
+        return createYETBible( self, outputFolderpath )
+    # end of BibleWriter.toYET
+
+
+
     def toPhotoBible( self, outputFolderpath:Path|None=None ) -> bool:
         """
         Write the internal Bible format out into small JPEG (photo) files
@@ -1367,6 +1414,8 @@ class BibleWriter( InternalBible ):
         MyBOutputFolder = os.path.join( givenOutputFolderName, 'BOS_MyBible_' + ('Reexport/' if self.objectTypeString=='MyBible' else 'Export/' ) )
         SwSOutputFolder = os.path.join( givenOutputFolderName, 'BOS_SwordSearcher_Export/' )
         DrOutputFolder = os.path.join( givenOutputFolderName, 'BOS_DrupalBible_' + ('Reexport/' if self.objectTypeString=='DrupalBible' else 'Export/' ) )
+        accordanceOutputFolder = os.path.join( givenOutputFolderName, 'BOS_Accordance_Export/' )
+        YETOutputFolder = os.path.join( givenOutputFolderName, 'BOS_YET_' + ('Reexport/' if self.objectTypeString=='YET' else 'Export/' ) )
         photoOutputFolder = os.path.join( givenOutputFolderName, 'BOS_PhotoBible_Export/' )
         ODFOutputFolder = os.path.join( givenOutputFolderName, 'BOS_ODF_Export/' )
         TeXOutputFolder = os.path.join( givenOutputFolderName, 'BOS_TeX_Export/' )
@@ -1439,6 +1488,8 @@ class BibleWriter( InternalBible ):
             MyBExportResult = self.toMyBible( MyBOutputFolder )
             SwSExportResult = self.toSwordSearcher( SwSOutputFolder )
             DrExportResult = self.toDrupalBible( DrOutputFolder )
+            AccordanceExportResult = self.toAccordance( accordanceOutputFolder )
+            YETExportResult = self.toYET( YETOutputFolder )
             if wantPhotoBible: PhotoBibleExportResult = self.toPhotoBible( photoOutputFolder )
             if wantODFs: ODFExportResult = self.toODF( ODFOutputFolder )
             if wantPDFs: TeXExportResult = self.toTeX( TeXOutputFolder ) # Put this last since it's slowest
@@ -1462,7 +1513,7 @@ class BibleWriter( InternalBible ):
                                     self.toZefaniaXML, self.toHaggaiXML, self.toOpenSongXML,
                                     self.toRoundtripXML, self.toBebliaXML, self.toBibleQuote,
                                     self.toSwordModule, self.totheWord, self.toMySword, self.toESword, self.toMyBible,
-                                    self.toSwordSearcher, self.toDrupalBible, ]
+                                    self.toSwordSearcher, self.toDrupalBible, self.toAccordance, self.toYET, ]
             self.__outputFolders = [photoOutputFolder, #ODFOutputFolder,
                                     TeXOutputFolder,
                                     pickledBibleOutputFolder, listOutputFolder,
@@ -1475,7 +1526,7 @@ class BibleWriter( InternalBible ):
                                     zefOutputFolder, hagOutputFolder, OSOutputFolder,
                                     roundtripOutputFolder, bebliaOutputFolder, bibleQuoteOutputFolder,
                                     swOutputFolder, tWOutputFolder, MySwOutputFolder, ESwOutputFolder, MyBOutputFolder,
-                                    SwSOutputFolder, DrOutputFolder, ]
+                                    SwSOutputFolder, DrOutputFolder, accordanceOutputFolder, YETOutputFolder, ]
             assert len(self.__outputFolders) == len(self.__outputProcesses)
             numWorkers = getNumExportWorkers( len(self.__outputProcesses) )
             vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.doAllExports: Running {len(self.__outputProcesses)} exports on {numWorkers} CPUs" )
@@ -1531,7 +1582,7 @@ class BibleWriter( InternalBible ):
                 USX2ExportResult, USX3ExportResult, USFXExportResult, OSISExportResult, ZefExportResult, HagExportResult, OSExportResult,
                 RoundtripXMLExportResult, BebliaExportResult, BibleQuoteExportResult,
                 swExportResult, tWExportResult, MySwExportResult, ESwExportResult, MyBExportResult, SwSExportResult,
-                DrExportResult ) = results
+                DrExportResult, AccordanceExportResult, YETExportResult ) = results
             if wantODFs: # Do this one separately (coz it's so much longer, plus often locks up)
                 # Timeout is now done per book inside the toODF function
                 #if BibleOrgSysGlobals.alreadyMultiprocessing or 'win' in sys.platform: # SIGALRM doesn't work
@@ -1728,6 +1779,16 @@ class BibleWriter( InternalBible ):
                 DrExportResult = False
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toDrupalBible: Unexpected {err}: {traceback.format_exc()})' )
                 logger.error( f"BibleWriter.doAllExports.toDrupalBible: Oops, failed with {err}!" )
+            try: AccordanceExportResult = self.toAccordance( accordanceOutputFolder )
+            except Exception as err:
+                AccordanceExportResult = False
+                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toAccordance: Unexpected {err}: {traceback.format_exc()})' )
+                logger.error( f"BibleWriter.doAllExports.toAccordance: Oops, failed with {err}!" )
+            try: YETExportResult = self.toYET( YETOutputFolder )
+            except Exception as err:
+                YETExportResult = False
+                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toYET: Unexpected {err}: {traceback.format_exc()})' )
+                logger.error( f"BibleWriter.doAllExports.toYET: Oops, failed with {err}!" )
             if wantPhotoBible:
                 try: PhotoBibleExportResult = self.toPhotoBible( photoOutputFolder )
                 except Exception as err:
@@ -1760,7 +1821,7 @@ class BibleWriter( InternalBible ):
                 'RoundtripXMLExport':RoundtripXMLExportResult, 'BebliaExport':BebliaExportResult, 'BibleQuoteExport':BibleQuoteExportResult,
                 'swExport':swExportResult,
                 'tWExport':tWExportResult, 'MySwExport':MySwExportResult, 'ESwExport':ESwExportResult, 'MyBExport':MyBExportResult,
-                'SwSExport':SwSExportResult, 'DrExport':DrExportResult,
+                'SwSExport':SwSExportResult, 'DrExport':DrExportResult, 'AccordanceExport':AccordanceExportResult, 'YETExport':YETExportResult,
                 'PhotoBibleExport':PhotoBibleExportResult, 'ODFExport':ODFExportResult, 'TeXExport':TeXExportResult, }
 
         # Don't report success for XML files that can't even be parsed

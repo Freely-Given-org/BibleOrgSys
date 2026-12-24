@@ -18,6 +18,9 @@ Module for exporting a Bible as a SoftProjector .spb file.
     createSoftProjectorBible( BibleObject, outputFolderpath:Path )
 
 The code was moved here from BibleWriter.py in December 2026.
+
+CHANGELOG:
+    2026-12-25 Keep the text of table rows, and remove optional line breaks (//)
 """
 from pathlib import Path
 import logging
@@ -26,7 +29,7 @@ import re
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import vPrint
-from BibleOrgSys.Internals.InlineMarkup import VERSE_CHARACTER_MARKER_RE, cleanVerseText
+from BibleOrgSys.Internals.InlineMarkup import VERSE_CHARACTER_MARKER_RE, cleanVerseText, removeOptionalLineBreaks, replaceTableCellMarkers
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 import bos_books_codes_py
 
@@ -34,7 +37,7 @@ import bos_books_codes_py
 LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "SoftProjectorBible"
 PROGRAM_NAME = "SoftProjector Bible exporter"
-PROGRAM_VERSION = '0.01'
+PROGRAM_VERSION = '0.02'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -54,7 +57,9 @@ def createSoftProjectorBible( BibleObject, outputFolderpath:Path ) -> bool:
     Called by BibleWriter.toSPB (which does the set-up).
     """
     def getSPBText( adjText:str ) -> str:
-        return VERSE_CHARACTER_MARKER_RE.sub( '', cleanVerseText( adjText ) )
+        text = cleanVerseText( adjText )
+        if '\\t' in text: text = replaceTableCellMarkers( text )[0] # There's no tables, so we just write the text of the cells
+        return VERSE_CHARACTER_MARKER_RE.sub( '', removeOptionalLineBreaks( text ) )
 
     name = BibleObject.abbreviation or BibleObject.shortName or BibleObject.name or 'Bible'
     filename = BibleOrgSysGlobals.makeSafeFilename( f'{name}.spb' )
@@ -118,7 +123,7 @@ def createSoftProjectorBible( BibleObject, outputFolderpath:Path ) -> bool:
                     if not V or V == '0': V = None
                     verseBits = []
                     if C is None: C = '1'
-                elif marker in ('v~','p~'):
+                elif marker in ('v~','p~','tr'):
                     if V is not None: verseBits.append( getSPBText( entry.getAdjustedText() or '' ) )
                 elif (entry.getCleanText() or '').strip():
                     ignoredMarkers.add( marker )
