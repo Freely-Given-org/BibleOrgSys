@@ -131,7 +131,7 @@ Eventually the BibleOrgSys became the basis for the Freely-Given.org [Bible Drop
 
 ## Exporters
 
-1. The exporters are in the [Formats](BibleOrgSys/Formats/) folder (beside the importer if that format has one). They’re called through the `to…` functions, e.g., `toHTML5()`, of the [BibleWriter class](https://github.com/Freely-Given-org/BibleOrgSys/blob/main/BibleOrgSys/BibleWriter.py), which set the default output folder and read any control file. (A few small exporters are still in BibleWriter itself.)
+1. The exporters are in the [Formats](BibleOrgSys/Formats/) folder (beside the importer if that format has one). They’re called through the `to…` functions, e.g., `toHTML5()`, of the [BibleWriter class](https://github.com/Freely-Given-org/BibleOrgSys/blob/main/BibleOrgSys/BibleWriter.py), which set the default output folder and read any control file.
 2. These exporters can be rewritten in Rust.
 
 

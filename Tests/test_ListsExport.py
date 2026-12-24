@@ -1,7 +1,7 @@
 """
-Tests for the lists (word and character counts, headings, and notes) output (makeLists in BibleWriter.py).
+Tests for the lists (word and character counts, headings, and notes) output (makeLists in BibleWriter.py and Formats/BibleLists.py).
 
-The word counts come from the discovery results, and the character counts are counted in makeLists.
+The word counts come from the discovery results, and the character counts are counted in createListFiles.
 """
 import unittest
 import csv
@@ -103,13 +103,13 @@ class ListsExportTestCase(unittest.TestCase):
         bible.load()
         bible.discover()
         del bible.discoveryResults['ALL']['mainTextWordCounts']
-        with self.assertLogs( 'BibleWriter', level='ERROR' ) as logs:
+        with self.assertLogs( 'BibleLists', level='ERROR' ) as logs:
             self.assertTrue( bible.makeLists( self.tempFolder.joinpath( 'out2' ) ) )
         self.assertEqual( len(logs.records), 1 )
         self.assertIn( "'mainTextWordCounts'", logs.output[0] )
         for key in ('allWordCounts','allCaseInsensitiveWordCounts','mainTextCaseInsensitiveWordCounts'):
             del bible.discoveryResults['ALL'][key]
-        with self.assertLogs( 'BibleWriter', level='ERROR' ) as logs:
+        with self.assertLogs( 'BibleLists', level='ERROR' ) as logs:
             self.assertFalse( bible.makeLists( self.tempFolder.joinpath( 'out3' ) ) )
         self.assertEqual( len(logs.records), 4 )
 
