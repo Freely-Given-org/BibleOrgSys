@@ -41,7 +41,9 @@ Contains four classes:
 TODO: Do we want to replace 'replace' with something more helpful (e.g., 'backslashreplace' or 'namereplace') ???
 TODO: I think this entire module is very messy and needs to be completely rewritten! ???
 """
+import html
 import os
+import re
 import getpass
 import logging
 import time
@@ -50,8 +52,7 @@ import struct, zlib
 import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
-from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, BOOKLIST_OT39, BOOKLIST_NT27
-from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
+from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.VerseReferences import SimpleVerseKey
 from BibleOrgSys.Online.SwordInstallManager import processConfLines, ALL_SWORD_CONF_FIELD_NAMES, \
@@ -63,7 +64,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-10-06' # by RJH
 SHORT_PROGRAM_NAME = "SwordModules"
 PROGRAM_NAME = "Sword module handler"
-PROGRAM_VERSION = '0.49'
+PROGRAM_VERSION = '0.50'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -80,8 +81,9 @@ DEFAULT_SWORD_SEARCH_FOLDERS = ( '/usr/share/sword/',
 SwordSearchFolders = list( DEFAULT_SWORD_SEARCH_FOLDERS )
 
 
-GENERIC_SWORD_MODULE_TYPE_NAMES = { 'RawText':'Biblical Texts', 'zText':'Biblical Texts',
-                'RawCom':'Commentaries', 'RawCom4':'Commentaries', 'zCom':'Commentaries',
+VERSIFIED_SWORD_MODULE_TYPES = ('RawText','RawText4','zText','zText4', 'RawCom','RawCom4','zCom','zCom4', 'RawFiles') # Those ending with 4 have 32-bit entry sizes
+GENERIC_SWORD_MODULE_TYPE_NAMES = { 'RawText':'Biblical Texts', 'RawText4':'Biblical Texts', 'zText':'Biblical Texts', 'zText4':'Biblical Texts',
+                'RawCom':'Commentaries', 'RawCom4':'Commentaries', 'zCom':'Commentaries', 'zCom4':'Commentaries',
                 'RawLD':'Lexicons / Dictionaries', 'RawLD4':'Lexicons / Dictionaries', 'zLD':'Lexicons / Dictionaries',
                 'RawGenBook':'Generic Books',
                 'RawFiles':'Commentaries' }
@@ -156,17 +158,16 @@ class SwordModuleConfiguration:
             self.name = self.abbreviation
         if 'ModDrv' in self.confDict:
             self.modType = self.confDict['ModDrv']
-            if self.modType in ('RawText','zText',): self.modCategory = 'Bible' # versified
-            elif self.modType in ('RawCom','RawCom4','zCom',): self.modCategory = 'Commentary' # versified
+            if self.modType in ('RawText','RawText4','zText','zText4',): self.modCategory = 'Bible' # versified
+            elif self.modType in ('RawCom','RawCom4','zCom','zCom4',): self.modCategory = 'Commentary' # versified
             elif self.modType in ('RawLD','RawLD4','zLD',): self.modCategory = 'Dictionary'
             elif self.modType in ('RawGenBook','RawFiles',): self.modCategory = 'General'
-            else: logging.critical( f"Unclassified {self.modType!r} module type" )
+            else: logging.warning( f"Unable to handle {self.modType!r} type of {self.abbreviation} Sword module" )
         else:
             logging.critical( f"Missing 'ModDrv=' line in {self.abbreviation} conf file" )
         if 'Encoding' in self.confDict:
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, self.confDict['Encoding']); assert False, "We want to stop here"
-            assert self.confDict['Encoding'] in ('UTF-8',)
-            #self.encoding = 'utf-8' # override the default
+            if self.confDict['Encoding'] != 'UTF-8': logging.warning( f"Unexpected {self.confDict['Encoding']!r} encoding for {self.abbreviation} Sword module" )
+            self.encoding = 'utf-8' # override the default
             if self.abbreviation in ('ab','barnes','navelinked','dandettebiblen',): self.encoding = 'iso-8859-15' # Not sure how/why they got this wrong!
 
         # See if we have any new fields
@@ -191,10 +192,7 @@ class SwordModuleConfiguration:
                 self.locked = True
 
         # Check we got everything we should have
-        assert self.name
-        if self.name != 'Globals': # special case
-            assert self.modType
-            assert self.modCategory
+        assert self.name # but self.modCategory will still be None if it's a type of module that we can't handle
     # end of SwordModuleConfiguration.loadConf
 
 
@@ -823,11 +821,6 @@ class SwordModule():
     def createChapterOffsets( self, versificationString ) -> None:
         """
         Create a list of chapter offsets (organised by book) to allow direct access to the chapter information.
-
-        Each entry consists of a 3-tuple:
-            0: OTNTOffset = offset if 39 OT books and 27 NT books included
-            1: OTOffset = offset if only 39 OT books included
-            2: NTOffset = offset if only 27 NT books included
         """
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
             fnPrint( DEBUGGING_THIS_MODULE, f"SwordModule.createChapterOffsets( {versificationString} )" )
@@ -838,114 +831,24 @@ class SwordModule():
         #   2 is the first chapter header
         #   3 is the first verse in the first chapter, etc.
         #
-        # The offsets are stored by BBB, then by chapter (starting with 0) and then you add the verse number less 1
-
-        # Setup filled containers for the object
-        # TODO: Create a separate mapping table for these versification systems
-        if versificationString == 'KJV': BOSname = 'GENERIC-KJB-80'
-        elif versificationString == 'KJVA': BOSname = 'GENERIC-KJB-80'
-        elif versificationString == 'NRSV': BOSname = 'GENERIC-NRSV-80'
-        elif versificationString == 'MT': BOSname = 'GENERIC-Original-80'
-        elif versificationString == 'Vulg': BOSname = 'GENERIC-Vulgate-82'
-        elif versificationString == 'Synodal': BOSname = 'GENERIC-Synodal-80'
-        elif versificationString == 'SynodalProt': BOSname = 'GENERIC-Synodal-80'
-        elif versificationString == 'Catholic': BOSname = 'GENERIC-Catholic-80'
-        elif versificationString == 'Catholic2': BOSname = 'GENERIC-CatholicEsther16-80'
-        elif versificationString == 'German': BOSname = 'GENERIC-German-80'
-        elif versificationString == 'Leningrad': BOSname = 'GENERIC-Leningrad-80'
-        elif versificationString == 'LXX': BOSname = 'LXX'
-        else:
-            logging.critical( f"Unknown {self.SwordModuleConfiguration.abbreviation!r} versification scheme for {versificationString}" )
-            if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-        self.BibleOrgSystem = BibleOrganisationalSystem( BOSname )
+        from BibleOrgSys.Formats.SwordVersifications import SWORD_VERSIFICATIONS
+        if versificationString not in SWORD_VERSIFICATIONS:
+            logging.critical( f"Unknown {self.SwordModuleConfiguration.abbreviation!r} versification scheme for {versificationString} -- using KJV" )
+            versificationString = 'KJV'
 
         # Setup containers that we will fill
-        self.chapterOffsets = {}
+        self.bookVerseCounts:dict[str,tuple[int,...]] = {} # The number of verses in each chapter for each BBB
         self.OTIndex, self.NTIndex = [], []
-
-        # Default to KJV versification
-        self.OTList = BOOKLIST_OT39
-        assert len(self.OTList) == 39
-        self.NTList = BOOKLIST_NT27
-        assert len(self.NTList) == 27
-        if 'Versification' in self.SwordModuleConfiguration.confDict:
-            if self.SwordModuleConfiguration.confDict['Versification'] == 'KJVA':
-                self.OTList = self.OTList + ('GES','LES','TOB','JDT','ESA','WIS','SIR','BAR','PAZ','SUS','BEL','MAN','MA1','MA2',)
-                assert len(self.OTList) == 53
-            elif self.SwordModuleConfiguration.confDict['Versification'] == 'Vulg':
-                self.OTList = ( 'GEN', 'EXO', 'LEV', 'NUM', 'DEU', 'JOS', 'JDG', 'RUT', 'SA1', 'SA2', 'KI1', 'KI2', 'CH1', 'CH2', \
-                            'EZR', 'NEH', 'TOB', 'JDT', 'EST', 'JOB', 'PSA', 'PRO', 'ECC', 'SNG', 'WIS', 'SIR', \
-                            'ISA', 'JER', 'LAM', 'BAR', 'EZE', 'DAN', 'HOS', 'JOL', 'AMO', 'OBA', \
-                            'JNA', 'MIC', 'NAH', 'HAB', 'ZEP', 'HAG', 'ZEC', 'MAL', 'MA1', 'MA2' )
-                assert len(self.OTList) == 46
-                self.NTList = self.NTList + ('MAN','GES','LES','PS2','LAO',)
-                assert len(self.NTList) == 32
-            elif self.SwordModuleConfiguration.confDict['Versification'] == 'Rahlfs':
-                self.OTList = ( 'GEN', 'EXO', 'LEV', 'NUM', 'DEU', 'JSA', 'JGB', 'RUT', 'SA1', 'SA2', 'KI1', 'KI2', \
-                            'CH1', 'CH2', 'EZR', 'NEH', 'TOB', 'JDT', 'EST', 'JOB', 'PSA', 'PRO', 'ECC', 'SNG', \
-                            'WIS', 'SIR', 'ISA', 'JER', 'LAM', 'BAR', 'EZE', 'DAN', 'HOS', 'JOL', 'AMO', 'OBA', \
-                            'JNA', 'MIC', 'NAH', 'HAB', 'ZEP', 'HAG', 'ZEC', 'MAL', 'MA1', 'MA2' )
-                assert len(self.OTList) == 46
-
-        # Do the OT
-        NTOffset = None
-        OTOffset = 1+1 # Allow for heading of work
-        self.OTIndex.append( ('FRT','0','0',) ); self.OTIndex.append( ('FRT','0','0',) )
-
-        for BBB in self.OTList:
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "BOSname", BOSname, "BBB", BBB )
-            bookVerseList = self.BibleOrgSystem.getNumVersesList( BBB, allowAlternatives=True ) # Note: BBB might get substituted!!!
-            OTOffset += 1 # Allow for heading of book
-            #self.OTIndex.append( (BBB,'0','0',) )
-            chapterOffsets = [(OTOffset,OTOffset,NTOffset,)] # Entry #0 is for the book introduction
-            lastNumVerses = 0
-            C = 0
-            for numVerses in bookVerseList: # step through each chapter
-                self.OTIndex.append( (BBB,str(C),'0',) )
-                OTOffset += 1 + lastNumVerses # 1 is for the chapter entry
-                chapterOffsets.append( (OTOffset,OTOffset,NTOffset,) )
-                for v in range(1,lastNumVerses+1):
-                    self.OTIndex.append( (BBB,str(C),str(v),) )
-                C += 1
-                lastNumVerses = numVerses
-            self.OTIndex.append( (BBB,str(C),'0',) )
-            for v in range(1,lastNumVerses+1):
-                self.OTIndex.append( (BBB,str(C),str(v),) )
-            OTOffset += lastNumVerses
-            self.chapterOffsets[BBB] = chapterOffsets
-        #for j, (BBB,C,V,) in enumerate(self.OTIndex):
-        #    if BBB=='MAL': vPrint( 'Quiet', DEBUGGING_THIS_MODULE, j, BBB, C, V )
-
-        # Do the NT
-        OTNTOffset = OTOffset + 1+1 # Allow for heading of work
-        NTOffset = 1+1 # Allow for heading of work
-        OTOffset = None
-        self.NTIndex.append( ('FRT','0','0',) ); self.NTIndex.append( ('FRT','0','0',) )
-        for BBB in self.NTList:
-            bookVerseList = self.BibleOrgSystem.getNumVersesList( BBB, allowAlternatives=True )
-            OTNTOffset += 1 # Allow for heading of book
-            NTOffset += 1 # Allow for heading of book
-            chapterOffsets = [(OTNTOffset,OTOffset,NTOffset,)] # Entry #0 is for the book introduction
-            lastNumVerses = 0
-            C = 0
-            for numVerses in bookVerseList: # step through each chapter
-                self.NTIndex.append( (BBB,str(C),'0',) )
-                OTNTOffset += 1 + lastNumVerses # 1 is for the chapter entry
-                NTOffset += 1 + lastNumVerses # 1 is for the chapter entry
-                chapterOffsets.append( (OTNTOffset,OTOffset,NTOffset,) )
-                for v in range(1,lastNumVerses+1):
-                    self.NTIndex.append( (BBB,str(C),str(v),) )
-                C += 1
-                lastNumVerses = numVerses
-            self.NTIndex.append( (BBB,str(C),'0',) )
-            for v in range(1,lastNumVerses+1):
-                self.NTIndex.append( (BBB,str(C),str(v),) )
-            OTNTOffset += lastNumVerses
-            NTOffset += lastNumVerses
-            self.chapterOffsets[BBB] = chapterOffsets
-        #for j, (BBB,C,V,) in enumerate(self.NTIndex):
-        #    if BBB=='REV': vPrint( 'Quiet', DEBUGGING_THIS_MODULE, j, BBB, C, V )
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "OTNTOffset", OTNTOffset, len(self.chapterOffsets) )
+        self.OTList, self.NTList = [], []
+        for testamentBooks,testamentIndex,testamentList in zip( SWORD_VERSIFICATIONS[versificationString], (self.OTIndex,self.NTIndex), (self.OTList,self.NTList) ):
+            testamentIndex += [('FRT','0','0'), ('FRT','0','0')] # Allow for headings of work and testament
+            for swordBookCode,verseCounts in testamentBooks:
+                BBB = bos_books_codes_py.osis_book_code_to_bos_book_code( swordBookCode )
+                testamentList.append( BBB )
+                self.bookVerseCounts[BBB] = verseCounts
+                testamentIndex.append( (BBB,'0','0') ) # The book introduction
+                for C,numVerses in enumerate( verseCounts, start=1 ):
+                    testamentIndex += [(BBB,str(C),str(V)) for V in range( numVerses+1 )] # Verse 0 is the chapter heading
     # end of SwordModule.createChapterOffsets
 
 
@@ -958,7 +861,7 @@ class SwordModule():
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
             fnPrint( DEBUGGING_THIS_MODULE, f"SwordModule.loadVersifiedBibleData( {requestedBBB} ) with {self.inMemoryFlag}" )
         if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.strictCheckingFlag:
-            assert self.SwordModuleConfiguration.modType in ('RawText','zText','RawCom','RawCom4','zCom','RawFiles',)
+            assert self.SwordModuleConfiguration.modType in VERSIFIED_SWORD_MODULE_TYPES
             assert self.SwordModuleConfiguration.modCategory in ('Bible','Commentary','General',)
 
         self.versifiedFlag = True
@@ -968,14 +871,9 @@ class SwordModule():
         processTestaments = (('ot','OT',),('nt','NT',),)
 
         if requestedBBB:
-            if requestedBBB not in self.chapterOffsets:
+            if requestedBBB not in self.bookVerseCounts:
                 logging.critical( f"No data available for {self.SwordModuleConfiguration.name} book {requestedBBB}" )
                 return
-            # Find the book offset
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "cOs", len(self.chapterOffsets), self.chapterOffsets ) # A dictionary for each BBB containing a list of 3-tuples (length = numChapters + 1)
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "book cOs", len(self.chapterOffsets[requestedBBB]), self.chapterOffsets[requestedBBB] ) # A 3-tuples (length = numChapters + 1)
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "OTIndex", len(self.OTIndex), self.OTIndex ) # A list of 3-tuples of all possible BBB,C,V combinations
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "NTIndex", len(self.NTIndex), self.NTIndex )
             processTestaments = (('ot','OT',),) if requestedBBB in self.OTList else (('nt','NT',),)
 
         if 'CompressType' in self.SwordModuleConfiguration.confDict:
@@ -1010,14 +908,15 @@ class SwordModule():
                 logging.info( f"No {Testament} data available for {self.SwordModuleConfiguration.name} module" )
                 if bookData:
                     count, vssData = 0, []
+                    entryFormat = '<III' if self.SwordModuleConfiguration.modType.endswith( '4' ) else '<IIH'
                     verseIndexFilepath = os.path.join( self.dataFolder, f"{testament}.{letter}zv" ) # These are verse index entries
                     minBN, maxBN = 99999, -1
                     with open( verseIndexFilepath, 'rb') as indexFile2:
                         while True:
                             count += 1
-                            binary10 = indexFile2.read(10)
-                            if not binary10: break # at the end of the file
-                            blockNumber, verseOffset, verseLength = struct.unpack( "iih", binary10 ) # Book block number sometimes starts at 0, 1 is usually Genesis for OT
+                            binaryBlock = indexFile2.read( struct.calcsize( entryFormat ) )
+                            if not binaryBlock: break # at the end of the file
+                            blockNumber, verseOffset, verseLength = struct.unpack( entryFormat, binaryBlock ) # Book block number sometimes starts at 0, 1 is usually Genesis for OT
                             if blockNumber < minBN: minBN = blockNumber
                             if blockNumber > maxBN: maxBN = blockNumber
                             vssData.append( (blockNumber, verseOffset, verseLength) )
@@ -1084,18 +983,19 @@ class SwordModule():
                                         #    uncompressedLength, uncompressedChunk = 0, b''
                                         assert len(uncompressedChunk) == uncompressedLength
                                         try:
-                                            chunk = uncompressedChunk.decode( self.SwordModuleConfiguration.encoding )
+                                            uncompressedChunk.decode( self.SwordModuleConfiguration.encoding ) # Just a check
+                                            chunk = uncompressedChunk
                                             #if testament=='nt' and j>250: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, '\n', j, chunk )
-                                        except KeyError:
+                                        except UnicodeDecodeError:
                                             logging.warning( f"Unable to properly decode {self.SwordModuleConfiguration.encoding} {self.SwordModuleConfiguration.name} {Testament} {self.SwordModuleConfiguration.modCategory} {unit} chunk #{j} {compressedLength}->{uncompressedLength}" )
                                             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
                                                 dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  ", uncompressedChunk[:40] )
                                             if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-                                            chunk = uncompressedChunk.decode( self.SwordModuleConfiguration.encoding, 'replace' )
+                                            chunk = uncompressedChunk
                                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, self.SwordModuleConfiguration.name, self.SwordModuleConfiguration.encoding, chunk )
                                     else:
                                         blankCount += 1
-                                        chunk = ''
+                                        chunk = b''
                                     blockStuff.append( chunk )
                             assert blankCount == 0
                             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
@@ -1113,12 +1013,10 @@ class SwordModule():
                                     lastBBB = BBB
                                 if requestedBBB and BBB != requestedBBB: continue # Ignore other books
                                 if verseLength:
-                                    try: chunk = blockStuff[blockNumber][verseOffset:verseOffset+verseLength]
+                                    try: chunk = blockStuff[blockNumber][verseOffset:verseOffset+verseLength].decode( self.SwordModuleConfiguration.encoding, 'replace' )
                                     except IndexError:
                                         logging.error( f"Compressed {self.SwordModuleConfiguration.name} {self.SwordModuleConfiguration.modCategory} {unit} skipped non-existing chunk {blockNumber} / {verseOffset} for {verseLength!r}" )
                                         chunk = ''
-                                    if len(chunk)!=verseLength: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "PROBLEM:", ref, len(chunk), verseLength )
-                                    #assert len(chunk) == verseLength
                                 else:
                                     blankCount += 1
                                     chunk = ''
@@ -1151,7 +1049,7 @@ class SwordModule():
                 logging.critical( f"No data available for compressed {self.SwordModuleConfiguration.name} module" )
 
         else: # module is not compressed
-            lengthsize = 4 if self.SwordModuleConfiguration.modType=='RawCom4' else 2
+            entryFormat = '<II' if self.SwordModuleConfiguration.modType.endswith( '4' ) else '<IH'
             totalCount = 0
             for testament,Testament in processTestaments: # load OT then NT files
                 vssCount, vssData = 0, []
@@ -1160,9 +1058,9 @@ class SwordModule():
                     with open( filepath, 'rb') as indexFile: # This file contains offset,verseLength indexes into the main data file
                         while True:
                             vssCount += 1
-                            binaryBlock = indexFile.read( 4+lengthsize) # Offset size is always 4
+                            binaryBlock = indexFile.read( struct.calcsize( entryFormat ) )
                             if not binaryBlock: break # at the end of the file
-                            verseOffset, verseLength = struct.unpack( 'Ii' if self.SwordModuleConfiguration.modType=='RawCom4' else 'Ih', binaryBlock )
+                            verseOffset, verseLength = struct.unpack( entryFormat, binaryBlock )
                             vssData.append( (verseOffset, verseLength) )
                     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
                         vPrint( 'Info', DEBUGGING_THIS_MODULE, f"    {len(vssData):,} {Testament} {self.SwordModuleConfiguration.modCategory} index entries read" )
@@ -1175,11 +1073,11 @@ class SwordModule():
                     lastBBB = None
                     filepath = os.path.join( self.dataFolder, testament )
                     if self.inMemoryFlag:
-                        with open( filepath, 'rt', encoding=self.SwordModuleConfiguration.encoding ) as textFile: # Load all the Bible text into self.swordData
+                        with open( filepath, 'rb' ) as textFile: # Load all the Bible text into self.swordData
                             for j, (verseOffset, verseLength) in enumerate(vssData):
                                 if verseLength:
                                     textFile.seek( verseOffset )
-                                    chunk = textFile.read( verseLength )
+                                    chunk = textFile.read( verseLength ).decode( self.SwordModuleConfiguration.encoding, 'replace' )
                                 else:
                                     blankCount += 1
                                     chunk = ''
@@ -1263,7 +1161,7 @@ class SwordModule():
             self.filename = self.SwordModuleConfiguration.confDict['DataPath'][ix+1:]
         if self.dataFolder[-1] not in ('/','\\',): self.dataFolder += os.sep # We like folder names to end with the separator character
 
-        if self.SwordModuleConfiguration.modType == 'RawText' or self.SwordModuleConfiguration.modType=='RawFiles': # it's an uncompressed Bible
+        if self.SwordModuleConfiguration.modType in ('RawText','RawText4','RawFiles',): # it's an uncompressed Bible
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
                 vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  Loading uncompressed Bible from {self.dataFolder}…" )
             assert 'CompressType' not in self.SwordModuleConfiguration.confDict
@@ -1273,7 +1171,7 @@ class SwordModule():
                 except KeyError: pass # Doesn't seem to matter if it's missing
             self.loadVersifiedBibleData()
 
-        elif self.SwordModuleConfiguration.modType == 'zText': # it's a compressed Bible
+        elif self.SwordModuleConfiguration.modType in ('zText','zText4',): # it's a compressed Bible
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
                 vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  Loading compressed Bible from {self.dataFolder}…" )
             assert 'CompressType' in self.SwordModuleConfiguration.confDict
@@ -1288,7 +1186,7 @@ class SwordModule():
             assert 'CompressType' not in self.SwordModuleConfiguration.confDict
             self.loadVersifiedBibleData()
 
-        elif self.SwordModuleConfiguration.modType == 'zCom': # it's a compressed commentary
+        elif self.SwordModuleConfiguration.modType in ('zCom','zCom4',): # it's a compressed commentary
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
                 vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  Loading compressed commentary from {self.dataFolder}…" )
             assert 'CompressType' in self.SwordModuleConfiguration.confDict
@@ -1358,7 +1256,7 @@ class SwordModule():
             self.filename = self.SwordModuleConfiguration.confDict['DataPath'][ix+1:]
         if self.dataFolder[-1] not in ('/','\\',): self.dataFolder += os.sep # We like folder names to end with the separator character
 
-        if self.SwordModuleConfiguration.modType == 'RawText' or self.SwordModuleConfiguration.modType=='RawFiles': # it's an uncompressed Bible
+        if self.SwordModuleConfiguration.modType in ('RawText','RawText4','RawFiles',): # it's an uncompressed Bible
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
                 vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  Loading uncompressed Bible from {self.dataFolder}…" )
             assert 'CompressType' not in self.SwordModuleConfiguration.confDict
@@ -1368,7 +1266,7 @@ class SwordModule():
                 except KeyError: pass # Doesn't seem to matter if it's missing
             self.loadVersifiedBibleData( BBB )
 
-        elif self.SwordModuleConfiguration.modType == 'zText': # it's a compressed Bible
+        elif self.SwordModuleConfiguration.modType in ('zText','zText4',): # it's a compressed Bible
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
                 vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  Loading compressed Bible from {self.dataFolder}…" )
             assert 'CompressType' in self.SwordModuleConfiguration.confDict
@@ -1383,7 +1281,7 @@ class SwordModule():
             assert 'CompressType' not in self.SwordModuleConfiguration.confDict
             self.loadVersifiedBibleData( BBB )
 
-        elif self.SwordModuleConfiguration.modType == 'zCom': # it's a compressed commentary
+        elif self.SwordModuleConfiguration.modType in ('zCom','zCom4',): # it's a compressed commentary
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
                 vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  Loading compressed commentary from {self.dataFolder}…" )
             assert 'CompressType' in self.SwordModuleConfiguration.confDict
@@ -1473,22 +1371,6 @@ class SwordModule():
     # end of SwordModule.convertNTIndexToReference
 
 
-    def getVersifiedOffset( self, BBB:BookCode, C:str, V:str, offsetType=0 ): # The 0 selects the OTNTOffset (1 is OTOffset, 2 is NTOffset)
-        """
-        Get the OTNTOffset for a given reference. (All parameters must be strings.)
-
-        Chapter and Verse numbers start from 1.
-
-        Automatically skips over the work and chapter introductions.
-        """
-        assert self.chapterOffsets
-        assert len(BBB) == 3
-        assert C.isdigit()
-        assert V.isdigit()
-        return self.chapterOffsets[BBB][int(c)][offsetType] + int(v)-1 # The offset type selects: [0] is OTNTOffset, [1] is OTOffset, [2] is NTOffset
-    # end of SwordModule.getVersifiedOffset
-
-
     def getRawVersifiedData( self, reference ):
         """
         Returns the raw data for the given Bible reference.
@@ -1496,12 +1378,11 @@ class SwordModule():
         if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"SwordModule.getRawVersifiedData( {reference} )" )
             assert self.versifiedFlag
-            assert self.SwordModuleConfiguration.modType in ('RawText','zText','RawCom','RawCom4','zCom','RawFiles',)
+            assert self.SwordModuleConfiguration.modType in VERSIFIED_SWORD_MODULE_TYPES
 
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "getRawVersifiedData:", reference )
         if len(reference)==3: (BBB,c,v), s = reference, ''
         else: BBB,c,v, s = reference
-        assert (BBB,c,v=='FRT','0','0') or self.BibleOrgSystem.isValidBCVRef( reference, "getRawVersifiedData", True )
         if self.inMemoryFlag: # it's easy -- we already have all the data
             try: return self.swordData[BBB][(c,v,)]
             except KeyError: return None
@@ -1539,27 +1420,16 @@ class SwordModule():
                         #    uncompressedLength, uncompressedChunk = 0, b''
                         #    assert False, "We want to stop here"
                     assert len(uncompressedChunk) == uncompressedLength
-                    try:
-                        textChunk = uncompressedChunk.decode( self.SwordModuleConfiguration.encoding )
-                    except UnicodeDecodeError:
-                        logging.warning( f"Unable to properly decode {self.SwordModuleConfiguration.encoding} {self.SwordModuleConfiguration.name} {self.SwordModuleConfiguration.modCategory} {unit} book chunk #{fileOffset} {compressedLength}->{uncompressedLength}" )
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
-                            dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  ", uncompressedChunk[:40] )
-                        if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-                        textChunk = uncompressedChunk.decode( self.SwordModuleConfiguration.encoding, 'replace' )
-                    verseText = textChunk[verseOffset:verseOffset+verseLength]
-                    if len(verseText)!=verseLength:
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "WHY!", reference, len(verseText), verseLength )
-                    #assert len(verseText) == verseLength
+                    verseText = uncompressedChunk[verseOffset:verseOffset+verseLength].decode( self.SwordModuleConfiguration.encoding, 'replace' )
+                    if '\ufffd' in verseText: logging.warning( f"Unable to properly decode {self.SwordModuleConfiguration.encoding} {self.SwordModuleConfiguration.name} {self.SwordModuleConfiguration.modCategory} at {BBB} {c}:{v}" )
                     return verseText
                 return ''
             else: # it's not compressed
                 verseOffset, verseLength = indexInfo
                 if verseLength:
-                    with open( filepath, 'rt', encoding=self.SwordModuleConfiguration.encoding ) as textFile:
+                    with open( filepath, 'rb' ) as textFile:
                         textFile.seek( verseOffset )
-                        verseText = textFile.read( verseLength )
+                        verseText = textFile.read( verseLength ).decode( self.SwordModuleConfiguration.encoding, 'replace' )
                     return verseText
                 else: return ''
     # end of SwordModule.getRawVersifiedData
@@ -1788,7 +1658,7 @@ class SwordModule():
         foundAny = False
         if testArray is None: ourTestArray = {}
         if self.versifiedFlag:
-            assert self.SwordModuleConfiguration.modType in ('RawText','zText','RawCom','zCom','RawFiles',)
+            assert self.SwordModuleConfiguration.modType in VERSIFIED_SWORD_MODULE_TYPES
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
                 vPrint( 'Normal', DEBUGGING_THIS_MODULE, "\nTest Results:" )
             shortTest = (('GEN','1','1',''),('GEN','1','2',''),('GEN','1','3',''),('MAT','1','1',''),('JHN','3','16',''),('REV','1','1','', ),('REV','22','20','', ),('REV','22','21','', ),)
@@ -1804,7 +1674,7 @@ class SwordModule():
             specificTest = (('MAT','3','15',''),('MAT','3','16',''),('MAT','3','17',''),('MAT','4','1',''),('MAT','4','2',''),)
             ourFilter = self.filterToUSFM if self.SwordModuleConfiguration.modCategory=='Bible' else self.filterToHTML
             for ref in specificTest:
-                if self.BibleOrgSystem.isValidBCVRef( ref, "SwordModule. test references", True ): # Some versification systems don't contain all of the test references
+                if ref[:3] in self.OTIndex or ref[:3] in self.NTIndex: # Some versification systems don't contain all of the test references
                     BBB,c,v,s = ref
                     assert not s
                     result = ourFilter( self.getRawVersifiedData( ref ), BBB, c, v )
@@ -1923,6 +1793,230 @@ class SwordModule():
 
 
 
+OSIS_TOKEN_RE = re.compile( r'<[^>]*>|[^<]+' )
+OSIS_ATTRIBUTE_RE = re.compile( r'''([\w:]+)=(?:"([^"]*)"|'([^']*)')''' )
+STRONGS_NUMBER_RE = re.compile( r'([GH])0*(\d+)' )
+OSIS_CHARACTER_MARKERS = { 'transChange':'add', 'divineName':'nd', 'foreign':'tl', 'inscription':'sc', 'signed':'sig' }
+OSIS_HI_MARKERS = { 'italic':'it', 'bold':'bd', 'emphasis':'em', 'small-caps':'sc', 'super':'sup', 'x-superscript':'sup', 'acrostic':'qac', 'underline':'em', 'normal':'no' }
+OSIS_SEG_MARKERS = { 'keyword':'k', 'otPassage':'qt', 'x-selah':'qs', 'x-transChange':'add' }
+OSIS_TITLE_MARKERS = { 'psalm':'d', 'acrostic':'qa', 'parallel':'r', 'scope':'sr', 'chapter':'cl' }
+OSIS_LINE_MARKER_RE = re.compile( r'(?:m|mi|nb|pc|pr|cls|pmo?|pmc|pmr|po|lit|pi\d?|ph\d?|q[rc]|qm\d?|b)' ) # The x- types used for paragraphs that aren't \\p
+
+class OSISVerseImporter:
+    """
+    Adds the OSIS entries (one per verse) from a Sword module to a book, as USFM lines.
+
+    One object must be used for the whole book, because red-letter text can cross verses.
+    """
+    def __init__( self, thisBook ) -> None:
+        self.thisBook = thisBook
+        self.inJesusWords = False
+    # end of OSISVerseImporter.__init__
+
+
+    def addEntry( self, rawVerse:str, C:str, V:str ) -> None:
+        """
+        V is '0' for a chapter heading (or C is also '0' for a book heading).
+        """
+        self.C, self.V = C, V
+        self.needVerseNumber = V != '0'
+        self.marker = None # The marker for the current line, or None if it's a continuation or not yet known
+        self.pieces:list[str] = []
+        self.openMarkers:list[str] = [] # USFM character markers
+        self.elements:list[tuple[str,str,int]] = [] # (tag, closingAction, startIndex)
+        self.divTypes:list[str] = []
+        self.inNote = self.inTitle = False
+        if self.inJesusWords: self.__openCharacterMarker( 'wj' )
+
+        for token in OSIS_TOKEN_RE.findall( rawVerse ):
+            if token[0] != '<': self.pieces.append( html.unescape( token ).replace( '\\', '' ) )
+            elif token.startswith( '</' ): self.__closeElement( token[2:-1].strip() )
+            elif token[1] not in '!?': self.__openElement( token )
+        while self.elements: self.__closeElement( self.elements[-1][0] ) # Shouldn't be necessary for well-formed entries
+        self.__finishLine()
+    # end of OSISVerseImporter.addEntry
+
+
+    def __openCharacterMarker( self, marker:str ) -> None:
+        self.pieces.append( f"\\{'+' if self.openMarkers or self.inNote else ''}{marker} " )
+        self.openMarkers.append( marker )
+
+    def __closeCharacterMarker( self, attributes:str='' ) -> None:
+        marker = self.openMarkers.pop()
+        self.pieces.append( f"{attributes}\\{'+' if self.openMarkers or self.inNote else ''}{marker}*" )
+
+
+    def __finishLine( self, nextMarker:str|None=None ) -> None:
+        """
+        Add what we have so far to the book, and get ready for a line with the next marker.
+        """
+        markersToReopen = self.openMarkers[:]
+        while self.openMarkers: self.__closeCharacterMarker()
+        text = ''.join( self.pieces )
+        while True: # Remove character fields that ended up with nothing in them
+            newText = re.sub( r'\\(\+?[a-z]+\d?) \s*\\\1\*', '', text )
+            if newText == text: break
+            text = newText
+        text = ' '.join( text.split() )
+        self.pieces = []
+
+        isTitle = self.marker is not None and self.inTitle
+        if text and self.needVerseNumber and not isTitle:
+            if self.marker: self.__addLine( self.marker, '' )
+            self.thisBook.addLine( 'v', f'{self.V} {text}' )
+            self.needVerseNumber = False
+        elif text: self.__addLine( self.marker or ('v~' if self.V!='0' else 'ip'), text )
+        elif self.marker and not isTitle: self.__addLine( self.marker, '' )
+        self.marker = nextMarker
+        for marker in markersToReopen: self.__openCharacterMarker( marker )
+    # end of OSISVerseImporter.__finishLine
+
+
+    def __addLine( self, marker:str, text:str ) -> None:
+        rawLines = self.thisBook._rawLines
+        if not text and (marker=='ip' or rawLines and tuple(rawLines[-1]) == (marker,'')): return # Don't want it twice
+        if text and rawLines and tuple(rawLines[-1]) == (marker,''): rawLines.pop()
+        self.thisBook.addLine( marker, text )
+    # end of OSISVerseImporter.__addLine
+
+
+    def __openElement( self, token:str ) -> None:
+        """
+        Handle an opening or self-closing element.
+        """
+        isEmpty = token.endswith( '/>' )
+        tag = token[1:].split( None, 1 )[0].rstrip( '/>' )
+        attributes = { name:html.unescape( value1 or value2 ) for name,value1,value2 in OSIS_ATTRIBUTE_RE.findall( token ) }
+        attributeType, subType = attributes.get( 'type', '' ), attributes.get( 'subType', '' )
+        isEnd = 'eID' in attributes
+        action = '' # What we need to do when it closes
+
+        if tag == 'note':
+            if isEmpty or (attributeType!='crossReference' and attributeType.startswith( 'x-strongs' )):
+                if not isEmpty: action = 'delete'
+            else:
+                isXref = attributeType == 'crossReference'
+                self.pieces.append( '\\x - \\xt ' if isXref else '\\f + \\ft ' )
+                self.inNote = 'x' if isXref else 'f'
+                action = 'note'
+        elif self.inNote:
+            if tag == 'reference' and attributeType == 'source': action = 'source'
+            elif tag in ('catchWord','q') and self.inNote == 'f' and not isEmpty: self.pieces.append( '\\fq ' ); action = 'ft'
+            elif tag == 'rdg' and self.inNote == 'f' and not isEmpty: self.pieces.append( '\\fqa ' ); action = 'ft'
+            elif tag == 'seg' and attributeType == 'x-label' and self.inNote == 'f': self.pieces.append( '\\fl ' ); action = 'ft'
+            elif tag == 'hi' and attributeType in OSIS_HI_MARKERS and not isEmpty: self.__openCharacterMarker( OSIS_HI_MARKERS[attributeType] ); action = 'char'
+            elif tag == 'divineName' and not isEmpty: self.__openCharacterMarker( 'nd' ); action = 'char'
+            elif tag == 'reference' and attributeType == 'x-bookName' and not isEmpty: self.__openCharacterMarker( 'bk' ); action = 'char'
+            elif tag in ('lb','p','l','div'): self.pieces.append( ' ' )
+        elif tag == 'title' and not isEmpty:
+            if attributes.get( 'canonical' ) == 'true' and self.C != '0' and not attributeType: marker = 'd'
+            elif attributeType in OSIS_TITLE_MARKERS: marker = OSIS_TITLE_MARKERS[attributeType]
+            else:
+                level = attributes.get( 'level', '1' )
+                if level not in ('1','2','3','4'): level = '1'
+                divType = self.divTypes[-1] if self.divTypes else ''
+                if attributeType == 'main' or (self.C=='0' and divType in ('','book')): marker = f'mt{level}'
+                elif self.C == '0': marker = f'is{level}'
+                elif divType == 'majorSection': marker = f'ms{level}'
+                elif divType == 'subSection': marker = 's2'
+                else: marker = f's{level}'
+            action = f'title {self.marker or ""}' # So we can go back to what we had
+            if ''.join( self.pieces ).strip(): self.__finishLine( marker )
+            else: self.marker = marker
+            self.inTitle = True
+        elif tag == 'div' or (tag=='p' and not isEmpty) or (tag=='milestone' and attributeType in ('x-p','x-extra-p')) \
+        or (tag=='lb' and attributeType=='x-begin-paragraph'):
+            if tag == 'div' and attributeType not in ('x-p','paragraph'):
+                if isEnd:
+                    if self.divTypes and attributeType in ('',self.divTypes[-1]): self.divTypes.pop()
+                elif subType != 'x-preverse':
+                    self.divTypes.append( attributeType )
+                    if attributeType == 'introduction' or self.marker is None: self.__finishLine()
+            elif isEnd: self.__finishLine()
+            else:
+                paragraphType = (subType or (attributeType if tag=='p' else '')).removeprefix( 'x-' )
+                self.__finishLine( paragraphType if OSIS_LINE_MARKER_RE.fullmatch( paragraphType ) else 'ip' if self.C=='0' else 'p' )
+        elif tag == 'l':
+            level = attributes.get( 'level', '1' )
+            if isEnd: self.__finishLine()
+            else:
+                self.__finishLine( f"q{level if level in ('1','2','3','4') else '1'}" )
+                if not isEmpty: action = 'line'
+        elif tag == 'item' and not isEmpty:
+            level = attributeType[-1:] if attributeType[-1:] in ('1','2','3','4') else '1'
+            self.__finishLine( f"{'io' if self.C=='0' else 'li'}{level}" )
+            action = 'line'
+        elif tag == 'row' and not isEmpty: self.__finishLine( 'tr' ); self.columnNumber = 0; action = 'line'
+        elif tag == 'cell' and not isEmpty:
+            self.columnNumber = getattr( self, 'columnNumber', 0 ) + 1
+            self.pieces.append( f"\\{'th' if attributes.get('role')=='label' else 'tc'}{self.columnNumber} " )
+        elif tag == 'speaker' and not isEmpty: self.__finishLine( 'sp' ); self.inTitle = True; action = 'title '
+        elif tag == 'q':
+            if attributes.get( 'who' ) == 'Jesus':
+                if attributes.get( 'marker' ) and not isEnd: self.pieces.append( attributes['marker'] )
+                if isEnd or ('sID' not in attributes and isEmpty):
+                    if 'wj' in self.openMarkers: self.__closeThrough( 'wj' )
+                    self.inJesusWords = False
+                elif 'wj' not in self.openMarkers:
+                    self.__openCharacterMarker( 'wj' )
+                    if isEmpty: self.inJesusWords = True
+                    else: action = 'char'
+                if attributes.get( 'marker' ) and isEnd: self.pieces.append( attributes['marker'] )
+            elif attributes.get( 'marker' ): self.pieces.append( attributes['marker'] )
+        elif tag == 'milestone':
+            if attributeType == 'x-usfm-cp' and attributes.get( 'n' ): self.thisBook.addLine( 'cp', attributes['n'] )
+            elif attributeType == 'cQuote' and attributes.get( 'marker' ): self.pieces.append( attributes['marker'] )
+            elif attributeType == 'line': self.pieces.append( ' ' )
+        elif tag == 'lb': self.pieces.append( ' ' )
+        elif isEmpty: pass # e.g., chapter and verse milestones, and <w> elements without any words
+        elif tag in OSIS_CHARACTER_MARKERS: self.__openCharacterMarker( OSIS_CHARACTER_MARKERS[tag] ); action = 'char'
+        elif tag == 'hi': self.__openCharacterMarker( OSIS_HI_MARKERS.get( attributeType, 'it' ) ); action = 'char'
+        elif tag == 'seg' and attributeType in OSIS_SEG_MARKERS: self.__openCharacterMarker( OSIS_SEG_MARKERS[attributeType] ); action = 'char'
+        elif tag == 'reference' and attributeType == 'x-bookName': self.__openCharacterMarker( 'bk' ); action = 'char'
+        elif tag == 'w' and 'w' not in self.openMarkers:
+            strongs = ','.join( ''.join( numberBits ) for numberBits in STRONGS_NUMBER_RE.findall( attributes.get( 'lemma', '' ) + ' ' + attributes.get( 'savlm', '' ) ) )
+            if strongs:
+                self.__openCharacterMarker( 'w' )
+                action = f'word |strong="{strongs}"'
+
+        if not isEmpty: self.elements.append( (tag, action, len(self.pieces)) )
+    # end of OSISVerseImporter.__openElement
+
+
+    def __closeThrough( self, marker:str ) -> None:
+        """
+        Close the character marker (and any others that were opened inside it).
+        """
+        while self.openMarkers and marker in self.openMarkers:
+            self.__closeCharacterMarker()
+    # end of OSISVerseImporter.__closeThrough
+
+
+    def __closeElement( self, tag:str ) -> None:
+        if not any( element[0]==tag for element in self.elements ): return # It wasn't opened in this entry
+        while True:
+            thisTag, action, startIndex = self.elements.pop()
+            if action == 'note':
+                self.pieces.append( f'\\{self.inNote}*' )
+                self.inNote = False
+            elif action == 'delete': del self.pieces[startIndex:]
+            elif action == 'source': # Move the reference out of the text
+                reference = ''.join( self.pieces[startIndex:] ).strip()
+                del self.pieces[startIndex:]
+                self.pieces[startIndex-1] = f'\\x - \\xo {reference} \\xt ' if self.inNote=='x' else f'\\f + \\fr {reference} \\ft '
+            elif action == 'ft': self.pieces.append( '\\ft ' )
+            elif action == 'char' and self.openMarkers: self.__closeCharacterMarker()
+            elif action.startswith( 'word ' ) and self.openMarkers: self.__closeCharacterMarker( action[5:] )
+            elif action == 'line': self.__finishLine()
+            elif action.startswith( 'title ' ):
+                self.__finishLine( action[6:] or None )
+                self.inTitle = False
+            if thisTag == tag: break
+    # end of OSISVerseImporter.__closeElement
+# end of class OSISVerseImporter
+
+
+
 class SwordBibleModule( SwordModule, Bible ):
     """
     A Sword module for a Bible or commentary that has versification.
@@ -1960,55 +2054,91 @@ class SwordBibleModule( SwordModule, Bible ):
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  Loading Sword Bible module {self.SwordModuleConfiguration.abbreviation}…" )
 
         SwordModule.loadBooks( self, inMemoryFlag=False ) # Load the Sword module index
-        if self.store: # we loaded something
-            ourFilter = self.filterToUSFM if self.SwordModuleConfiguration.modCategory=='Bible' else self.filterToHTML
-            # Now we have to iterate through each book, chapter and verse and load into our internal format
-            for BBB in self.store:
-                if BBB=='FRT': # special case for the front matter
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, self.swordIndex[BBB] )
-                    result = ourFilter( self.getRawVersifiedData( ('FRT','0','0') ), 'FRT', '0', '0' )
-                    if result:
-                        logging.warning( "Didn't process FRT: "+"'"+result+"'" )
-                        #assert False, "We want to stop here" # Need to process this
-                else:
-                    thisBook = BibleBook( self, BBB )
-                    thisBook.objectNameString = 'SwordBibleModule book object'
-                    thisBook.objectTypeString = self.objectTypeString
-                    thisBook.sourceFilepath = self.dataFilepath
-                    #thisBook.BBB = BBB
-                    thisBook.isSingleChapterBook = bos_books_codes_py.is_single_chapter_book( BBB )
-                    #thisBook.replaceAngleBracketsFlag = self.SwordModuleConfiguration.modCategory == 'Bible'
-                    thisBook.replaceAngleBracketsFlag = False
-                    bookVerseList = self.BibleOrgSystem.getNumVersesList( BBB, allowAlternatives=True )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, bookVerseList )
-                    intC = 0 # Get incremented so starts at chapter 1
-                    for numVerses in bookVerseList:
-                        intC += 1
-                        C = str( intC )
-                        thisBook.addLine( 'c', C )
-                        for intV in range( numVerses+1 ):
-                            V = str( intV )
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, intC, intV )
-                            #thisBook.addLine( 'v', str(intV) )
-                            result = ourFilter( self.getRawVersifiedData( (BBB,C,V) ), BBB, C, V )
-                            #if result: result = result.replace('<FI>','\\add ').replace('<Fi>','\\add*')
-                            #if result: result = result.replace('<CM>','') # What is this?
-                            if result:
-                                if '\n' in result or '\r' in result:
-                                    logging.warning( f"SwordBibleModule.loadBooks: Result with CR or LF {self.name} {BBB}:{C} {intV}" )
-                                #thisBook.addLine( 'v', f"{intV} {result}" )
-                                thisBook.addLine( 'v', f"{intV}" )
-                                thisBook.addLine( 'v~', f"{result.replace( '\n', '' )}" )
-                            elif intV!=0 and BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Why doesn't {self.name} have any text for {BBB} {C}:{intV}" )
-                    self.books[BBB] = thisBook
-            del self.store # The original module information is no longer required
-            self.cache = {}
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Loaded {self.name}." )
-            return True
-        else: vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Nothing loaded for {self.name}." )
+        return self.__loadStoredBooks()
     # end of SwordBibleModule.loadBooks
+
+
+    def __loadStoredBooks( self ) -> bool|None:
+        """
+        Read the data for each book that we have the index for, and save it all in our internal format.
+        """
+        if not self.store:
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Nothing loaded for {self.name}." )
+            return None
+
+        for BBB in self.store:
+            if BBB=='FRT': # special case for the front matter
+                result = self.filterToHTML( self.getRawVersifiedData( ('FRT','0','0') ) )
+                if result: logging.warning( f"Didn't process FRT: {result!r}" )
+                continue
+
+            thisBook = BibleBook( self, BBB )
+            thisBook.objectNameString = 'SwordBibleModule book object'
+            thisBook.objectTypeString = self.objectTypeString
+            thisBook.sourceFilepath = self.dataFilepath
+            thisBook.isSingleChapterBook = bos_books_codes_py.is_single_chapter_book( BBB )
+            thisBook.replaceAngleBracketsFlag = False
+            thisBook.addLine( 'id', f"{bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB ).upper()} from {self.name} Sword module" )
+            osisImporter, gotText = OSISVerseImporter( thisBook ), False
+            introduction = self.getRawVersifiedData( (BBB,'0','0') )
+            if introduction: self.__addVerse( introduction, osisImporter, BBB, '0', '0' )
+            for intC,numVerses in enumerate( self.bookVerseCounts[BBB], start=1 ):
+                C, addedC = str( intC ), False
+                lastV = -1 # The last verse in a verse range
+                for intV in range( numVerses+1 ):
+                    if intV <= lastV: continue
+                    V, lastV = str( intV ), intV
+                    indexEntry = self.store[BBB][1].get( (C,V) )
+                    if intV and indexEntry and indexEntry[-1]: # Verses in a range all point to the same text
+                        while self.store[BBB][1].get( (C,str(lastV+1)) ) == indexEntry: lastV += 1
+                        if lastV > intV: V = f'{intV}-{lastV}'
+                    rawVerse = self.getRawVersifiedData( (BBB,C,str(intV)) )
+                    if not rawVerse:
+                        if intV!=0 and DEBUGGING_THIS_MODULE:
+                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Why doesn't {self.name} have any text for {BBB} {C}:{intV}" )
+                        continue
+                    if not addedC:
+                        thisBook.addLine( 'c', C )
+                        addedC = True
+                    self.__addVerse( rawVerse.replace( '\r', ' ' ).replace( '\n', ' ' ), osisImporter, BBB, C, V )
+                    if intV > 0: gotText = True
+            if gotText: self.books[BBB] = thisBook # Otherwise the module doesn't have this book
+        del self.store # The original module information is no longer required
+        self.cache = {}
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Loaded {self.name}." )
+        return True
+    # end of SwordBibleModule.__loadStoredBooks
+
+
+    def __addVerse( self, rawVerse:str, osisImporter:OSISVerseImporter, BBB:BookCode, C:str, V:str ) -> None:
+        """
+        Convert the raw data for one verse (V is '0' for the chapter heading), and add it to the book.
+        """
+        from BibleOrgSys.Formats.SwordResources import importGBFVerseLine, importTHMLVerseLine
+        thisBook = osisImporter.thisBook
+
+        if self.SwordModuleConfiguration.modCategory != 'Bible':
+            if V != '0': thisBook.addLine( 'v', V )
+            thisBook.addLine( 'v~' if V != '0' else 'p', self.filterToHTML( rawVerse ) )
+            return
+
+        sourceType = self.SwordModuleConfiguration.confDict.get( 'SourceType', '' )
+        if sourceType == 'OSIS':
+            osisImporter.addEntry( rawVerse, C, V )
+            return
+        importFunction = { 'GBF':importGBFVerseLine, 'ThML':importTHMLVerseLine }.get( sourceType )
+        if importFunction and V != '0':
+            numLines = len( thisBook._rawLines )
+            try:
+                importFunction( rawVerse, thisBook, self.SwordModuleConfiguration.abbreviation, BBB, C, V )
+                return
+            except (AssertionError, ValueError, IndexError) as err: # The filters are fussy about what they expect
+                logging.error( f"Unable to interpret the formatting of {self.name} {BBB} {C}:{V}: {err!r}" )
+                del thisBook._rawLines[numLines:]
+        plainText = ' '.join( re.sub( r'<note\b.*?</note>|<title\b.*?</title>|<[^>]+>', '', rawVerse ).split() )
+        if plainText and V != '0': thisBook.addLine( 'v', f'{V} {plainText}' )
+    # end of SwordBibleModule.__addVerse
 
 
     def loadBook( self, BBB:BookCode ):
@@ -2024,54 +2154,7 @@ class SwordBibleModule( SwordModule, Bible ):
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  Loading Sword Bible book {self.SwordModuleConfiguration.abbreviation} {BBB}…" )
 
         SwordModule.loadBook( self, BBB ) # Load the Sword module index
-        if self.store: # we loaded something
-            ourFilter = self.filterToUSFM if self.SwordModuleConfiguration.modCategory=='Bible' else self.filterToHTML
-            # Now we have to iterate through each book, chapter and verse and load into our internal format
-            for BBB in self.store:
-                if BBB=='FRT': # special case for the front matter
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, self.swordIndex[BBB] )
-                    result = ourFilter( self.getRawVersifiedData( ('FRT','0','0') ), 'FRT', '0', '0' )
-                    if result:
-                        logging.warning( "Didn't process FRT: "+"'"+result+"'" )
-                        #assert False, "We want to stop here" # Need to process this
-                else:
-                    thisBook = BibleBook( self, BBB )
-                    thisBook.objectNameString = 'SwordBibleModule book object'
-                    thisBook.objectTypeString = self.objectTypeString
-                    thisBook.sourceFilepath = self.dataFilepath
-                    #thisBook.BBB = BBB
-                    thisBook.isSingleChapterBook = bos_books_codes_py.is_single_chapter_book( BBB )
-                    #thisBook.replaceAngleBracketsFlag = self.SwordModuleConfiguration.modCategory == 'Bible'
-                    thisBook.replaceAngleBracketsFlag = False
-                    bookVerseList = self.BibleOrgSystem.getNumVersesList( BBB, allowAlternatives=True )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, bookVerseList )
-                    intC = 0 # Get incremented so starts at chapter 1
-                    for numVerses in bookVerseList:
-                        intC += 1
-                        C = str( intC )
-                        thisBook.addLine( 'c', C )
-                        for intV in range( numVerses+1 ):
-                            V = str( intV )
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, intC, intV )
-                            #thisBook.addLine( 'v', str(intV) )
-                            result = ourFilter( self.getRawVersifiedData( (BBB,C,V) ), BBB, C, V )
-                            #if result: result = result.replace('<FI>','\\add ').replace('<Fi>','\\add*')
-                            #if result: result = result.replace('<CM>','') # What is this?
-                            if result:
-                                if '\n' in result or '\r' in result:
-                                    logging.warning( f"SwordBibleModule.loadBook: Result with CR or LF {self.name} {BBB}:{C} {intV}" )
-                                #thisBook.addLine( 'v', f"{intV} {result}" )
-                                thisBook.addLine( 'v', f"{intV}" )
-                                thisBook.addLine( 'v~', f"{result.replace( '\n', '' )}" )
-                            elif intV!=0 and BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Why doesn't {self.name} have any text for {BBB} {C}:{intV}" )
-                    self.books[BBB] = thisBook
-            del self.store # The original module information is no longer required
-            self.cache = {}
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Loaded {self.name}." )
-            return True
-        else: vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Nothing loaded for {self.name}." )
+        return self.__loadStoredBooks()
     # end of SwordBibleModule.loadBook
 
 
@@ -2101,7 +2184,7 @@ class SwordBibleModule( SwordModule, Bible ):
         foundAny = False
         if testArray is None: ourTestArray = {}
         assert self.versifiedFlag
-        assert self.SwordModuleConfiguration.modType in ('RawText','zText','RawCom','RawCom4','zCom','RawFiles',)
+        assert self.SwordModuleConfiguration.modType in VERSIFIED_SWORD_MODULE_TYPES
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, "\nTest Results:" )
         shortTest = (('GEN','1','1',''),('GEN','1','2',''),('GEN','1','3',''),('MAT','1','1',''),('JHN','3','16',''),('REV','1','1','', ),('REV','22','20','', ),('REV','22','21','', ),)
@@ -2114,7 +2197,7 @@ class SwordBibleModule( SwordModule, Bible ):
                     ('PE1','1','1',''),('JN1','1','1',''),('JN2','1','1',''),('JN3','1','1',''),('JN3','1','14',''),('JDE','1','1',''), \
                     ('REV','1','1',''),('REV','22','1',''),('REV','22','20',''),('REV','22','21',''),('LAO','1','1',''),)
         for ref in longTest:
-            if self.BibleOrgSystem.isValidBCVRef( ref, "SwordBibleModule: test references", True ): # May not be true for some versification schemes
+            if ref[:3] in self.OTIndex or ref[:3] in self.NTIndex: # May not be true for some versification schemes
                 BBB,c,v,s = ref
                 assert not s
                 vK = SimpleVerseKey( BBB, c, v, s )
@@ -2176,7 +2259,7 @@ class SwordModules:
         assert None not in self.categories
         assert len(self.categories) <= 4 # Expect Commentary, Dictionary, Bible, General
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "\nmodTypes", len(self.modTypes), self.modTypes )
-        assert len(self.modTypes) <= 10 # Expect RawText, zText, RawLD, RawLD4, zLD, RawCom, RawCom4, zCom, RawGenBook, RawFiles
+        assert len(self.modTypes) <= 14 # Expect VERSIFIED_SWORD_MODULE_TYPES, RawLD, RawLD4, zLD, RawGenBook
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "\nlanguages", len(self.languages), self.languages.keys(), self.languages )
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "\nfeatures", len(self.features), self.features.keys(), self.features )
     # end of SwordModules.__init__
@@ -2255,6 +2338,9 @@ class SwordModules:
                 vPrint( 'Info', DEBUGGING_THIS_MODULE, f"#{count}", end='' )
             swMC = SwordModuleConfiguration( moduleRoughName, loadFolder )
             swMC.loadConf()
+            if swMC.modCategory is None: # We can't handle this type of module (but that mustn't stop us from loading the other ones)
+                count -= 1
+                continue
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
                 vPrint( 'Info', DEBUGGING_THIS_MODULE, swMC )
             self.confs[moduleRoughName] = swMC

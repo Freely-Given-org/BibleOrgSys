@@ -58,12 +58,13 @@ from BibleOrgSys.Internals.InlineMarkup import USFM_TABLE_CELL_RE, VERSE_CHARACT
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BookCode import BookCode
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, USFM_PRECHAPTER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
+from BibleOrgSys.Formats.VPLBible import guessBookCode
 
 
 LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ForgeForSwordSearcherBible"
 PROGRAM_NAME = "Forge for SwordSearcher Bible format handler"
-PROGRAM_VERSION = '0.39'
+PROGRAM_VERSION = '0.40'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -341,24 +342,10 @@ class ForgeForSwordSearcherBible( Bible ):
                             bookCode, CVString = B_CV_Bits
                             chapterNumberString, verseNumberString = CVString.split( ':' )
                             chapterNumber = int( chapterNumberString )
-                            verseNumber = int( verseNumberString )
+                            verseNumber = int( re.match( r'\d+', verseNumberString ).group() ) # Allows for verse bridges, e.g., 5-7
                             if bookCode != lastBookCode: # We've started a new book
-                                if bookCode in ('Ge',): BBB = 'GEN'
-                                elif bookCode in ('Le',): BBB = 'LEV'
-                                elif bookCode in ('La',): BBB = 'LAM'
-                                ##elif bookCode in ('Es',): BBB = 'EST'
-                                ##elif bookCode in ('Pr',): BBB = 'PRO'
-                                #elif bookCode in ('So',): BBB = 'SNG'
-                                #elif bookCode in ('La',): BBB = 'LAM'
-                                #elif bookCode in ('Jude',): BBB = 'JDE'
-                                else:
-                                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "4BookCode =", repr(bookCode) )
-                                    #BBB = BOS.getBBBFromText( bookCode )  # Try to guess
-                                    BBB = BOS66.getBBBFromText( bookCode )  # Try to guess
-                                    if not BBB: BBB = BOS81.getBBBFromText( bookCode )  # Try to guess
-                                    if not BBB: BBB = BOSx.getBBBFromText( bookCode )  # Try to guess
-                                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "4BBB =", repr(BBB) )
-                        else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Unexpected number of Forge bits", self.givenName, BBB, bookCode, chapterNumberString, verseNumberString, len(bits), bits )
+                                BBB = guessBookCode( bookCode, BBB )
+                        else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Unexpected Forge reference", self.givenName, BBB, repr(pointer) )
                     continue # Just save the pointer information which refers to the text on the next line
                 else: # it's not a $$ line
                     text = line

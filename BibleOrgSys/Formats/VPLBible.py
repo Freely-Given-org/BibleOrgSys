@@ -130,7 +130,7 @@ from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "VPLBible"
 PROGRAM_NAME = "VPL Bible format handler"
-PROGRAM_VERSION = '0.61'
+PROGRAM_VERSION = '0.62'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -145,6 +145,32 @@ EXTENSION_TO_IGNORE = ('ZIP', 'BAK', 'BAK2', 'BAK3', 'BAK4', 'LOG', 'HTM','HTML'
                       'STY', 'LDS', 'SSF', 'VRS', 'ASC', 'CSS', 'ODT','DOC', 'JAR', 'SAV', 'SAVE', ) # Must be UPPERCASE
 
 
+def guessBookCode( bookText:str, previousBBB:str|None=None ) -> str|None:
+    """
+    Given a book code, abbreviation, or name, e.g., Ge, GEN, 1SA, or Genesis (from formats that don't have any standard codes)
+        return our best guess at the BOS book code (or None if we don't know).
+    """
+    global BOS66, BOS81, BOSx
+    if BOS66 is None: BOS66 = BibleOrganisationalSystem( 'GENERIC-KJB-66-ENG' )
+    if BOS81 is None: BOS81 = BibleOrganisationalSystem( 'GENERIC-KJB-80-ENG' )
+    if BOSx is None: BOSx = BibleOrganisationalSystem( 'GENERIC-ENG' )
+
+    if bookText == 'Ge': return 'GEN'
+    if bookText == 'Le': return 'LEV'
+    if bookText == 'La': return 'LAM'
+    if bookText == 'Jud' and previousBBB == 'JOS': return 'JDG'
+    if len(bookText)==3 and bookText.isupper(): # Then it's most likely a USFM code
+        try: return bos_books_codes_py.usfm_abbrev_to_bos_book_code( bookText )
+        except KeyError: pass
+        if bos_books_codes_py.is_valid_bos_book_code( bookText ): return bookText
+    for system in (BOS66, BOS81, BOSx):
+        BBB = system.getBBBFromText( bookText )
+        if BBB: return BBB
+    try: return bos_books_codes_py.english_name_to_bos_book_code( bookText )
+    except KeyError: return None
+# end of guessBookCode
+
+
 def _detectVPLType( lines ) -> int|None:
     """
     Detect a supported VPL type from the first nonblank file lines.
@@ -155,7 +181,7 @@ def _detectVPLType( lines ) -> int|None:
     for line in lines:
         if not line: continue
         line = line.lstrip( BibleOrgSysGlobals.BOM )
-        if re.search( r'^(\w{2,5}?)\s(\d{1,3})[:\.](\d{1,3})\s', line ): return 1
+        if re.search( r'^(\w{2,5}?)\s(\d{1,3})[:\.](\d{1,3})(?:[-–,]\d{1,3})?\s', line ): return 1
         if re.search( r'^(\d{8})\s', line ): return 2
         if re.search( r'^# language_name:\s', line ): return 3
         if line.startswith( '##spDataVersion:' ):
@@ -447,6 +473,7 @@ class VPLBible( Bible ):
         lastChapterNumber = lastVerseNumber = -1
         lastVerseText = ''
         thisBook = psalmTitle = None
+        skippedBooks = set()
         spbBooksDict = {}
         inSpbVerses = False
         with open( filepath, 'rt', encoding=self.encoding ) as myFile: # Automatically closes the file when done
@@ -542,37 +569,22 @@ class VPLBible( Bible ):
                         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
                             vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Skipping empty line in {self.givenName} {BBB} {bookCodeText} {chapterNumberString}:{verseNumberString}" )
                         continue
-                    if BibleOrgSysGlobals.debugFlag: assert 2  <= len(bookCodeText) <= 4
-                    if BibleOrgSysGlobals.debugFlag: assert chapterNumberString.isdigit()
-                    if not verseNumberString.isdigit():
+                    verseMatch = re.fullmatch( r'(\d+)(?:[-–,]\d+)?', verseNumberString ) # Allows for verse bridges, e.g., 5-7
+                    if not verseMatch or not chapterNumberString.isdigit():
                         logging.error( f"Invalid verse number field at {bookCodeText}/{BBB} {chapterNumberString}:{verseNumberString!r}" )
-                        if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert verseNumberString.isdigit()
                         continue
                     chapterNumber = int( chapterNumberString )
-                    verseNumber = int( verseNumberString )
+                    verseNumber = int( verseMatch.group( 1 ) )
 
                     if bookCodeText != lastBookCodeText: # We've started a new book
                         lastBBB = BBB
-                        #if bookCodeText in ('Ge',): BBB = 'GEN'
-                        if bookCodeText == 'Le' and lastBBB == 'GEN': BBB = 'LEV'
-                        elif bookCodeText in ('Jud',) and lastBBB == 'JOS': BBB = 'JDG'
-                        #elif bookCodeText in ('Es',): BBB = 'EST'
-                        #elif bookCodeText in ('Pr',): BBB = 'PRO'
-                        #elif bookCodeText in ('So','SOL') and lastBBB == 'ECC': BBB = 'SNG'
-                        #elif bookCodeText in ('La',) and lastBBB == 'JER': BBB = 'LAM'
-                        #elif bookCodeText == 'PHI' and lastBBB == 'EPH': BBB = 'PHP'
-                        #elif bookCodeText == 'PHI' and self.givenName == "bjp_vpl": BBB = 'PHP' # Hack for incomplete NT
-                        #elif bookCodeText in ('Jude',): BBB = 'JDE'
-                        #elif bookCodeText == 'PRA' and lastBBB == 'LJE': BBB = 'PAZ'
-                        #elif bookCodeText == 'PRM' and lastBBB == 'GES': BBB = 'MAN'
-                        else:
-                            BBB = BOS66.getBBBFromText( bookCodeText )  # Try to guess
-                            if not BBB: BBB = BOS81.getBBBFromText( bookCodeText )  # Try to guess
-                            if not BBB: BBB = BOSx.getBBBFromText( bookCodeText )  # Try to guess
-                            if not BBB: BBB = bos_books_codes_py.english_name_to_bos_book_code( bookCodeText )  # Try to guess
+                        BBB = guessBookCode( bookCodeText, lastBBB )
                         if not BBB:
-                            logging.critical( f"VPL Bible: Unable to determine book code from text {lastBookCodeText!r} after {lastBBB!r}={bookCodeText}" )
-                            assert False, "We want to stop here"
+                            if bookCodeText not in skippedBooks:
+                                logging.critical( f"VPL Bible: Skipped book because unable to determine book code from {bookCodeText!r} after {lastBBB}" )
+                                skippedBooks.add( bookCodeText )
+                            BBB = lastBBB
+                            continue
 
                     # Handle special formatting
                     #   [square-brackets] are for Italicized words
@@ -937,7 +949,6 @@ class VPLBible( Bible ):
                 if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 2:
                     dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"About to process {BBB} {chapterNumber}:{verseNumber} line {lineNumber:,}: '{line}'…" )
                 if bookCodeText and chapterNumber and verseNumber:
-                    lastChapterNumber = lastVerseNumber = -1
                     if bookCodeText != lastBookCodeText: # We've started a new book
                         if lastBookCodeText is not None: # Better save the last book
                             self.stashBook( thisBook )

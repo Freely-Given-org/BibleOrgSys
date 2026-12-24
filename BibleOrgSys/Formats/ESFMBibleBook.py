@@ -392,7 +392,7 @@ class ESFMBibleBook( BibleBook ):
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"ESFM doAddLine( {originalMarker!r}, {original_text!r} )" )
             # dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"ESFM doAddLine( {originalMarker=}, {original_text=} )" )
 
-            marker, text = usfm_markers_py.to_standard_marker( originalMarker ), original_text.replace( '~', ' ' )
+            marker, text = usfm_markers_py.to_standard_marker( originalMarker ) or originalMarker, original_text.replace( '~', ' ' )
             if marker != originalMarker:
                 loadErrors.append( f"{self.BBB} {C}:{V} ESFM doesn't allow unnumbered marker \\{originalMarker}: {original_text!r}" )
                 logging.error( f"ESFM doesn't allow the unnumbered marker after {self.BBB} {C}:{V} in \\{originalMarker}: {original_text!r}" )

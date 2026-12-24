@@ -77,7 +77,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-15' # by RJH
 SHORT_PROGRAM_NAME = "OpenSongBible"
 PROGRAM_NAME = "OpenSong XML Bible format handler"
-PROGRAM_VERSION = '0.40'
+PROGRAM_VERSION = '0.41'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -86,7 +86,7 @@ DEBUGGING_THIS_MODULE = False
 FILENAME_ENDINGS_TO_IGNORE = ('.ZIP.GO', '.ZIP.DATA',) # Must be UPPERCASE
 EXTENSION_TO_IGNORE = ( 'ASC', 'BAK', 'BAK2', 'BAK3', 'BAK4', 'BBLX', 'BC', 'CCT', 'CSS', 'DOC', 'DTS', 'HTM','HTML',
                     'JAR', 'LDS', 'LOG', 'MYBIBLE', 'NT','NTX', 'ODT', 'ONT','ONTX', 'OSIS', 'OT','OTX', 'PDB',
-                    'SAV', 'SAVE', 'STY', 'SSF', 'TXT', 'USFM', 'USX', 'VRS', 'YET', 'XML', 'ZIP', ) # Must be UPPERCASE and NOT begin with a dot
+                    'SAV', 'SAVE', 'STY', 'SSF', 'TXT', 'USFM', 'USX', 'VRS', 'YET', 'ZIP', ) # Must be UPPERCASE and NOT begin with a dot
 BibleBooksNames = None
 
 OPENSONG_LEFTOVER_MARKER_RE = re.compile( r'\\\+?[a-z0-9]+\*? ?' ) # Any USFM markers left in the clean text
@@ -154,7 +154,7 @@ def OpenSongXMLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:
                 if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
                     vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"OSB (unexpected) first line was {thisFilename!r} in {firstLines}" )
                 continue
-            if not firstLines[1].startswith( '<bible>' ):
+            if not re.search( r'<bible[ >]', ''.join( firstLines[:2] ), re.IGNORECASE ): # Our own export has a name attribute
                 continue
         lastFilenameFound = thisFilename
         numFound += 1
@@ -202,7 +202,7 @@ def OpenSongXMLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:
                     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
                         vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"OSB (unexpected) first line was {thisFilename!r} in {firstLines}" )
                     continue
-                if not firstLines[1].startswith( '<bible>' ):
+                if not re.search( r'<bible[ >]', ''.join( firstLines[:2] ), re.IGNORECASE ): # Our own export has a name attribute
                     continue
             foundProjects.append( (tryFolderName, thisFilename,) )
             lastFilenameFound = thisFilename

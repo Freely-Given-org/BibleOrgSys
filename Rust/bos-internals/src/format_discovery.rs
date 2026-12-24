@@ -45,6 +45,8 @@ pub enum BibleFormat {
     Forge,
     VPL,
     BCV,
+    EasyWorship,
+    EPUB,
 }
 
 impl BibleFormat {
@@ -83,6 +85,8 @@ impl BibleFormat {
             BibleFormat::Forge => "Forge Bible",
             BibleFormat::VPL => "VPL Bible",
             BibleFormat::BCV => "BCV Bible",
+            BibleFormat::EasyWorship => "EasyWorship Bible",
+            BibleFormat::EPUB => "EPUB Bible",
         }
     }
 }
@@ -163,6 +167,8 @@ fn check_scan(scan: &DirectoryScan, strict: bool) -> Vec<DetectedBible> {
     if let Some(res) = check_palmdb(scan, strict) { detected.push(res); }
     if let Some(res) = check_gobible(scan, strict) { detected.push(res); }
     if let Some(res) = check_sword(scan, strict) { detected.push(res); }
+    if let Some(res) = check_extension(scan, ".EWB", BibleFormat::EasyWorship) { detected.push(res); }
+    if let Some(res) = check_extension(scan, ".EPUB", BibleFormat::EPUB) { detected.push(res); }
     if let Some(res) = check_yet(scan, strict) { detected.push(res); }
     let ptx7 = check_ptx7(scan, strict);
     let ptx8 = check_ptx8(scan, strict);
@@ -196,11 +202,42 @@ fn check_scan(scan: &DirectoryScan, strict: bool) -> Vec<DetectedBible> {
     detected
 }
 
+/// Detects a format that's identified by its filename extension (which must be given in UPPER CASE).
+fn check_extension(scan: &DirectoryScan, extension: &str, format: BibleFormat) -> Option<DetectedBible> {
+    scan.files.iter().find(|f| f.to_uppercase().ends_with(extension)).map(|f| DetectedBible {
+        format,
+        path: scan.path.clone(),
+        name: f.clone(),
+        confidence: 100,
+    })
+}
+
+/// Reads the first few lines of a text file (without any Byte Order Mark).
+fn read_first_lines(path: &Path, count: usize) -> Vec<String> {
+    let Ok(file) = fs::File::open(path) else { return Vec::new(); };
+    let mut lines: Vec<String> = BufReader::new(file).lines().take(count).map_while(Result::ok).collect();
+    if let Some(first) = lines.first_mut() {
+        if let Some(rest) = first.strip_prefix('\u{feff}') { *first = rest.to_string(); }
+    }
+    lines
+}
+
+/// Is this a line like `Ge 1:1 In the beginning` or `41001001<tab>In the beginning`
+///     (the same as _detectVPLType in VPLBible.py)?
+fn is_vpl_line(line: &str) -> bool {
+    let Some((first, rest)) = line.split_once([' ', '\t']) else { return false; };
+    if first.len() == 8 && first.chars().all(|c| c.is_ascii_digit()) { return true; }
+    if !(2..=5).contains(&first.chars().count()) || !first.chars().all(char::is_alphanumeric) { return false; }
+    let Some((chapter, verse)) = rest.split([' ', '\t']).next().unwrap_or("").split_once([':', '.']) else { return false; };
+    let is_number = |s: &str| (1..=3).contains(&s.len()) && s.chars().all(|c| c.is_ascii_digit());
+    is_number(chapter) && verse.split(['-', '–', ',']).all(is_number)
+}
+
 fn check_pickled(scan: &DirectoryScan, _strict: bool) -> Option<DetectedBible> {
     if let Some(f) = scan.files.iter().find(|f| f.to_uppercase().ends_with(".PICKLE")) {
         return Some(DetectedBible {
             format: BibleFormat::Pickled,
-            path: scan.path.join(f),
+            path: scan.path.clone(),
             name: f.clone(),
             confidence: 100,
         });
@@ -382,7 +419,8 @@ fn check_dbl(scan: &DirectoryScan, _strict: bool) -> Option<DetectedBible> {
 fn check_mybible(scan: &DirectoryScan, _strict: bool) -> Option<DetectedBible> {
     if let Some(f) = scan.files.iter().find(|f| {
         let u = f.to_uppercase();
-        u.ends_with(".SQLITE3") && (u.contains(".BBL.") || u.contains(".COMMENTARIES."))
+        // Other databases that come with a MyBible Bible have names like X.dictionary.SQLite3
+        u.ends_with(".SQLITE3") && ![".DICTIONARY.", ".CROSSREFERENCES.", ".SUBHEADINGS.", ".DEVOTIONS.", ".PLAN.", ".WORDS."].iter().any(|part| u.contains(part))
     }) {
         return Some(DetectedBible {
             format: BibleFormat::MyBible,
@@ -422,9 +460,9 @@ fn check_zefania(scan: &DirectoryScan, strict: bool) -> Option<DetectedBible> {
         if f.to_uppercase().ends_with(".XML") {
             if strict {
                 if let Ok(file) = fs::File::open(scan.path.join(f)) {
-                    let reader = BufReader::new(file);
-                    for line_res in reader.lines().take(10) {
-                        if let Ok(line) = line_res {
+                    let first_lines: Vec<String> = BufReader::new(file).lines().take(40).map_while(Result::ok).collect();
+                    if !first_lines.iter().any(|line| is_haggai_line(line)) {
+                        for line in first_lines.iter().take(10) {
                             if line.contains("<XMLBIBLE") {
                                 return Some(DetectedBible {
                                     format: BibleFormat::Zefania,
@@ -444,7 +482,8 @@ fn check_zefania(scan: &DirectoryScan, strict: bool) -> Option<DetectedBible> {
 
 fn check_opensong(scan: &DirectoryScan, strict: bool) -> Option<DetectedBible> {
     for f in &scan.files {
-        if f.to_uppercase().ends_with(".XML") {
+        // OpenSong Bibles usually don't have a filename extension at all, e.g., KJV or NIV (but some have .xmm)
+        if f.to_uppercase().ends_with(".XML") || f.to_uppercase().ends_with(".XMM") || !f.contains('.') {
             if strict {
                 if let Ok(file) = fs::File::open(scan.path.join(f)) {
                     let first_lines: Vec<String> = BufReader::new(file).lines().take(30).map_while(Result::ok).collect();
@@ -550,21 +589,17 @@ fn check_vpl(scan: &DirectoryScan, strict: bool) -> Option<DetectedBible> {
                     }
                 }
             }
-        } else if u.ends_with(".VPL") || u.ends_with(".TXT") {
-            if strict {
-                if let Ok(file) = fs::File::open(scan.path.join(f)) {
-                    let reader = BufReader::new(file);
-                    if let Some(Ok(line)) = reader.lines().next() {
-                        if line.split_whitespace().next().map(|s| bos_books_codes::is_valid_bos_book_code(s)).unwrap_or(false) {
-                            return Some(DetectedBible {
-                                format: BibleFormat::VPL,
-                                path: scan.path.clone(),
-                                name: f.clone(),
-                                confidence: 70,
-                            });
-                        }
-                    }
-                }
+        } else if (u.ends_with(".VPL") || u.ends_with(".TXT")) && strict {
+            let lines = read_first_lines(&scan.path.join(f), 4);
+            if lines.iter().any(|line| is_vpl_line(line)) || lines.first().is_some_and(|line|
+                    line.starts_with("# language_name:") || line == "Chapter 1"
+                    || line.split_whitespace().next().is_some_and(bos_books_codes::is_valid_bos_book_code)) {
+                return Some(DetectedBible {
+                    format: BibleFormat::VPL,
+                    path: scan.path.clone(),
+                    name: f.clone(),
+                    confidence: 70,
+                });
             }
         }
     }
@@ -617,19 +652,15 @@ fn check_esfm(scan: &DirectoryScan, _strict: bool) -> Option<DetectedBible> {
     for f in &scan.files {
         let upper = f.to_uppercase();
         if upper.ends_with(".ESFM") || upper.ends_with(".SFM") {
-            let path = scan.path.join(f);
-            if let Ok(file) = fs::File::open(&path) {
-                let reader = BufReader::new(file);
-                if let Some(Ok(line)) = reader.lines().next() {
-                    if line.starts_with("\\esfm") {
-                        return Some(DetectedBible {
-                            format: BibleFormat::ESFM,
-                            path: scan.path.clone(),
-                            name: f.clone(),
-                            confidence: 100,
-                        });
-                    }
-                }
+            // Either the first line is \esfm or (usually) there's a remark near the top like \rem ESFM v0.6 GEN
+            let lines = read_first_lines(&scan.path.join(f), 6);
+            if lines.first().is_some_and(|line| line.starts_with("\\esfm")) || lines.iter().any(|line| line.starts_with("\\rem ESFM ")) {
+                return Some(DetectedBible {
+                    format: BibleFormat::ESFM,
+                    path: scan.path.clone(),
+                    name: f.clone(),
+                    confidence: 100,
+                });
             }
         }
     }
@@ -640,18 +671,13 @@ fn check_forge(scan: &DirectoryScan, _strict: bool) -> Option<DetectedBible> {
     for f in &scan.files {
         if f.to_uppercase().ends_with(".TXT") {
             let path = scan.path.join(f);
-            if let Ok(file) = fs::File::open(&path) {
-                let reader = BufReader::new(file);
-                if let Some(Ok(line)) = reader.lines().next() {
-                    if line.starts_with("; TITLE:") {
-                        return Some(DetectedBible {
-                            format: BibleFormat::Forge,
-                            path: scan.path.clone(),
-                            name: f.clone(),
-                            confidence: 100,
-                        });
-                    }
-                }
+            if read_first_lines(&path, 1).first().is_some_and(|line| line.starts_with("; TITLE:")) {
+                return Some(DetectedBible {
+                    format: BibleFormat::Forge,
+                    path: scan.path.clone(),
+                    name: f.clone(),
+                    confidence: 100,
+                });
             }
         }
     }
@@ -683,8 +709,19 @@ fn check_usfx(scan: &DirectoryScan, strict: bool) -> Option<DetectedBible> {
     None
 }
 
+/// Haggai XML developed from Zefania XML so also has an XMLBIBLE root, but only Haggai has these.
+fn is_haggai_line(line: &str) -> bool {
+    line.to_lowercase().contains("haggai_") || line.contains("<format>Haggai XML") || line.contains("<PARAGRAPH>") || line.contains("<VERSE ")
+}
+
 fn check_haggai(scan: &DirectoryScan, _strict: bool) -> Option<DetectedBible> {
-    if let Some(f) = scan.files.iter().find(|f| f.to_uppercase().ends_with(".HAG")) {
+    if let Some(f) = scan.files.iter().find(|f| {
+        let upper = f.to_uppercase();
+        upper.ends_with(".HAG") || upper.ends_with(".XML") && {
+            let lines = read_first_lines(&scan.path.join(f), 40);
+            lines.iter().any(|line| line.contains("<XMLBIBLE")) && lines.iter().any(|line| is_haggai_line(line))
+        }
+    }) {
         return Some(DetectedBible {
             format: BibleFormat::Haggai,
             path: scan.path.clone(),
@@ -797,7 +834,11 @@ fn check_verseview(scan: &DirectoryScan, strict: bool) -> Option<DetectedBible> 
 }
 
 fn check_drupal(scan: &DirectoryScan, _strict: bool) -> Option<DetectedBible> {
-    if let Some(f) = scan.files.iter().find(|f| f.to_uppercase().ends_with(".BC")) {
+    if let Some(f) = scan.files.iter().find(|f| {
+        let upper = f.to_uppercase();
+        upper.ends_with(".BC")
+            || upper.ends_with(".TXT") && read_first_lines(&scan.path.join(f), 1).first().is_some_and(|line| line.trim_end() == "*Bible")
+    }) {
         return Some(DetectedBible {
             format: BibleFormat::Drupal,
             path: scan.path.clone(),
@@ -921,6 +962,35 @@ mod tests {
         let dir = make_folder("ptx8", &[("01GENTST.SFM", "\\id GEN Test\n\\c 1\n\\v 1 Text\n"),
                                         ("Settings.xml", "<ScriptureText></ScriptureText>")]);
         assert_eq!(formats(&dir), vec![BibleFormat::PTX8]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn our_own_exports_are_detected() {
+        for (name, filename, contents, format) in [
+            ("esfm", "01GENBibleWriter.ESFM", "\u{feff}\\id GEN Test\n\\usfm 3.0\n\\ide UTF-8\n\\rem ESFM v0.5 GEN\n\\c 1\n", BibleFormat::ESFM),
+            ("haggai", "Test.xml", "<?xml version=\"1.0\"?>\n<XMLBIBLE xsi:noNamespaceSchemaLocation=\"haggai_20130620.xsd\">\n", BibleFormat::Haggai),
+            ("zefania", "Test.xml", "<?xml version=\"1.0\"?>\n<XMLBIBLE biblename=\"Test\">\n<VERS vnumber=\"1\">", BibleFormat::Zefania),
+            ("mybible", "export.SQLite3", "", BibleFormat::MyBible),
+            ("drupal", "Bible.txt", "\u{feff}*Bible\n#shortname fullname language\n", BibleFormat::Drupal),
+            ("forge", "Bible.txt", "\u{feff}; TITLE: Test\n", BibleFormat::Forge),
+            ("easyworship", "export.ewb", "", BibleFormat::EasyWorship),
+            ("epub", "export.epub", "", BibleFormat::EPUB),
+            ("opensong", "KJV", "<?xml version=\"1.0\"?>\n<bible n=\"Test\">\n<b n=\"Genesis\">\n", BibleFormat::OpenSong),
+            ("vplbcv", "Test.txt", "Ge 1:1 In the beginning\nGe 1:2-3 And\n", BibleFormat::VPL),
+            ("vpldigits", "Test.txt", "# language_name: Test\n41001001\tThe beginning\n", BibleFormat::VPL),
+        ] {
+            let dir = make_folder(name, &[(filename, contents)]);
+            assert_eq!(formats(&dir), vec![format], "{name}");
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn other_files_are_not_bibles() {
+        let dir = make_folder("others", &[("notes.txt", "Some notes about 1:1 meetings\nIn 2020 we met\n"),
+                                          ("X.dictionary.SQLite3", ""), ("README", "Read me\n")]);
+        assert_eq!(formats(&dir), vec![]);
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -92,7 +92,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MyBibleBible"
 PROGRAM_NAME = "MyBible Bible format handler"
-PROGRAM_VERSION = '0.31'
+PROGRAM_VERSION = '0.32'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -325,6 +325,8 @@ def MyBibleBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool
 
 
 
+MYBIBLE_INITIAL_HEADING_RE = re.compile( r'^(?:<pb/>)?(?:<br/><t>|<h>)(.*?)(?:</t><br/>|</h>)' ) # i.e., before the verse text
+
 class MyBibleBible( Bible ):
     """
     Class for reading, validating, and converting MyBibleBible files.
@@ -412,38 +414,22 @@ class MyBibleBible( Bible ):
             isPresent = True
             for j, row in enumerate( rows ):
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{list(row)}" )
-                if len(row) == 6:
-                    bookNumber, shortName, longName, title, bookColor, isPresent = row
-                    assert isinstance( bookNumber, int ) and bookNumber % 10 == 0, f"Invalid {bookNumber=}"
-                    assert isinstance( shortName, str ) and 2 <= len(shortName) <= 6, f"Invalid {shortName=}"
-                    assert isinstance( longName, str ) and 3 <= len(longName) <= 25, f"Invalid {longName=}"
-                    assert isinstance( title, str ) and 3 <= len(title) <= 25, f"Invalid {title=}"
-                    assert isinstance( bookColor, str ) and bookColor.startswith('#'), f"Invalid {bookColor=}"
-                elif len(row) == 5:
-                    for attempt in (1,2):
-                        # Why are there two different possible orders here ???
-                        if attempt == 1: bookColor, bookNumber, shortName, longName, isPresent = row
-                        elif attempt == 2: bookNumber, shortName, longName, bookColor, isPresent = row
-                        try:
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{attempt=}: {bookColor=}, {bookNumber=}, {shortName=}, {longName=}, {isPresent=}" )
-                            assert isinstance( bookNumber, int ) and bookNumber % 10 == 0, f"Invalid {bookNumber=}"
-                            assert isinstance( bookColor, str ) and bookColor.startswith('#'), f"Invalid {bookColor=}"
-                            assert isinstance( shortName, str ) and 2 <= len(shortName) <= 4, f"Invalid {shortName=}"
-                            assert isinstance( longName, str ) and 3 <= len(longName) <= 15, f"Invalid {longName=}"
-                            break
-                        except AssertionError as err:
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Failed assertion: {err}")
-                            if attempt == 1: pass
-                            else: assert False, "We want to stop here"
+                if len(row) == 6: bookNumber, shortName, longName, title, bookColor, isPresent = row
+                elif len(row) == 5: # There's two different possible orders here
+                    if isinstance( row[0], str ) and row[0].startswith( '#' ): bookColor, bookNumber, shortName, longName, isPresent = row
+                    else: bookNumber, shortName, longName, bookColor, isPresent = row
                 else:
                     raise ValueError( f"Unexpected number of columns in MyBible BOOKS_ALL table row: {len(row)}" )
-                if BibleOrgSysGlobals.debugFlag: assert bookNumber in BOOKNUMBER_TABLE
+                longName = longName.strip() # Some have a \n at the end
                 if len(rows) == 66: BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( j+1 )
                 else:
                     BBB = self.BibleOrganisationalSystem.getBBBFromText( longName ) # Might not work for other languages
                     if BBB is None: BBB = self.BibleOrganisationalSystem.getBBBFromText( shortName ) # Might not work for other languages
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  Got1 BBB", BBB, repr(longName) )
-                assert BBB
+                    if BBB in self.suppliedMetadata['MyBible']['BookInfo']: BBB = None # Can't be right
+                if BBB is None and bookNumber in BOOKNUMBER_TABLE: BBB = BOOKNUMBER_TABLE[bookNumber][0]
+                if BBB is None or BBB in self.suppliedMetadata['MyBible']['BookInfo']:
+                    logging.critical( f"MyBibleBible.preload: Skipped {bookNumber} {longName!r} because can't determine the book code" )
+                    continue
                 self.suppliedMetadata['MyBible']['BookInfo'][BBB] = \
                     { 'bookNumber':bookNumber, 'longName':longName, 'shortName':shortName, 'title':title, 'bookColor':bookColor, 'isPresent':isPresent } \
                         if len(row)==6 else \
@@ -544,13 +530,13 @@ class MyBibleBible( Bible ):
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
             fnPrint( DEBUGGING_THIS_MODULE, f"__loadBibleBook( {BBB} )" )
 
-        lastC = None
+        lastC = lastBridge = None
         def importVerseLine( name, BBB:BookCode, C:str, V:str, originalLine, bookObject ) -> None:
             """
             Change MyBible format codes to our codes
                 and then add the line to the given bookObject
             """
-            nonlocal lastC
+            nonlocal lastC, lastBridge
 
             #if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"importVerseLine( {V!r}, {name} {BBB}:{C}, {originalLine!r}, … )" )
@@ -574,11 +560,17 @@ class MyBibleBible( Bible ):
             line = line.replace( '<e>', '\\em ' ).replace( '</e>', '\\em*' )
             line = line.replace( '<J>', '\\wj ' ).replace( '</J>', '\\wj*' ).replace( '<J/>', '\\wj*' ) # ¥­£¥
             line = line.replace( '<S>', '\\str ' ).replace( '</S>', '\\str*' )
-            line = line.replace( '<t>', '\\qm ' ).replace( '</t>', '\\m ' )
-            line = line.replace( '<br/>', '\\m ' )
-            line = line.replace( '<pb/>', '\\p ' )
-            line = line.replace( '<p>', '\\p ' ) # KJ-1769
-            line = line.replace( '<br>', '\\m ' ) # RHB
+            line = line.replace( '<sup>', '\\sup ' ).replace( '</sup>', '\\sup*' )
+
+            # Split the headings and paragraphs out (\n is our temporary newline character)
+            headings = []
+            def saveHeading( match ) -> str: headings.append( match.group(1).strip() ); return ''
+            line = MYBIBLE_INITIAL_HEADING_RE.sub( saveHeading, line )
+            if BBB=='PSA' and int(V)==1: line = re.sub( r'^<t>(.*?)</t><pb/>', saveHeading, line )
+            line = re.sub( r'<h>(.*?)</h>', '\n\\\\s1 \\1\n\\\\p ', line )
+            line = line.replace( '<t>', '\n\\qm1 ' ).replace( '</t>', '\n\\m ' )
+            line = re.sub( '<(?:br|BR)/?>', '\n\\\\m ', line )
+            line = re.sub( '<(?:pb|p)/?>', '\n\\\\p ', line )
 
             # Check for left-overs
             if '<' in line or '>' in line: # or '{' in line or '}' in line: RSTI has braces
@@ -593,7 +585,29 @@ class MyBibleBible( Bible ):
                 bookObject.addLine( 'c', str(C) )
                 lastC = C
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, repr(line) )
-            bookObject.addLine( 'v', f'{V} {line}' )
+            for heading in headings: bookObject.addLine( 'd' if BBB=='PSA' and int(V)==1 else 's1', heading )
+            match = re.match( r'\\sup \((\d+[-–]\d+)\)\\sup\* *', line ) # That's how our own exporter gives a verse range
+            if match:
+                if (C,match.group(1)) == lastBridge: return # It's repeated for each verse in the range
+                lastBridge = (C,match.group(1))
+                V, line = match.group(1), line[match.end():]
+            else: lastBridge = None
+
+            segments = [] # Of (marker, text)
+            for segment in line.split( '\n' ):
+                marker, _space, text = segment.strip().partition( ' ' )
+                segments.append( (marker[1:],text.strip()) if marker in ('\\p','\\m','\\qm1','\\s1') else ('',segment.strip()) )
+            while segments: # Handle headings and paragraphs that start before the verse text
+                marker, text = segments[0]
+                if marker == 's1' or marker and not text:
+                    if marker != 'm': bookObject.addLine( marker, text )
+                    segments.pop( 0 )
+                elif marker: bookObject.addLine( marker, '' ); break
+                elif text: break
+                else: segments.pop( 0 )
+            bookObject.addLine( 'v', f"{V} {segments[0][1] if segments else ''}".rstrip() )
+            for j,(marker,text) in enumerate( segments[1:], start=2 ):
+                if text or (marker=='p' and j==len(segments)): bookObject.addLine( marker, text )
         # end of importVerseLine
 
 

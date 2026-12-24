@@ -35,7 +35,7 @@ See sample modules at https://github.com/BibleQuote/BibleQuote-Modules
 LAST_MODIFIED_DATE = '2026-12-22' # by RJH
 SHORT_PROGRAM_NAME = "BibleQuoteBible"
 PROGRAM_NAME = "BibleQuote Bible format handler"
-PROGRAM_VERSION = '0.01'
+PROGRAM_VERSION = '0.02'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -51,6 +51,7 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
 import bos_books_codes_py
+from BibleOrgSys.Formats.BebliaXMLBible import getPlainVerses
 
 
 FILENAME_ENDINGS_TO_IGNORE = ('.ZIP.GO', '.ZIP.DATA',) # Must be UPPERCASE
@@ -532,12 +533,9 @@ def createBibleQuoteModule( BibleObject, outputFolderpath:Path|str|None=None, co
             filename = f"{refNum:02}_{englishName.lower().replace(' ','')}.htm"
         else:
             filename = f"{BibleOrgSysGlobals.makeSafeFilename(englishName)}.htm"
-        # chapter count
-        chapCount = 0
-        for entry in bookObject._processedLines:
-            if entry.getMarker() == 'c':
-                chapCount += 1
-        bookEntries.append((refNum, BBB, englishName, filename, chapCount, bookObject))
+        chapters = getPlainVerses( BBB, bookObject )
+        if not chapters: continue # e.g., front matter or a glossary
+        bookEntries.append((refNum, BBB, englishName, filename, chapters))
     bookEntries.sort(key=lambda x: (x[0] if isinstance(x[0],int) else 999, x[2]))
 
     # Write ini
@@ -555,68 +553,21 @@ def createBibleQuoteModule( BibleObject, outputFolderpath:Path|str|None=None, co
         ini.write("ChapterSign = <h4>\n")
         ini.write("VerseSign = <p>\n\n")
         ini.write(f"BookQty = {len(bookEntries)}\n\n")
-        for refNum, BBB, englishName, filename, chapCount, bookObject in bookEntries:
+        for refNum, BBB, englishName, filename, chapters in bookEntries:
             ini.write(f"PathName = {filename}\n")
             ini.write(f"FullName = {englishName}\n")
             short = englishName[:3]
             ini.write(f"ShortName = {short}. {short} {englishName}\n")
-            ini.write(f"ChapterQty = {chapCount}\n\n")
+            ini.write(f"ChapterQty = {len(chapters)}\n\n")
 
     # Write book files
-    for refNum, BBB, englishName, filename, chapCount, bookObject in bookEntries:
+    for refNum, BBB, englishName, filename, chapters in bookEntries:
         outPath = outputFolderpath.joinpath(filename)
         with open(outPath, 'wt', encoding='utf-8') as outf:
-            currentC = None
-            currentV = None
-            verseParts = []
-            def flushVerse():
-                nonlocal currentV, verseParts
-                if currentC is not None and currentV is not None:
-                    text = ' '.join(verseParts).strip()
-                    outf.write(f"<p><sup>{currentV}</sup> { _escHtml(text) }\n")
-                currentV = None
-                verseParts = []
-            for entry in bookObject._processedLines:
-                marker = entry.getMarker()
-                text = entry.getAdjustedText()
-                if marker.startswith('¬'):
-                    continue
-                if marker == 'c':
-                    flushVerse()
-                    cStr = str(text).strip().split()[0] if text else '1'
-                    try: currentC = int(cStr)
-                    except ValueError:
-                        digits = ''.join(ch for ch in cStr if ch.isdigit())
-                        currentC = int(digits) if digits else (currentC or 0) + 1
-                    outf.write(f"<h4>{currentC}</h4>\n")
-                    currentV = None
-                elif marker == 'v':
-                    flushVerse()
-                    vStr = str(text).strip().split()[0] if text else '1'
-                    vStr = vStr.split('-')[0].split(',')[0]
-                    digits = ''.join(ch for ch in vStr if ch.isdigit())
-                    currentV = int(digits) if digits else 1
-                    rest = str(text).strip()
-                    parts = rest.split(None, 1)
-                    verseParts = [parts[1]] if len(parts) > 1 else []
-                elif marker in ('p','q','q1','q2','q3','m','pi','pi1','pi2','li','li1','nb','b'):
-                    if currentV is not None and verseParts:
-                        verseParts.append(' ')
-                elif marker in ('s1','s2','s','r','d','mt','mt1','mt2','ms','mr','toc1','toc2','toc3','id','h','rem','c#','cl','vp'):
-                    pass
-                elif marker in ('v~','p~'):
-                    if currentV is not None and text:
-                        t = str(text).strip()
-                        if t:
-                            if verseParts: verseParts.append(' ')
-                            verseParts.append(t)
-                else:
-                    if currentV is not None and text:
-                        t = str(text).strip()
-                        if t:
-                            if verseParts: verseParts.append(' ')
-                            verseParts.append(t)
-            flushVerse()
+            for C,verses in chapters:
+                outf.write( f"<h4>{C}</h4>\n" )
+                for V,text in verses:
+                    outf.write( f"<p><sup>{re.match( r'[0-9]+', V ).group()}</sup> {_escHtml( text )}\n" ) # Verse ranges just use the first number
 
     # Write a simple index page for browsing the module as a website
     indexPath = outputFolderpath.joinpath('index.html')
@@ -631,7 +582,7 @@ def createBibleQuoteModule( BibleObject, outputFolderpath:Path|str|None=None, co
             idx.write(f'  <p><small>{_escHtml(copyrightText)}</small></p>\n')
         idx.write('  <p>BibleQuote module files (also includes <code>bibleqt.ini</code>).</p>\n')
         idx.write('  <ul>\n')
-        for refNum, BBB, englishName, filename, chapCount, bookObject in bookEntries:
+        for refNum, BBB, englishName, filename, chapters in bookEntries:
             idx.write(f'    <li><a href="{_escHtml(filename)}">{_escHtml(englishName)}</a></li>\n')
         idx.write('  </ul>\n</body>\n</html>\n')
 

@@ -72,7 +72,7 @@ import bos_books_codes_py
 from bible_organisational_system import processLines, ProcessLinesOptions, ObjectType, checkNoteOrigins, \
                                             getBOSNestingMarkers
 import usfm_markers_py
-from usfm_markers_py import to_standard_marker, get_newline_markers_list, is_newline_marker, \
+from usfm_markers_py import get_character_markers_list, to_standard_marker, get_newline_markers_list, is_newline_marker, \
                             USFM_ALL_TITLE_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, \
                             USFM_ALL_SECTION_HEADING_MARKERS, \
                             USFM_BIBLE_PARAGRAPH_MARKERS, USFM_ALL_BIBLE_PARAGRAPH_MARKERS, USFM_ALL_NEWLINE_MARKERS
@@ -687,7 +687,7 @@ class InternalBibleBook:
             if ourText.endswith( '\\q4 \\NL**'): ourText = ourText[:-6] # Don't need nl and then space at end of ourText
             if ourText.endswith( '\\NL**' ): ourText = ourText[:-5] # Don't need nl at end of ourText
 
-            for marker in getCharacterMarkersList( expand_numberable_markers=True ):
+            for marker in get_character_markers_list( expand_numberable_markers=True ):
                 if f'\\{marker}' in ourText:
                     ourText = ourText.replace( f'\\{marker} \\{marker} ',f'\\{marker} ' ) # Remove double start markers
                     ourText = ourText.replace( f'\\{marker} \\NL**', f'\\NL**\\{marker} ' ) # Put character start markers after NL

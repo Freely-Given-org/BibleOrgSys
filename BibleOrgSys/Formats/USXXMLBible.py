@@ -50,7 +50,7 @@ from usfm_markers_py import USFM_PRECHAPTER_MARKERS
 LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleHandler"
 PROGRAM_NAME = "USX XML Bible handler"
-PROGRAM_VERSION = '0.52'
+PROGRAM_VERSION = '0.53'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -700,7 +700,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                     gives
                 <note style="x" caller="-"><char style="xo" closed="false">1:3: </char><char style="xt">2Kur 4:6.</char></note>
                 """
-                USXxrefXML = '\n    <note '
+                USXxrefXML = '<note '
                 xoOpen = xtOpen = False
                 for j,token in enumerate(USXxref.split('\\')):
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toUSXXML:_processXRef", j, "'"+token+"'", "from", '"'+USXxref+'"', xoOpen, xtOpen )
@@ -760,7 +760,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                     gives
                 <note style="f" caller="+"><char style="fr" closed="false">2:23 </char><char style="ft">Te Hibruwanen: bayew egpekegsahid ka ngaran te “malitan” wey “lukes.”</char></note>
                 """
-                USXfootnoteXML = '\n    <note '
+                USXfootnoteXML = '<note '
                 frOpen = fTextOpen = fCharOpen = xtOpen = False
                 # Convert any character formatting (including nested markers like \\+em) first, so only the note markers are left to split on
                 USXfootnote, problems = convertUSFMCharacterMarkersToXML( USXfootnote )
@@ -1101,8 +1101,9 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 _closeParagraph()
                 xw.writeLineOpenSelfclose( 'chapter', [('eid',f'{USXAbbrev} {C}')] )
                 continue
-            elif '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('v=','cl¤'):
+            elif '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker == 'v=':
                 continue # Just ignore added markers — not needed here
+            if marker == 'cl¤': marker = originalMarker = 'cl' # Our marker for a chapter label (for the whole book) before chapter 1
             if marker in USFM_PRECHAPTER_MARKERS:
                 if self.doExtraChecking:
                     assert C=='-1' or marker=='rem' or marker.startswith('mte')
@@ -1631,8 +1632,9 @@ def createUSX2XMLFiles( BibleObject, outputFolderpath:Path, controlDict:dict, va
         for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
             marker, originalMarker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getOriginalMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
             text, extras = removeMilestonesAndAttributes( text, extras ) # This format doesn't have them
-            if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('v=','cl¤'):
+            if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker == 'v=':
                 continue # Just ignore added markers — not needed here
+            if marker == 'cl¤': marker = originalMarker = 'cl' # Our marker for a chapter label (for the whole book) before chapter 1
             if marker == 'usfm': continue # USX 2 has no paragraph style for the USFM version (USX 3 does)
             if marker in USFM_PRECHAPTER_MARKERS:
                 if BibleObject.doExtraChecking:

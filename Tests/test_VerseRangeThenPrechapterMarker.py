@@ -43,7 +43,8 @@ class VerseRangeThenPrechapterMarkerTestCase(unittest.TestCase):
     def checkExport( self, exportName:str, expectedTexts=('Inside the range.', 'has not been translated yet', 'After the gap.') ) -> str:
         outputFolder = self.tempFolder.joinpath( exportName )
         result = getattr( self.bible, exportName )( outputFolder )
-        self.assertTrue( result[0] if isinstance(result,tuple) else result, exportName )
+        if exportName=='toUSFXXML' and shutil.which( 'xmllint' ): self.assertEqual( result[0], 0, result ) # The validation return code
+        else: self.assertTrue( result[0] if isinstance(result,tuple) else result, exportName )
         allText = ''
         for filepath in outputFolder.rglob('*'):
             if filepath.is_file():

@@ -1525,7 +1525,8 @@ class SwordInterface():
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "moduleConfig =", module.SwordModuleConfiguration )
             result, module = self.library.loadModule( moduleAbbreviation )
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, result, module ); assert False, "We want to stop here"
-            if result: BibleObject.books = module.books
+            if result:
+                for thisBook in module.books.values(): BibleObject.stashBook( thisBook )
     # end of SwordInterface.loadBooks
 
 

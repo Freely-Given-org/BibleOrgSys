@@ -36,6 +36,7 @@ Module for defining and manipulating complete or partial USFX Bibles.
     …
 """
 import os
+import re
 import sys
 import logging
 from pathlib import Path
@@ -49,7 +50,7 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
-from BibleOrgSys.Internals.InlineMarkup import FOOTNOTE_CONTENT_MARKER_OPENERS, FOOTNOTE_CONTENT_MARKER_CLOSERS, removeMilestonesAndAttributes, \
+from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, replaceCharacterMarkers, \
                             convertUSFMCharacterMarkersToXML, advancePrechapterV
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
@@ -61,7 +62,7 @@ from usfm_markers_py import USFM_PRECHAPTER_MARKERS
 LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFXBible"
 PROGRAM_NAME = "USFX XML Bible handler"
-PROGRAM_VERSION = '0.35'
+PROGRAM_VERSION = '0.40'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -199,6 +200,20 @@ def USFXXMLBibleFileCheck( sourceFolder, strictCheck:bool=True, autoLoad:bool=Fa
         return numFound
 # end of USFXXMLBibleFileCheck
 
+
+
+USFX_FIGURE_PARTS = ('description', 'catalog', 'size', 'location', 'copyright', 'caption', 'reference')
+USFX_WORD_ATTRIBUTES = (('l','lemma'), ('s','strong'), ('m','x-morph'), ('srcloc','srcloc')) # USFX and USFM names
+
+# Character formatting that has its own USFX elements -- anything else goes into <cs sfm="…">
+USFX_CHARACTER_ELEMENTS = {'qt','nd','tl','qs','qac','sls','dc','bk','k','add','sig','bd','it','bdit','sc','wj','rq','em','w'}
+USFX_TEXT_ONLY_CHARACTER_ELEMENTS = {'va','vp','pn','ord','no','ndx','wh','wg','ior','fs'}
+USFX_NOTE_CHARACTER_ELEMENTS = {'nd','tl','it','qt','sls','dc','bdit','bk','pn','k','ord','add','bd','sc','wh','wg','wj','em'}
+USFX_NOTE_ELEMENTS = {'fp','fr','fk','fq','fqa','fl','fdc','fv','ft','fm','xo','xk','xq','xt','xot','xnt','xdc'}
+
+CHAR_ELEMENT_RE = re.compile( r'<char style="([^"]+)"(?: closed="false")?>|</char>' )
+NOTE_MARKER_RE = re.compile( r'\\\+?((?:f|x)[a-z]+)(\*| |$)' )
+TABLE_CELL_RE = re.compile( r'\\(thr|th|tcr|tc)(\d?)(?:-\d)?(?: |$)' )
 
 
 def clean( elementText ):
@@ -396,616 +411,186 @@ class USFXXMLBible( Bible ):
     def loadBook( self, bookElement ) -> None:
         """
         Load the book container from the XML data file.
-        """
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
-            vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"USFXXMLBible.loadBook: Loading {self.name} from {self.sourceFolder}…" )
-        assert bookElement.tag == 'book'
-        mainLocation = self.name + " USFX book"
 
-        # Process the attributes first
-        bookCode = None
+        The XML is converted back into USFM lines.
+        """
+        assert bookElement.tag == 'book'
+        bookCode = bookElement.get( 'id' )
+        if not bookCode and bookElement.find( 'id' ) is not None: bookCode = bookElement.find( 'id' ).get( 'id' )
         for attrib,value in bookElement.items():
-            if attrib == 'id':
-                bookCode = value
-            else:
-                logging.warning( f"bce3 Unprocessed {attrib} attribute ({value}) in {mainLocation}" )
-                if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-        BBB = bos_books_codes_py.usfm_abbrev_to_bos_book_code( bookCode )
-        mainLocation = f"{self.name} USFX {BBB} book"
+            if attrib != 'id':
+                logging.warning( f"bce3 Unprocessed {attrib} attribute ({value}) in {self.name} USFX {bookCode} book" )
+        try: BBB = bos_books_codes_py.usfm_abbrev_to_bos_book_code( bookCode )
+        except (KeyError, TypeError):
+            logging.critical( f"USFXXMLBible.loadBook: Skipped a book with an unknown {bookCode!r} book code in {self.name}" )
+            return
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f"USFXXMLBible.loadBook: Loading {BBB} from {self.name}…" )
-        BibleOrgSysGlobals.checkXMLNoText( self.XMLTree, mainLocation, '4f6h' )
-        BibleOrgSysGlobals.checkXMLNoTail( self.XMLTree, mainLocation, '1wk8' )
 
         # Now create our actual book
         self.thisBook = BibleBook( self, BBB )
         self.thisBook.objectNameString = 'USFX XML Bible Book object'
         self.thisBook.objectTypeString = 'USFX'
 
-        C, V = '-1', '-1' # So first/id line starts at -1:0
-        for element in bookElement:
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "element", repr(element.tag) )
-            location = f"{element.tag} of {mainLocation} {BBB}:{C}"
-            if element.tag == 'id':
-                idText = clean( element.text )
-                BibleOrgSysGlobals.checkXMLNoTail( element, location, 'vsg3' )
-                BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'ksq2' )
-                for attrib,value in element.items():
-                    if attrib == 'id':
-                        assert value == bookCode
-                    else:
-                        logging.warning( f"vsg4 Unprocessed {attrib} attribute ({value}) in {location}" )
-                        if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                self.thisBook.addLine( 'id', bookCode + ((' '+idText) if idText else '') )
-            elif element.tag == 'ide':
-                ideText = clean( element.text )
-                BibleOrgSysGlobals.checkXMLNoTail( element, location, 'jsa0' )
-                BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'ls01' )
-                charset = None
-                for attrib,value in element.items():
-                    if attrib == 'charset': charset = value
-                    else:
-                        logging.warning( f"jx53 Unprocessed {attrib} attribute ({value}) in {location}" )
-                        if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                if charset: self.thisBook.addLine( 'ide', charset + ((' '+ideText) if ideText else '') )
-                else:
-                    logging.critical( f"cx53 Empty charset in {location}" )
-                    if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-            elif element.tag == 'h':
-                hText = element.text
-                BibleOrgSysGlobals.checkXMLNoTail( element, location, 'dj35' )
-                BibleOrgSysGlobals.checkXMLNoAttributes( element, location, 'hs35' )
-                BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'hs32' )
-                self.thisBook.addLine( 'h', clean(hText) )
-            elif element.tag == 'toc':
-                tocText = element.text
-                BibleOrgSysGlobals.checkXMLNoTail( element, location, 'ss13' )
-                BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'js13' )
-                level = None
-                for attrib,value in element.items():
-                    if attrib == 'level': # Seems compulsory
-                        level = value
-                    else:
-                        logging.warning( f"dg36 Unprocessed {attrib} attribute ({value}) in {location}" )
-                        if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                self.thisBook.addLine( 'toc'+level, clean(tocText) )
-            elif element.tag == 'c':
-                BibleOrgSysGlobals.checkXMLNoText( element, location, 'ks35' )
-                BibleOrgSysGlobals.checkXMLNoTail( element, location, 'gs35' )
-                BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'kdr3' ) # This is a milestone
-                for attrib,value in element.items():
-                    if attrib == 'id':
-                        C, V = value, '0'
-                    else:
-                        logging.warning( f"hj52 Unprocessed {attrib} attribute ({value}) in {location}" )
-                        if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                self.thisBook.addLine( 'c', C )
-            elif element.tag == 's':
-                sText = clean( element.text )
-                BibleOrgSysGlobals.checkXMLNoTail( element, location, 'wxg0' )
-                level = None
-                for attrib,value in element.items():
-                    if attrib == 'level': # Seems optional
-                        level = value
-                    else:
-                        logging.warning( f"bdy6 Unprocessed {attrib} attribute ({value}) in {location}" )
-                        if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                marker = 's'
-                if level: marker += level
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "loadBook cd536", repr(marker), repr(sText) )
-                self.thisBook.addLine( marker, '' if sText is None else sText )
-                for subelement in element:
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "subelement", repr(subelement.tag) )
-                    sublocation = subelement.tag + " of " + location
-                    if subelement.tag == 'f':
-                        self.loadFootnote( subelement, sublocation, BBB, C, V )
-                    elif subelement.tag == 'x':
-                        self.loadCrossreference( subelement, sublocation )
-                    elif subelement.tag == 'fig':
-                        self.loadFigure( subelement, sublocation )
-                    elif subelement.tag == 'table':
-                        self.loadTable( subelement, sublocation, BBB, C, V )
-                    elif subelement.tag in ('add','it','bd','bdit','sc','nd',):
-                        self.loadCharacterFormatting( subelement, sublocation, BBB, C, V )
-                    elif subelement.tag == 'optionalLineBreak':
-                        self.thisBook.appendToLastLine( '//' )
-                    else:
-                        logging.warning( f"jx9q Unprocessed {subelement.tag} element after {BBB} {C}:{V} in {sublocation}" )
-                        if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-            elif element.tag in ('p','q','d',):
-                V = self.loadParagraph( element, location, BBB, C )
-            elif element.tag == 'v': # verse milestone outside of a paragraph
-                vTail = clean( element.tail ) # Main verse text
-                BibleOrgSysGlobals.checkXMLNoText( element, location, 'djf3' )
-                BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'jsh2' )
-                lastV, V = V, None
-                for attrib,value in element.items():
-                    if attrib == 'id':
-                        V = value
-                    else:
-                        logging.warning( f"sjx9 Unprocessed {attrib} attribute ({value}) in {location}" )
-                        if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-                assert V is not None
-                assert V
-                self.thisBook.addLine( 'v', V + ((' '+vTail) if vTail else '' ) )
-            elif element.tag == 'b':
-                BibleOrgSysGlobals.checkXMLNoText( element, location, 'ks35' )
-                BibleOrgSysGlobals.checkXMLNoTail( element, location, 'gs35' )
-                BibleOrgSysGlobals.checkXMLNoAttributes( element, location, 'nd04' )
-                BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'kdr3' )
-                self.thisBook.addLine( 'b', '' )
-            elif element.tag == 'rem':
-                BibleOrgSysGlobals.checkXMLNoTail( element, location, 'fs53' )
-                BibleOrgSysGlobals.checkXMLNoAttributes( element, location, 'as24' )
-                BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'kas2' )
-                self.thisBook.addLine( 'rem', clean(element.text) )
-            elif element.tag in ('cl','cp'): # Simple single-line paragraph-level markers
-                marker, text = element.tag, clean(element.text)
-                BibleOrgSysGlobals.checkXMLNoTail( element, location, 'od01' )
-                BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'gd92' )
-                idField = None
-                for attrib,value in element.items():
-                    if attrib == 'id': idField = value
-                    else:
-                        logging.warning( f"dv35 Unprocessed {attrib} attribute ({value}) in {location}" )
-                        if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                if idField and text is None:
-                    text = idField
-                elif text and idField is None and element.tag=='cl' and C=='-1':
-                    # Contains text for chapter field
-                    pass
-                else:
-                    logging.warning( f"dve4 Unprocessed idField ({idField}) with '{text}' in {location}" )
-                    if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                if text is None:
-                    logging.critical( f"Why is {marker} empty at {location}" )
-                    if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                assert text is not None
-                self.thisBook.addLine( marker, text )
-            elif element.tag == 'table':
-                self.loadTable( element, location, BBB, C, V )
-            elif element.tag == 've': # Verse end in Psalms: <c id="4" /><ve /><d>For the Chief Musician; on stringed instruments. A Psalm of David.</d>
-                BibleOrgSysGlobals.checkXMLNoText( element, location, 'kds3' )
-                BibleOrgSysGlobals.checkXMLNoTail( element, location, 'ks29' )
-                BibleOrgSysGlobals.checkXMLNoAttributes( element, location, 'kj24' )
-                BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'js91' )
-                #self.thisBook.addLine( 'b', '' )
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                    vPrint( 'Info', DEBUGGING_THIS_MODULE, "Ignoring 've' field", BBB, C, V )
-                if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-            elif element.tag == 'periph':
-                BibleOrgSysGlobals.checkXMLNoTail( element, location, 'ws29' )
-                BibleOrgSysGlobals.checkXMLNoAttributes( element, location, 'wj24' )
-                BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'ws91' )
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                    vPrint( 'Info', DEBUGGING_THIS_MODULE, "Ignoring 'periph' field", BBB, C, V )
-                if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-            else:
-                logging.critical( f"caf2 Unprocessed {element.tag} element after {BBB} {C}:{V} in {location}" )
-                #self.addPriorityError( 1, c, v, f"Unprocessed {element.tag} element" )
-                if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
+        self._C, self._V = '-1', '-1' # So first/id line starts at -1:0
+        self._lineMarker, self._linePieces, self._openCharacterMarkers = None, [], [] # The USFM line that's being assembled
+        self.loadContents( bookElement, bookCode )
+        self.finishLine()
         self.stashBook( self.thisBook )
     # end of USFXXMLBible.loadBook
 
 
-    def loadParagraph( self, paragraphElement, paragraphLocation, BBB:BookCode, C ):
+    def finishLine( self ) -> None:
         """
-        Load the paragraph (p or q) container from the XML data file.
+        Save the USFM line that's being assembled (if any).
         """
-        #if BibleOrgSysGlobals.verbosityLevel > 3:
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"USFXXMLBible.loadParagraph: Loading {self.name} from {self.sourceFolder}…" )
-
-        V = None
-        pTag, pText = paragraphElement.tag, clean(paragraphElement.text)
-        BibleOrgSysGlobals.checkXMLNoTail( paragraphElement, paragraphLocation, 'vsg7' )
-
-        # Process the attributes first
-        sfm = level = style = None
-        for attrib,value in paragraphElement.items():
-            if attrib == 'sfm': sfm = value
-            elif attrib == 'level': level = value
-            elif attrib == 'style': style = value
-            else:
-                logging.warning( f"vfh4 Unprocessed {attrib} attribute ({value}) in {paragraphLocation}" )
-                if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-
-        if sfm:
-            assert pTag == 'p'
-            pTag = sfm
-        if level:
-            #assert pTag == 'q' # Could also be mt, etc.
-            pTag += level
-        if style:
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, repr(pTag), repr(pText), repr(style) )
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Ignoring {style!r} style" )
-
-        self.thisBook.addLine( pTag, '' if pText is None else pText )
-
-        for element in paragraphElement:
-            location = element.tag + " of " + paragraphLocation
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "element", repr(element.tag) )
-            if element.tag == 'v': # verse milestone
-                vTail = clean( element.tail ) # Main verse text
-                BibleOrgSysGlobals.checkXMLNoText( element, location, 'crc2' )
-                BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'lct3' )
-                lastV, V = V, None
-                bcv = None
-                for attrib,value in element.items():
-                    if attrib == 'id': V = value
-                    elif attrib == 'bcv': bcv = value # This is an BCV reference string with periods, e.g., 'MAT.1.11'
-                    else:
-                        logging.warning( f"cbs2 Unprocessed {attrib} attribute ({value}) in {location}" )
-                        if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-                assert V is not None
-                assert V
-                self.thisBook.addLine( 'v', V + ((' '+vTail) if vTail else '' ) )
-            elif element.tag == 've': # verse end milestone -- we can just ignore this
-                BibleOrgSysGlobals.checkXMLNoText( element, location, 'lsc3' )
-                BibleOrgSysGlobals.checkXMLNoTail( element, location, 'mfy4' )
-                BibleOrgSysGlobals.checkXMLNoAttributes( element, location, 'bd24' )
-                BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'ks35' )
-            elif element.tag == 'fig':
-                self.loadFigure( element, location )
-            elif element.tag == 'table':
-                self.loadTable( element, location, BBB, C, V )
-            elif element.tag == 'f':
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "USFX.loadParagraph Found footnote at", paragraphLocation, C, V, repr(element.text) )
-                self.loadFootnote( element, location, BBB, C, V )
-            elif element.tag == 'x':
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "USFX.loadParagraph Found xref at", paragraphLocation, C, V, repr(element.text) )
-                self.loadCrossreference( element, location )
-            elif element.tag == 'w':
-                self.loadWordFormatting( element, location, BBB, C, V )
-            elif element.tag in ('add','nd','wj','rq','sig','sls','bk','k','tl','vp','pn','qs','qt','em','it','bd','bdit','sc','no',): # character formatting
-                self.loadCharacterFormatting( element, location, BBB, C, V )
-            elif element.tag == 'cs': # character style -- seems like a USFX hack
-                text, tail = clean(element.text), clean(element.tail)
-                BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'kf92' )
-                sfm = None
-                for attrib,value in element.items():
-                    if attrib == 'sfm': sfm = value
-                    else:
-                        logging.warning( f"sh29 Unprocessed {attrib} attribute ({value}) in {location}" )
-                        if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                if sfm not in ('w','ior',): vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "cs sfm got", repr(sfm) )
-                self.thisBook.appendToLastLine( f" \\{sfm} {text}\\{sfm}*{(' '+tail) if tail else ''}" )
-            elif element.tag in ('cp',): # Simple single-line paragraph-level markers
-                marker, text = element.tag, clean(element.text)
-                BibleOrgSysGlobals.checkXMLNoTail( element, location, 'kdf0' )
-                BibleOrgSysGlobals.checkXMLNoAttributes( element, location, 'lkj1' )
-                BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'da13' )
-                self.thisBook.addLine( marker, text )
-            elif element.tag == 'ref': # encoded reference -- seems like a USFX hack
-                text, tail = clean(element.text), clean(element.tail)
-                BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'bd83' )
-                target = None
-                for attrib,value in element.items():
-                    if attrib == 'tgt': target = value
-                    else:
-                        logging.warning( f"be83 Unprocessed {attrib} attribute ({value}) in {location}" )
-                        if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                #if target not in ('w','ior',): vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "ref sfm got", repr(sfm) )
-                self.thisBook.appendToLastLine( f" \\{element.tag} {target}\\{element.tag}*{text}{(' '+tail) if tail else ''}" )
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Saved", f"\\{element.tag} {target}\\{element.tag}*{text}{(' '+tail) if tail else ''}" )
-            elif element.tag == 'optionalLineBreak':
-                self.thisBook.appendToLastLine( '//' )
-            elif element.tag == 'milestone': # e.g., <milestone sfm="pb" attribute=""/> (pb = explicit page break)
-                BibleOrgSysGlobals.checkXMLNoText( element, location, 'jzx2' )
-                BibleOrgSysGlobals.checkXMLNoTail( element, location, 'ms23' )
-                BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'dw24' )
-                sfm = attribute = None
-                for attrib,value in element.items():
-                    if attrib == 'sfm': sfm = value
-                    elif attrib == 'attribute': attribute = value
-                    else:
-                        logging.warning( f"mcd2 Unprocessed {attrib} attribute ({value}) in {location}" )
-                        if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                if sfm not in ('bl','pb',):
-                    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "milestone sfm got", repr(sfm) )
-                    if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                if sfm=='bl': sfm = 'b'
-                self.thisBook.addLine( sfm, '' )
-            elif element.tag == 'gw': # e.g., <gw sfm="w" root="Vivivirei ma Viaiaina; Aiaii">vovivirei</gw> glossary word
-                BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'gw24' )
-                text, tail = clean(element.text), clean(element.tail)
-                sfm = root = None
-                for attrib,value in element.items():
-                    if attrib == 'sfm': sfm = value
-                    elif attrib == 'root': root = value
-                    else:
-                        logging.warning( f"gcd2 Unprocessed {attrib} attribute ({value}) in {location}" )
-                        if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                self.thisBook.appendToLastLine( f' \\{sfm} {text}\\{sfm}* {tail}' )
-                logging.error( f"What should we do with the gw root value: {root!r} ?" )
-                if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-            elif element.tag == 'xt' and BBB == 'GLS':
-                logging.warning("No code for handling GLS xt field yet!!!")
-                BibleOrgSysGlobals.checkXMLNoAttributes( element, location, 'bd34' )
-                BibleOrgSysGlobals.checkXMLNoText( element, location, 'kz32' )
-                BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'ka81' )
-                BibleOrgSysGlobals.checkXMLNoTail( element, location, 'ka16' )
-            else:
-                logging.warning( f"df45 Unprocessed {repr(element.tag)} element after {self.thisBook.BBB} {C}:{V} in {location}" )
-                if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-        return V
-    # end of USFXXMLBible.loadParagraph
+        text = re.sub( r'\s+', ' ', ''.join( self._linePieces ) ).strip()
+        if self._lineMarker is not None:
+            self.thisBook.addLine( self._lineMarker, text )
+        elif text: # e.g., loose text after a paragraph
+            self.thisBook.appendToLastLine( ' ' + text )
+        self._lineMarker, self._linePieces = None, []
+    # end of USFXXMLBible.finishLine
 
 
-    def loadWordFormatting( self, element, location, BBB:BookCode, C:str, V ) -> None:
+    def startLine( self, marker:str, text:str='' ) -> None:
         """
+        Start a new USFM line (after finishing the previous one).
         """
-        marker, text, tail = element.tag, clean(element.text), clean(element.tail)
-        assert marker == 'w'
-        BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'bs62' )
-        self.thisBook.appendToLastLine( f' \\{marker}' )
-        strongs = None
-        for attrib,value in element.items():
-            if attrib == 's':
-                strongs = value
-            else:
-                logging.warning( f"dj75 Unprocessed {attrib} attribute ({value}) in {location}" )
-                if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-        if strongs:
-            assert marker == 'w'
-            self.thisBook.appendToLastLine( f' \\str {strongs}\\str*' )
-        self.thisBook.appendToLastLine( f' {text}' )
+        # Any open character markers can't go across lines, so close them and then reopen them
+        reopeners = ''.join( f"\\{'+' if j else ''}{openMarker} " for j,openMarker in enumerate( self._openCharacterMarkers ) )
+        for j in range( len(self._openCharacterMarkers)-1, -1, -1 ):
+            self._linePieces.append( f"\\{'+' if j else ''}{self._openCharacterMarkers[j]}*" )
+        self.finishLine()
+        self._lineMarker, self._linePieces = marker, [text, reopeners]
+    # end of USFXXMLBible.startLine
+
+
+    def loadContents( self, element, bookCode:str ) -> None:
+        """
+        Load the text and all the subelements of the given element.
+
+        This is recursive because USFX allows most elements to be nested.
+        """
+        if element.text: self._linePieces.append( element.text )
         for subelement in element:
-            sublocation = subelement.tag + " of " + location
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "element", repr(element.tag) )
-            if subelement.tag == 'f':
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "USFX.loadParagraph Found footnote at", sublocation, C, V, repr(subelement.text) )
-                self.loadFootnote( subelement, sublocation, BBB, C, V )
-            else:
-                logging.warning( f"sh61 Unprocessed {repr(subelement.tag)} element after {self.thisBook.BBB} {C}:{V} in {location}" )
-                if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-        self.thisBook.appendToLastLine( f"\\{marker}*{(' '+tail) if tail else ''}" )
+            self.loadElement( subelement, bookCode )
+            if subelement.tail: self._linePieces.append( subelement.tail )
+    # end of USFXXMLBible.loadContents
 
 
-    def loadCharacterFormatting( self, element, location, BBB:BookCode, C:str, V ) -> None:
+    def loadElement( self, element, bookCode:str ) -> None:
         """
+        Load one USFX element, which might be a paragraph, a milestone (like c and v), a note, or some character formatting.
         """
-        marker, text, tail = element.tag, clean(element.text), clean(element.tail)
-        BibleOrgSysGlobals.checkXMLNoAttributes( element, location, 'cb25' )
-        self.thisBook.appendToLastLine( f' \\{marker} {text}' )
-        for subelement in element:
-            sublocation = subelement.tag + " of " + location
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "element", repr(element.tag) )
-            if subelement.tag == 'f':
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "USFX.loadParagraph Found footnote at", sublocation, C, V, repr(subelement.text) )
-                self.loadFootnote( subelement, sublocation, BBB, C, V )
-            elif subelement.tag == 'w':
-                self.loadWordFormatting( subelement, sublocation, BBB, C, V )
-            else:
-                logging.warning( f"sf31 Unprocessed {repr(subelement.tag)} element after {self.thisBook.BBB} {C}:{V} in {location}" )
-                if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-        self.thisBook.appendToLastLine( f"\\{marker}*{(' '+tail) if tail else ''}" )
+        tag, sfm, level = element.tag, element.get( 'sfm' ), element.get( 'level' )
+        location = f"{tag} of {self.name} USFX {self.thisBook.BBB} {self._C}:{self._V}"
+
+        if tag == 'v':
+            self._V = element.get( 'id' ) or element.text
+            if not self._V:
+                logging.critical( f"USFXXMLBible: Verse number is missing in {location}" )
+                return
+            published = element.get( 'vp' )
+            self.startLine( 'v', self._V + ' ' + ( f'\\vp {published}\\vp* ' if published else '' ) )
+        elif tag == 'c':
+            self._C, self._V = element.get( 'id' ) or (element.text or '').strip(), '0'
+            self.startLine( 'c', self._C )
+            self.finishLine()
+        elif tag in ('ve','languageCode','generated'): pass # Verse ends don't exist in USFM
+        elif tag == 'id':
+            self.startLine( 'id', bookCode + ' ' )
+            self.loadContents( element, bookCode )
+            self.finishLine()
+        elif tag == 'ide':
+            self.startLine( 'ide', ( element.get( 'charset' ) or '' ) + ' ' )
+            self.loadContents( element, bookCode )
+            self.finishLine()
+        elif tag == 'cp':
+            self.startLine( 'cp', element.get( 'id' ) or element.text or '' )
+            self.finishLine()
+        elif tag == 'ca':
+            self.finishLine()
+            self.thisBook.appendToLastLine( f' \\ca {(element.text or "").strip()}\\ca*' )
+        elif tag in ('milestone','sectionBoundary') and sfm: # e.g., <milestone sfm="pb" attribute=""/> (pb = explicit page break)
+            self.startLine( 'b' if sfm=='bl' else sfm+(level or '') )
+            self.loadContents( element, bookCode )
+        elif tag == 'optionalLineBreak': self._linePieces.append( '//' )
+        elif tag == 'table': self.loadContents( element, bookCode )
+        elif tag == 'tr':
+            self.startLine( 'tr' )
+            for cell in element:
+                if cell.tag not in ('th','thr','tc','tcr'):
+                    logging.warning( f"USFXXMLBible: Unexpected {cell.tag!r} inside {location}" )
+                    self.loadElement( cell, bookCode )
+                    continue
+                self._linePieces.append( f" \\{cell.tag}{cell.get( 'level' ) or ''} " )
+                self.loadContents( cell, bookCode )
+        elif tag in ('f','ef','x','ex','fe'): self.loadNote( element, bookCode )
+        elif tag == 'fig': self.loadFigure( element )
+        elif tag == 'ref': # The text has the visible reference
+            self.loadContents( element, bookCode )
+        elif tag in ('p','q','s','d','b','h','cl','mt','rem','periph') or usfm_markers_py.is_newline_marker( tag ) or tag=='toc':
+            # Note that BOS USFX files before v0.13.6 had elements like <q1>
+            if tag == 'rem' and self._openCharacterMarkers: return
+            self.startLine( ( sfm if sfm else tag ) + ( level or '' ) )
+            self.loadContents( element, bookCode )
+            self.finishLine()
+        else:
+            if tag in ('cs','gw','wtp','da') and sfm: marker = sfm
+            elif tag == 'char' and element.get( 'style' ): marker = element.get( 'style' ) # From BOS before v0.13.6
+            else: marker = tag
+            if not usfm_markers_py.is_valid_marker( marker ) and marker != 'w':
+                logging.warning( f"USFXXMLBible: Unexpected {marker!r} character formatting in {location}" )
+            attributes = [f'{name}="{element.get( attribute )}"' for attribute,name in USFX_WORD_ATTRIBUTES if element.get( attribute )]
+            self.loadCharacterFormatting( element, marker, attributes, bookCode )
+    # end of USFXXMLBible.loadElement
+
+
+    def loadCharacterFormatting( self, element, marker:str, attributes:list[str], bookCode:str ) -> None:
+        """
+        Load an element with character formatting, e.g., <nd>LORD</nd>, which might also have other elements inside it.
+        """
+        if element.text and element.text[0].isspace(): self._linePieces.append( ' ' ) # because the one after the marker isn't part of the text
+        plus = '+' if self._openCharacterMarkers else ''
+        self._linePieces.append( f'\\{plus}{marker} ' )
+        self._openCharacterMarkers.append( marker )
+        self.loadContents( element, bookCode )
+        self._openCharacterMarkers.pop()
+        if attributes: self._linePieces.append( '|' + ' '.join( attributes ) )
+        self._linePieces.append( f'\\{plus}{marker}*' )
     # end of USFXXMLBible.loadCharacterFormatting
 
 
-    def loadFigure( self, element, location ) -> None:
+    def loadNote( self, element, bookCode:str ) -> None:
         """
+        Load a footnote or cross-reference, e.g., <f caller="+"><fr>1:3 </fr><ft>Or Judah</ft></f>
+            or <x caller="+"><ref tgt="EXO.30.12">Exodus 30:12</ref></x>
         """
-        BibleOrgSysGlobals.checkXMLNoText( element, location, 'ff36' )
-        BibleOrgSysGlobals.checkXMLNoAttributes( element, location, 'cf35' )
-        figDict = { 'description':'', 'catalog':'', 'size':'', 'location':'', 'copyright':'', 'caption':'', 'reference':'' }
+        savedMarkers, self._openCharacterMarkers = self._openCharacterMarkers, [] # A note doesn't close any character formatting that it's inside
+        self._linePieces.append( f"\\{element.tag} {element.get( 'caller' ) or '+'} " )
+        if element.text: self._linePieces.append( element.text )
         for subelement in element:
-            sublocation = subelement.tag + " of " + location
-            figTag, figText = subelement.tag, clean(subelement.text)
-            assert figTag in figDict
-            figDict[figTag] = '' if figText is None else figText
-            BibleOrgSysGlobals.checkXMLNoTail( subelement, sublocation, 'jkf5' )
-            BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sublocation, 'ld18' )
-            BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation, 'hb46' )
-        newString = ''
-        for j,tag in enumerate( ('description', 'catalog', 'size', 'location', 'copyright', 'caption', 'reference',) ):
-            newString += ('' if j==0 else '|') + figDict[tag]
-        figTail = clean( element.tail )
-        self.thisBook.appendToLastLine( f" \\fig {newString}\\fig*{(' '+figTail) if figTail else ''}" )
+            marker = subelement.get( 'style' ) if subelement.tag=='char' else subelement.tag
+            if marker and marker[0] in 'fx' and marker not in ('f','x','fig','fs'): # A note marker like fr, ft, xo, xt
+                self._linePieces.append( f'\\{marker} ' )
+                self.loadContents( subelement, bookCode )
+                if marker == 'fv' or subelement.tail and subelement.tail.strip():
+                    self._linePieces.append( f'\\{marker}*' )
+            else: self.loadElement( subelement, bookCode )
+            if subelement.tail: self._linePieces.append( subelement.tail )
+        self._linePieces.append( f'\\{element.tag}*' )
+        self._openCharacterMarkers = savedMarkers
+    # end of USFXXMLBible.loadNote
+
+
+    def loadFigure( self, element ) -> None:
+        """
+        Load the parts of a figure.
+        """
+        parts = [' '.join( ( element.findtext( name ) or '' ).split() ) for name in USFX_FIGURE_PARTS]
+        self._linePieces.append( f"\\fig {'|'.join( parts )}\\fig*" )
     # end of USFXXMLBible.loadFigure
-
-
-    def loadTable( self, element, location, BBB:BookCode, C:str, V ) -> None:
-        """
-        """
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
-            fnPrint( DEBUGGING_THIS_MODULE, f"\nUSFXXMLBible.loadTable( {BibleOrgSysGlobals.elementStr( element )}, {location} )" )
-
-        BibleOrgSysGlobals.checkXMLNoText( element, location, 'kg92' )
-        BibleOrgSysGlobals.checkXMLNoTail( element, location, 'ka92' )
-        BibleOrgSysGlobals.checkXMLNoAttributes( element, location, 'ks63' )
-        for subelement in element:
-            sublocation = subelement.tag + " of " + location
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  subelement is {BibleOrgSysGlobals.elementStr( subelement )} at {sublocation}" )
-            if subelement.tag == 'tr':
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "table", sublocation )
-                self.thisBook.addLine( 'tr', '' )
-                BibleOrgSysGlobals.checkXMLNoText( subelement, sublocation, 'sg32' )
-                BibleOrgSysGlobals.checkXMLNoTail( subelement, sublocation, 'dh82' )
-                BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sublocation, 'mniq' )
-                for sub2element in subelement:
-                    sub2location = sub2element.tag + " of " + sublocation
-                    tag, text = sub2element.tag, clean(sub2element.text)
-                    if DEBUGGING_THIS_MODULE:
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  loadTable: tag={text!r}, text={sub2location!r} at {tag}" )
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"    sub2element is {BibleOrgSysGlobals.elementStr( sub2element )}" )
-                    if tag not in ('th', 'thr', 'tc', 'tcr',):
-                        logging.warning( f"loadTable: unexpected {sublocation!r} inside 'tr' in table at {tag}" )
-                        if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                    BibleOrgSysGlobals.checkXMLNoTail( sub2element, sub2location, 'ah82' )
-                    level = None
-                    for attrib,value in sub2element.items():
-                        if attrib == 'level': level = value
-                        else:
-                            logging.warning( f"vx25 Unprocessed {attrib} attribute ({value}) in {location}" )
-                            if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-                    marker = tag + (level if level else '')
-                    for sub3element in sub2element:
-                        sub3location = sub3element.tag + " of " + sub2location
-                        BibleOrgSysGlobals.checkXMLNoText( sub3element, sub3location, 'bf35' )
-                        BibleOrgSysGlobals.checkXMLNoTail( sub3element, sub3location, 'ls01' )
-                        BibleOrgSysGlobals.checkXMLNoAttributes( sub3element, sub3location, 'xc40' )
-                        for sub4element in sub3element:
-                            sub4location = sub4element.tag + " of " + sub3location
-                            BibleOrgSysGlobals.checkXMLNoText( sub4element, sub4location, 'aq41' )
-                            BibleOrgSysGlobals.checkXMLNoTail( sub4element, sub4location, 'fo20' )
-                            BibleOrgSysGlobals.checkXMLNoAttributes( sub4element, sub4location, 'ls42' )
-                            BibleOrgSysGlobals.checkXMLNoSubelements( sub4element, sub4location, 'vl35' )
-                    self.thisBook.appendToLastLine( f' \\{marker} {text}' )
-            else:
-                logging.warning( f"kv64 Unprocessed {subelement.tag} element after {BBB} {C}:{V} in {sublocation}" )
-                if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-    # end of USFXXMLBible.loadTable
-
-
-    def loadFootnote( self, element, location, BBB:BookCode, C:str, V ) -> None:
-        """
-        Handles footnote fields, including xt field.
-        """
-        text, tail = clean(element.text), clean(element.tail)
-        caller = None
-        for attrib,value in element.items():
-            if attrib == 'caller':
-                caller = value
-            else:
-                logging.warning( f"dg35 Unprocessed {attrib} attribute ({value}) in {location}" )
-                if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-        self.thisBook.appendToLastLine( f" \\f {caller}{(' '+text) if text else ''}" )
-        for subelement in element:
-            sublocation = subelement.tag + " of " + location
-            marker, fText, fTail = subelement.tag, clean(subelement.text), clean(subelement.tail)
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "USFX.loadFootnote", repr(caller), repr(text), repr(tail), repr(marker), repr(fText), repr(fTail) )
-            if BibleOrgSysGlobals.verbosityLevel > 0 and marker not in ('ref','fr','ft','fq','fv','fk','fqa','it','bd','rq','w'):
-                logging.warning( f"USFX.loadFootnote found {caller!r} {marker!r} {fText!r} {fTail!r}" )
-                if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-            if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag:
-                assert marker in ('ref','fr','ft','fq','fv','fk','fqa','it','bd','rq','xt','w')
-            if marker=='ref':
-                if not fText:
-                    logging.error(f"Expected text in footnote ref field at {BBB} {C}:{V}" )
-                BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation, 'ls13' )
-                target = None
-                for attrib,value in subelement.items():
-                    if attrib == 'tgt': target = value
-                    else:
-                        logging.warning( f"gs35 Unprocessed {attrib} attribute ({value}) in {sublocation}" )
-                        if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                if target:
-                    self.thisBook.appendToLastLine( f' \\{marker} {target}\\{marker}*{fText}' )
-                else: assert False, "We want to stop here"
-            elif marker=='w':
-                self.loadWordFormatting( subelement, sublocation, BBB, C, V )
-            else:
-                BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sublocation, 'dq54' )
-                self.thisBook.appendToLastLine( f' \\{marker} {fText}' )
-                if marker=='xt' or marker[0]=='f': # Starts with f, e.g., fr, ft
-                    for sub2element in subelement:
-                        sub2location = sub2element.tag + " of " + sublocation
-                        marker2, fText2, fTail2 = sub2element.tag, clean(sub2element.text), clean(sub2element.tail)
-                        BibleOrgSysGlobals.checkXMLNoSubelements( sub2element, sub2location, 'js72' ) # Wrong! has bd XXXXXXXXXX
-                        if marker2 == 'ref':
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, sub2location )
-                            if fText2:
-                                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'ft2', marker2, repr(fText2), repr(fTail2), sub2location )
-                                self.thisBook.appendToLastLine( fText2 )
-                            target = None
-                            for attrib,value in sub2element.items():
-                                if attrib == 'tgt': target = value # OSIS style reference, e.g., '1SA.27.8'
-                                else:
-                                    logging.warning( f"hd52 Unprocessed {attrib} attribute ({value}) in {sub2location}" )
-                                    if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                            if target:
-                                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'tg', marker2, repr(target) )
-                                self.thisBook.appendToLastLine( f' \\{marker2} {target}' )
-                            else:
-                                if DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-                        elif marker2 == 'w':
-                            self.loadWordFormatting( sub2element, sub2location, BBB, C, V )
-                        elif marker2 in ('add','nd','wj','rq','sig','sls','bk','k','tl','vp','pn','qs','qt','em','it','bd','bdit','sc','no',): # character formatting
-                            self.loadCharacterFormatting( sub2element, sub2location, BBB, C, V )
-                        else:
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'Ignored marker2', repr(marker2), BBB, C, V )
-                            if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                        if fTail2: self.thisBook.appendToLastLine( fTail2 )
-                elif marker == 'w':
-                    self.loadWordFormatting( subelement, sublocation, BBB, C, V )
-                elif marker in ('add','nd','wj','rq','sig','sls','bk','k','tl','vp','pn','qs','qt','em','it','bd','bdit','sc','no',): # character formatting
-                    self.loadCharacterFormatting( subelement, sublocation, BBB, C, V )
-                else:
-                    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'Ignored marker', repr(marker), BBB, C, V )
-                    if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-            if fTail:
-                self.thisBook.appendToLastLine( f'\\{marker}*{fTail}' )
-        self.thisBook.appendToLastLine( f"\\f*{(' '+tail) if tail else ''}" )
-    # end of USFXXMLBible.loadFootnote
-
-
-    def loadCrossreference( self, element, location ) -> None:
-        """
-        Has to handle: <x caller="+"><ref tgt="EXO.30.12">Exodus 30:12</ref></x>
-        """
-        text, tail = clean(element.text), clean(element.tail)
-        caller = None
-        for attrib,value in element.items():
-            if attrib == 'caller':
-                caller = value
-            else:
-                logging.warning( f"fhj2 Unprocessed {attrib} attribute ({value}) in {location}" )
-                if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-        self.thisBook.appendToLastLine( f' \\x {caller}' )
-        for subelement in element:
-            sublocation = subelement.tag + " of " + location
-            marker, xText, xTail = subelement.tag, clean(subelement.text), clean(subelement.tail)
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "USFX.loadCrossreference", repr(caller), repr(text), repr(tail), repr(marker), repr(xText), repr(xTail) )
-            #if BibleOrgSysGlobals.verbosityLevel > 0 and marker not in ('ref','xo','xt',):
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "USFX.loadCrossreference found", repr(caller), repr(marker), repr(xText), repr(xTail) )
-            if BibleOrgSysGlobals.debugFlag: assert marker in ('ref','xo','xt',)
-            if marker=='ref':
-                assert xText
-                BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation, 's1sd' )
-                target = None
-                for attrib,value in subelement.items():
-                    if attrib == 'tgt': target = value
-                    else:
-                        logging.warning( f"aj41 Unprocessed {attrib} attribute ({value}) in {sublocation}" )
-                        if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-                if target:
-                    self.thisBook.appendToLastLine( f' \\{marker} {target}\\{marker}*{xText}' )
-                else: assert False, "We want to stop here"
-            else: # xo or xt
-                BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sublocation, 'sc35' )
-                self.thisBook.appendToLastLine( f' \\{marker} {xText}' )
-                if marker[0] == 'x': # Starts with x, e.g., xo, xt
-                    for sub2element in subelement:
-                        sub2location = sub2element.tag + " of " + sublocation
-                        marker2, xText2, xTail2 = sub2element.tag, clean(sub2element.text), clean(sub2element.tail)
-                        BibleOrgSysGlobals.checkXMLNoSubelements( sub2element, sub2location, 'fs63' )
-                        if marker2=='ref':
-                            if xText2:
-                                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'xt2', marker2, repr(xText2), repr(xTail2), sub2location )
-                                self.thisBook.appendToLastLine( xText2 )
-                            target = None
-                            for attrib,value in sub2element.items():
-                                if attrib == 'tgt': target = value
-                                else:
-                                    logging.warning( f"USFXXMLBible.loadCrossreference: gs34 Unprocessed {attrib} attribute ({value}) in {sub2location}" )
-                                    if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-                            if target: self.thisBook.appendToLastLine( f' \\{marker2} {target}' )
-                            else: assert False, "We want to stop here"
-                        else: # Why do we get xt's embedded inside other xt's???
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-                                vPrint( 'Never', DEBUGGING_THIS_MODULE, f"USFXXMLBible.loadCrossreference: m={xText!r} xTxt={marker2!r} m2={xText2!r} xTxt2={xTail2!r} xTl2={sub2location!r} at {marker}" )
-                            logging.critical( "USFXXMLBible.loadCrossreference: Bad nesting of xt:", f"m={xText!r} xTxt={marker2!r} m2={xText2!r} xTxt2={xTail2!r} xTl2={sub2location!r} at {marker}" )
-                        if xTail2: self.thisBook.appendToLastLine( xTail2 )
-                else: assert False, "We want to stop here"
-            if xTail:
-                self.thisBook.appendToLastLine( f'\\{marker}*{xTail}' )
-        self.thisBook.appendToLastLine( f"\\x*{(' '+tail) if tail else ''}" )
-    #end of USFXXMLBible.loadCrossreference
 # end of class USFXXMLBible
 
 
@@ -1024,249 +609,158 @@ def createUSFXXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
     def writeUSFXBook( xw, BBB:BookCode, bkData ) -> None:
         """ Writes a book to the given USFX XML writerObject. """
 
-        def handleInternalTextMarkersForUSFX( original_text ):
+        def convertCharacterFormatting( USFMtext:str, insideNote:bool=False ) -> str:
             """
-            Handles character formatting markers within the original_text.
-            Tries to find pairs of markers and replaces them with html char segments.
+            Convert USFM character markers to USFX elements, e.g., <nd>LORD</nd> or <cs sfm="sup">2</cs>.
+
+            The other parts of the text must already be escaped for XML.
             """
-            if not original_text: return ''
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-                vPrint( 'Never', DEBUGGING_THIS_MODULE, "toUSFXXML:hITM4USFX:", BBB, C, V, marker, "'"+original_text+"'" )
-            adjText, problems = convertUSFMCharacterMarkersToXML( original_text )
+            text, problems = convertUSFMCharacterMarkersToXML( USFMtext )
             for problem in problems:
-                logger.error( f"toUSFXXML: {problem} in {BBB} {C}:{V} {marker}:{original_text!r}" )
-            if '\\' in adjText:
-                logger.critical( f"toUSFXXML: Didn't handle a backslash in {BBB} {C}:{V} {marker}:{original_text!r} now {adjText!r}" )
-            return adjText
-        # end of createUSFXXMLFile.handleInternalTextMarkersForUSFX
+                logger.error( f"toUSFXXML: {problem} in {BBB} {C}:{V} {marker}:{USFMtext!r}" )
+            pieces, openStack, lastIndex = [], [], 0
+            for match in CHAR_ELEMENT_RE.finditer( text ):
+                pieces.append( text[lastIndex:match.start()] )
+                lastIndex = match.end()
+                if match.group( 1 ): # An opening tag
+                    openStack.append( (match.group( 1 ), len(pieces)) )
+                    pieces.append( '' ) # Filled in when it's closed
+                else:
+                    name, ix = openStack.pop()
+                    if insideNote: gotElement = name in USFX_NOTE_CHARACTER_ELEMENTS or name in USFX_NOTE_ELEMENTS
+                    else: gotElement = name in USFX_CHARACTER_ELEMENTS \
+                                        or name in USFX_TEXT_ONLY_CHARACTER_ELEMENTS and not any( '<' in piece for piece in pieces[ix+1:] )
+                    pieces[ix] = f'<{name}>' if gotElement else f'<cs sfm="{name}">'
+                    pieces.append( f'</{name}>' if gotElement else '</cs>' )
+            pieces.append( text[lastIndex:] )
+            return ''.join( pieces )
+        # end of createUSFXXMLFile.convertCharacterFormatting
 
-        def handleNotes( text, extras ):
-            """ Integrate notes into the text again. """
+        def getNoteXML( tag:str, noteText:str ) -> str:
+            """
+            Return the USFX XML for a footnote or cross-reference, e.g., from + \\fr 1:3 \\ft Or Judah
+                to <f caller="+"><fr>1:3 </fr><ft>Or Judah</ft></f>
+            """
+            text = convertCharacterFormatting( MLWriter.escape_characters( noteText ), insideNote=True )
+            ixMarker = min( [ix for ix in (text.find('\\'),text.find('<')) if ix!=-1], default=-1 )
+            if ixMarker == -1: caller, _space, text = text.partition( ' ' )
+            else: caller, text = text[:ixMarker], text[ixMarker:]
+            if ' ' in caller.strip(): # There's some text before the first marker
+                caller, _space, initialText = caller.partition( ' ' )
+                text = initialText + text
+            pieces, closer, lastIndex = [], '', 0
+            for match in NOTE_MARKER_RE.finditer( text ):
+                pieces.append( text[lastIndex:match.start()] + closer )
+                lastIndex, closer = match.end(), ''
+                if match.group( 2 ) != '*': # Any new note marker closes the previous one
+                    name = match.group( 1 )
+                    pieces.append( f'<{name}>' if name in USFX_NOTE_ELEMENTS else f'<cs sfm="{name}">' )
+                    closer = f'</{name}>' if name in USFX_NOTE_ELEMENTS else '</cs>'
+            pieces.append( text[lastIndex:] + closer )
+            noteXML = ''.join( pieces )
+            if '\\' in noteXML:
+                logger.critical( f"toUSFXXML: Didn't handle a backslash in {BBB} {C}:{V} note {noteText!r}" )
+            return f'<{tag} caller="{caller.strip() or "+"}">{noteXML}</{tag}>'
+        # end of createUSFXXMLFile.getNoteXML
 
-            def processXRef( USFXxref ):
-                """
-                Return the USFX XML for the processed cross-reference (xref).
+        def getFigureXML( figureText:str ) -> str:
+            """
+            Return the USFX XML for a figure, from either the USFM2 or USFM3 fields.
+            """
+            fields = figureText.split( '|' )
+            if '="' in figureText: # Must be USFM3
+                values = dict( re.findall( r'([a-z]+)="([^"]*)"', figureText ) )
+                parts = (values.get('alt',''), values.get('src',''), values.get('size',''), values.get('loc',''), values.get('copy',''), fields[0], values.get('ref',''))
+            else: parts = ( fields + ['']*7 )[:7]
+            return '<fig>' + ''.join( f'<{name}>{MLWriter.escape_characters( part.strip() )}</{name}>' for name,part in zip( USFX_FIGURE_PARTS, parts ) ) + '</fig>'
+        # end of createUSFXXMLFile.getFigureXML
 
-                NOTE: The parameter here already has the /x and /x* removed.
+        def getInlineXML( text:str, extras ) -> str:
+            """
+            Return the USFX XML for the text with its character formatting, and with the notes put back in.
+            """
+            pieces, lastIndex = [], 0
+            for extraType, extraIndex, extraText, _cleanExtraText in extras or ():
+                if extraIndex > len(text): # This can happen if we have verse/space/notes at end (and the space was deleted after the note was separated off)
+                    logger.warning( f"toUSFXXML: Space before note at end of verse in {BBB} {C}:{V} has been lost" )
+                index = max( lastIndex, min( extraIndex, len(text) ) )
+                pieces.append( MLWriter.escape_characters( text[lastIndex:index] ) )
+                lastIndex = index
+                if extraType == 'fn': pieces.append( getNoteXML( 'f', extraText ) )
+                elif extraType == 'xr': pieces.append( getNoteXML( 'x', extraText ) )
+                elif extraType == 'fig': pieces.append( getFigureXML( extraText ) )
+                elif extraType == 'vp': pieces.append( f'<vp>{MLWriter.escape_characters( extraText )}</vp>' )
+                elif extraType not in ('str','sem','ww'): # We don't have these ones in USFX
+                    logger.error( f"toUSFXXML: Ignored unexpected {extraType!r} extra in {BBB} {C}:{V}" )
+            pieces.append( MLWriter.escape_characters( text[lastIndex:] ) )
+            return re.sub( r'(?<!:)//', '<optionalLineBreak/>', convertCharacterFormatting( ''.join( pieces ) ) )
+        # end of createUSFXXMLFile.getInlineXML
 
-                \\x - \\xo 2:2: \\xt Lib 19:9-10; Diy 24:19.\\xt*\\x* (Backslashes are shown doubled here)
-                    gives
-                <note style="x" caller="-"><char style="xo" closed="false">1:3: </char><char style="xt">2Kur 4:6.</char></note>
-                """
-                USFXxrefXML = '<x '
-                xoOpen = xtOpen = False
-                for j,token in enumerate(USFXxref.split('\\')):
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toUSFXXML:processXRef", j, "'"+token+"'", "from", '"'+USFXxref+'"', xoOpen, xtOpen )
-                    lcToken = token.lower()
-                    if j==0: # The first token (but the x has already been removed)
-                        USFXxrefXML += ('caller="{}" style="x">' if version>=2 else 'caller="{}">') \
-                            .format( token.rstrip() )
-                    elif lcToken.startswith('xo '): # xref reference follows
-                        if xoOpen: # We have multiple xo fields one after the other (probably an encoding error)
-                            if BibleObject.doExtraChecking: assert not xtOpen
-                            USFXxrefXML += ' closed="false">' + adjToken + '</char>'
-                            xoOpen = False
-                        if xtOpen: # if we have multiple cross-references one after the other
-                            USFXxrefXML += ' closed="false">' + adjToken + '</char>'
-                            xtOpen = False
-                        adjToken = token[3:]
-                        USFXxrefXML += '<char style="xo"'
-                        xoOpen = True
-                    elif lcToken.startswith('xo*'):
-                        if BibleObject.doExtraChecking: assert xoOpen and not xtOpen
-                        USFXxrefXML += '>' + adjToken + '</char>'
-                        xoOpen = False
-                    elif lcToken.startswith('xt '): # xref text follows
-                        if xtOpen: # Multiple xt's in a row
-                            if BibleObject.doExtraChecking: assert not xoOpen
-                            USFXxrefXML += ' closed="false">' + adjToken + '</char>'
-                        if xoOpen:
-                            USFXxrefXML += ' closed="false">' + adjToken + '</char>'
-                            xoOpen = False
-                        adjToken = token[3:]
-                        USFXxrefXML += '<char style="xt"'
-                        xtOpen = True
-                    elif lcToken.startswith('xt*'):
-                        if BibleObject.doExtraChecking: assert xtOpen and not xoOpen
-                        USFXxrefXML += '>' + adjToken + '</char>'
-                        xtOpen = False
-                    #elif lcToken in ('xo*','xt*','x*',):
-                    #    pass # We're being lazy here and not checking closing markers properly
-                    else:
-                        logger.critical( f"toUSFXXML: Unprocessed {V!r} token in {token} {BBB}:{C} xref {USFXxref!r}" )
-                if xoOpen:
-                    if BibleObject.doExtraChecking: assert not xtOpen
-                    USFXxrefXML += ' closed="false">' + adjToken + '</char>'
-                    xoOpen = False
-                if xtOpen:
-                    USFXxrefXML += ' closed="false">' + adjToken + '</char>'
-                USFXxrefXML += '</x>'
-                return USFXxrefXML
-            # end of createUSFXXMLFile.processXRef
+        def writeParagraphLevel( thisMarker:str, contents:str|None ) -> None:
+            """
+            Write a paragraph (or heading, etc.) element, e.g., <q level="2"> or <p sfm="pi" level="1">.
 
-            def processFootnote( USFXfootnote ):
-                """
-                Return the USFX XML for the processed footnote.
+            If contents is None, it's left open.
+            """
+            nonlocal openParaTag
+            name, level = re.fullmatch( r'(.*?)(\d*)', thisMarker ).groups()
+            tag, attributes = name, []
+            if name not in ('p','q','s','d'): tag = 'p'; attributes.append( ('sfm',name) )
+            if level: attributes.append( ('level',level) )
+            if contents is None:
+                xw.writeLineOpen( tag, attributes )
+                openParaTag = tag
+            else: xw.writeLineOpenClose( tag, checkXML( contents ), attributes, noTextCheck=True )
+        # end of createUSFXXMLFile.writeParagraphLevel
 
-                NOTE: The parameter here already has the /f and /f* removed.
+        def checkXML( contents:str ) -> str:
+            """ Log any left-over USFM markers """
+            if '\\' in contents:
+                logger.critical( f"toUSFXXML: Didn't handle a backslash in {BBB} {C}:{V} {marker}:{contents!r}" )
+            return contents
+        # end of createUSFXXMLFile.checkXML
 
-                \\f + \\fr 1:20 \\ft Su ka kaluwasan te Nawumi ‘keupianan,’ piru ka kaluwasan te Mara ‘masakit se geyinawa.’\\f* (Backslashes are shown doubled here)
-                    gives
-                <note style="f" caller="+"><char style="fr" closed="false">2:23 </char><char style="ft">Te Hibruwanen: bayew egpekegsahid ka ngaran te “malitan” wey “lukes.”</char></note>
-                """
-                USFXfootnoteXML = '<f '
-                frOpen = fTextOpen = fCharOpen = False
-                # Convert any character formatting (including nested markers like \\+em) first, so only the note markers are left to split on
-                USFXfootnote, problems = convertUSFMCharacterMarkersToXML( USFXfootnote )
-                for problem in problems:
-                    logger.error( f"toUSFXXML: {problem} in {BBB} {C}:{V} footnote {USFXfootnote!r}" )
-                for j,token in enumerate(USFXfootnote.split('\\')):
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "USFX processFootnote", j, "'"+token+"'", frOpen, fTextOpen, fCharOpen, USFXfootnote )
-                    lcToken = token.lower()
-                    if j==0:
-                        USFXfootnoteXML += f'caller="{token.rstrip()}">'
-                    elif lcToken.startswith('fr '): # footnote reference follows
-                        if frOpen:
-                            if BibleObject.doExtraChecking: assert not fTextOpen
-                            logger.error( f"toUSFXXML: Two consecutive fr fields in {token} {BBB}:{C} footnote {V!r}" )
-                        if fTextOpen:
-                            if BibleObject.doExtraChecking: assert not frOpen
-                            USFXfootnoteXML += ' closed="false">' + adjToken + '</char>'
-                            fTextOpen = False
-                        if BibleObject.doExtraChecking: assert not fCharOpen
-                        adjToken = token[3:]
-                        USFXfootnoteXML += '<char style="fr"'
-                        frOpen = True
-                    elif lcToken.startswith('fr* '):
-                        if BibleObject.doExtraChecking: assert frOpen and not fTextOpen and not fCharOpen
-                        USFXfootnoteXML += '>' + adjToken + '</char>'
-                        frOpen = False
-                    elif lcToken.startswith( FOOTNOTE_CONTENT_MARKER_OPENERS ):
-                        if fCharOpen:
-                            if BibleObject.doExtraChecking: assert not frOpen
-                            USFXfootnoteXML += '>' + adjToken + '</char>'
-                            fCharOpen = False
-                        if frOpen:
-                            if BibleObject.doExtraChecking: assert not fTextOpen
-                            USFXfootnoteXML += ' closed="false">' + adjToken + '</char>'
-                            frOpen = False
-                        if fTextOpen:
-                            USFXfootnoteXML += ' closed="false">' + adjToken + '</char>'
-                            fTextOpen = False
-                        fMarker = lcToken.split()[0] # Get the bit before the space
-                        USFXfootnoteXML += f'<char style="{fMarker}"'
-                        adjToken = token[len(fMarker)+1:] # Get the bit after the space
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{fMarker!r} {adjToken!r}" )
-                        fTextOpen = True
-                    elif lcToken.startswith( FOOTNOTE_CONTENT_MARKER_CLOSERS ):
-                        #if BibleObject.doExtraChecking: assert fTextOpen and not frOpen and not fCharOpen
-                        if frOpen or fCharOpen or not fTextOpen:
-                            logger.error( f"toUSFXXML.processFootnote: Problem at {BBB} {C}:{V} in footnote {USFXfootnote!r}" )
-                        USFXfootnoteXML += '>' + adjToken + '</char>'
-                        fTextOpen = False
-                    else: # Could be character formatting (or closing of character formatting)
-                        subTokens = lcToken.split()
-                        firstToken = subTokens[0]
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "ft", firstToken )
-                        if firstToken in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers: # Yes, confirmed
-                            if fCharOpen: # assume that the last one is closed by this one
-                                if BibleObject.doExtraChecking: assert not frOpen
-                                USFXfootnoteXML += '>' + adjToken + '</char>'
-                                fCharOpen = False
-                            if frOpen:
-                                if BibleObject.doExtraChecking: assert not fCharOpen
-                                USFXfootnoteXML += ' closed="false">' + adjToken + '</char>'
-                                frOpen = False
-                            USFXfootnoteXML += f'<char style="{firstToken}"'
-                            adjToken = token[len(firstToken)+1:] # Get the bit after the space
-                            fCharOpen = firstToken
-                        else: # The problem is that a closing marker doesn't have to be followed by a space
-                            if firstToken[-1]=='*' and firstToken[:-1] in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers: # it's a closing tag (that was followed by a space)
-                                if fCharOpen:
-                                    if BibleObject.doExtraChecking: assert not frOpen
-                                    if not firstToken.startswith( fCharOpen+'*' ): # It's not a matching tag
-                                        logger.warning( f"toUSFXXML: {C!r} closing tag doesn't match {V!r} in {firstToken} {fCharOpen}:{BBB} footnote {USFXfootnote!r}" )
-                                    USFXfootnoteXML += '>' + adjToken + '</char>'
-                                    fCharOpen = False
-                                logger.warning( f"toUSFXXML: {V!r} closing tag doesn't match in {firstToken} {BBB}:{C} footnote {USFXfootnote!r}" )
-                            else:
-                                ixAS = firstToken.find( '*' )
-                                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, firstToken, ixAS, firstToken[:ixAS] if ixAS!=-1 else '' )
-                                if ixAS!=-1 and ixAS<4 and firstToken[:ixAS] in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers: # it's a closing tag
-                                    if fCharOpen:
-                                        if BibleObject.doExtraChecking: assert not frOpen
-                                        if not firstToken.startswith( fCharOpen+'*' ): # It's not a matching tag
-                                            logger.warning( f"toUSFXXML: {C!r} closing tag doesn't match {V!r} in {firstToken} {fCharOpen}:{BBB} footnote {USFXfootnote!r}" )
-                                        USFXfootnoteXML += '>' + adjToken + '</char>'
-                                        fCharOpen = False
-                                    logger.warning( f"toUSFXXML: {V!r} closing tag doesn't match in {firstToken} {BBB}:{C} footnote {USFXfootnote!r}" )
-                                else:
-                                    logger.critical( f"toUSFXXML: Unprocessed {firstToken!r} token in {BBB} {C}:{V} footnote {USFXfootnote!r}" )
-                                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers )
-                                    #assert False, "We want to stop here"
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  ", frOpen, fCharOpen, fTextOpen )
-                if frOpen:
-                    logger.warning( f"toUSFXXML: Unclosed 'fr' token in {BBB} {C}:{V} footnote {USFXfootnote!r}" )
-                    if BibleObject.doExtraChecking: assert not fCharOpen and not fTextOpen
-                    USFXfootnoteXML += ' closed="false">' + adjToken + '</char>'
-                if fCharOpen: logger.warning( f"toUSFXXML: Unclosed {V!r} token in {fCharOpen} {BBB}:{C} footnote {USFXfootnote!r}" )
-                if fTextOpen: USFXfootnoteXML += ' closed="false">' + adjToken + '</char>'
-                USFXfootnoteXML += '</f>'
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, '', USFXfootnote, USFXfootnoteXML )
-                return USFXfootnoteXML
-            # end of createUSFXXMLFile.processFootnote
+        def closeParagraph() -> None:
+            """ Close any open paragraph or table """
+            nonlocal openParaTag, haveOpenTable
+            if openParaTag:
+                xw.removeFinalNewline( suppressFollowingIndent=True )
+                xw.writeLineClose( openParaTag )
+                openParaTag = None
+            if haveOpenTable:
+                closeTableRow()
+                xw.writeLineClose( 'table' )
+                haveOpenTable = False
+        # end of createUSFXXMLFile.closeParagraph
 
+        def closeTableRow() -> None:
+            """ Write the current row, now that we have all the text (including any verses that start inside it) """
+            nonlocal rowXML
+            if rowXML is None: return
+            matches = list( TABLE_CELL_RE.finditer( rowXML ) )
+            beforeCells = rowXML[:matches[0].start()].strip() if matches else rowXML.strip()
+            cells = []
+            for j,match in enumerate( matches ):
+                cellText = rowXML[match.end():matches[j+1].start() if j+1<len(matches) else len(rowXML)].strip()
+                if j == 0: cellText = beforeCells + cellText # e.g., a verse number
+                cells.append( (match.group( 1 ), match.group( 2 ) or '1', cellText) )
+            if not matches and beforeCells: cells.append( ('tc','1',beforeCells) )
+            xw.writeLineOpenClose( 'tr', checkXML( ''.join( f'<{tag} level="{level}">{cellText}</{tag}>' for tag,level,cellText in cells ) ), noTextCheck=True )
+            rowXML = None
+        # end of createUSFXXMLFile.closeTableRow
 
-            adjText = text
-            if extras:
-                offset = 0
-                for extra in extras: # do any footnotes and cross-references
-                    extraType, extraIndex, extraText, cleanExtraText = extra
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{BBB} {C}:{V} Text={extraIndex!r} eT={text}, eI={extraType}, eText={extraText!r}" )
-                    adjIndex = extraIndex - offset
-                    lenT = len( adjText )
-                    if adjIndex > lenT: # This can happen if we have verse/space/notes at end (and the space was deleted after the note was separated off)
-                        logger.warning( f"toUSFXXML: Space before note at end of verse in {BBB} {C}:{V} has been lost" )
-                        # No need to adjust adjIndex because the code below still works
-                    elif adjIndex<0 or adjIndex>lenT: # The extras don't appear to fit correctly inside the text
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toUSFXXML: Extras don't fit inside verse at {BBB} {C}:{V}: eI={extraIndex} o={offset} len={len(text)} aI={adjIndex}" )
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  Verse={text!r}" )
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  Extras={extras!r}" )
-                    #assert 0 <= adjIndex <= len(verse)
-                    #adjText = checkText( extraText, checkLeftovers=False ) # do any general character formatting
-                    #if adjText!=extraText: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"processXRefsAndFootnotes: {extraType}@{extraIndex}-{offset}={adjIndex} {extraText!r} now {adjText!r}" )
-                    if extraType == 'fn':
-                        extra = processFootnote( MLWriter.escape_characters( extraText ) )
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fn got", extra )
-                    elif extraType == 'xr':
-                        extra = processXRef( MLWriter.escape_characters( extraText ) )
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "xr got", extra )
-                    elif extraType == 'fig':
-                        logger.critical( "USXFXML figure not handled yet" )
-                        extra = '' # temp
-                        #extra = processFigure( extraText )
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fig got", extra )
-                    elif extraType == 'str':
-                        extra = '' # temp
-                    elif extraType == 'sem':
-                        extra = '' # temp
-                    elif extraType == 'vp':
-                        extra = f"\\vp {extraText}\\vp*" # Will be handled later
-                    elif extraType == 'ww':
-                        extra = '' # temp
-                    else:
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
-                            dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toUSFXXML.handleNotes: Unexpected {extraType=}" )
-                        extra = f"--UNKNOWN {extraType} EXTRA--"
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "was", verse )
-                    adjText = adjText[:adjIndex] + str(extra) + adjText[adjIndex:]
-                    offset -= len( extra )
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "now", verse )
-            return adjText
-        # end of createUSFXXMLFile.handleNotes
+        def writeInline( xml:str ) -> None:
+            """ Write verse numbers and text inside a paragraph or a table row """
+            nonlocal rowXML, paraJustOpened
+            if haveOpenTable:
+                rowXML = ( rowXML or '' ) + xml
+                return
+            if not openParaTag: # USFX doesn't allow character formatting outside of paragraphs
+                writeParagraphLevel( 'p', None )
+            elif not paraJustOpened: xw.removeFinalNewline( suppressFollowingIndent=True )
+            paraJustOpened = False
+            xw.writeLineText( checkXML( xml ), noTextCheck=True )
+        # end of createUSFXXMLFile.writeInline
 
         USFXAbbrev = bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB ).upper()
         if not USFXAbbrev:
@@ -1274,12 +768,9 @@ def createUSFXXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
             unhandledBooks.append( BBB )
             return
 
-        version = 2
-        xtra = ' ' if version<2 else ''
         C, V = '-1', '-1' # So first/id line starts at -1:0
         xw.writeLineOpen( 'book', ('id',USFXAbbrev) )
-        haveOpenPara = paraJustOpened = False
-        openParaTag = 'p'
+        openParaTag, haveOpenTable, rowXML, paraJustOpened = None, False, None, False
         gotVP = None
         for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
             marker, originalMarker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getOriginalMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
@@ -1291,89 +782,58 @@ def createUSFXXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                 if BibleObject.doExtraChecking:
                     assert C=='-1' or marker=='rem' or marker.startswith('mte')
                 V = advancePrechapterV( V )
-            getMarkerContentType = usfm_markers_py.get_marker_content_type( marker )
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, marker, getMarkerContentType, haveOpenPara, paraJustOpened )
+            markerContentType = usfm_markers_py.get_marker_content_type( marker )
 
-            adjText = handleNotes( text, extras )
-            if marker == 'id':
-                if haveOpenPara: # This should never happen coz the ID line should have been the first line in the file
-                    logger.error( "toUSFXXML: Book {}{} has a id line inside an open paragraph: {!r}".format( BBB, f" ({USFXAbbrev})" if USFXAbbrev!=BBB else '', adjText ) )
-                    xw.removeFinalNewline( suppressFollowingIndent=True )
-                    xw.writeLineClose( openParaTag )
-                    haveOpenPara = False
-                adjTxLen = len( adjText )
-                if adjTxLen<3 or (adjTxLen>3 and adjText[3]!=' '): # Doesn't seem to have a standard BBB at the beginning of the ID line
-                    logger.warning( "toUSFXXML: Book {}{} has a non-standard id line: {!r}".format( BBB, f" ({USFXAbbrev})" if USFXAbbrev!=BBB else '', adjText ) )
-                if adjText[0:3] != USFXAbbrev:
-                    logger.error( "toUSFXXML: Book {}{} might be incorrect — we got: {!r}".format( BBB, f" ({USFXAbbrev})" if USFXAbbrev!=BBB else '', adjText[0:3] ) )
-                adjText = adjText[4:] # Remove the book code from the ID line because it's put in as an attribute
-                if adjText: xw.writeLineOpenClose( 'id', handleInternalTextMarkersForUSFX(adjText)+xtra, ('code',USFXAbbrev) )
-                elif not text: logger.error( f"toUSFXXML: {BBB} {C}:{V} has a blank id line that was ignored" )
-
-            elif marker == 'c':
-                if haveOpenPara:
-                    xw.removeFinalNewline( suppressFollowingIndent=True )
-                    xw.writeLineClose( openParaTag )
-                    haveOpenPara = False
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, 'C', repr(text), repr(adjText) )
-                C, V = text, '0' # not adjText!
-                xw.writeLineOpenSelfclose( 'c', ('id',C) )
-                if adjText != text:
-                    logger.warning( f"toUSFXXML: Lost additional note text on c for {BBB} {C!r}" )
-            elif marker == 'c~': # Don't really know what this stuff is!!!
-                if not adjText: logger.warning( "toUSFXXML: Missing text for c~" ); continue
-                # TODO: We haven't stripped out character fields from within the text — not sure how USFX handles them yet
-                xw.removeFinalNewline( suppressFollowingIndent=True )
-                xw.writeLineText( handleInternalTextMarkersForUSFX(adjText)+xtra, noTextCheck=True ) # no checks coz might already have embedded XML
-            elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
-                gotVP = adjText # Just remember it for now
+            if marker == 'vp#': # This precedes a v field and has the verse number to be printed
+                gotVP = text # Just remember it for now
             elif marker == 'v':
-                V = adjText
-                if gotVP: # this is the verse number to be published
-                    adjText = gotVP
+                V = text
+                if V:
+                    verseXML = f'<v id="{MLWriter.escape_characters( V )}" />'
+                    if gotVP and gotVP != V: verseXML += f'<vp>{MLWriter.escape_characters( gotVP )}</vp>' # The verse number to be published
                     gotVP = None
-                if paraJustOpened: paraJustOpened = False
+                    writeInline( verseXML )
+            elif marker in ('v~','c~','XXXp~'):
+                if text or extras: writeInline( getInlineXML( text, extras ) )
+                else: logger.warning( f"toUSFXXML: Missing text for {marker} in {BBB} {C}:{V}" )
+            elif marker == 'tr': # Table row, e.g., \\th1 Day \\th2 Tribe \\thr3 Number
+                if haveOpenTable: closeTableRow()
                 else:
-                    xw.removeFinalNewline( suppressFollowingIndent=True )
-                 # Remove anything that'll cause a big XML problem later
-                if adjText:
-                    xw.writeLineOpenSelfclose( 'v', ('id',adjText.replace('<','').replace('>','').replace('"','')) )
-
-            elif marker in ('v~','XXXp~',):
-                if not adjText: logger.warning( f"toUSFXXML: Missing text for {marker}" ); continue
-                # TODO: We haven't stripped out character fields from within the verse — not sure how USFX handles them yet
-                xw.removeFinalNewline( suppressFollowingIndent=True )
-                xw.writeLineText( handleInternalTextMarkersForUSFX(adjText)+xtra, noTextCheck=True ) # no checks coz might already have embedded XML
-            elif getMarkerContentType == 'N': # N = never, e.g., b, nb
-                if haveOpenPara:
-                    xw.removeFinalNewline( suppressFollowingIndent=True )
-                    xw.writeLineClose( openParaTag )
-                    haveOpenPara = False
-                if adjText:
-                    logger.error( f"toUSFXXML: {BBB} {C}:{V} has a {originalMarker} line containing text ({adjText!r}) that was ignored" )
-                xw.writeLineOpenSelfclose( marker )
-            elif getMarkerContentType == 'S': # S = sometimes, e.g., p,pi,q,q1,q2,q3,q4,m
-                if haveOpenPara:
-                    xw.removeFinalNewline( suppressFollowingIndent=True )
-                    xw.writeLineClose( openParaTag )
-                    haveOpenPara = False
-                if not adjText: xw.writeLineOpen( originalMarker )
-                else:
-                    xw.writeLineOpenText( originalMarker, handleInternalTextMarkersForUSFX(adjText)+xtra, noTextCheck=True ) # no checks coz might already have embedded XML
-                openParaTag = originalMarker # Might be q1, etc.
-                haveOpenPara = paraJustOpened = True
-            else:
-                #assert getMarkerContentType == 'A' # A = always, e.g.,  ide, mt, h, s, ip, etc.
-                if getMarkerContentType != 'A':
-                    logger.debug( f"BibleWriter.toUSFXXML: ToProgrammer — should be 'A': {marker!r} is {getMarkerContentType!r} Why?" )
-                if haveOpenPara:
-                    xw.removeFinalNewline( suppressFollowingIndent=True )
-                    xw.writeLineClose( openParaTag )
-                    haveOpenPara = False
-                xw.writeLineOpenClose( marker, handleInternalTextMarkersForUSFX(adjText)+xtra, noTextCheck=True ) # no checks coz might already have embedded XML
-        if haveOpenPara:
-            xw.removeFinalNewline( suppressFollowingIndent=True )
-            xw.writeLineClose( openParaTag )
+                    closeParagraph()
+                    xw.writeLineOpen( 'table' )
+                    haveOpenTable = True
+                rowXML = getInlineXML( text, extras )
+            else: # They're all paragraph level now
+                closeParagraph()
+                if marker == 'id':
+                    if text[:3].upper() != USFXAbbrev:
+                        logger.error( f"toUSFXXML: Book {BBB} id line might be incorrect — we got: {text[:3]!r} instead of {USFXAbbrev!r}" )
+                    # The book code is removed from the ID line because it's put in as an attribute
+                    xw.writeLineOpenClose( 'id', MLWriter.escape_characters( text[4:] ), ('id',USFXAbbrev) )
+                elif marker == 'ide':
+                    charset, _space, rest = text.partition( ' ' )
+                    xw.writeLineOpenClose( 'ide', MLWriter.escape_characters( rest ), ('charset',MLWriter.escape_characters( charset )) )
+                elif marker == 'c':
+                    C, V = text, '0'
+                    xw.writeLineOpenSelfclose( 'c', ('id',C) )
+                    if extras: logger.warning( f"toUSFXXML: Lost additional note text on c for {BBB} {C!r}" )
+                elif marker == 'cp': xw.writeLineOpenSelfclose( 'cp', ('id',MLWriter.escape_characters( text )) )
+                elif marker in ('h','cl','rem','periph'): # These can only have plain text
+                    xw.writeLineOpenClose( marker, MLWriter.escape_characters( replaceCharacterMarkers( text, {} ) ) )
+                elif marker in ('toc1','toc2','toc3'):
+                    xw.writeLineOpenClose( 'toc', checkXML( getInlineXML( text, extras ) ), ('level',marker[3]), noTextCheck=True )
+                elif marker == 'b':
+                    if text: logger.error( f"toUSFXXML: {BBB} {C}:{V} has a b line containing text ({text!r}) that was ignored" )
+                    xw.writeLineOpenSelfclose( 'b' )
+                elif markerContentType=='S' or marker=='nb': # S = sometimes, e.g., p,pi,q,q1,q2,q3,q4,m
+                    writeParagraphLevel( originalMarker, None ) # Verses can follow
+                    paraJustOpened = True
+                    if text or extras: writeInline( getInlineXML( text, extras ) )
+                else: # e.g., mt, s, ip, ib
+                    if markerContentType not in ('A','N'):
+                        logger.debug( f"BibleWriter.toUSFXXML: ToProgrammer — should be 'A': {marker!r} is {markerContentType!r} Why?" )
+                    writeParagraphLevel( marker, getInlineXML( text, extras ) )
+        closeParagraph()
         xw.writeLineClose( 'book' )
     # end of createUSFXXMLFile.writeUSFXBook
 
@@ -1398,7 +858,7 @@ def createUSFXXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
     xw.spaceBeforeSelfcloseTag = True # Try to imitate Haiola output as closely as possible
     #xw.start( lineEndings='w', writeBOM=True ) # Try to imitate Haiola output as closely as possible
     xw.start()
-    xw.writeLineOpen( 'usfx', [('xmlns:xsi',"http://eBible.org/usfx.xsd"), ('xsi:noNamespaceSchemaLocation',"usfx-2013-08-05.xsd")] )
+    xw.writeLineOpen( 'usfx', [('xmlns:xsi',"http://www.w3.org/2001/XMLSchema-instance"), ('xsi:noNamespaceSchemaLocation',"usfx-2013-08-05.xsd")] )
     languageCode = BibleObject.getSetting( 'ISOLanguageCode' )
     #if languageCode is None and 'Language' in BibleObject.settingsDict and len(BibleObject.settingsDict['Language'])==3:
         #languageCode = BibleObject.settingsDict['Language']

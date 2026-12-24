@@ -1,6 +1,6 @@
 [project]
 name = "bibleorgsys"
-version = "0.13.5"
+version = "0.13.6"
 description = "Bible Organisational System — load, check, and/or export Bible files/folders"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -21,8 +21,8 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 dependencies = [
-    "bibleorgsys-rust>=0.6.13",
-    "bos_books_codes_py>=0.6.4",
+    "bibleorgsys-rust>=0.6.14",
+    "bos_books_codes_py>=0.6.5",
     "usfm_markers_py>=0.7.1",
     "requests>=2.34.2",
     "pyyaml>=6.0.3",

@@ -221,6 +221,7 @@ def getSourceMarker( entry ) -> str:
     marker, originalMarker = entry.getMarker(), entry.getOriginalMarker()
     if originalMarker != marker and BibleOrgSysGlobals.getValidNewlineMarkerLevel( originalMarker ) == marker:
         return originalMarker
+    if marker == 'cl¤': return 'cl' # The BOS marker for a chapter label that's before chapter one (so applies to the whole book)
     if marker == 'mi1':
         return 'mi' # Same meaning, but mi only became numberable in USFM 3.1 so older software rejects \mi1
     return marker
