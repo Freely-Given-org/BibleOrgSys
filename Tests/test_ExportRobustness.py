@@ -171,6 +171,15 @@ class ExportRobustnessTestCase(unittest.TestCase):
                     ('drought//sword/knife', 'drought//sword/knife'), ('See https://a.b/c', 'See https://a.b/c'), ('None', 'None') ):
             with self.subTest( text=text ): self.assertEqual( removeOptionalLineBreaks( text ), expected )
 
+    def test_optionalLineBreaksInExports(self) -> None:
+        bible = self.load( '\\id EZR\n\\c 1\n\\p\n\\v 1 Yosefu, //wanawe na drought//sword.\n' )
+        for methodName, pattern in ( ('toVPL','*_vpl.txt'), ('totheWord','*.ot'), ('toMySword','*.mybible'), ('toESword','*.bbl*') ):
+            with self.subTest( methodName=methodName ):
+                outputFolder = self.tempFolder.joinpath( methodName )
+                self.assertTrue( getattr( bible, methodName )( outputFolder ) )
+                contents = [path.read_bytes() for path in outputFolder.rglob( pattern ) if path.suffix not in ('.zip','.gz')]
+                self.assertTrue( any( b'Yosefu, wanawe na drought//sword.' in content for content in contents ), [str(path) for path in outputFolder.rglob( '*' )] )
+
     def test_replaceTableCellMarkers(self) -> None:
         note = ('fn', 11, '+ \\ft Note.', 'Note.') # Straight after Family
         self.assertEqual( replaceTableCellMarkers( '\\th1 Family \\thr2 Total', [note], '\t' ), ('Family\tTotal', [('fn',6)+note[2:]]) )

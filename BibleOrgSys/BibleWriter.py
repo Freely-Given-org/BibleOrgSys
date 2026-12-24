@@ -123,7 +123,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '1.0.17'
+PROGRAM_VERSION = '1.0.18'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1712,7 +1712,7 @@ class BibleWriter( InternalBible ):
             """
             Convert the (adjusted) text of a line into VPL text.
             """
-            adjText = _cleanVerseText( adjText )
+            adjText = removeOptionalLineBreaks( _cleanVerseText( adjText ) )
             for marker, openVPL, closeVPL in ( ('add','[',']'), ('wj','<','>') ):
                 adjText = adjText.replace( f'\\{marker} ', openVPL ).replace( f'\\+{marker} ', openVPL ) \
                                 .replace( f'\\{marker}*', closeVPL ).replace( f'\\+{marker}*', closeVPL )

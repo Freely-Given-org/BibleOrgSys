@@ -60,7 +60,7 @@ import multiprocessing
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, BOOKLIST_OT39, BOOKLIST_NT27
-from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes
+from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, removeOptionalLineBreaks
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 import usfm_markers_py
 import bos_books_codes_py
@@ -70,10 +70,10 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
 SHORT_PROGRAM_NAME = "theWordBible"
 PROGRAM_NAME = "theWord Bible format handler"
-PROGRAM_VERSION = '0.62'
+PROGRAM_VERSION = '0.63'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -542,7 +542,7 @@ def theWordAdjustLine( BBB:BookCode, C:str, V:str, originalLine:str, ourGlobals=
     if bookNameMap is None: bookNameMap = makeTheWordBookNameMap()
 
     # theWord lines are HTML-like, so protect any angle brackets in the text
-    line = originalLine.replace( '<', '&lt;' ).replace( '>', '&gt;' )
+    line = removeOptionalLineBreaks( originalLine ).replace( '<', '&lt;' ).replace( '>', '&gt;' )
     line, _foundStrongs = convertUSFMWordFields( line, 'theWord' ) # USFM 3 \\w fields, e.g., with Strong's numbers
 
     if '\\x ' in line: # Handle cross-references
