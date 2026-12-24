@@ -1,5 +1,5 @@
 """
-Tests for the SoftProjector .spb export (toSPB in BibleWriter.py)
+Tests for the SoftProjector .spb export (toSPB in BibleWriter.py and Formats/SoftProjectorBible.py)
     and for reading it back in with VPLBible.
 """
 import unittest

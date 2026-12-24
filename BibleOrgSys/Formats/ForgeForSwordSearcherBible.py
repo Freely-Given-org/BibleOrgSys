@@ -47,20 +47,28 @@ import logging
 import os
 import re
 import multiprocessing
+import zipfile
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
+from BibleOrgSys.Internals.InlineMarkup import USFM_TABLE_CELL_RE, VERSE_CHARACTER_MARKER_RE, removeMilestonesAndAttributes, \
+                            removeOptionalLineBreaks, replaceTableCellMarkers, advancePrechapterV
+from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
+from BibleOrgSys.Reference.BookCode import BookCode
+from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, USFM_PRECHAPTER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ForgeForSwordSearcherBible"
 PROGRAM_NAME = "Forge for SwordSearcher Bible format handler"
-PROGRAM_VERSION = '0.38'
+PROGRAM_VERSION = '0.39'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
+
+logger = logging.getLogger( SHORT_PROGRAM_NAME )
 
 
 BOS66 = BOS81 = BOSx = None
@@ -462,6 +470,147 @@ class ForgeForSwordSearcherBible( Bible ):
     # end of ForgeForSwordSearcherBible.load
 # end of ForgeForSwordSearcherBible class
 
+
+
+def createSwordSearcherFile( BibleObject, outputFolderpath:Path ) -> bool:
+    """
+    Write the pseudo USFM out into the SwordSearcher pre-Forge format.
+
+    Called by BibleWriter.toSwordSearcher (which does the set-up).
+    """
+    ssBookAbbrevDict = { 'GEN':'Ge', 'EXO':'Ex', 'LEV':'Le', 'NUM':'Nu', 'DEU':'De', 'JOS':'Jos', 'JDG':'Jg',
+                        'RUT':'Ru', 'SA1':'1Sa', 'SA2':'2Sa', 'KI1':'1Ki', 'KI2':'2Ki', 'CH1':'1Ch', 'CH2':'2Ch',
+                        'EZR':'Ezr', 'NEH':'Ne', 'EST':'Es', 'JOB':'Job', 'PSA':'Ps', 'PRO':'Pr', 'ECC':'Ec',
+                        'SNG':'Song', 'ISA':'Isa', 'JER':'Jer', 'LAM':'La', 'EZE':'Eze', 'DAN':'Da', 'HOS':'Ho',
+                        'JOL':'Joe', 'AMO':'Am', 'OBA':'Ob', 'JNA':'Jon', 'MIC':'Mic', 'NAH':'Na', 'HAB':'Hab',
+                        'ZEP':'Zep', 'HAG':'Hag', 'ZEC':'Zec', 'MAL':'Mal',
+                        'MAT':'Mt', 'MRK':'Mr', 'LUK':'Lu', 'JHN':'Joh', 'ACT':'Ac', 'ROM':'Ro',
+                        'CO1':'1Co', 'CO2':'2Co', 'GAL':'Ga', 'EPH':'Eph', 'PHP':'Php', 'COL':'Col',
+                        'TH1':'1Th', 'TH2':'2Th', 'TI1':'1Ti', 'TI2':'2Ti', 'TIT':'Tit', 'PHM':'Phm',
+                        'HEB':'Heb', 'JAM':'Jas', 'PE1':'1Pe', 'PE2':'2Pe',
+                        'JN1':'1Jo', 'JN2':'2Jo', 'JN3':'3Jo', 'JDE':'Jude', 'REV':'Re' }
+
+    ignoredMarkers, unhandledMarkers, unhandledBooks = set(), set(), []
+
+
+    def writeSSHeader( writer ) -> None:
+        """
+        Write the header data
+        """
+        writer.write( f"; TITLE: {BibleObject.name}\n" )
+        if BibleObject.abbreviation: writer.write( f"; ABBREVIATION: {BibleObject.abbreviation}\n" )
+    # end of createSwordSearcherFile.writeSSHeader
+
+
+    def writeSSBook( writer, BBB:BookCode, bookObject ) -> None:
+        """
+        Convert the internal Bible data to SwordSearcher pre-Forge output.
+        """
+        try: bookCode = ssBookAbbrevDict[BBB]
+        except KeyError:
+            logger.warning( f"toSwordSearcher: don't know how to encode book: {BBB}" )
+            unhandledBooks.append( BBB )
+            return
+
+        internalBibleBookData = bookObject._processedLines
+        started, gotVP, accumulator = False, None, "" # Started flag ignores fields in the book introduction
+        C, V = '-1', '-1' # So first/id line starts at -1:0
+        for entry in internalBibleBookData:
+            marker, text = entry.getMarker(), entry.getCleanText()
+            if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=':
+                continue # Just ignore added markers — not needed here
+            if marker in USFM_PRECHAPTER_MARKERS:
+                if BibleObject.doExtraChecking:
+                    assert C=='-1' or marker=='rem' or marker.startswith('mte')
+                V = advancePrechapterV( V )
+
+            if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie',): # Just ignore these lines
+                ignoredMarkers.add( marker )
+            elif marker == 'c':
+                if accumulator: writer.write( f"{accumulator}\n" ); accumulator = ''
+                C, V = text, '0'
+            elif marker in ('c#',):
+                ignoredMarkers.add( marker )
+            elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
+                gotVP = text # Just remember it for now
+            elif marker == 'v':
+                beforeFirstVerse = V == '0'
+                V = text
+                if gotVP: # this is the verse number to be published
+                    text = gotVP
+                    gotVP = None
+                started = True
+                if accumulator and not beforeFirstVerse: writer.write( f"{accumulator}\n" ); accumulator = ''
+                writer.write( f"$$ {bookCode} {C}:{text}\n" ) # Any table rows before the first verse get included with it
+
+            elif marker in ('mt1','mt2','mt3','mt4', 'mte1','mte2', 'ms1','ms2','ms3', ) \
+            or marker in USFM_ALL_INTRODUCTION_MARKERS \
+            or marker in ('s1','s2','s3','s4', 'r','sr','mr', 'd','sp','cd','qa', 'cl','lit', ):
+                ignoredMarkers.add( marker )
+            elif marker in USFM_BIBLE_PARAGRAPH_MARKERS:
+                if BibleObject.doExtraChecking: assert not text
+                ignoredMarkers.add( marker )
+            elif marker in ('b', 'nb', 'ib', ):
+                if BibleObject.doExtraChecking: assert not text
+                ignoredMarkers.add( marker )
+            elif marker in ('v~', 'XXXp~', 'tr'): # There's no tables, so we just write the text of the cells
+                if '\\t' in (adjText := entry.getAdjustedText()) and USFM_TABLE_CELL_RE.search( adjText ): # The clean text still has the -2 from cells like \tc1-2
+                    text = replaceTableCellMarkers( removeMilestonesAndAttributes( adjText )[0], startsRow=marker=='tr' )[0]
+                    text = ' '.join( VERSE_CHARACTER_MARKER_RE.sub( '', text ).split() )
+                if text and ( started or (marker=='tr' and C!='-1') ): # Tables in the introduction are ignored (like the rest of it)
+                    accumulator += (' ' if accumulator else '') + removeOptionalLineBreaks( text )
+            else:
+                if text:
+                    logger.error( f"toSwordSearcher: {BibleObject.abbreviation} lost text in {marker} field in {BBB} {C}:{V} {text!r}" )
+                    #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
+                unhandledMarkers.add( marker )
+            #if extras and marker not in ('v~','XXXp~',): logger.critical( f"toSwordSearcher: extras not handled for {marker} at {BBB} {C}:{V}" )
+        if accumulator: writer.write( f"{accumulator}\n" )
+    # end of toSwordSearcher:writeSSBook
+
+
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Exporting to SwordSearcher format…" )
+    filename = 'Bible.txt'
+    filepath = os.path.join( outputFolderpath, BibleOrgSysGlobals.makeSafeFilename( filename ) )
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, '  toSwordSearcher: ' + f"Writing {filepath!r}…" )
+    with open( filepath, 'wt', encoding='utf-8' ) as myFile:
+        try: myFile.write(BibleOrgSysGlobals.BOM) # Forge for SwordSearcher needs the BOM
+        except UnicodeEncodeError: # why does this fail on Windows???
+            logger.critical( "toForgeForSwordSearcher: Unable to write BOM to file" )
+        writeSSHeader( myFile )
+        for BBB,bookObject in BibleObject.books.items():
+            if BibleOrgSysGlobals.debugFlag: writeSSBook( myFile, BBB, bookObject ) # Halts on errors
+            else:
+                try: writeSSBook( myFile, BBB, bookObject )
+                except IOError: logger.critical( f"BibleWriter.toSwordSearcher: Unable to output {BBB}" )
+
+    if ignoredMarkers:
+        logger.info( f"toSwordSearcher: Ignored markers were {ignoredMarkers}" )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Ignored toSwordSearcher markers were {ignoredMarkers}" )
+    if unhandledMarkers:
+        logger.warning( f"toSwordSearcher: Unhandled markers were {unhandledMarkers}" )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
+            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled toSwordSearcher markers were {unhandledMarkers}" )
+    if unhandledBooks:
+        logger.warning( f"toSwordSearcher: Unhandled books were {unhandledBooks}" )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
+            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled toSwordSearcher books were {unhandledBooks}" )
+
+    # Now create a zipped version
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Zipping {filename} SwordSearcher file…" )
+    zf = zipfile.ZipFile( filepath+'.zip', 'w', compression=zipfile.ZIP_DEFLATED )
+    zf.write( filepath )
+    zf.close()
+
+    if BibleOrgSysGlobals.maxProcesses > 1:
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toSwordSearcher finished successfully." )
+    return True
+# end of ForgeForSwordSearcherBible.createSwordSearcherFile
 
 
 def testForge4SS( F4SSFolder ) -> None:

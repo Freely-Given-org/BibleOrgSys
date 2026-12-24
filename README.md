@@ -131,8 +131,8 @@ Eventually the BibleOrgSys became the basis for the Freely-Given.org [Bible Drop
 
 ## Exporters
 
-1. Someof these can be found beside their importers in the [Formats](BibleOrgSys/Formats/) folder, but most are in a single, huge [BibleWriter file](https://github.com/Freely-Given-org/BibleOrgSys/blob/main/BibleOrgSys/BibleWriter.py).
-2. These exporters should be broken into separate modules and moved to a separate Exporters folder, and can be rewritten in Rust.
+1. The exporters are in the [Formats](BibleOrgSys/Formats/) folder (beside the importer if that format has one). They’re called through the `to…` functions, e.g., `toHTML5()`, of the [BibleWriter class](https://github.com/Freely-Given-org/BibleOrgSys/blob/main/BibleOrgSys/BibleWriter.py), which set the default output folder and read any control file. (A few small exporters are still in BibleWriter itself.)
+2. These exporters can be rewritten in Rust.
 
 
 ## Strictness modes
@@ -175,4 +175,4 @@ The JSON files in `VersificationMappings/` that have a `dataLicense` field state
 1. **Rust internals**: Some internals have been written in Rust with PyO3 interfaces to save memory and improve speed, but the Python code is not yet using those Rust functions. They need testing and integration.
 2. **API consistency**: Some functions begin with 'make' and others with 'create' — should be standardised.
 3. **Versification mapping**: The package will not reach v1.0.0 until versification mapping is completed.
-4. **Codebase modernisation**: Migrate `os.path` calls to `pathlib`, convert `.format()` to f-strings, break up the monolithic `BibleWriter.py` into separate exporter modules.
+4. **Codebase modernisation**: Migrate `os.path` calls to `pathlib`, convert `.format()` to f-strings.

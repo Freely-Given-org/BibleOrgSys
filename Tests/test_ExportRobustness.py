@@ -18,7 +18,8 @@ from unittest import mock
 from xml.etree import ElementTree
 
 from BibleOrgSys import BibleOrgSysGlobals
-from BibleOrgSys.BibleWriter import findMalformedXMLFiles, getNumExportWorkers, addODFColumnSection
+from BibleOrgSys.BibleWriter import findMalformedXMLFiles, getNumExportWorkers
+from BibleOrgSys.Formats.ODFBible import addODFColumnSection
 from BibleOrgSys.Formats.USFMBible import USFMBible
 from BibleOrgSys.Formats.USFMBibleBook import checkCharacterFields
 from BibleOrgSys.Formats.USXXMLBible import USXXMLBible

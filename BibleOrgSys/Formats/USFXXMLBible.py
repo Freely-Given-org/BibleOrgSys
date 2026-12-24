@@ -41,21 +41,32 @@ import logging
 from pathlib import Path
 import multiprocessing
 from xml.etree.ElementTree import ElementTree, ParseError
+import zipfile
 import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
+from BibleOrgSys.InputOutput.MLWriter import MLWriter
+from BibleOrgSys.Internals.InlineMarkup import FOOTNOTE_CONTENT_MARKER_OPENERS, FOOTNOTE_CONTENT_MARKER_CLOSERS, removeMilestonesAndAttributes, \
+                            convertUSFMCharacterMarkersToXML, advancePrechapterV
+from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
+from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
+from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
+import usfm_markers_py
+from usfm_markers_py import USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFXBible"
 PROGRAM_NAME = "USFX XML Bible handler"
-PROGRAM_VERSION = '0.34'
+PROGRAM_VERSION = '0.35'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
+
+logger = logging.getLogger( SHORT_PROGRAM_NAME )
 
 
 FILENAME_ENDINGS_TO_IGNORE = ('.ZIP.GO', '.ZIP.DATA',) # Must be UPPERCASE
@@ -997,6 +1008,434 @@ class USFXXMLBible( Bible ):
     #end of USFXXMLBible.loadCrossreference
 # end of class USFXXMLBible
 
+
+
+def createUSFXXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, validationSchema:str|None=None ) -> tuple|bool:
+    """
+    Using settings from the given control file,
+        converts the USFM information to UTF-8 USFX XML files.
+
+    If a schema is given (either a path or URL), the XML output files are validated.
+
+    Called by BibleWriter.toUSFXXML (which does the set-up).
+    """
+    ignoredMarkers, unhandledMarkers, unhandledBooks = set(), set(), []
+
+    def writeUSFXBook( xw, BBB:BookCode, bkData ) -> None:
+        """ Writes a book to the given USFX XML writerObject. """
+
+        def handleInternalTextMarkersForUSFX( original_text ):
+            """
+            Handles character formatting markers within the original_text.
+            Tries to find pairs of markers and replaces them with html char segments.
+            """
+            if not original_text: return ''
+            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
+                vPrint( 'Never', DEBUGGING_THIS_MODULE, "toUSFXXML:hITM4USFX:", BBB, C, V, marker, "'"+original_text+"'" )
+            adjText, problems = convertUSFMCharacterMarkersToXML( original_text )
+            for problem in problems:
+                logger.error( f"toUSFXXML: {problem} in {BBB} {C}:{V} {marker}:{original_text!r}" )
+            if '\\' in adjText:
+                logger.critical( f"toUSFXXML: Didn't handle a backslash in {BBB} {C}:{V} {marker}:{original_text!r} now {adjText!r}" )
+            return adjText
+        # end of createUSFXXMLFile.handleInternalTextMarkersForUSFX
+
+        def handleNotes( text, extras ):
+            """ Integrate notes into the text again. """
+
+            def processXRef( USFXxref ):
+                """
+                Return the USFX XML for the processed cross-reference (xref).
+
+                NOTE: The parameter here already has the /x and /x* removed.
+
+                \\x - \\xo 2:2: \\xt Lib 19:9-10; Diy 24:19.\\xt*\\x* (Backslashes are shown doubled here)
+                    gives
+                <note style="x" caller="-"><char style="xo" closed="false">1:3: </char><char style="xt">2Kur 4:6.</char></note>
+                """
+                USFXxrefXML = '<x '
+                xoOpen = xtOpen = False
+                for j,token in enumerate(USFXxref.split('\\')):
+                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toUSFXXML:processXRef", j, "'"+token+"'", "from", '"'+USFXxref+'"', xoOpen, xtOpen )
+                    lcToken = token.lower()
+                    if j==0: # The first token (but the x has already been removed)
+                        USFXxrefXML += ('caller="{}" style="x">' if version>=2 else 'caller="{}">') \
+                            .format( token.rstrip() )
+                    elif lcToken.startswith('xo '): # xref reference follows
+                        if xoOpen: # We have multiple xo fields one after the other (probably an encoding error)
+                            if BibleObject.doExtraChecking: assert not xtOpen
+                            USFXxrefXML += ' closed="false">' + adjToken + '</char>'
+                            xoOpen = False
+                        if xtOpen: # if we have multiple cross-references one after the other
+                            USFXxrefXML += ' closed="false">' + adjToken + '</char>'
+                            xtOpen = False
+                        adjToken = token[3:]
+                        USFXxrefXML += '<char style="xo"'
+                        xoOpen = True
+                    elif lcToken.startswith('xo*'):
+                        if BibleObject.doExtraChecking: assert xoOpen and not xtOpen
+                        USFXxrefXML += '>' + adjToken + '</char>'
+                        xoOpen = False
+                    elif lcToken.startswith('xt '): # xref text follows
+                        if xtOpen: # Multiple xt's in a row
+                            if BibleObject.doExtraChecking: assert not xoOpen
+                            USFXxrefXML += ' closed="false">' + adjToken + '</char>'
+                        if xoOpen:
+                            USFXxrefXML += ' closed="false">' + adjToken + '</char>'
+                            xoOpen = False
+                        adjToken = token[3:]
+                        USFXxrefXML += '<char style="xt"'
+                        xtOpen = True
+                    elif lcToken.startswith('xt*'):
+                        if BibleObject.doExtraChecking: assert xtOpen and not xoOpen
+                        USFXxrefXML += '>' + adjToken + '</char>'
+                        xtOpen = False
+                    #elif lcToken in ('xo*','xt*','x*',):
+                    #    pass # We're being lazy here and not checking closing markers properly
+                    else:
+                        logger.critical( f"toUSFXXML: Unprocessed {V!r} token in {token} {BBB}:{C} xref {USFXxref!r}" )
+                if xoOpen:
+                    if BibleObject.doExtraChecking: assert not xtOpen
+                    USFXxrefXML += ' closed="false">' + adjToken + '</char>'
+                    xoOpen = False
+                if xtOpen:
+                    USFXxrefXML += ' closed="false">' + adjToken + '</char>'
+                USFXxrefXML += '</x>'
+                return USFXxrefXML
+            # end of createUSFXXMLFile.processXRef
+
+            def processFootnote( USFXfootnote ):
+                """
+                Return the USFX XML for the processed footnote.
+
+                NOTE: The parameter here already has the /f and /f* removed.
+
+                \\f + \\fr 1:20 \\ft Su ka kaluwasan te Nawumi ‘keupianan,’ piru ka kaluwasan te Mara ‘masakit se geyinawa.’\\f* (Backslashes are shown doubled here)
+                    gives
+                <note style="f" caller="+"><char style="fr" closed="false">2:23 </char><char style="ft">Te Hibruwanen: bayew egpekegsahid ka ngaran te “malitan” wey “lukes.”</char></note>
+                """
+                USFXfootnoteXML = '<f '
+                frOpen = fTextOpen = fCharOpen = False
+                # Convert any character formatting (including nested markers like \\+em) first, so only the note markers are left to split on
+                USFXfootnote, problems = convertUSFMCharacterMarkersToXML( USFXfootnote )
+                for problem in problems:
+                    logger.error( f"toUSFXXML: {problem} in {BBB} {C}:{V} footnote {USFXfootnote!r}" )
+                for j,token in enumerate(USFXfootnote.split('\\')):
+                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "USFX processFootnote", j, "'"+token+"'", frOpen, fTextOpen, fCharOpen, USFXfootnote )
+                    lcToken = token.lower()
+                    if j==0:
+                        USFXfootnoteXML += f'caller="{token.rstrip()}">'
+                    elif lcToken.startswith('fr '): # footnote reference follows
+                        if frOpen:
+                            if BibleObject.doExtraChecking: assert not fTextOpen
+                            logger.error( f"toUSFXXML: Two consecutive fr fields in {token} {BBB}:{C} footnote {V!r}" )
+                        if fTextOpen:
+                            if BibleObject.doExtraChecking: assert not frOpen
+                            USFXfootnoteXML += ' closed="false">' + adjToken + '</char>'
+                            fTextOpen = False
+                        if BibleObject.doExtraChecking: assert not fCharOpen
+                        adjToken = token[3:]
+                        USFXfootnoteXML += '<char style="fr"'
+                        frOpen = True
+                    elif lcToken.startswith('fr* '):
+                        if BibleObject.doExtraChecking: assert frOpen and not fTextOpen and not fCharOpen
+                        USFXfootnoteXML += '>' + adjToken + '</char>'
+                        frOpen = False
+                    elif lcToken.startswith( FOOTNOTE_CONTENT_MARKER_OPENERS ):
+                        if fCharOpen:
+                            if BibleObject.doExtraChecking: assert not frOpen
+                            USFXfootnoteXML += '>' + adjToken + '</char>'
+                            fCharOpen = False
+                        if frOpen:
+                            if BibleObject.doExtraChecking: assert not fTextOpen
+                            USFXfootnoteXML += ' closed="false">' + adjToken + '</char>'
+                            frOpen = False
+                        if fTextOpen:
+                            USFXfootnoteXML += ' closed="false">' + adjToken + '</char>'
+                            fTextOpen = False
+                        fMarker = lcToken.split()[0] # Get the bit before the space
+                        USFXfootnoteXML += f'<char style="{fMarker}"'
+                        adjToken = token[len(fMarker)+1:] # Get the bit after the space
+                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{fMarker!r} {adjToken!r}" )
+                        fTextOpen = True
+                    elif lcToken.startswith( FOOTNOTE_CONTENT_MARKER_CLOSERS ):
+                        #if BibleObject.doExtraChecking: assert fTextOpen and not frOpen and not fCharOpen
+                        if frOpen or fCharOpen or not fTextOpen:
+                            logger.error( f"toUSFXXML.processFootnote: Problem at {BBB} {C}:{V} in footnote {USFXfootnote!r}" )
+                        USFXfootnoteXML += '>' + adjToken + '</char>'
+                        fTextOpen = False
+                    else: # Could be character formatting (or closing of character formatting)
+                        subTokens = lcToken.split()
+                        firstToken = subTokens[0]
+                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "ft", firstToken )
+                        if firstToken in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers: # Yes, confirmed
+                            if fCharOpen: # assume that the last one is closed by this one
+                                if BibleObject.doExtraChecking: assert not frOpen
+                                USFXfootnoteXML += '>' + adjToken + '</char>'
+                                fCharOpen = False
+                            if frOpen:
+                                if BibleObject.doExtraChecking: assert not fCharOpen
+                                USFXfootnoteXML += ' closed="false">' + adjToken + '</char>'
+                                frOpen = False
+                            USFXfootnoteXML += f'<char style="{firstToken}"'
+                            adjToken = token[len(firstToken)+1:] # Get the bit after the space
+                            fCharOpen = firstToken
+                        else: # The problem is that a closing marker doesn't have to be followed by a space
+                            if firstToken[-1]=='*' and firstToken[:-1] in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers: # it's a closing tag (that was followed by a space)
+                                if fCharOpen:
+                                    if BibleObject.doExtraChecking: assert not frOpen
+                                    if not firstToken.startswith( fCharOpen+'*' ): # It's not a matching tag
+                                        logger.warning( f"toUSFXXML: {C!r} closing tag doesn't match {V!r} in {firstToken} {fCharOpen}:{BBB} footnote {USFXfootnote!r}" )
+                                    USFXfootnoteXML += '>' + adjToken + '</char>'
+                                    fCharOpen = False
+                                logger.warning( f"toUSFXXML: {V!r} closing tag doesn't match in {firstToken} {BBB}:{C} footnote {USFXfootnote!r}" )
+                            else:
+                                ixAS = firstToken.find( '*' )
+                                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, firstToken, ixAS, firstToken[:ixAS] if ixAS!=-1 else '' )
+                                if ixAS!=-1 and ixAS<4 and firstToken[:ixAS] in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers: # it's a closing tag
+                                    if fCharOpen:
+                                        if BibleObject.doExtraChecking: assert not frOpen
+                                        if not firstToken.startswith( fCharOpen+'*' ): # It's not a matching tag
+                                            logger.warning( f"toUSFXXML: {C!r} closing tag doesn't match {V!r} in {firstToken} {fCharOpen}:{BBB} footnote {USFXfootnote!r}" )
+                                        USFXfootnoteXML += '>' + adjToken + '</char>'
+                                        fCharOpen = False
+                                    logger.warning( f"toUSFXXML: {V!r} closing tag doesn't match in {firstToken} {BBB}:{C} footnote {USFXfootnote!r}" )
+                                else:
+                                    logger.critical( f"toUSFXXML: Unprocessed {firstToken!r} token in {BBB} {C}:{V} footnote {USFXfootnote!r}" )
+                                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers )
+                                    #assert False, "We want to stop here"
+                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  ", frOpen, fCharOpen, fTextOpen )
+                if frOpen:
+                    logger.warning( f"toUSFXXML: Unclosed 'fr' token in {BBB} {C}:{V} footnote {USFXfootnote!r}" )
+                    if BibleObject.doExtraChecking: assert not fCharOpen and not fTextOpen
+                    USFXfootnoteXML += ' closed="false">' + adjToken + '</char>'
+                if fCharOpen: logger.warning( f"toUSFXXML: Unclosed {V!r} token in {fCharOpen} {BBB}:{C} footnote {USFXfootnote!r}" )
+                if fTextOpen: USFXfootnoteXML += ' closed="false">' + adjToken + '</char>'
+                USFXfootnoteXML += '</f>'
+                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, '', USFXfootnote, USFXfootnoteXML )
+                return USFXfootnoteXML
+            # end of createUSFXXMLFile.processFootnote
+
+
+            adjText = text
+            if extras:
+                offset = 0
+                for extra in extras: # do any footnotes and cross-references
+                    extraType, extraIndex, extraText, cleanExtraText = extra
+                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{BBB} {C}:{V} Text={extraIndex!r} eT={text}, eI={extraType}, eText={extraText!r}" )
+                    adjIndex = extraIndex - offset
+                    lenT = len( adjText )
+                    if adjIndex > lenT: # This can happen if we have verse/space/notes at end (and the space was deleted after the note was separated off)
+                        logger.warning( f"toUSFXXML: Space before note at end of verse in {BBB} {C}:{V} has been lost" )
+                        # No need to adjust adjIndex because the code below still works
+                    elif adjIndex<0 or adjIndex>lenT: # The extras don't appear to fit correctly inside the text
+                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toUSFXXML: Extras don't fit inside verse at {BBB} {C}:{V}: eI={extraIndex} o={offset} len={len(text)} aI={adjIndex}" )
+                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  Verse={text!r}" )
+                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  Extras={extras!r}" )
+                    #assert 0 <= adjIndex <= len(verse)
+                    #adjText = checkText( extraText, checkLeftovers=False ) # do any general character formatting
+                    #if adjText!=extraText: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"processXRefsAndFootnotes: {extraType}@{extraIndex}-{offset}={adjIndex} {extraText!r} now {adjText!r}" )
+                    if extraType == 'fn':
+                        extra = processFootnote( extraText )
+                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fn got", extra )
+                    elif extraType == 'xr':
+                        extra = processXRef( extraText )
+                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "xr got", extra )
+                    elif extraType == 'fig':
+                        logger.critical( "USXFXML figure not handled yet" )
+                        extra = '' # temp
+                        #extra = processFigure( extraText )
+                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fig got", extra )
+                    elif extraType == 'str':
+                        extra = '' # temp
+                    elif extraType == 'sem':
+                        extra = '' # temp
+                    elif extraType == 'vp':
+                        extra = f"\\vp {extraText}\\vp*" # Will be handled later
+                    elif extraType == 'ww':
+                        extra = '' # temp
+                    else:
+                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
+                            dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toUSFXXML.handleNotes: Unexpected {extraType=}" )
+                        extra = f"--UNKNOWN {extraType} EXTRA--"
+                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "was", verse )
+                    adjText = adjText[:adjIndex] + str(extra) + adjText[adjIndex:]
+                    offset -= len( extra )
+                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "now", verse )
+            return adjText
+        # end of createUSFXXMLFile.handleNotes
+
+        USFXAbbrev = bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB ).upper()
+        if not USFXAbbrev:
+            logger.error( f"toUSFXXML: Can't write {BBB} USFX book because no USFM code available" )
+            unhandledBooks.append( BBB )
+            return
+
+        version = 2
+        xtra = ' ' if version<2 else ''
+        C, V = '-1', '-1' # So first/id line starts at -1:0
+        xw.writeLineOpen( 'book', ('id',USFXAbbrev) )
+        haveOpenPara = paraJustOpened = False
+        openParaTag = 'p'
+        gotVP = None
+        for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
+            marker, originalMarker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getOriginalMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
+            text, extras = removeMilestonesAndAttributes( text, extras ) # This format doesn't have them
+            if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=' or marker=='c#':
+                continue # Just ignore added markers — not needed here
+            if marker == 'cl¤': marker = 'cl' # Our marker for a chapter label (for the whole book) before chapter 1 (¤ isn't valid in an XML name)
+            if marker in USFM_PRECHAPTER_MARKERS:
+                if BibleObject.doExtraChecking:
+                    assert C=='-1' or marker=='rem' or marker.startswith('mte')
+                V = advancePrechapterV( V )
+            getMarkerContentType = usfm_markers_py.get_marker_content_type( marker )
+            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, marker, getMarkerContentType, haveOpenPara, paraJustOpened )
+
+            adjText = handleNotes( text, extras )
+            if marker == 'id':
+                if haveOpenPara: # This should never happen coz the ID line should have been the first line in the file
+                    logger.error( "toUSFXXML: Book {}{} has a id line inside an open paragraph: {!r}".format( BBB, f" ({USFXAbbrev})" if USFXAbbrev!=BBB else '', adjText ) )
+                    xw.removeFinalNewline( suppressFollowingIndent=True )
+                    xw.writeLineClose( openParaTag )
+                    haveOpenPara = False
+                adjTxLen = len( adjText )
+                if adjTxLen<3 or (adjTxLen>3 and adjText[3]!=' '): # Doesn't seem to have a standard BBB at the beginning of the ID line
+                    logger.warning( "toUSFXXML: Book {}{} has a non-standard id line: {!r}".format( BBB, f" ({USFXAbbrev})" if USFXAbbrev!=BBB else '', adjText ) )
+                if adjText[0:3] != USFXAbbrev:
+                    logger.error( "toUSFXXML: Book {}{} might be incorrect — we got: {!r}".format( BBB, f" ({USFXAbbrev})" if USFXAbbrev!=BBB else '', adjText[0:3] ) )
+                adjText = adjText[4:] # Remove the book code from the ID line because it's put in as an attribute
+                if adjText: xw.writeLineOpenClose( 'id', handleInternalTextMarkersForUSFX(adjText)+xtra, ('code',USFXAbbrev) )
+                elif not text: logger.error( f"toUSFXXML: {BBB} {C}:{V} has a blank id line that was ignored" )
+
+            elif marker == 'c':
+                if haveOpenPara:
+                    xw.removeFinalNewline( suppressFollowingIndent=True )
+                    xw.writeLineClose( openParaTag )
+                    haveOpenPara = False
+                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, 'C', repr(text), repr(adjText) )
+                C, V = text, '0' # not adjText!
+                xw.writeLineOpenSelfclose( 'c', ('id',C) )
+                if adjText != text:
+                    logger.warning( f"toUSFXXML: Lost additional note text on c for {BBB} {C!r}" )
+            elif marker == 'c~': # Don't really know what this stuff is!!!
+                if not adjText: logger.warning( "toUSFXXML: Missing text for c~" ); continue
+                # TODO: We haven't stripped out character fields from within the text — not sure how USFX handles them yet
+                xw.removeFinalNewline( suppressFollowingIndent=True )
+                xw.writeLineText( handleInternalTextMarkersForUSFX(adjText)+xtra, noTextCheck=True ) # no checks coz might already have embedded XML
+            elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
+                gotVP = adjText # Just remember it for now
+            elif marker == 'v':
+                V = adjText
+                if gotVP: # this is the verse number to be published
+                    adjText = gotVP
+                    gotVP = None
+                if paraJustOpened: paraJustOpened = False
+                else:
+                    xw.removeFinalNewline( suppressFollowingIndent=True )
+                 # Remove anything that'll cause a big XML problem later
+                if adjText:
+                    xw.writeLineOpenSelfclose( 'v', ('id',adjText.replace('<','').replace('>','').replace('"','')) )
+
+            elif marker in ('v~','XXXp~',):
+                if not adjText: logger.warning( f"toUSFXXML: Missing text for {marker}" ); continue
+                # TODO: We haven't stripped out character fields from within the verse — not sure how USFX handles them yet
+                xw.removeFinalNewline( suppressFollowingIndent=True )
+                xw.writeLineText( handleInternalTextMarkersForUSFX(adjText)+xtra, noTextCheck=True ) # no checks coz might already have embedded XML
+            elif getMarkerContentType == 'N': # N = never, e.g., b, nb
+                if haveOpenPara:
+                    xw.removeFinalNewline( suppressFollowingIndent=True )
+                    xw.writeLineClose( openParaTag )
+                    haveOpenPara = False
+                if adjText:
+                    logger.error( f"toUSFXXML: {BBB} {C}:{V} has a {originalMarker} line containing text ({adjText!r}) that was ignored" )
+                xw.writeLineOpenSelfclose( marker )
+            elif getMarkerContentType == 'S': # S = sometimes, e.g., p,pi,q,q1,q2,q3,q4,m
+                if haveOpenPara:
+                    xw.removeFinalNewline( suppressFollowingIndent=True )
+                    xw.writeLineClose( openParaTag )
+                    haveOpenPara = False
+                if not adjText: xw.writeLineOpen( originalMarker )
+                else:
+                    xw.writeLineOpenText( originalMarker, handleInternalTextMarkersForUSFX(adjText)+xtra, noTextCheck=True ) # no checks coz might already have embedded XML
+                openParaTag = originalMarker # Might be q1, etc.
+                haveOpenPara = paraJustOpened = True
+            else:
+                #assert getMarkerContentType == 'A' # A = always, e.g.,  ide, mt, h, s, ip, etc.
+                if getMarkerContentType != 'A':
+                    logger.debug( f"BibleWriter.toUSFXXML: ToProgrammer — should be 'A': {marker!r} is {getMarkerContentType!r} Why?" )
+                if haveOpenPara:
+                    xw.removeFinalNewline( suppressFollowingIndent=True )
+                    xw.writeLineClose( openParaTag )
+                    haveOpenPara = False
+                xw.writeLineOpenClose( marker, handleInternalTextMarkersForUSFX(adjText)+xtra, noTextCheck=True ) # no checks coz might already have embedded XML
+        if haveOpenPara:
+            xw.removeFinalNewline( suppressFollowingIndent=True )
+            xw.writeLineClose( openParaTag )
+        xw.writeLineClose( 'book' )
+    # end of createUSFXXMLFile.writeUSFXBook
+
+    # Set-up our Bible reference system
+    if 'PublicationCode' not in controlDict or controlDict['PublicationCode'] == 'GENERIC':
+        BOS = BibleObject.genericBOS
+        BRL = BibleObject.genericBRL
+    else:
+        BOS = BibleOrganisationalSystem( controlDict['PublicationCode'] )
+        BRL = BibleReferenceList( BOS, BibleObject=None )
+
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Exporting to USFX XML format…" )
+    #USFXOutputFolder = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( "USFX output/' )
+    #if not os.access( USFXOutputFolder, os.F_OK ): os.mkdir( USFXOutputFolder ) # Make the empty folder if there wasn't already one there
+
+    try: filename = BibleOrgSysGlobals.makeSafeFilename( controlDict['usfxOutputFilename'] )
+    except KeyError: filename = 'Bible.usfx'
+    xw = MLWriter( filename, outputFolderpath )
+    #xw = MLWriter( BibleOrgSysGlobals.makeSafeFilename( USFXNumber+USFXAbbrev+"_usfx.xml" ), outputFolderpath )
+    xw.setHumanReadable( 'All' ) # Can be set to 'All', 'Header', or 'None' — one output file went from None/Header=4.7MB to All=5.7MB
+    xw.spaceBeforeSelfcloseTag = True # Try to imitate Haiola output as closely as possible
+    #xw.start( lineEndings='w', writeBOM=True ) # Try to imitate Haiola output as closely as possible
+    xw.start()
+    xw.writeLineOpen( 'usfx', [('xmlns:xsi',"http://eBible.org/usfx.xsd"), ('xsi:noNamespaceSchemaLocation',"usfx-2013-08-05.xsd")] )
+    languageCode = BibleObject.getSetting( 'ISOLanguageCode' )
+    #if languageCode is None and 'Language' in BibleObject.settingsDict and len(BibleObject.settingsDict['Language'])==3:
+        #languageCode = BibleObject.settingsDict['Language']
+    if languageCode: xw.writeLineOpenClose( 'languageCode', languageCode )
+    for BBB,bookData in BibleObject.books.items(): # Process each Bible book
+        writeUSFXBook( xw, BBB, bookData )
+    xw.writeLineClose( 'usfx' )
+    xw.close()
+    if validationSchema: validationResults = xw.validate( validationSchema ) # Returns a 3-tuple: intCode, logString, errorLogString
+
+    if ignoredMarkers:
+        logger.info( f"toUSFXXML: Ignored markers were {ignoredMarkers}" )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Ignored toUSFXXML markers were {ignoredMarkers}" )
+    if unhandledMarkers:
+        logger.warning( f"toUSFXXML: Unhandled markers were {unhandledMarkers}" )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
+            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled toUSFXXML markers were {unhandledMarkers}" )
+    if unhandledBooks:
+        logger.warning( f"toUSFXXML: Unhandled books were {unhandledBooks}" )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
+            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled toUSFXXML books were {unhandledBooks}" )
+
+    # Now create a zipped version
+    filepath = os.path.join( outputFolderpath, filename )
+    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Zipping {filename} USFX file…" )
+    zf = zipfile.ZipFile( filepath+'.zip', 'w', compression=zipfile.ZIP_DEFLATED )
+    zf.write( filepath, filename )
+    zf.close()
+
+    if BibleOrgSysGlobals.maxProcesses > 1:
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
+            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toUSFXXML finished successfully." )
+    if validationSchema: return validationResults # Returns a 3-tuple: intCode, logString, errorLogString
+    return True
+# end of USFXXMLBible.createUSFXXMLFile
 
 
 def briefDemo() -> None:

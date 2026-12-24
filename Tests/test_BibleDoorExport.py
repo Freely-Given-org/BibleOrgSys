@@ -1,5 +1,5 @@
 """
-Tests for the BibleDoor text export (_toBibleDoorText in BibleWriter.py).
+Tests for the BibleDoor text export (createBibleDoorTextFiles in Formats/BibleDoorBible.py).
 """
 import unittest
 import json
@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 
 from BibleOrgSys import BibleOrgSysGlobals
+from BibleOrgSys.Formats.BibleDoorBible import createBibleDoorTextFiles
 from BibleOrgSys.Formats.USFMBible import USFMBible
 
 
@@ -29,7 +30,7 @@ class BibleDoorTextExportTestCase(unittest.TestCase):
         cls.bible.load()
         cls.outputFolder = cls.tempFolder.joinpath( 'out' )
         # Called directly, so without the discovery that toBibleDoor does first
-        cls.result = cls.bible._toBibleDoorText( cls.outputFolder )
+        cls.result = createBibleDoorTextFiles( cls.bible, cls.outputFolder )
         textFolder = cls.outputFolder.joinpath( 'ByBook.1.BDTXT' )
         cls.text = textFolder.joinpath( 'REV.1.bd.txt' ).read_text( encoding='utf-8' )
         cls.index = json.loads( textFolder.joinpath( 'REV.1.bd.idx' ).read_text( encoding='utf-8' ) )
