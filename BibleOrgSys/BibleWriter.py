@@ -123,7 +123,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '1.0.18'
+PROGRAM_VERSION = '1.0.19'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -177,6 +177,10 @@ def insertODFSuperscript( text, textCursor, superscriptText:str ) -> None:
     textCursor.setPropertyToDefault( 'CharEscapementHeight' ) #  (but without direct formatting that would stop footnote callers being raised)
 # end of insertODFSuperscript
 
+ODF_BIBLE_TEXT_NAME = 'BOSBibleText' # Used for the bookmark (which gets removed), and then for the section and its style
+ODF_BIBLE_TEXT_BOOKMARK_RE = re.compile( rf'<text:bookmark(?:-start|-end)? text:name="{ODF_BIBLE_TEXT_NAME}"/>' )
+ODF_PARAGRAPH_START_RE = re.compile( r'<text:[ph][ >]' )
+ODF_SECONDS_BETWEEN_PARTIAL_SAVES = 60 # Every save makes LibreOffice lay out the whole document again, so we don't want too many of them
 ODF_CONNECTION_TIMEOUT_SECONDS = 60 # LibreOffice usually starts within a second or two, but can be much slower on a busy system
 ODF_TIMEOUT_MINIMUM_SECONDS = 200
 ODF_TIMEOUT_LINES_PER_SECOND = 50 # BSB PSA ran at ~270 lines/s (LibreOffice 26.2, Dec 2026)
@@ -382,6 +386,70 @@ def killLibreOfficeServiceManager() -> None:
             except PermissionError: # it must belong to another user
                 logger.error( "Don't have permission to kill LibreOffice ServiceManager" )
 # end of killLibreOfficeServiceManager
+
+
+def addODFColumnSection( filepath:Path|str, numColumns:int=2 ) -> bool:
+    """
+    Put everything in a saved ODF text file from the paragraph containing our bookmark onwards
+        into a section with the given number of columns (and remove the bookmark).
+
+    We don't ask LibreOffice to do this while we're creating the document,
+        because LibreOffice 26.2 can crash (SIGSEGV in SwFrame::SetInfFlags or SwFrame::ImplFindTabFrame
+            called from SwFootnoteBossFrame) when it lays out footnotes inside a section,
+        e.g., LXX2012 JOL and twelve books of the VULC with two columns, and VULC NUM even with only one column.
+    It doesn't help to add the columns after the text, because then it crashes on different books instead, e.g., KJV NAH.
+
+    The columns on the last page aren't balanced, because otherwise more of the files crash LibreOffice when they're opened,
+        and it can take several times as long to open them, and not even display all of the text, e.g., OET-LV KI1 and JOB.
+
+    The file is only replaced once the new one is complete.
+
+    Returns True if the file was changed.
+    """
+    columnGap = 0.1181 # inches = 3mm
+    styleXML = f'<style:style style:name="{ODF_BIBLE_TEXT_NAME}" style:family="section"><style:section-properties text:dont-balance-text-columns="true" style:editable="false">' \
+                f'<style:columns fo:column-count="{numColumns}" fo:column-gap="{columnGap}in">'
+    for n in range( numColumns ): # The gap is shared between the columns on each side of it
+        startIndent, endIndent = (columnGap/2 if n else 0), (columnGap/2 if n<numColumns-1 else 0)
+        styleXML += f'<style:column style:rel-width="{65535//numColumns}*" fo:start-indent="{startIndent:.4f}in" fo:end-indent="{endIndent:.4f}in"/>'
+    styleXML += '</style:columns></style:section-properties></style:style>'
+
+    def addSection( contentXML:str ) -> str|None:
+        """ Returns None if we can't do it """
+        bookmarkMatch = ODF_BIBLE_TEXT_BOOKMARK_RE.search( contentXML )
+        if not bookmarkMatch: return None
+        paragraphMatch = None
+        for paragraphMatch in ODF_PARAGRAPH_START_RE.finditer( contentXML, 0, bookmarkMatch.start() ): pass # Find the last one
+        endIndex = contentXML.rfind( '</office:text>' )
+        if not paragraphMatch or endIndex == -1: return None
+        startIndex = paragraphMatch.start()
+        head = contentXML[:startIndex]
+        if '<office:automatic-styles/>' in head:
+            head = head.replace( '<office:automatic-styles/>', f'<office:automatic-styles>{styleXML}</office:automatic-styles>', 1 )
+        elif '</office:automatic-styles>' in head:
+            head = head.replace( '</office:automatic-styles>', f'{styleXML}</office:automatic-styles>', 1 )
+        else: return None
+        return f'{head}<text:section text:style-name="{ODF_BIBLE_TEXT_NAME}" text:name="{ODF_BIBLE_TEXT_NAME}">' \
+                f'{ODF_BIBLE_TEXT_BOOKMARK_RE.sub( "", contentXML[startIndex:endIndex] )}</text:section>{contentXML[endIndex:]}'
+    # end of addODFColumnSection.addSection
+
+    temporaryFilepath = f'{filepath}.tmp'
+    changed = False
+    try:
+        with zipfile.ZipFile( filepath ) as inputZip, zipfile.ZipFile( temporaryFilepath, 'w' ) as outputZip:
+            for zipInfo in inputZip.infolist(): # Keeps the order and compression, because mimetype must be first and not compressed
+                contents = inputZip.read( zipInfo )
+                if zipInfo.filename == 'content.xml':
+                    newText = addSection( contents.decode( 'utf-8' ) )
+                    if newText is not None: contents, changed = newText.encode( 'utf-8' ), True
+                outputZip.writestr( zipInfo, contents )
+        if changed:
+            shutil.copymode( filepath, temporaryFilepath )
+            os.replace( temporaryFilepath, filepath )
+    finally:
+        if os.path.exists( temporaryFilepath ): os.remove( temporaryFilepath )
+    return changed
+# end of addODFColumnSection
 
 
 class BibleWriter( InternalBible ):
@@ -7963,9 +8031,24 @@ class BibleWriter( InternalBible ):
         # end of toODF.insertFormattedODFText
 
 
-        # createODFBook saves the document at each chapter mark, so if LibreOffice locks up (or crashes)
+        # createODFBook saves the document at some of the chapter marks, so if LibreOffice locks up (or crashes)
         #   we're left with a partial (but loadable) file -- this records how far it got
         odfBookProgress = {}
+
+        def addODFColumns( BBB:BookCode, filepath:str ) -> None:
+            """
+            Put the Bible text into two columns (after LibreOffice has finished with the file).
+
+            If it fails, we still have a good file, but with only one column.
+            """
+            if not odfBookProgress.get( 'needsColumns' ): return # There weren't any chapters
+            try:
+                if not addODFColumnSection( filepath ):
+                    logger.error( f"toODF: Couldn't find the start of the {BBB} text to put it into two columns" )
+            except (OSError, zipfile.BadZipFile, UnicodeDecodeError) as err:
+                logger.error( f"toODF: Couldn't put {BBB} into two columns: {type(err).__name__} {err}" )
+        # end of toODF.addODFColumns
+
 
         def keepPartialODFFile( BBB:BookCode ) -> None:
             """
@@ -7983,6 +8066,7 @@ class BibleWriter( InternalBible ):
                 except OSError as err: logger.error( f"toODF: Couldn't remove {lockFilepath}: {err}" )
             savedThroughC = odfBookProgress.get( 'savedThroughC' )
             if savedThroughC is None or not os.path.exists( filepath ): return # Nothing was saved by this run
+            if savedThroughC != '-1': addODFColumns( BBB, filepath )
             partialFilepath = f'{filepath[:-4]}.PARTIAL.odt' if filepath.endswith( '.odt' ) else f'{filepath}.PARTIAL'
             try:
                 os.replace( filepath, partialFilepath )
@@ -8059,6 +8143,7 @@ class BibleWriter( InternalBible ):
                 except IllegalArgumentException: logger.critical( "toODF: Can't set up running header user text field" )
             else: logger.critical( "toODF: Don't know how to set up running header user text field programmatically yet" )
 
+            lastSaveTime = monotonic()
             firstEverParagraphFlag = True
             def insertODFParagraph( BBB:BookCode, C:str, V:str, paragraphStyleName, text, extras:InternalBibleExtraList, document, textCursor, defaultCharacterStyleName ) -> None:
                 """
@@ -8108,12 +8193,14 @@ class BibleWriter( InternalBible ):
                 if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie',): # Just ignore these lines
                     ignoredMarkers.add( marker )
                 elif marker == 'c':
-                    document.storeAsURL( f'file://{filepath}', () ) # Save a copy of the file at each chapter mark
-                    odfBookProgress['savedThroughC'] = C # The previous chapter ('-1' means only the introduction)
+                    if C == '-1' or monotonic() - lastSaveTime > ODF_SECONDS_BETWEEN_PARTIAL_SAVES:
+                        document.storeAsURL( f'file://{filepath}', () ) # Save a partial copy of the file in case LibreOffice locks up later
+                        odfBookProgress['savedThroughC'] = C # The previous chapter ('-1' means only the introduction)
+                        lastSaveTime = monotonic()
                     if C == '-1' and runningHeaderField:
                         runningHeaderField.setPropertyValue( 'Content', headerField )
                     C, V = adjText, '0'
-                    if C == '1': # It's the beginning of the actual Bible text — make a new double-column section
+                    if C == '1': # It's the beginning of the actual Bible text — which will go into a two-column section
                         #document.storeAsURL( f'file://{filepath}', () ) # Save a preliminary copy of the file
 
                         if not firstEverParagraphFlag: # leave a space between the introduction and the chapter text
@@ -8121,23 +8208,13 @@ class BibleWriter( InternalBible ):
                             textCursor.setPropertyValue( 'ParaStyleName', 'Blank Line Paragraph' )
                             documentText.insertControlCharacter( textCursor, ODF_PARAGRAPH_BREAK, False )
 
-                        # Create a new text section and insert it into the document
-                        chapterSection = document.createInstance( 'com.sun.star.text.TextSection' )
-                        documentText.insertTextContent( initialTextCursor, chapterSection, False )
+                        # Mark where the Bible text starts
+                        # NOTE: LibreOffice can crash if we make a (two-column) section here, so that's done after the file is saved
+                        bookmark = document.createInstance( 'com.sun.star.text.Bookmark' )
+                        bookmark.setName( ODF_BIBLE_TEXT_NAME )
+                        documentText.insertTextContent( textCursor, bookmark, False )
+                        odfBookProgress['needsColumns'] = True
 
-                        # Create a column object with two columns
-                        columns = document.createInstance( 'com.sun.star.text.TextColumns' )
-                        columns.setColumnCount( 2 )
-                        columns.setPropertyValue( 'AutomaticDistance', 300 ) # Not sure of the unit here
-
-                        # Insert columns into the text section
-                        chapterSection.setPropertyValue( 'TextColumns', columns )
-                        #chapterSection.setPropertyValue( "DontBalanceTextColumns", True )
-
-                        anchor = chapterSection.getAnchor()
-                        columnCursor = documentText.createTextCursorByRange( anchor )
-
-                        textCursor = columnCursor # So that future inserts go in here
                         startingNewParagraphFlag = firstEverParagraphFlag = True
                     # Put in our running header — WHY DOESN'T THIS WORK PROPERLY IN LIBREOFFICE???
                     #runningHeaderField.setPropertyValue( "Content", f"{headerField} {C}" )
@@ -8257,6 +8334,7 @@ class BibleWriter( InternalBible ):
             document.storeAsURL( f'file://{filepath}', () )
             odfBookProgress['finished'] = True
             document.dispose() # Close the document (even though it might be a headless server anyway)
+            addODFColumns( BBB, filepath )
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
                 vPrint( 'Never', DEBUGGING_THIS_MODULE, f"Finished {BBB}" )
             return True
