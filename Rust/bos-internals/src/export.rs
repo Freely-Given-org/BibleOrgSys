@@ -243,6 +243,25 @@ fn live_local(text: &str) -> String {
     t
 }
 
+/// Escape any special HTML characters in the text of a note,
+/// because a browser takes something like `<the>` for an unknown tag and doesn't display it,
+/// and because the text of the note is also used in a title attribute.
+///
+/// Leaves any existing entities (e.g., `&nbsp;`) alone. (Must match escapeNoteText in HTML5Bible.py.)
+fn escape_note_text(note_text: &str) -> Cow<'_, str> {
+    static SPECIAL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"&#?\w+;|[&<>"]"#).unwrap());
+    SPECIAL_RE.replace_all(note_text, |captures: &regex::Captures| {
+        match &captures[0] {
+            "&" => "&amp;",
+            "<" => "&lt;",
+            ">" => "&gt;",
+            "\"" => "&quot;",
+            entity => entity,
+        }
+        .to_string()
+    })
+}
+
 fn process_note(
     raw_contents: &str,
     globals: &mut Html5Globals,
@@ -341,7 +360,7 @@ fn process_note(
     let id_name = format!("{}{}", prefix, fn_index);
     let note_html5 = format!(
         "<a class=\"{}LinkSymbol\" title=\"{}\" href=\"#{}\">[fn]</a>",
-        note_type, fn_title.replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;"), id_name
+        note_type, fn_title, id_name
     );
 
     let mut end_html5 = format!("<p id=\"{}\" class=\"{}\">", id_name, note_type);
@@ -413,7 +432,7 @@ fn process_xref(
 
     let xref_html5 = format!(
         "<a class=\"xrefLinkSymbol\" title=\"{}\" href=\"#XRef{}\">[xr]</a>",
-        xref_text.replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;"), xref_index
+        xref_text, xref_index
     );
 
     let mut end_html5 = format!("<p id=\"XRef{}\" class=\"xref\">", xref_index);
@@ -465,9 +484,9 @@ fn format_html_verse_text(
             
             // Generate HTML for the extra
             let formatted_extra = match extra_type {
-                ExtraType::Footnote => process_note(extra_text, globals, "footnote", bbb, c, v),
-                ExtraType::Endnote => process_note(extra_text, globals, "endnote", bbb, c, v),
-                ExtraType::CrossRef => process_xref(extra_text, globals, bbb, c, v),
+                ExtraType::Footnote => process_note(&escape_note_text(extra_text), globals, "footnote", bbb, c, v),
+                ExtraType::Endnote => process_note(&escape_note_text(extra_text), globals, "endnote", bbb, c, v),
+                ExtraType::CrossRef => process_xref(&escape_note_text(extra_text), globals, bbb, c, v),
                 ExtraType::Figure => {
                     println!("toHTML5: figure not handled yet at {} {}:{}", bbb, c, v);
                     String::new()
@@ -1237,7 +1256,7 @@ pub fn export_to_html5(
 
 #[cfg(test)]
 mod tests {
-    use super::{balance_html_spans, plain_text_with_alternate_numbers, InternalBibleEntry};
+    use super::{balance_html_spans, escape_note_text, plain_text_with_alternate_numbers, InternalBibleEntry};
 
     #[test]
     fn test_plain_text_with_alternate_numbers() {
@@ -1249,6 +1268,14 @@ mod tests {
         assert_eq!(plain_text_with_alternate_numbers(&entry("v~", r"forever. \ca 3\ca*", "forever. 3")), "forever. (3)");
         assert_eq!(plain_text_with_alternate_numbers(&entry("v~", r#"\va 3:1\va* \w And|strong="H1961"\w* it"#, "3:1 And it")), "(3:1) And it");
         assert_eq!(plain_text_with_alternate_numbers(&entry("c~", r"\ca 4\ca*", "4")), "(4)");
+    }
+
+    #[test]
+    fn test_escape_note_text() {
+        assert_eq!(escape_note_text(r"+ \fr 1:1 \ft plain"), r"+ \fr 1:1 \ft plain");
+        assert_eq!(escape_note_text(r#"add "<the>" & more"#), "add &quot;&lt;the&gt;&quot; &amp; more");
+        // Existing entities aren't escaped again
+        assert_eq!(escape_note_text("a&nbsp;b &#94; &lt;c&gt; d&e"), "a&nbsp;b &#94; &lt;c&gt; d&amp;e");
     }
 
     #[test]

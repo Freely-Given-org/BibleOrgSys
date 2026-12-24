@@ -121,6 +121,15 @@ class UnknownBible:
                     result.setVersificationSystem(self._requestedVersification)
                 return result
 
+        # The Rust detector doesn't know about the STEPBible tagged text files, and takes them for an Unbound Bible
+        from BibleOrgSys.Formats.STEPBible import STEPBibleFileCheck, findSTEPBibleFiles
+        if candidate.is_dir() and findSTEPBibleFiles(candidate):
+            self.foundType = 'STEP Bible'
+            result = STEPBibleFileCheck(candidate, strictCheck=strictCheck, autoLoad=autoLoad, autoLoadBooks=autoLoadBooks)
+            if self._requestedVersification is not None and hasattr(result, 'setVersificationSystem'):
+                result.setVersificationSystem(self._requestedVersification)
+            return result if autoLoad else self.foundType
+
         # Use the optimized Rust detector
         try:
             detected = bible_organisational_system.detectBibles(str(self.givenFolderName), strictCheck)

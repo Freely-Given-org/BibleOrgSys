@@ -99,6 +99,12 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path ) -> bool:
             Returns the MD text with footnotes and xrefs processed.
             It also accumulates MD in ourGlobals for the end notes.
             """
+            def escapeAngleBrackets( noteText:str ) -> str:
+                """ Otherwise something like <the> is taken for an HTML tag and isn't displayed. """
+                return noteText.replace( '<', '&lt;' ).replace( '>', '&gt;' )
+            # end of escapeAngleBrackets
+
+
             def getOrigin( originText:str ) -> str:
                 """ Format a note origin (e.g., from \\fr 4:18 or \\xo 4:18:) for the start of the note. """
                 originText = originText.strip()
@@ -243,13 +249,13 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path ) -> bool:
                     #adjText = checkText( extraText, checkLeftovers=False ) # do any general character formatting
                     #if adjText!=extraText: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"processXRefsAndFootnotes: {extraType}@{extraIndex}-{offset}={adjIndex} {extraText!r} now {adjText!r}" )
                     if extraType == 'fn':
-                        extra = processNote( extraText, 'footnote' )
+                        extra = processNote( escapeAngleBrackets( extraText ), 'footnote' )
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fn got", extra )
                     elif extraType == 'en':
-                        extra = processNote( extraText, 'endnote' )
+                        extra = processNote( escapeAngleBrackets( extraText ), 'endnote' )
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "en got", extra )
                     elif extraType == 'xr':
-                        extra = processXRef( extraText )
+                        extra = processXRef( escapeAngleBrackets( extraText ) )
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "xr got", extra )
                     elif extraType == 'fig':
                         extra = processFigure( extraText )
