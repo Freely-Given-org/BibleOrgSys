@@ -77,10 +77,10 @@ import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBible"
 PROGRAM_NAME = "Internal Bible handler"
-PROGRAM_VERSION = '0.98'
+PROGRAM_VERSION = '1.00'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1659,7 +1659,7 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
     # end of InternalBible.makeSectionIndex()
 
 
-    def check( self, givenBookList=None ) -> None:
+    def check( self, givenBookList=None, checkTextFlag:bool=False ) -> None:
         """
         Runs self.discover() first if necessary.
 
@@ -1667,6 +1667,9 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
             and then a number of overall checks on the entire Bible.
 
         If a book list is given, only checks those books.
+
+        These regular checks are for things that might affect the loading of the Bible.
+        Set checkTextFlag to also check the actual text, e.g., speech marks and repeated words.
 
         getCheckResults() must be called to request the results.
         """
@@ -1698,42 +1701,53 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
         for BBB in givenBookList: # Do individual book checks
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
                 vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"Checking {BBB}…" )
-            self.books[BBB].checkBook( self.discoveryResults['ALL'], typicalAddedUnitData )
+            self.books[BBB].checkBook( self.discoveryResults['ALL'], typicalAddedUnitData, checkTextFlag )
 
         # Do overall Bible checks here
         # xxxxxxxxxxxxxxxxx …
     # end of InternalBible.check
 
 
-    def doExtensiveChecks( self, givenOutputFolderName=None, ntFinished=None, otFinished=None, dcFinished=None, allFinished=None ) -> bool|None:
+    def doExtensiveChecks( self, givenOutputFolderName=None, ntFinished=None, otFinished=None, dcFinished=None, allFinished=None ) -> dict[str,str]|bool:
         """
+        Runs the slower, more thorough checks on the entire Bible (see ExtensiveChecks.py),
+            and writes the results to Extensive_Checks/index.html in the output folder.
+
         If the output folder is specified, it is expected that it's already created.
         Otherwise a new subfolder is created in the current folder.
 
         The optional flags (None means 'unknown') give indications if books should actually be finished.
+            If the NT or OT is finished, then all of its books should be here with all of their verses having some text.
+            Otherwise, we don't complain about missing books or verses, because it's probably a translation that's in progress.
+            allFinished is only about the books that are here, i.e., other books might still be missing.
 
-        Returns a dictionary of result flags.
+        Returns a dictionary with the relative path of the web page,
+            or False if the checks couldn't be done.
         """
+        from BibleOrgSys.Internals.ExtensiveChecks import runExtensiveChecks, FinishedOptions, OUTPUT_FOLDER_NAME
+
         if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 5: fnPrint( DEBUGGING_THIS_MODULE, f"InternalBible-V{PROGRAM_VERSION}.doExtensiveChecks: " + f"Doing extensive checks on {self.name} ({self.objectTypeString})" )
 
         if givenOutputFolderName is None:
             givenOutputFolderName = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'CheckResultFiles/' )
             if not os.access( givenOutputFolderName, os.F_OK ):
                 if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "BibleWriter.doExtensiveChecks: " + f"creating {givenOutputFolderName!r} output folder" )
+                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "InternalBible.doExtensiveChecks: " + f"creating {givenOutputFolderName!r} output folder" )
                 os.makedirs( givenOutputFolderName ) # Make the empty folder if there wasn't already one there
         if BibleOrgSysGlobals.debugFlag:
             assert givenOutputFolderName and isinstance( givenOutputFolderName, (str,Path) )
         if not os.access( givenOutputFolderName, os.W_OK ): # Then our output folder is not writeable!
-            logging.critical( "BibleWriter.doExtensiveChecks: " + f"Given {givenOutputFolderName!r} folder is unwritable" )
+            logging.critical( "InternalBible.doExtensiveChecks: " + f"Given {givenOutputFolderName!r} folder is unwritable" )
             return False
 
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Should be doing extensive checks here!" )
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Should be doing extensive checks here!" )
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Should be doing extensive checks here!" )
+        for bookObject in self.books.values():
+            if not bookObject._processedFlag: bookObject.processLines()
+        try: runExtensiveChecks( self, givenOutputFolderName, FinishedOptions( nt=ntFinished, ot=otFinished, dc=dcFinished, all=allFinished ) )
+        except Exception as err: # These checks aren't essential, so they shouldn't stop anything else
+            if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.strictCheckingFlag: raise
+            logging.critical( f"InternalBible.doExtensiveChecks failed for {self.name}: {err!r}", exc_info=True )
+            return False
+        return { 'extensiveChecks':f'{OUTPUT_FOLDER_NAME}/index.html' }
     #end of InternalBible.doExtensiveChecks
 
 

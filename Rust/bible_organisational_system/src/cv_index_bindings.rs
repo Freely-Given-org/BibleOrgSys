@@ -317,6 +317,12 @@ impl PyInternalBibleEntry {
         self.inner.original_marker()
     }
 
+    /// Check if BOS added this entry when processing the lines, i.e., it wasn't in the source file
+    ///     (end markers, and nesting markers like `chapters`, or an `iot` that the source doesn't have).
+    fn isAdded(&self) -> bool {
+        self.inner.is_added()
+    }
+
     /// Get the adjusted text
     fn getAdjustedText(&self) -> &str {
         self.inner.adjusted_text()

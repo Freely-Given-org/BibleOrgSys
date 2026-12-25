@@ -79,10 +79,10 @@ from usfm_markers_py import get_character_markers_list, to_standard_marker, get_
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBibleBook"
 PROGRAM_NAME = "Internal Bible book handler"
-PROGRAM_VERSION = '1.0.10'
+PROGRAM_VERSION = '1.0.12'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -359,6 +359,11 @@ OUR_INTRO_LIST_MARKERS = ( 'ili','ili1','ili2', )
 OUR_MAIN_TEXT_LIST_MARKERS = ( 'li','li1','li2','li3','li4' )
 
 
+# These formats have USFM markers in the source files (so we can keep them exactly as they are, e.g., s rather than s1).
+#   For any other format, our loader has to choose the markers, so we always use the standard ones.
+OBJECT_TYPES_WITH_USFM_MARKERS = ( 'USFM','USFM2','ESFM', 'USX','USFX', 'uW Notes','uW OBS' )
+
+
 class InternalBibleBook:
     """
     Class to create and manipulate a single internal Bible file / book.
@@ -541,6 +546,9 @@ class InternalBibleBook:
         Append a (USFM-based) 2-tuple to self._rawLines.
             This is a very simple function,
                 but having it allows us to have a single point in order to catch particular bugs or errors.
+
+        If the source format has USFM markers, then the source marker is what's saved, e.g., s (not s1).
+            (processLines() then processes it as the standard marker s1, but keeps s as the original marker.)
         """
         forceDebugHere = False
         marker = originalMarker
@@ -604,7 +612,7 @@ class InternalBibleBook:
                         self.pntsCount = -1 # So we don't do this again (for this book)
 
         # dPrint( 'Info', forceDebugHere or DEBUGGING_THIS_MODULE,f"InternalBibleBook.addLine marker {originalMarker=} was changed to {marker=} with {text=}" )
-        self._rawLines.append( (marker, text) )
+        self._rawLines.append( (originalMarker if self.objectTypeString in OBJECT_TYPES_WITH_USFM_MARKERS else marker, text) )
     # end of InternalBibleBook.addLine
 
 
@@ -643,9 +651,12 @@ class InternalBibleBook:
             else:
                 logging.critical( f"InternalBibleBook.appendToLastLine() appears to be joining words {self.BBB} {marker} {text=} plus {additionalText=}" )
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"additionalText for {marker} {text=} is {additionalText=}" )
-        if expectedLastMarker and marker!=expectedLastMarker: # Not what we were expecting
+        if expectedLastMarker: # Either could be unnumbered, e.g., s or s1
+            expectedLastMarker = to_standard_marker( expectedLastMarker ) or expectedLastMarker
+        standardMarker = to_standard_marker( marker ) or marker
+        if expectedLastMarker and standardMarker!=expectedLastMarker: # Not what we were expecting
             logging.critical( f"InternalBibleBook.appendToLastLine: expected \\{expectedLastMarker} but got \\{marker}" )
-        if expectedLastMarker and BibleOrgSysGlobals.debugFlag: assert marker == expectedLastMarker
+        if expectedLastMarker and BibleOrgSysGlobals.debugFlag: assert standardMarker == expectedLastMarker
         #if marker in ('v','c') and ' ' not in text: text += ' ' # Put a space after the verse or chapter number
         text = f"{text}{' ' if insertSpace else ''}{additionalText}"
         if forceDebugHere: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  newText for {marker=} is {text=}" )
@@ -1326,6 +1337,7 @@ class InternalBibleBook:
         versificationErrors = rustResults['errors']
 
         if versificationErrors: self.checkResultsDictionary['Versification Errors'] = versificationErrors
+        self.versificationPriorityErrors = rustResults['priority_errors'] # Only used if checkBook() is called
         return versification, omittedVerses, combinedVerses, reorderedVerses
     # end of InternalBibleBook.getVersification
 
@@ -1623,9 +1635,23 @@ class InternalBibleBook:
     # end of InternalBibleBook.doCheckUSFMVersion
 
 
-    def doCheckSFMs( self, discoveryDict ) -> None:
+    def doCheckVersification( self ) -> None:
+        """
+        Checks for duplicated, missing, or out-of-sequence chapter and verse numbers.
+        """
+        self.getVersification() # Saves the 'Versification Errors'
+        for priority, message, (_BBB, C, V) in self.versificationPriorityErrors:
+            self.addPriorityError( priority, C, V, message )
+    # end of InternalBibleBook.doCheckVersification
+
+
+    def doCheckSFMs( self, discoveryDict, checkTextFlag:bool=False ) -> None:
         """
         Runs a number of comprehensive checks on the USFM codes in this Bible book.
+
+        If checkTextFlag is set, also checks the actual text (speech marks, repeated words,
+            and the punctuation of headings, introductions, and notes)
+            which finds things that won't affect the loading of the Bible.
         """
         from bible_organisational_system import checkBook, CheckOptions, DiscoveryFlags
 
@@ -1642,11 +1668,12 @@ class InternalBibleBook:
 
         options = CheckOptions()
         options.check_sfms = True
-        options.check_words = True
         options.check_headings = True
         options.check_introduction = True
-        options.check_notes = True
-        options.check_speech_marks = True
+        options.check_words = checkTextFlag
+        options.check_notes = checkTextFlag
+        options.check_speech_marks = checkTextFlag
+        options.check_style = checkTextFlag
 
         rustResults = checkBook(self._processedLines, self.BBB, self.workName, options, discoveryFlags)
 
@@ -1726,9 +1753,12 @@ class InternalBibleBook:
     def doCheckNotes( self, discoveryDict ) -> None:
         pass # Consolidated into doCheckSFMs
 
-    def checkBook( self, discoveryDict=None, typicalAddedUnitData=None ) -> None:
+    def checkBook( self, discoveryDict=None, typicalAddedUnitData=None, checkTextFlag:bool=False ) -> None:
         """
-        Runs a number of checks on the book and returns the error dictionary.
+        Runs a number of checks on the book. (Call getCheckResults() to get the error dictionary.)
+
+        The regular checks are for things that might affect the loading of the Bible.
+        Set checkTextFlag to also check the actual text (see doCheckSFMs).
         """
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
             fnPrint( DEBUGGING_THIS_MODULE, "checkBook()" )
@@ -1739,7 +1769,8 @@ class InternalBibleBook:
         if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert self._processedLines
 
         # Call the consolidated check which uses Rust
-        self.doCheckSFMs( discoveryDict )
+        self.doCheckVersification()
+        self.doCheckSFMs( discoveryDict, checkTextFlag )
         self.doCheckUSFMVersion()
 
         if self.checkAddedUnitsFlag:

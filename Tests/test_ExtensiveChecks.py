@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""
+Check that the extensive checks find real problems, and don't complain about things that are ok.
+"""
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.append( str( Path( __file__ ).resolve().parent.parent ) )
+from BibleOrgSys import BibleOrgSysGlobals
+from BibleOrgSys.Formats.USFMBible import USFMBible
+from BibleOrgSys.Internals.ExtensiveChecks import runExtensiveChecks, FinishedOptions, isOneLetterDifferent, fromRomanNumeral
+
+
+def makeChapters( numChapters:int, numVerses:int=20 ) -> dict[tuple[int,int],str]:
+    return { (C,V):f'Then Zedekiah went up to look at verse {V}.' for C in range( 1, numChapters+1 ) for V in range( 1, numVerses+1 ) }
+
+def makeBook( code:str, name:str, verses:dict[tuple[int,int],str], shortName:str|None=None, headings:dict[tuple[int,int],str]={}, extraHeader:str='' ) -> str:
+    lines = [f'\\id {code}', f'\\h {name}', f'\\toc1 {name}', f'\\toc2 {name}', f'\\toc3 {shortName or name}', f'{extraHeader}\\mt1 {name}']
+    for (C,V),text in verses.items():
+        if V == 1: lines += [f'\\c {C}', '\\p']
+        if (C,V) in headings: lines += [*headings[(C,V)].split( '\n' ), '\\p']
+        lines.append( f'\\v {V} {text}' )
+    return '\n'.join( lines ) + '\n'
+
+
+class ExtensiveCheckTests( unittest.TestCase ):
+
+    def setUp( self ) -> None: BibleOrgSysGlobals.verbosityLevel = 0
+
+    def check( self, *books:str, finishedOptions:FinishedOptions|None=None ):
+        """ Returns the sections: origins, references, formats, headers, names, headings (but completeness is saved separately) """
+        with tempfile.TemporaryDirectory() as folder:
+            for book in books: Path( folder ).joinpath( f'{book[4:7]}.usfm' ).write_text( book, encoding='utf-8' )
+            bible = USFMBible( folder, givenAbbreviation='TST' )
+            bible.preload()
+            bible.loadBooks()
+            self.assertEqual( len(bible.books), len(books) )
+            with tempfile.TemporaryDirectory() as outputFolder:
+                self.assertEqual( bible.doExtensiveChecks( outputFolder ), {'extensiveChecks':'Extensive_Checks/index.html'} )
+                self.html = Path( outputFolder ).joinpath( 'Extensive_Checks/index.html' ).read_text( encoding='utf-8' )
+            self.completeness, *otherSections = runExtensiveChecks( bible, finishedOptions=finishedOptions )
+            return otherSections
+
+    def checkReferences( self, *references:str, marker:str='xt', numChapters:int=20 ) -> list[str]:
+        """ Put the references into Genesis, and return the problem messages. """
+        genesis, matthew, marc, micah = makeChapters( numChapters ), makeChapters( 12 ), makeChapters( 16 ), makeChapters( 7 )
+        for V,reference in enumerate( references, start=1 ): genesis[(1,V)] += f'\\x + \\xo 1:{V} \\{marker} {reference}\\x*'
+        self.sections = self.check( makeBook( 'GEN', 'Genesis', genesis, 'Gen' ), makeBook( 'MAT', 'Matthieu', matthew, 'Matt' ),
+                                    makeBook( 'MRK', 'Marc', marc ), makeBook( 'MIC', 'Michée', micah ), makeBook( '1JN', '1 Jean', makeChapters( 5 ) ), finishedOptions=FinishedOptions( all=True ) )
+        return [message for _place,message in self.sections[1].problems]
+
+    def getFoundCount( self ) -> int: return int( self.sections[1].notes[0].split()[1] )
+
+    def testGoodReferences( self ) -> None:
+        self.assertEqual( self.checkReferences( 'Matt 5:3', 'Mat. 5:3-6; 6:7,9', 'Gen 1:20–2:3. 1 Jean 3:2, 3.', 'cf. (Gen 7:6-9. 1 Jn 5:1.) Mt 12:20', 'Gen 3; Michée 4-5', '2:3' ), [] )
+        self.assertEqual( self.getFoundCount(), 13 )
+        self.assertEqual( self.sections[1].tables, [] ) # No unknown names
+
+    def testBadReferences( self ) -> None:
+        problems = self.checkReferences( 'Matt 13:1', 'Matt 5:21', 'Gen 2:3, 25', 'Matt 5:6-4', 'Gen 21', 'Gen 1:2-3:33' )
+        self.assertEqual( len(problems), 6, problems )
+        self.assertIn( 'no chapter 13', problems[0] )
+        self.assertIn( 'no verse 21 in chapter 5', problems[1] )
+        self.assertIn( 'Gen 2:25', problems[2] )
+        self.assertIn( 'backwards', problems[3] )
+        self.assertIn( 'no chapter 21', problems[4] )
+        self.assertIn( 'no verse 33 in chapter 3', problems[5] )
+        self.assertNotIn( 'v~', self.html )
+
+    def testMissingBooksAndUnknownNames( self ) -> None:
+        self.assertEqual( self.checkReferences( 'Romans 3:4', 'Xyzzy 99:99; 88:88' ), [] )
+        self.assertIn( 'Romans (1)', ' '.join( self.sections[1].notes ) )
+        self.assertEqual( self.sections[1].tables[0][2], [['Xyzzy','2','Genesis 1:2']] )
+
+    def testUncertainNames( self ) -> None:
+        """ Mc is Micah in English, but it must be Marc here because there's a chapter 16 """
+        self.assertEqual( self.checkReferences( 'Mc 16:1', 'Mc 15:2', 'Mc 14:3', 'Mc 13:4', 'Mc 12:5', 'Mc 1:6' ), [] )
+        self.assertEqual( self.getFoundCount(), 6 )
+
+    def testChapterBeforeNumberedName( self ) -> None:
+        self.assertEqual( self.checkReferences( 'Gen 1. Matt 2:3', 'Gen 3:4. 1 Jean 2:3' ), [] )
+        self.assertEqual( self.getFoundCount(), 4 )
+
+    def testOtherStyles( self ) -> None:
+        for references,count in ((('Gen 3,19.20; 7,5','Matt 4,5–6'),4), (('Gen. 1. 9.','Matt. 12. 5.'),2), (('Gen iv. 7','Gen vii. 1, &c.'),2), (('Gen 5 :7','Matt 9 :1-2'),2)):
+            with self.subTest( references=references ):
+                self.assertEqual( self.checkReferences( *references ), [] )
+                self.assertEqual( self.getFoundCount(), count )
+
+    def testNoteText( self ) -> None:
+        """ Only look for obvious references in ordinary text """
+        self.assertEqual( self.checkReferences( 'about 3:00 p.m. or 5:99 miles', 'See Matt 5:44.', 'KJB: Gen.3.99', marker='xta' ), ['\\xta Matt 5:44: there’s no verse 44 in chapter 5 (the last one is 20)'] )
+
+    def testUnfinishedBook( self ) -> None:
+        unfinished = { CV:text for CV,text in makeChapters( 12 ).items() if CV[0] in (2,7,12) }
+        genesis = makeChapters( 5 )
+        genesis[(1,1)] += '\\x + \\xo 1:1 \\xt Matt 3:4; 2:5\\x*'
+        section = self.check( makeBook( 'GEN', 'Genesis', genesis ), '\n'.join( line for line in makeBook( 'MAT', 'Matt', unfinished ).splitlines() )+'\n' )[1]
+        self.assertEqual( section.problems, [] )
+        self.assertIn( '1 reference couldn’t be checked', ' '.join( section.notes ) )
+
+    def testCompleteness( self ) -> None:
+        jude = makeChapters( 1, 25 )
+        jude[(1,3)] = ''
+        jude[(1,4)] = '...'
+        jude[(1,5)] = '\\f + \\fr 1:5 \\ft Only a note\\f*'
+        del jude[(1,9)], jude[(1,10)]
+        book = makeBook( 'JUD', 'Jude', jude )
+
+        self.check( book ) # Not finished
+        self.assertEqual( self.completeness.problems, [] )
+        self.assertEqual( self.completeness.tables[0][2], [['Jude','80%','','1:9-10','1:3-4']] )
+        self.assertIn( '26 New Testament books aren’t here (yet)', ' '.join( self.completeness.notes ) )
+
+        self.check( book, finishedOptions=FinishedOptions( ot=True ) )
+        self.assertEqual( len(self.completeness.problems), 39 ) # All the OT books are missing
+
+        expected = [('Jude 1:9-10','These verses are missing (or might be joined to another verse)'), ('Jude 1:3-4','These verses don’t have any text'), ('Jude 1:5','This verse only has a footnote')]
+        self.check( book, finishedOptions=FinishedOptions( all=True ) ) # But there might be more books to come
+        self.assertEqual( self.completeness.problems, expected )
+
+        self.check( book, finishedOptions=FinishedOptions( nt=True ) )
+        self.assertEqual( self.completeness.problems[26:], expected )
+        self.assertEqual( self.completeness.problems[0], ('Matthew','This book is missing') )
+
+    def testLastVersesOfChapters( self ) -> None:
+        # Some Bibles have 2 Cor 13:14 as part of verse 13, but none of them finish at verse 10
+        verses = { (C,V):f'Verse {C} {V}' for C,number in enumerate( (24,17,18,18,21,18,16,24,15,18,33,21,14), start=1 ) for V in range( 1, number+1 ) }
+        del verses[(13,14)]
+        self.check( makeBook( '2CO', '2 Corinthians', verses ), finishedOptions=FinishedOptions( all=True ) )
+        self.assertEqual( self.completeness.problems, [] )
+
+        del verses[(13,13)], verses[(13,12)], verses[(13,11)]
+        self.check( makeBook( '2CO', '2 Corinthians', verses ), finishedOptions=FinishedOptions( all=True ) )
+        self.assertEqual( len(self.completeness.problems), 1 )
+
+    def testImpossibleReferenceToUnfinishedBook( self ) -> None:
+        jude = makeChapters( 1, 10 )
+        jude[(1,1)] += '\\x + \\xo 1:1 \\xt Jude 1:20; 1:26\\x*'
+        section = self.check( makeBook( 'JUD', 'Jude', jude ) )[1]
+        self.assertEqual( len(section.problems), 1, section.problems ) # Verse 20 might be coming, but there's never a verse 26
+        self.assertIn( '1:26', section.problems[0][1] )
+
+    def testFormats( self ) -> None:
+        self.checkReferences( 'Matt 5:3', 'Matt 5.4', 'Matt 5:4-5', 'Matt 5:4-6', 'Matt 5:4–7', 'Matthieu 5:3' )
+        messages = [message for _place,message in self.sections[2].problems]
+        self.assertEqual( len(messages), 2, messages )
+        self.assertIn( 'usually 12:13, not 12.13', messages[0] )
+        self.assertIn( 'U+2013', messages[1] )
+        self.assertEqual( [row[0] for row in self.sections[2].tables[1][2]], ['Matthew'] )
+
+    def testOrigins( self ) -> None:
+        genesis = makeChapters( 2 )
+        genesis[(1,3)] += '\\f + \\fr 1:3 \\ft Good\\f*'
+        genesis[(1,4)] += '\\f + \\fr 1:4 \\ft Good\\f*'
+        genesis[(1,5)] += '\\f + \\fr 1:6 \\ft Wrong verse\\f*'
+        genesis[(1,7)] += '\\f + \\ft No origin\\f*'
+        self.assertEqual( self.check( makeBook( 'GEN', 'Genesis', genesis ) )[0].problems,
+                          [('Genesis 1:5','\\fr 1:6 doesn’t match its verse'), ('Genesis 1:7','This footnote doesn’t have any \\fr origin')] )
+
+    def testHeaders( self ) -> None:
+        verses = makeChapters( 2 )
+        self.assertEqual( self.check( makeBook( '1TI', '1 Timothy', verses, '1Tim' ), makeBook( '2TI', '2 Timothy', verses, '2Tim' ) )[3].problems, [] )
+        problems = self.check( makeBook( '1TI', '1 Timothy', verses, '1Tim', extraHeader='\\mt2 Letter\n' ), makeBook( '2TI', '2 Timothy', verses, '2 Tm' ) )[3].problems
+        self.assertEqual( len(problems), 2, problems )
+        self.assertIn( '\\toc3', problems[0][1] )
+        self.assertIn( '\\mt2 is only in 1 Timothy', problems[1][1] )
+
+    def testNames( self ) -> None:
+        verses = makeChapters( 2 )
+        verses[(1,2)] = 'Then Zedekaih came from Beth-El.'
+        verses[(1,3)] = 'They saw Bethel and Bethel and Zedekiahs.'
+        problems = self.check( makeBook( 'GEN', 'Genesis', verses ) )[4].problems
+        self.assertEqual( len(problems), 2, problems )
+        self.assertIn( 'Beth-El (× 1) only differs from Bethel', problems[0][1] )
+        self.assertIn( 'Zedekaih (× 1) is only one letter different from Zedekiah', problems[1][1] )
+
+    def testHeadings( self ) -> None:
+        section = self.check( makeBook( 'GEN', 'Genesis', makeChapters( 2 ), headings={ (1,4):'\\s A very long heading', (2,3):'\\s1 Short\n\\r (Gen 1:99)' } ) )
+        self.assertEqual( section[5].tables[0][2], [['Genesis','2','1:4 A very long heading (19 characters)','2:3 Short (5 characters)']] )
+        self.assertEqual( section[1].problems, [('Genesis 2:3','\\r Gen 1:99: there’s no verse 99 in chapter 1 (the last one is 20)')] )
+
+    def testSmallFunctions( self ) -> None:
+        self.assertTrue( isOneLetterDifferent( 'Bethel', 'Bethal' ) and isOneLetterDifferent( 'Bethel', 'Bethl' ) and isOneLetterDifferent( 'Bethel', 'Behtel' ) )
+        self.assertFalse( isOneLetterDifferent( 'Bethel', 'Bethel' ) or isOneLetterDifferent( 'Bethel', 'Babel' ) )
+        self.assertEqual( [fromRomanNumeral( text ) for text in ('iv','xxiii','xl','cxix','day','')], [4,23,40,119,None,None] )
+
+
+if __name__ == '__main__': unittest.main()

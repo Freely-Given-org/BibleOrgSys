@@ -50,7 +50,7 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
-from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, replaceCharacterMarkers, \
+from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, replaceCharacterMarkers, getSourceMarker, \
                             convertUSFMCharacterMarkersToXML, advancePrechapterV
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
@@ -59,10 +59,10 @@ import usfm_markers_py
 from usfm_markers_py import USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFXBible"
 PROGRAM_NAME = "USFX XML Bible handler"
-PROGRAM_VERSION = '0.40'
+PROGRAM_VERSION = '0.41'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -775,7 +775,8 @@ def createUSFXXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
         for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
             marker, originalMarker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getOriginalMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
             text, extras = removeMilestonesAndAttributes( text, extras ) # This format doesn't have them
-            if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=' or marker=='c#':
+            if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=' or marker=='c#' \
+            or (marker=='iot' and processedBibleEntry.isAdded()):
                 continue # Just ignore added markers — not needed here
             if marker == 'cl¤': marker = 'cl' # Our marker for a chapter label (for the whole book) before chapter 1 (¤ isn't valid in an XML name)
             if marker in USFM_PRECHAPTER_MARKERS:
@@ -832,7 +833,7 @@ def createUSFXXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                 else: # e.g., mt, s, ip, ib
                     if markerContentType not in ('A','N'):
                         logger.debug( f"BibleWriter.toUSFXXML: ToProgrammer — should be 'A': {marker!r} is {markerContentType!r} Why?" )
-                    writeParagraphLevel( marker, getInlineXML( text, extras ) )
+                    writeParagraphLevel( getSourceMarker( processedBibleEntry ), getInlineXML( text, extras ) )
         closeParagraph()
         xw.writeLineClose( 'book' )
     # end of createUSFXXMLFile.writeUSFXBook

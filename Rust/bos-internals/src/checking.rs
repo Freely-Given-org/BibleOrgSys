@@ -1,5 +1,14 @@
 //! Bible Org Sys Internals - Validation and checking logic.
+//!
+//! The regular checks report things that might affect the loading of a Bible,
+//!     e.g., chapter numbers out of sequence, or markers that aren't closed.
+//! Checks of the actual text, e.g., speech marks and repeated words, are only done if they're asked for
+//!     (see `CheckOptions`).
+//!
+//! NOTE: Messages must only mention markers that the user can find in their source files,
+//!     so use `original_marker()` in them, and skip any entries that BOS added (like end markers).
 
+use crate::entry::InternalBibleEntry;
 use crate::entry_lists::InternalBibleEntryList;
 use crate::bos_markers::{self};
 use indexmap::IndexMap;
@@ -53,6 +62,15 @@ pub struct VersificationInfo {
     pub combined_verses: Vec<(String, String)>,
     pub reordered_verses: Vec<(String, String, String)>,
     pub versification_errors: Vec<String>,
+    pub priority_errors: Vec<(u16, String, (String, String, String))>,
+}
+
+impl VersificationInfo {
+    /// Save the error in both lists.
+    fn add_error(&mut self, priority: u16, bos_book_code: &str, chapter: &str, verse: &str, message: String) {
+        self.versification_errors.push(format!("{} {}:{} {}", bos_book_code, chapter, verse, message));
+        self.priority_errors.push((priority, message, (bos_book_code.to_string(), chapter.to_string(), verse.to_string())));
+    }
 }
 
 /// Added units information for a Bible book.
@@ -77,6 +95,8 @@ pub struct DiscoveryFlags {
 }
 
 /// Options for checking a Bible book.
+///
+/// The defaults are for the regular checks, i.e., only things that might affect the loading of the Bible.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct CheckOptions {
     pub check_sfms: bool,
@@ -86,6 +106,8 @@ pub struct CheckOptions {
     pub check_notes: bool,
     pub check_speech_marks: bool,
     pub check_added_units: bool,
+    /// Also check the punctuation of headings and introductions (not just that they have some text)
+    pub check_style: bool,
     pub opening_chars: String,
     pub closing_chars: String,
     pub leading_punct: String,
@@ -96,18 +118,28 @@ impl Default for CheckOptions {
     fn default() -> Self {
         Self {
             check_sfms: true,
-            check_words: true,
+            check_words: false,
             check_headings: true,
             check_introduction: true,
-            check_notes: true,
-            check_speech_marks: true,
+            check_notes: false,
+            check_speech_marks: false,
             check_added_units: false,
+            check_style: false,
             opening_chars: "“‘«„‹".to_string(),
             closing_chars: "”’»”›".to_string(),
             leading_punct: " *“‘(⌊—/".to_string(),
             trailing_punct: " .,?!;:”’ )⌋/\\".to_string(),
         }
     }
+}
+
+/// Check if the entry has a marker that only BOS uses internally,
+///     i.e., it won't be found in the source files.
+fn is_internal_entry(entry: &InternalBibleEntry) -> bool {
+    let marker = entry.marker();
+    bos_markers::is_end_marker(marker)
+        || bos_markers::custom_content::is_custom_content(marker)
+        || (bos_markers::custom_nesting::is_custom_nesting(marker) && (marker != "iot" || entry.is_added()))
 }
 
 /// Port of `InternalBibleBook.validateMarkers`.
@@ -123,6 +155,7 @@ pub fn validate_processed_markers(
 
     for (j, entry) in entries.iter().enumerate() {
         let marker = entry.marker();
+        let original_marker = entry.original_marker();
         let text = entry.adjusted_text();
 
         // Keep track of location
@@ -154,7 +187,7 @@ pub fn validate_processed_markers(
 
         if marker == "id" {
             if j != 0 {
-                results.validation_errors.push(format!("{} Marker 'id' should only appear as the first marker in a book but found on line {} in {}: {}", line_location, j + 1, marker, text));
+                results.validation_errors.push(format!("{} Marker 'id' should only appear as the first marker in a book but found on line {} in \\{}: {}", line_location, j + 1, original_marker, text));
                 results.add_priority_error(99, bos_book_code, &chapter, &verse, "'id' marker should only be in first line of file".to_string());
             }
             *results.functional_counts.entry("Book ID".to_string()).or_insert(0) += 1;
@@ -167,22 +200,18 @@ pub fn validate_processed_markers(
             *results.functional_counts.entry("Section Cross-References".to_string()).or_insert(0) += 1;
         }
 
-        if !marker.starts_with('¬') && !bos_markers::custom_nesting::is_custom_nesting(marker) && marker != "v=" {
-            *results.newline_marker_counts.entry(marker.to_string()).or_insert(0) += 1;
+        if !is_internal_entry(entry) || marker == bos_markers::custom_content::CHAPTER_LABEL_BOOK {
+            *results.newline_marker_counts.entry(original_marker.to_string()).or_insert(0) += 1;
         }
 
-        if marker.starts_with('¬') {
-        } else if !matches!(marker, "c#" | "cl¤" | "vp#" | "v=") 
-            && !bos_markers::custom_nesting::is_custom_nesting(marker)
-            && !bos_markers::is_newline_marker(marker) 
-        {
-            results.validation_errors.push(format!("{} Unexpected {:?} newline marker in Bible book (Text is {:?})", line_location, marker, text));
-            results.add_priority_error(80, bos_book_code, &chapter, &verse, format!("Marker {:?} not expected at beginning of line", marker));
+        if !is_internal_entry(entry) && !bos_markers::is_newline_marker(marker) {
+            results.validation_errors.push(format!("{} Unexpected \\{} newline marker in Bible book (Text is {:?})", line_location, original_marker, text));
+            results.add_priority_error(80, bos_book_code, &chapter, &verse, format!("Marker \\{} not expected at beginning of line", original_marker));
         }
 
         if bos_markers::is_deprecated_marker(marker) {
-            results.validation_errors.push(format!("{} Deprecated {:?} newline marker in Bible book (Text is {:?})", line_location, marker, text));
-            results.add_priority_error(90, bos_book_code, &chapter, &verse, format!("Newline marker {:?} is deprecated in USFM standard", marker));
+            results.validation_errors.push(format!("{} Deprecated \\{} newline marker in Bible book (Text is {:?})", line_location, original_marker, text));
+            results.add_priority_error(90, bos_book_code, &chapter, &verse, format!("Newline marker \\{} is deprecated in USFM standard", original_marker));
         }
 
         if !text.is_empty() && text.contains('\\') {
@@ -193,12 +222,12 @@ pub fn validate_processed_markers(
             for cap in MARKER_RE.captures_iter(text) {
                 let inside_marker = cap.get(1).unwrap().as_str();
                 if bos_markers::is_newline_marker(inside_marker) {
-                    results.validation_errors.push(format!("{} Marker {:?} must not appear within line in {}: {}", line_location, inside_marker, marker, text));
-                    results.add_priority_error(90, bos_book_code, &chapter, &verse, format!("Newline marker {:?} should be at start of line", inside_marker));
+                    results.validation_errors.push(format!("{} Marker \\{} must not appear within line in \\{}: {}", line_location, inside_marker, original_marker, text));
+                    results.add_priority_error(90, bos_book_code, &chapter, &verse, format!("Newline marker \\{} should be at start of line", inside_marker));
                 }
                 if bos_markers::is_deprecated_marker(inside_marker) {
-                    results.validation_errors.push(format!("{} Deprecated {:?} internal marker in Bible book (Text is {:?})", line_location, inside_marker, text));
-                    results.add_priority_error(89, bos_book_code, &chapter, &verse, format!("Internal marker {:?} is deprecated in USFM standard", inside_marker));
+                    results.validation_errors.push(format!("{} Deprecated \\{} internal marker in Bible book (Text is {:?})", line_location, inside_marker, text));
+                    results.add_priority_error(89, bos_book_code, &chapter, &verse, format!("Internal marker \\{} is deprecated in USFM standard", inside_marker));
                 }
             }
         }
@@ -211,13 +240,14 @@ pub fn validate_processed_markers(
 pub fn get_versification(
     entries: &InternalBibleEntryList,
     bos_book_code: &str,
-    work_name: &str,
+    _work_name: &str,
 ) -> VersificationInfo {
     let mut info = VersificationInfo::default();
     let mut chapter_text = "-1".to_string();
     let mut chapter_number: i32 = -1;
     let mut last_chapter_number: i32 = -1;
     let mut last_verse_number_string = "0".to_string();
+    let mut last_verse_text = "0".to_string(); // Can include a letter, e.g., 5a
 
     for (j, entry) in entries.iter().enumerate() {
         let marker = entry.marker();
@@ -232,8 +262,8 @@ pub fn get_versification(
 
             chapter_text = text.trim().to_string();
             if chapter_text.contains(' ') {
-                info.versification_errors.push(format!("{} Unexpected space in USFM chapter number field {:?}", bos_book_code, text));
                 chapter_text = chapter_text.split_whitespace().next().unwrap_or(&chapter_text).to_string();
+                info.add_error(70, bos_book_code, &chapter_text, "0", format!("Unexpected space in chapter number field {:?}", text));
             }
 
             match chapter_text.parse::<i32>() {
@@ -244,16 +274,25 @@ pub fn get_versification(
             }
 
             if chapter_number != last_chapter_number + 1 && (last_chapter_number != -1 || chapter_number != 1) {
-                info.versification_errors.push(format!("{} ('{}' after '{}') USFM chapter numbers out of sequence in {} Bible book", bos_book_code, chapter_number, last_chapter_number, work_name));
+                let message = if last_chapter_number == -1 {
+                    format!("First chapter number is {chapter_number}")
+                } else if chapter_number == last_chapter_number {
+                    format!("Duplicated chapter number {chapter_number}")
+                } else {
+                    format!("Chapter numbers out of sequence: {chapter_number} after {last_chapter_number}")
+                };
+                let priority = if last_chapter_number == -1 { 60 } else { 98 };
+                info.add_error(priority, bos_book_code, &chapter_text, "0", message);
             }
             last_chapter_number = chapter_number;
             last_verse_number_string = "0".to_string();
+            last_verse_text = "0".to_string();
         } else if marker == "v" {
-            if chapter_text == "0" {
-                info.versification_errors.push(format!("{} Missing chapter number field before verse {}", bos_book_code, text));
+            if chapter_number == -1 && last_verse_text == "0" { // Only say it once
+                info.add_error(97, bos_book_code, "-1", text, "Missing chapter number field before first verse".to_string());
             }
-            if text.is_empty() {
-                info.versification_errors.push(format!("{} Missing USFM verse number after v{}", bos_book_code, last_verse_number_string));
+            if text.is_empty() { // validate_processed_markers() gives this a priority
+                info.versification_errors.push(format!("{} {}:{} Missing verse number after verse {}", bos_book_code, chapter_text, last_verse_number_string, last_verse_number_string));
                 continue;
             }
 
@@ -285,18 +324,32 @@ pub fn get_versification(
             let verse_number = verse_number_str.parse::<i32>().unwrap_or(999);
             let last_verse_number = last_verse_number_string.parse::<i32>().unwrap_or(999);
 
-            if verse_number != last_verse_number + 1 {
+            // Verses can be split into segments, e.g., 5a then 5b, or 5 then 5a
+            let is_next_segment = verse_number == last_verse_number && verse_text > last_verse_text
+                && verse_text.ends_with(|c: char| c.is_ascii_alphabetic());
+            if verse_number != last_verse_number + 1 && !is_next_segment {
                 if verse_number <= last_verse_number {
-                    info.versification_errors.push(format!("{} {} ('{}' after '{}') USFM verse numbers out of sequence in Bible book", bos_book_code, chapter_text, verse_text, last_verse_number_string));
+                    let message = if verse_text == last_verse_text {
+                        "Duplicated verse number".to_string()
+                    } else {
+                        format!("Verse numbers out of sequence: {verse_text} after {last_verse_text}")
+                    };
+                    info.add_error(95, bos_book_code, &chapter_text, &verse_text, message);
                     info.reordered_verses.push((chapter_text.clone(), last_verse_number_string.clone(), verse_text.clone()));
                 } else {
-                    info.versification_errors.push(format!("{} {} Missing USFM verse number(s) between '{}' and '{}' in Bible book", bos_book_code, chapter_text, last_verse_number_string, verse_number_str));
+                    let message = if verse_number == last_verse_number + 2 {
+                        format!("Missing verse {}", last_verse_number + 1)
+                    } else {
+                        format!("Missing verses {}–{}", last_verse_number + 1, verse_number - 1)
+                    };
+                    info.add_error(50, bos_book_code, &chapter_text, &verse_text, message);
                     for n in (last_verse_number + 1)..verse_number {
                         info.omitted_verses.push((chapter_text.clone(), n.to_string()));
                     }
                 }
             }
             last_verse_number_string = end_verse_number_str;
+            last_verse_text = verse_text;
         }
     }
 
@@ -387,6 +440,11 @@ pub fn get_added_units(
     info
 }
 
+/// Join markers for a message, e.g., `\add, \nd`.
+fn list_markers<'a>(markers: impl Iterator<Item = &'a &'a str>) -> String {
+    markers.map(|marker| format!("\\{marker}")).collect::<Vec<_>>().join(", ")
+}
+
 /// Port of `InternalBibleBook.doCheckSFMs`.
 pub fn do_check_sfms(
     entries: &InternalBibleEntryList,
@@ -397,11 +455,10 @@ pub fn do_check_sfms(
 ) -> CheckResults {
     let mut results = CheckResults::new();
 
-    let high_empty_field_priority = 97;
     let mut empty_field_priority = 17;
     if discovery.partly_done { empty_field_priority = 47; }
     if discovery.percentage_progress > 95.0 { empty_field_priority = 87; }
-    if discovery.seems_finished { empty_field_priority = high_empty_field_priority; }
+    if discovery.seems_finished { empty_field_priority = 97; }
 
     let mut chapter = "-1".to_string();
     let mut verse = "-1".to_string();
@@ -433,34 +490,34 @@ pub fn do_check_sfms(
 
         let line_location = format!("{} {}:{}", bos_book_code, chapter, verse);
 
-        let content_type = bos_markers::get_processed_marker_content_type(marker);
-        if marker_text_empty && extras.is_none() && (content_type == bos_markers::MarkerContentType::Always || matches!(marker, "v~" | "c~" | "c#")) {
-            results.add_priority_error(empty_field_priority, bos_book_code, &chapter, &verse, format!("Processed marker '{}' (from '{}') should always have text", marker, original_marker));
-            if empty_field_priority >= high_empty_field_priority {
-                results.newline_marker_errors.push(format!("{} Processed marker {:?} has no content", line_location, marker));
-            } else {
-                results.newline_marker_errors.push(format!("{} Processed marker {:?} should always have text", line_location, original_marker));
-            }
-        }
-
-        if marker.starts_with('¬') || bos_markers::custom_nesting::is_custom_nesting(marker) || marker == "v=" {
+        if entry.is_added() || marker == "v=" { // These aren't in the source file
             continue;
         }
 
+        if marker_text_empty && extras.is_none_or(|extras| extras.is_empty()) && bos_markers::get_processed_marker_content_type(marker) == bos_markers::MarkerContentType::Always {
+            results.add_priority_error(empty_field_priority, bos_book_code, &chapter, &verse, format!("Marker \\{} should always have text", original_marker));
+            results.newline_marker_errors.push(format!("{} Marker \\{} should always have text", line_location, original_marker));
+        }
+
         let new_section = bos_markers::marker_occurs_in(marker);
-        if new_section != section {
+        if new_section != section
+            && new_section != bos_markers::MarkerSection::Other // e.g., section headings and verse text don't change the section
+            && !matches!(marker, "rem" | "sts" | "mte1" | "mte2") // These can be used after the headers
+        {
             if section == bos_markers::MarkerSection::Other && new_section != bos_markers::MarkerSection::Header {
                 if discovery.have_main_headings {
-                    results.newline_marker_errors.push(format!("{} Missing Header section (went straight to {} section with {} marker)", line_location, new_section, marker));
+                    results.newline_marker_errors.push(format!("{} Missing Header section (went straight to {} section with \\{} marker)", line_location, new_section, original_marker));
                 }
-            } else if section != bos_markers::MarkerSection::Other && new_section == bos_markers::MarkerSection::Header {
-                results.newline_marker_errors.push(format!("{} Didn't expect Header section after {} section (with {} marker)", line_location, section, marker));
+            } else if section != bos_markers::MarkerSection::Other && new_section == bos_markers::MarkerSection::Header
+                && (chapter != "-1" || section == bos_markers::MarkerSection::Introduction) // Front and back matter books can have several titles
+            {
+                results.newline_marker_errors.push(format!("{} Didn't expect Header section after {} section (with \\{} marker)", line_location, section, original_marker));
             }
             section = new_section;
         }
 
         if marker == "nb" && matches!(last_marker.as_str(), "s" | "s1" | "s2" | "s3" | "s4" | "qa") {
-            results.newline_marker_errors.push(format!("{} 'nb' not allowed immediately after {:?} section heading", line_location, last_marker));
+            results.newline_marker_errors.push(format!("{} \\nb not allowed immediately after \\{} section heading", line_location, last_marker));
         }
 
         if !text.is_empty() && text.contains('\\') {
@@ -476,13 +533,14 @@ pub fn do_check_sfms(
                     let closed_marker = &int_marker[..int_marker.len()-1];
                     let closure = bos_markers::get_marker_closure_type(closed_marker);
                     if closure == bos_markers::MarkerClosureType::Never {
-                        results.internal_marker_errors.push(format!("{} Marker {} cannot be closed", line_location, closed_marker));
+                        results.internal_marker_errors.push(format!("{} Marker \\{} cannot be closed", line_location, closed_marker));
                     } else if hierarchy.last() == Some(&closed_marker) {
                         hierarchy.pop();
                     } else if hierarchy.contains(&closed_marker) {
-                        results.internal_marker_errors.push(format!("{} Internal markers appear to overlap", line_location));
+                        results.internal_marker_errors.push(format!("{} Internal markers appear to overlap: \\{}* found when {} still open", line_location, closed_marker, list_markers(hierarchy.last().into_iter())));
+                        hierarchy.retain(|open_marker| *open_marker != closed_marker); // So we don't also say that it's not closed
                     } else {
-                        results.internal_marker_errors.push(format!("{} Unexpected internal closing marker: {}", line_location, int_marker));
+                        results.internal_marker_errors.push(format!("{} Unexpected internal closing marker: \\{}", line_location, int_marker));
                     }
                 } else {
                     let closure = bos_markers::get_marker_closure_type(int_marker);
@@ -493,7 +551,7 @@ pub fn do_check_sfms(
             }
             hierarchy.retain(|open_marker| bos_markers::get_marker_closure_type(open_marker) == bos_markers::MarkerClosureType::Always);
             if !hierarchy.is_empty() {
-                results.internal_marker_errors.push(format!("{} These markers {:?} appear not to be closed", line_location, hierarchy));
+                results.internal_marker_errors.push(format!("{} These markers appear not to be closed: {}", line_location, list_markers(hierarchy.iter())));
             }
         }
 
@@ -718,6 +776,7 @@ pub fn do_check_headings(
     entries: &InternalBibleEntryList,
     bos_book_code: &str,
     _discovery: &DiscoveryFlags,
+    check_style: bool,
 ) -> CheckResults {
     let mut results = CheckResults::new();
     let mut heading_errors = Vec::new();
@@ -725,7 +784,7 @@ pub fn do_check_headings(
     let mut chapter = "-1".to_string();
     let mut verse = "-1".to_string();
 
-    for entry in entries.iter() {
+    for (j, entry) in entries.iter().enumerate() {
         let marker = entry.marker();
         let text = entry.adjusted_text();
 
@@ -744,26 +803,30 @@ pub fn do_check_headings(
 
         if marker.starts_with("mt") {
             if text.is_empty() {
-                heading_errors.push(format!("{} Missing title text for marker {}", line_location, marker));
+                heading_errors.push(format!("{} Missing title text for marker \\{}", line_location, entry.original_marker()));
                 results.add_priority_error(59, bos_book_code, &chapter, &verse, "Missing title text".to_string());
-            } else if text.ends_with('.') || text.ends_with('።') {
-                heading_errors.push(format!("{} {} title ends with a period: {}", line_location, marker, text));
+            } else if check_style && (text.ends_with('.') || text.ends_with('።')) {
+                heading_errors.push(format!("{} \\{} title ends with a period: {}", line_location, entry.original_marker(), text));
                 results.add_priority_error(69, bos_book_code, &chapter, &verse, "Title ends with a period".to_string());
             }
         } else if matches!(marker, "s1" | "s2" | "s3" | "s4" | "qa") {
             if text.is_empty() {
-                heading_errors.push(format!("{} Missing heading text for marker {}", line_location, marker));
+                heading_errors.push(format!("{} Missing heading text for marker \\{}", line_location, entry.original_marker()));
                 results.add_priority_error(58, bos_book_code, &chapter, &verse, "Missing heading text".to_string());
-            } else if text.ends_with('.') || text.ends_with('።') {
-                heading_errors.push(format!("{} {} heading ends with a period: {}", line_location, marker, text));
+            } else if check_style && (text.ends_with('.') || text.ends_with('።')) {
+                heading_errors.push(format!("{} \\{} heading ends with a period: {}", line_location, entry.original_marker(), text));
                 results.add_priority_error(68, bos_book_code, &chapter, &verse, "Heading ends with a period".to_string());
             }
         } else if marker == "d" {
             if text.is_empty() {
-                heading_errors.push(format!("{} Missing heading text for marker {}", line_location, marker));
+                // In some versifications, the Psalm title is (or is in) the first verse, i.e., \d is followed by \v 1
+                if entries.iter().skip(j + 1).find(|next_entry| !is_internal_entry(next_entry)).is_some_and(|next_entry| next_entry.marker() == "v") {
+                    continue;
+                }
+                heading_errors.push(format!("{} Missing heading text for marker \\{}", line_location, entry.original_marker()));
                 results.add_priority_error(57, bos_book_code, &chapter, &verse, "Missing heading text".to_string());
-            } else if !text.ends_with(':') && !has_closing_punctuation(text) {
-                heading_errors.push(format!("{} {} heading should have closing punctuation (period): {}", line_location, marker, text));
+            } else if check_style && !text.ends_with(':') && !has_closing_punctuation(text) {
+                heading_errors.push(format!("{} \\{} heading should have closing punctuation (period): {}", line_location, entry.original_marker(), text));
                 results.add_priority_error(67, bos_book_code, &chapter, &verse, "Heading should have closing punctuation (period)".to_string());
             }
         }
@@ -777,6 +840,7 @@ pub fn do_check_headings(
 pub fn do_check_introduction(
     entries: &InternalBibleEntryList,
     bos_book_code: &str,
+    check_style: bool,
 ) -> CheckResults {
     let mut results = CheckResults::new();
     let mut intro_errors = Vec::new();
@@ -804,26 +868,26 @@ pub fn do_check_introduction(
 
         if matches!(marker, "imt1" | "imt2" | "imt3" | "imt4" | "is1" | "is2") {
             if clean_text.is_empty() {
-                intro_errors.push(format!("{} Missing heading text for marker {}", line_location, marker));
+                intro_errors.push(format!("{} Missing heading text for marker \\{}", line_location, entry.original_marker()));
                 results.add_priority_error(39, bos_book_code, &chapter, &verse, "Missing heading text".to_string());
-            } else if clean_text.ends_with('.') || clean_text.ends_with('።') {
-                intro_errors.push(format!("{} {} heading ends with a period: {}", line_location, marker, text));
+            } else if check_style && (clean_text.ends_with('.') || clean_text.ends_with('።')) {
+                intro_errors.push(format!("{} \\{} heading ends with a period: {}", line_location, entry.original_marker(), text));
                 results.add_priority_error(49, bos_book_code, &chapter, &verse, "Heading ends with a period".to_string());
             }
-        } else if marker == "iot" {
+        } else if marker == "iot" && !entry.is_added() {
             if clean_text.is_empty() {
-                intro_errors.push(format!("{} Missing outline title text for marker {}", line_location, marker));
+                intro_errors.push(format!("{} Missing outline title text for marker \\{}", line_location, entry.original_marker()));
                 results.add_priority_error(38, bos_book_code, &chapter, &verse, "Missing outline title text".to_string());
-            } else if clean_text.ends_with('.') || clean_text.ends_with('።') {
-                intro_errors.push(format!("{} {} heading ends with a period: {}", line_location, marker, text));
+            } else if check_style && (clean_text.ends_with('.') || clean_text.ends_with('።')) {
+                intro_errors.push(format!("{} \\{} heading ends with a period: {}", line_location, entry.original_marker(), text));
                 results.add_priority_error(48, bos_book_code, &chapter, &verse, "Heading ends with a period".to_string());
             }
         } else if matches!(marker, "ip" | "ipi" | "im" | "imi") {
             if clean_text.is_empty() {
-                intro_errors.push(format!("{} Missing introduction text for marker {}", line_location, marker));
+                intro_errors.push(format!("{} Missing introduction text for marker \\{}", line_location, entry.original_marker()));
                 results.add_priority_error(36, bos_book_code, &chapter, &verse, "Missing introduction text".to_string());
-            } else if !clean_text.ends_with(':') && !has_closing_punctuation(clean_text) {
-                intro_errors.push(format!("{} {} introduction text does not have closing punctuation (period): {}", line_location, marker, text));
+            } else if check_style && !clean_text.ends_with(':') && !has_closing_punctuation(clean_text) {
+                intro_errors.push(format!("{} \\{} introduction text does not have closing punctuation (period): {}", line_location, entry.original_marker(), text));
                 results.add_priority_error(46, bos_book_code, &chapter, &verse, "Introduction text ends without closing punctuation (period)".to_string());
             }
         }
@@ -936,13 +1000,13 @@ pub fn check_book(
     }
 
     if options.check_headings {
-        let r = do_check_headings(entries, bos_book_code, discovery);
+        let r = do_check_headings(entries, bos_book_code, discovery, options.check_style);
         results.heading_errors.extend(r.heading_errors);
         results.priority_errors.extend(r.priority_errors);
     }
 
     if options.check_introduction {
-        let r = do_check_introduction(entries, bos_book_code);
+        let r = do_check_introduction(entries, bos_book_code, options.check_style);
         results.introduction_errors.extend(r.introduction_errors);
         results.priority_errors.extend(r.priority_errors);
     }
@@ -1062,7 +1126,6 @@ mod tests {
             ];
             let entries = process_lines(raw_lines, "MRK", "Test", &ProcessLinesOptions::default());
             let mut errors = validate_processed_markers(&entries, "MRK", "Test", true).validation_errors;
-            errors.retain(|error| !error.contains("Unexpected \"v~\"")); // That's reported for all verse text
             errors.extend(do_check_sfms(&entries, "MRK", "Test", &DiscoveryFlags::default(), true).internal_marker_errors);
             errors
         };
@@ -1107,6 +1170,7 @@ mod tests {
                     check_introduction: true,
                     check_notes: true,
                     check_added_units: true,
+                    check_style: true,
                     opening_chars: "“‘«‹".to_string(),
                     closing_chars: "”’»›".to_string(),
                     leading_punct: "([\"'“‘«‹".to_string(),
@@ -1166,6 +1230,7 @@ mod tests {
                     check_introduction: true,
                     check_notes: true,
                     check_added_units: true,
+                    check_style: true,
                     opening_chars: "“‘«‹".to_string(),
                     closing_chars: "”’»›".to_string(),
                     leading_punct: "([\"'“‘«‹".to_string(),

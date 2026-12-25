@@ -396,6 +396,13 @@ impl InternalBibleEntry {
         self.original_marker.unwrap_or(self.marker).as_str()
     }
 
+    /// Check if BOS added this entry, i.e., it wasn't in the source file
+    ///     (all end markers, and nesting markers like `chapters`, or an `iot` that the source doesn't have).
+    #[inline]
+    pub fn is_added(&self) -> bool {
+        self.original_marker.is_none()
+    }
+
     /// Get the adjusted text (notes removed, formatting retained).
     #[inline]
     pub fn adjusted_text(&self) -> &str {

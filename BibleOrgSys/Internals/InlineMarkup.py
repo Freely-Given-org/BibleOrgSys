@@ -27,12 +27,13 @@ import re
 from bible_organisational_system import removeMilestonesAndAttributes # Also used from here by other modules
 
 from BibleOrgSys import BibleOrgSysGlobals
+import usfm_markers_py
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InlineMarkup"
 PROGRAM_NAME = "USFM inline markup functions"
-PROGRAM_VERSION = '0.13'
+PROGRAM_VERSION = '0.14'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 
@@ -212,18 +213,16 @@ FOOTNOTE_CONTENT_MARKER_CLOSERS = tuple( f'{marker}*' for marker in FOOTNOTE_CON
 
 def getSourceMarker( entry ) -> str:
     """
-    Returns the marker to write in a USFM or ESFM export.
-
-    This is the processed marker, except if the source had a numbered level above what USFM3 allows (e.g., ili3)
-        which was processed as the highest valid level (e.g., ili2) but kept as the original marker
-        (i.e., if not loaded in mission critical mode).
+    Returns the marker to write in a USFM (or similar) export, i.e., the one that was in the source, including:
+        1/ an unnumbered marker (e.g., s) which was processed as the standard marker (e.g., s1)
+        2/ a numbered level above what USFM3 allows (e.g., ili3) which was processed as the highest valid level (e.g., ili2)
+            (but not if it was loaded in mission critical mode).
     """
     marker, originalMarker = entry.getMarker(), entry.getOriginalMarker()
-    if originalMarker != marker and BibleOrgSysGlobals.getValidNewlineMarkerLevel( originalMarker ) == marker:
-        return originalMarker
     if marker == 'cl¤': return 'cl' # The BOS marker for a chapter label that's before chapter one (so applies to the whole book)
-    if marker == 'mi1':
-        return 'mi' # Same meaning, but mi only became numberable in USFM 3.1 so older software rejects \mi1
+    if originalMarker != marker \
+    and marker in ( usfm_markers_py.to_standard_marker( originalMarker ), BibleOrgSysGlobals.getValidNewlineMarkerLevel( originalMarker ) ):
+        return originalMarker
     return marker
 # end of InlineMarkup.getSourceMarker
 

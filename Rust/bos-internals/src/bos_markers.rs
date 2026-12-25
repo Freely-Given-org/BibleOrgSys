@@ -447,7 +447,8 @@ impl std::fmt::Display for MarkerSection {
 pub fn get_raw_marker_content_type(marker: &str) -> MarkerContentType {
     let raw = normalize_marker(marker);
     match raw {
-        "b" | "ib" | "ts" => MarkerContentType::Never,
+        "b" | "ib" | "ie" | "ts" => MarkerContentType::Never,
+        _ if usfm_markers::get_marker_content_type(raw) == Some('N') => MarkerContentType::Never, // e.g., pb, sd1, esb
         _ => {
             if paragraph_markers::is_paragraph(raw) || heading_markers::is_heading(raw) || introduction_markers::is_introduction(raw) {
                 MarkerContentType::Sometimes
@@ -462,7 +463,8 @@ pub fn get_raw_marker_content_type(marker: &str) -> MarkerContentType {
 pub fn get_processed_marker_content_type(marker: &str) -> MarkerContentType {
     let raw = normalize_marker(marker);
     match raw {
-        "b" | "ib" | "nb" | "ts" | "v" | "c" | "headers"|"¬headers" | "intro"|"¬intro" | "¬iot" | "chapters"|"¬chapters" => MarkerContentType::Never,
+        "b" | "ib" | "ie" | "nb" | "ts" | "v" | "c" | "headers"|"¬headers" | "intro"|"¬intro" | "¬iot" | "chapters"|"¬chapters" => MarkerContentType::Never,
+        _ if usfm_markers::get_marker_content_type(raw) == Some('N') => MarkerContentType::Never, // e.g., pb, sd1, esb
         _ => {
             if paragraph_markers::is_paragraph(raw) || heading_markers::is_heading(raw) || introduction_markers::is_introduction(raw) {
                 MarkerContentType::Sometimes
@@ -474,8 +476,10 @@ pub fn get_processed_marker_content_type(marker: &str) -> MarkerContentType {
 }
 
 /// Get the closure type for a USFM marker.
+///
+/// The '+' of a nested character marker, e.g., `+add`, is ignored.
 pub fn get_marker_closure_type(marker: &str) -> MarkerClosureType {
-    let raw = normalize_marker(marker);
+    let raw = normalize_marker(marker.strip_prefix('+').unwrap_or(marker));
     match raw {
         "str" | "sem" | "ww" => MarkerClosureType::Always, // These are BOS additions
         _ => match usfm_markers::get_marker_closure_type(raw) { // From the markers table

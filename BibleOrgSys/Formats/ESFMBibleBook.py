@@ -51,10 +51,10 @@ import usfm_markers_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-18' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ESFMBibleBook"
 PROGRAM_NAME = "ESFM Bible book handler"
-PROGRAM_VERSION = '0.54'
+PROGRAM_VERSION = '0.55'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -393,6 +393,7 @@ class ESFMBibleBook( BibleBook ):
             # dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"ESFM doAddLine( {originalMarker=}, {original_text=} )" )
 
             marker, text = usfm_markers_py.to_standard_marker( originalMarker ) or originalMarker, original_text.replace( '~', ' ' )
+            sourceMarker = originalMarker # What we save, even though it's not valid ESFM if it's unnumbered
             if marker != originalMarker:
                 loadErrors.append( f"{self.BBB} {C}:{V} ESFM doesn't allow unnumbered marker \\{originalMarker}: {original_text!r}" )
                 logging.error( f"ESFM doesn't allow the unnumbered marker after {self.BBB} {C}:{V} in \\{originalMarker}: {original_text!r}" )
@@ -412,10 +413,11 @@ class ESFMBibleBook( BibleBook ):
                             logging.error( f"NewLine marker {marker!r} shouldn't appear within line after {insideMarker} {self.BBB}:{C} in \\{V}: {text!r}" ) # Only log the first error in the line
                             self.addPriorityError( 96, C, V, f"NewLine marker \\{insideMarker} shouldn't be inside a line" )
                         thisText = text[ix:iMIndex].rstrip()
-                        self.addLine( marker, thisText )
+                        self.addLine( sourceMarker, thisText )
                         ix = iMIndex + 1 + len(insideMarker) + len(nextSignificantChar) # Get the start of the next text -- the 1 is for the backslash
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Did a split from {originalMarker}:{original_text!r} to {marker}:{thisText!r} leaving {insideMarker}:{text[ix:]!r}" )
-                        marker = usfm_markers_py.to_standard_marker( insideMarker ) # setup for the next line
+                        sourceMarker = insideMarker # setup for the next line
+                        marker = usfm_markers_py.to_standard_marker( insideMarker ) or insideMarker
                         if marker != insideMarker:
                             loadErrors.append( f"{self.BBB} {C}:{V} ESFM doesn't allow unnumbered marker within line \\{insideMarker}: {original_text!r}" )
                             logging.error( f"ESFM doesn't allow the unnumbered marker within line after {self.BBB} {C}:{V} in \\{insideMarker}: {original_text!r}" )
@@ -434,7 +436,7 @@ class ESFMBibleBook( BibleBook ):
                     loadErrors.append( f"{self.BBB} {C}:{V} Too many ' _' sequences in {marker} text: {text}" )
                     logging.warning( f"Too many ' _' sequences in {marker} line after {self.BBB} {C}:{V} at beginning of line with text: {text!r}" )
 
-            self.addLine( marker, text ) # Call the function in the base class to save the line (or the remainder of the line if we split it above)
+            self.addLine( sourceMarker, text ) # Call the function in the base class to save the line (or the remainder of the line if we split it above)
         # end of ESFMBibleBook.doAddLine
 
 

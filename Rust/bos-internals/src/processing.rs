@@ -300,8 +300,12 @@ pub fn process_lines(
     let invalid_level_mode = InvalidLevelMode::current();
 
     for (n,(marker, text)) in raw_lines.iter().enumerate() {
-        let marker = crate::bos_markers::normalize_marker(marker.as_str());
-        let (marker, original_marker) = map_invalid_marker_level(marker, || format!("{work_name} {bos_book_code} {chapter_num_str}:{verse_num_str}"), invalid_level_mode);
+        // The source marker is kept as the original marker (e.g., s), but processed as the standard one (e.g., s1)
+        let source_marker = marker.as_str();
+        let standard_marker = usfm_markers::to_standard_marker(source_marker)
+            .unwrap_or_else(|| crate::bos_markers::normalize_marker(source_marker));
+        let (marker, original_marker) = map_invalid_marker_level(standard_marker, || format!("{work_name} {bos_book_code} {chapter_num_str}:{verse_num_str}"), invalid_level_mode);
+        let original_marker = if original_marker == standard_marker { source_marker } else { original_marker };
         log::info!("process_lines: Processing marker {} '{}' with text '{}'", n, marker, text);
         // println!("process_lines: Processing marker {} with text '{}'", marker, text);
         // if text.contains("O Yahweh, do not rebuke me in your anger,") {
@@ -817,6 +821,18 @@ mod tests {
         let processed_lines = process_lines(raw_lines, "JON", "WORK", &ProcessLinesOptions::default());
         let pairs: Vec<(&str, &str)> = processed_lines.iter().map(|e| (e.marker(), e.original_marker())).collect();
         assert!(pairs.contains(&("pi3", "pi4")) && pairs.contains(&("¬pi3", "¬pi3")), "{pairs:?}");
+    }
+
+    #[test]
+    fn test_unnumbered_markers_keep_original_marker() {
+        // The marker is standardised (e.g., s1), but the original marker is what was in the source (e.g., s)
+        let raw_lines = [("id", "GEN"), ("mt", "Title"), ("c", "1"), ("s", "Heading"), ("mi", ""), ("v", "1 Text"), ("q", "Poetry"), ("s1", "Numbered"), ("p", ""), ("v", "2 More")]
+            .iter().map(|(m, t)| (m.to_string(), t.to_string())).collect();
+        let processed_lines = process_lines(raw_lines, "GEN", "WORK", &ProcessLinesOptions::default());
+        let pairs: Vec<(&str, &str)> = processed_lines.iter().map(|e| (e.marker(), e.original_marker())).collect();
+        for pair in [("mt1", "mt"), ("s1", "s"), ("mi1", "mi"), ("q1", "q"), ("v~", "q"), ("s1", "s1"), ("¬q1", "¬q1")] {
+            assert!(pairs.contains(&pair), "{pair:?} not in {pairs:?}");
+        }
     }
 
     #[test]

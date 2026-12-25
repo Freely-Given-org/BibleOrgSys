@@ -1160,7 +1160,8 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 _closeParagraph()
                 xw.writeLineOpenSelfclose( 'chapter', [('eid',f'{USXAbbrev} {C}')] )
                 continue
-            elif '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker == 'v=':
+            elif '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker == 'v=' \
+            or (marker=='iot' and processedBibleEntry.isAdded()):
                 continue # Just ignore added markers — not needed here
             if marker == 'cl¤': marker = originalMarker = 'cl' # Our marker for a chapter label (for the whole book) before chapter 1
             if marker in USFM_PRECHAPTER_MARKERS:
@@ -1695,7 +1696,8 @@ def createUSX2XMLFiles( BibleObject, outputFolderpath:Path, controlDict:dict, va
         for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
             marker, originalMarker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getOriginalMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
             text, extras = removeMilestonesAndAttributes( text, extras ) # This format doesn't have them
-            if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker == 'v=':
+            if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker == 'v=' \
+            or (marker=='iot' and processedBibleEntry.isAdded()):
                 continue # Just ignore added markers — not needed here
             if marker == 'cl¤': marker = originalMarker = 'cl' # Our marker for a chapter label (for the whole book) before chapter 1
             if marker == 'usfm': continue # USX 2 has no paragraph style for the USFM version (USX 3 does)

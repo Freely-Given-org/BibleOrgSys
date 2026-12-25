@@ -43,10 +43,10 @@ import bos_books_codes_py
 import usfm_markers_py
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFM2Bible"
 PROGRAM_NAME = "USFM2 Bible handler"
-PROGRAM_VERSION = '0.91'
+PROGRAM_VERSION = '0.92'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -158,7 +158,8 @@ def createUSFM2Files( BibleObject, outputFolderpath:Path, removeVerseBridges:boo
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, pseudoMarker, repr(fullText) )
             #if (not bookUSFM) and pseudoMarker!='id': # We need to create an initial id line
                 #bookUSFM += f'\\id {USFMAbbreviation.upper()} — BibleOrgSys USFM2 export v{BW_PROGRAM_VERSION}'
-            if '¬' in pseudoMarker or pseudoMarker in BOS_CUSTOM_NESTING_MARKERS or pseudoMarker=='v=':
+            if '¬' in pseudoMarker or pseudoMarker in BOS_CUSTOM_NESTING_MARKERS or pseudoMarker=='v=' \
+            or (pseudoMarker=='iot' and processedBibleEntry.isAdded()):
                 continue # Just ignore added markers — not needed here
             if pseudoMarker in ('c#','vp#',):
                 ignoredMarkers.add( pseudoMarker )
@@ -211,7 +212,8 @@ def createUSFM2Files( BibleObject, outputFolderpath:Path, removeVerseBridges:boo
                 elif pseudoMarker in ('f','x',): inField = pseudoMarker # Remember these so we can close them later
                 elif pseudoMarker in ('fr','fq','ft','xo',): bookUSFM += ' ' # These go on the same line just separated by spaces and don't get closed
                 elif bookUSFM: bookUSFM += '\n' # paragraph markers go on a new line
-                outputMarker = getSourceMarker( processedBibleEntry ) # e.g., ili3 that was processed as ili2
+                outputMarker = getSourceMarker( processedBibleEntry ) # e.g., s that was processed as s1
+                if outputMarker == 'mi1': outputMarker = 'mi' # Same meaning, but mi only became numberable in USFM 3.1
                 if not fullText: bookUSFM += f'\\{outputMarker}'
                 else: bookUSFM += f'\\{outputMarker} {adjValue}'
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, pseudoMarker, bookUSFM[-200:] )
