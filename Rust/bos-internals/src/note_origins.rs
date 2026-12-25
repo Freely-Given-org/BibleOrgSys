@@ -57,7 +57,7 @@ pub struct NoteOriginIssue {
     pub chapter: String,
     /// The verse number string (possibly a range like `4-5`) where the note was found.
     pub verse: String,
-    /// The processed-line marker containing the note (e.g., `v~`, `s1`, `d`).
+    /// The source marker of the line containing the note (e.g., `v`, `s1`, `d`).
     pub line_marker: String,
     /// The (trimmed) contents of the origin field.
     pub origin: String,
@@ -353,7 +353,7 @@ pub fn check_note_origins(entries: &InternalBibleEntryList) -> Vec<NoteOriginIss
                     origin_marker,
                     chapter: chapter_str.clone(),
                     verse: verse_str.clone(),
-                    line_marker: marker.to_string(),
+                    line_marker: entry.original_marker().to_string(),
                     origin: origin.to_string(),
                     note_text: note_text.to_string(),
                 });
@@ -379,7 +379,7 @@ pub fn check_note_origins(entries: &InternalBibleEntryList) -> Vec<NoteOriginIss
                 origin_marker,
                 chapter: chapter_str.clone(),
                 verse: verse_str.clone(),
-                line_marker: marker.to_string(),
+                line_marker: entry.original_marker().to_string(),
                 origin: origin.to_string(),
                 note_text: note_text.to_string(),
             });

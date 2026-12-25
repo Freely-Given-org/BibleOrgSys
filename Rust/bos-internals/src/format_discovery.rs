@@ -47,6 +47,7 @@ pub enum BibleFormat {
     BCV,
     EasyWorship,
     EPUB,
+    PierceOnline,
 }
 
 impl BibleFormat {
@@ -87,6 +88,7 @@ impl BibleFormat {
             BibleFormat::BCV => "BCV Bible",
             BibleFormat::EasyWorship => "EasyWorship Bible",
             BibleFormat::EPUB => "EPUB Bible",
+            BibleFormat::PierceOnline => "Pierce Online Bible",
         }
     }
 }
@@ -169,6 +171,7 @@ fn check_scan(scan: &DirectoryScan, strict: bool) -> Vec<DetectedBible> {
     if let Some(res) = check_sword(scan, strict) { detected.push(res); }
     if let Some(res) = check_extension(scan, ".EWB", BibleFormat::EasyWorship) { detected.push(res); }
     if let Some(res) = check_extension(scan, ".EPUB", BibleFormat::EPUB) { detected.push(res); }
+    if let Some(res) = check_pierce_online(scan) { detected.push(res); }
     if let Some(res) = check_yet(scan, strict) { detected.push(res); }
     let ptx7 = check_ptx7(scan, strict);
     let ptx8 = check_ptx8(scan, strict);
@@ -208,6 +211,23 @@ fn check_extension(scan: &DirectoryScan, extension: &str, format: BibleFormat) -
         format,
         path: scan.path.clone(),
         name: f.clone(),
+        confidence: 100,
+    })
+}
+
+/// Detects a folder containing a Larry Pierce "Online Bible" module (but not a dictionary or commentary, etc.)
+///     (the same as isOnlineBibleFolder in PierceOnlineBible.py).
+fn check_pierce_online(scan: &DirectoryScan) -> Option<DetectedBible> {
+    let find = |name: &str| scan.files.iter().find(|f| f.eq_ignore_ascii_case(name));
+    find("Text.Dat")?;
+    find("TextNdx.Dat")?;
+    let bytes = fs::read(scan.path.join(find("Version.Dat")?)).ok()?;
+    // There's a flag for modules which aren't Bibles, and all Bibles have the 31,102 KJV verses
+    if bytes.len() < 0x590 || bytes[0] != 8 || bytes[0x576] != 0 || u16::from_le_bytes([bytes[0x58a], bytes[0x58b]]) != 31_102 { return None; }
+    Some(DetectedBible {
+        format: BibleFormat::PierceOnline,
+        path: scan.path.clone(),
+        name: scan.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
         confidence: 100,
     })
 }
@@ -990,6 +1010,20 @@ mod tests {
         ] {
             let dir = make_folder(name, &[(filename, contents)]);
             assert_eq!(formats(&dir), vec![format], "{name}");
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn pierce_online_bible_but_not_dictionary() {
+        for (name, flag, wanted) in [("olbbible", 0u8, vec![BibleFormat::PierceOnline]), ("olbdictionary", 1, vec![])] {
+            let dir = make_folder(name, &[("Text.Dat", ""), ("textndx.dat", "")]);
+            let mut bytes = vec![0u8; 0x590];
+            bytes[0] = 8;
+            bytes[0x576] = flag;
+            bytes[0x58a..0x58c].copy_from_slice(&31_102u16.to_le_bytes());
+            fs::write(dir.join("Version.Dat"), &bytes).unwrap();
+            assert_eq!(formats(&dir), wanted, "{name}");
             let _ = fs::remove_dir_all(&dir);
         }
     }

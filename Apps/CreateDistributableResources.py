@@ -56,7 +56,7 @@ DEBUGGING_THIS_MODULE = False
 
 
 BIBLES_FOLDERPATH = Path( '/srv/Bibles/' )
-OPEN_SCRIPTURES_INPUT_RESOURCES_FOLDERPATH = Path( '/srv/Programming/WebDevelopment/OpenScriptures/' )
+OPEN_SCRIPTURES_INPUT_RESOURCES_FOLDERPATH = Path( '/mnt/SSDs/Programming/WebDevelopment/OpenScriptures/' )
 
 WRITEABLE_DISTRIBUTABLE_RESOURCES_FOLDERPATH = BibleOrgSysGlobals.BOS_DEFAULT_WRITEABLE_BASE_FOLDERPATH.joinpath( 'BOSDistributableResources/' )
 TEST_OUTPUT_FOLDERPATH = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_Test_DistributableResources/' )

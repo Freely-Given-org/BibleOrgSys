@@ -70,10 +70,10 @@ import bos_books_codes_py
 import usfm_markers_py
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ESFMBible"
 PROGRAM_NAME = "ESFM Bible handler"
-PROGRAM_VERSION = '0.81'
+PROGRAM_VERSION = '0.82'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -829,7 +829,8 @@ def createESFMFiles( BibleObject, outputFolderpath:Path ) -> bool:
         lines = []
         for processedBibleEntry in bookObject._processedLines:
             pseudoMarker, fullText = processedBibleEntry.getMarker(), processedBibleEntry.getFullText()
-            if '¬' in pseudoMarker or pseudoMarker in BOS_CUSTOM_NESTING_MARKERS or pseudoMarker in ('c#','vp#','v=',):
+            if '¬' in pseudoMarker or pseudoMarker in BOS_CUSTOM_NESTING_MARKERS or pseudoMarker in ('c#','vp#','v=',) \
+            or (pseudoMarker=='iot' and processedBibleEntry.isAdded()):
                 continue # Just ignore added markers -- they're not part of ESFM
             if pseudoMarker == 'id' and not lines: idText = fullText
             elif pseudoMarker in ('usfm','ide'): pass # We write these ourselves
@@ -839,6 +840,7 @@ def createESFMFiles( BibleObject, outputFolderpath:Path ) -> bool:
                 else: logger.error( f"toESFM: Unexpected {pseudoMarker!r} at the beginning of {BBB}: {fullText!r}" )
             else:
                 outputMarker = getSourceMarker( processedBibleEntry ) # e.g., ili3 that was processed as ili2
+                outputMarker = usfm_markers_py.to_standard_marker( outputMarker ) or outputMarker # ESFM doesn't allow unnumbered markers, e.g., s
                 lines.append( f'\\{outputMarker} {fullText}' if fullText else f'\\{outputMarker}' )
 
         filepath = os.path.join( outputFolderpath, BibleOrgSysGlobals.makeSafeFilename( f'{USFMNumber}{USFMAbbreviation.upper()}BibleWriter.ESFM' ) )

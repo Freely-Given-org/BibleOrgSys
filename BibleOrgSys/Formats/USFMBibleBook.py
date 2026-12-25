@@ -48,16 +48,20 @@ import usfm_markers_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFMBibleBook"
 PROGRAM_NAME = "USFM Bible book handler"
-PROGRAM_VERSION = '0.76'
+PROGRAM_VERSION = '0.77'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
 
+MAX_REFERENCES_SHOWN = 10 # For a load error that occurs many times in the book
+MAX_TEXT_SHOWN = 100 # characters of the line
+
 
 TABLE_CELL_MARKER_RE = re.compile( r't[hc][rc]?\d*(-\d+)?$' ) # th, th1, thr2, tc1, tcr3, tcc1, tc1-2, etc.
+LEADING_VERSE_NUMBER_RE = re.compile( r'\\v (\d\S*)' )
 NEWLINE_CLOSING_MARKER_RE = re.compile( r'\\([a-z][a-z0-9]*)\*' ) # e.g., \\lit* (which isn't valid USFM)
 ALIGNMENT_END = '\\zaln-e\\*'
 ALIGNMENT_TOKEN_RE = re.compile( r'((?:\\zaln-e ?\\\*)+|\\zaln-e|\\zaln-s[^\\]*(?:\\\*)?|\\v \d+)' ) # Consecutive end markers are a single token
@@ -365,7 +369,7 @@ class USFMBibleBook( BibleBook ):
                 logging.critical( f"Found leftover alignment marker(s) within line after {self.workName} {self.BBB} {C}:{V} in \\{marker}: {text!r}" )
                 if BibleOrgSysGlobals.missionCriticalFlag: text = LEFTOVER_ALIGNMENT_RE.sub( '', text )
             if '\\' in text: # Check the markers inside the lines (in case they're newLine markers)
-                ix = 0
+                ix, haveReported = 0, False
                 for insideMarker, iMIndex, nextSignificantChar, fullMarker, characterContext, endIndex, markerField in usfm_markers_py.get_marker_list_from_text( text ):
                     # if self.workName=='ULT' and self.BBB=='JER' and C=='4' and V=='14':
                     # print( f"\n{insideMarker=} {iMIndex=} {nextSignificantChar=} {fullMarker=} {characterContext=} {endIndex=} {markerField=}" )
@@ -377,12 +381,14 @@ class USFMBibleBook( BibleBook ):
                         logging.critical( f"Improper free-standing backslash character within line after {self.workName} {self.BBB} {C}:{V} in \\{marker}: {text!r}" ) # Only log the first error in the line
                         self.addPriorityError( 100, C, V, "Improper free-standing backslash character inside a line" )
                     elif usfm_markers_py.is_newline_marker( insideMarker ): # Need to split the line for everything else to work properly
-                        if ix==0:
-                            loadErrors.append( f"{self.BBB} {C}:{V} NewLine marker {insideMarker!r} shouldn't appear within line in \\{marker}: {text!r}" )
+                        thisText = text[ix:iMIndex].rstrip()
+                        # A marker straight after another one is fine, e.g., '\\q1 \\v 2', because USFM treats newlines like spaces
+                        if thisText and not haveReported:
+                            haveReported = True
+                            loadErrors.append( f"{self.BBB} {C}:{V} NewLine marker {insideMarker!r} shouldn't appear within line in \\{marker}: {text[:MAX_TEXT_SHOWN]+('…' if len(text)>MAX_TEXT_SHOWN else '')!r}" )
                             # (logging.critical if self.workName=='ULT' and self.BBB=='JER' and C=='4' else logging.warning)( f"NewLine marker {insideMarker!r} shouldn't appear within line after {marker} {self.workName} {self.BBB} {C}:{V}: {text!r}" ) # Only log the first error in the line
                             logging.warning( f"NewLine marker {insideMarker!r} shouldn't appear within line after {marker} {self.workName} {self.BBB} {C}:{V}: {text!r}" ) # Only log the first error in the line
                             self.addPriorityError( 96, C, V, f"NewLine marker \\{insideMarker} shouldn't be inside a line" )
-                        thisText = text[ix:iMIndex].rstrip()
                         self.addLine( marker, thisText )
                         # if self.workName=='ULT' and self.BBB=='JER' and C=='4':
                         #     print( f"Added split line: {marker}={thisText!r}" )
@@ -754,6 +760,7 @@ class USFMBibleBook( BibleBook ):
         C, V = '-1', '-1' # So first/id line starts at -1:0
         lastMarker = lastText = None
         loadErrors:list[str] = []
+        repeatedProblems:dict[str,list[str]] = {} # Things that can happen thousands of times, so we only give one error for each in the book
         # Make sure that character markers stay separate from the word when the alignment or word markers get removed, e.g., \\it\\zaln-s …\\*\\w word
         for lineIndex,(marker,text) in enumerate( originalBook.lines ):
             if text and UNSPACED_MARKER_RE.search( text ):
@@ -826,11 +833,11 @@ class USFMBibleBook( BibleBook ):
                                 dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"USFMBibleBook.load() {self.workName} {self.BBB} s5 {text=}" )
                             if self.doExtraChecking: assert False, "We want to stop here"
                     else: # was just whitespace
-                        loadErrors.append( f"{self.BBB} {C}:{V} Removed '\\{marker}' Door43 custom marker at beginning of line (with following whitespace)" )
+                        repeatedProblems.setdefault( f"Removed '\\{marker}' Door43 chunking marker", [] ).append( f'{C}:{V}' )
                         logging.warning( f"Removed '\\{marker}' Door43 custom marker after {self.BBB} {C}:{V} at beginning of line (with following whitespace)" )
                         continue # so it just gets ignored, effectively deleted
                 else: # have s5 field without text!
-                    loadErrors.append( f"{self.BBB} {C}:{V} Removed '\\{marker}' Door43 custom marker at beginning of line (with no text)" )
+                    repeatedProblems.setdefault( f"Removed '\\{marker}' Door43 chunking marker", [] ).append( f'{C}:{V}' )
                     logging.warning( f"Removed '\\{marker}' Door43 custom marker after {self.BBB} {C}:{V} at beginning of line (with no text)" )
                     continue # so it just gets ignored, effectively deleted
             elif marker == 'ts\\*': # it's a Door43 translatable section, i.e., self-closed chunking milestone
@@ -852,11 +859,11 @@ class USFMBibleBook( BibleBook ):
                                 dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"USFMBibleBook.load() {self.workName} {self.BBB} {C}:{V} ts\\* {text=}" )
                             if self.doExtraChecking: assert False, "We want to stop here"
                     else: # was just whitespace
-                        loadErrors.append( f"{self.BBB} {C}:{V} Removed '\\{marker}' Door43 chunking marker at beginning of line (with following whitespace)" )
+                        repeatedProblems.setdefault( f"Removed '\\{marker}' Door43 chunking marker", [] ).append( f'{C}:{V}' )
                         logging.warning( f"Removed '\\{marker}' Door43 chunking marker after {self.BBB} {C}:{V} at beginning of line (with following whitespace)" )
                         continue # so it just gets ignored, effectively deleted
                 else: # have \\ts\\* field without text (as it should be)
-                    loadErrors.append( f"{self.BBB} {C}:{V} Removed '\\{marker}' Door43 chunking marker at beginning of line (with no text)" )
+                    repeatedProblems.setdefault( f"Removed '\\{marker}' Door43 chunking marker", [] ).append( f'{C}:{V}' )
                     logging.warning( f"Removed '\\{marker}' Door43 chunking marker after {self.BBB} {C}:{V} at beginning of line (with no text)" )
                     continue # so it just gets ignored, effectively deleted
 
@@ -872,14 +879,14 @@ class USFMBibleBook( BibleBook ):
             elif marker=='v' and text.strip():
                 # print( f"{self.workName} {self.BBB} {C}:{V} v {text=}" )
                 newV = text.split()[0] # Why does this give an IndexError if text==' '
-                if V=='0' and not ( newV=='1' or newV.startswith( '1-' ) ):
+                if V=='0' and not re.match( r'1(?!\d)', newV ): # Allows for 1a, 1-2, 1–2, etc.
                     loadErrors.append( f"{self.BBB} {C}:{V} Expected v1 after chapter marker not {newV!r}" )
                     logging.error( f"Unexpected {newV!r} verse number immediately after chapter field after {self.BBB} {C}:{V}" )
-                    self.addPriorityError( 100, C, V, "Got unexpected chapter number" )
                 V = newV
                 if C == '-1': C = '1' # Some single chapter books don't have an explicit chapter 1 marker
             elif C == '-1' and marker not in ('headers','intro'): V = str( int(V) + 1 )
             elif marker=='restore': continue # Ignore these lines completely
+            elif text and (vMatch := LEADING_VERSE_NUMBER_RE.match( text )): V = vMatch.group(1) # e.g., \\q1 \\v 2 …
 
             # Now load the actual Bible book data
             if BibleOrgSysGlobals.isNewlineMarker( marker ): # Also accepts e.g., ili3
@@ -899,13 +906,11 @@ class USFMBibleBook( BibleBook ):
                 if issueLinePositioningErrors \
                 and (not gotUWEncoding or marker!='w') \
                 and not (lastMarker=='tr' and TABLE_CELL_MARKER_RE.match( marker )): # Table cells on separate lines after \tr are fine
+                    repeatedProblems.setdefault( f"Found '\\{marker}' internal marker at beginning of line", [] ).append( f'{C}:{V}' )
                     if text:
-                        loadErrors.append( f"{self.BBB} {C}:{V} Found '\\{marker}' internal marker at beginning of line with text: {text!r}" )
                         logging.warning( f"Found '\\{marker}' internal marker after {self.BBB} {C}:{V} at beginning of line with text: {text!r}" )
                     else: # no text
-                        loadErrors.append( f"{self.BBB} {C}:{V} Found '\\{marker}' internal marker at beginning of line (with no text)" )
                         logging.warning( f"Found '\\{marker}' internal marker after {self.BBB} {C}:{V} at beginning of line (with no text)" )
-                    self.addPriorityError( 27, C, V, f"Found \\{marker} internal marker on new line in file" )
                 if gotUWEncoding:
                     #  dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "HERE1", lastMarker, lastText, "now", marker, text)
                     marker, text = handleUWEncoding( marker, text, alignmentVariables )
@@ -962,15 +967,13 @@ class USFMBibleBook( BibleBook ):
                     if self.doExtraChecking or DEBUGGING_THIS_MODULE: assert False, f"We want to stop here with {marker=} {text=}"
             elif usfm_markers_py.is_note_marker( marker ) \
             or (marker and marker.endswith('*') and usfm_markers_py.is_note_marker(marker[:-1]) ): # the line begins with a note marker -- append it to the previous line
+                repeatedProblems.setdefault( f"Found '\\{marker}' note marker at beginning of line", [] ).append( f'{C}:{V}' )
                 if text:
-                    loadErrors.append( f"{self.BBB} {C}:{V} Found '\\{marker}' note marker at beginning of line with text: {text!r}" )
                     if BibleOrgSysGlobals.strictCheckingFlag: # Common in uW files, so only log it when strict
                         logging.warning( f"Found '\\{marker}' note marker after {self.BBB} {C}:{V} at beginning of line with text: {text!r}" )
                 else: # no text
-                    loadErrors.append( f"{self.BBB} {C}:{V} Found '\\{marker}' note marker at beginning of line (with no text)" )
                     if BibleOrgSysGlobals.strictCheckingFlag: # Common in uW files, so only log it when strict
                         logging.warning( f"Found '\\{marker}' note marker after {self.BBB} {C}:{V} at beginning of line (with no text)" )
-                self.addPriorityError( 26, C, V, f"Found \\{marker} note marker on new line in file" )
                 lastText =  f"{lastText}{'' if lastText.endswith(' ') else ' '}\\{marker} {text}" # Not always good to add a space, but it's their fault! Don't do it for footnotes, though.
                 if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 5:
                     dPrint( 'Never', DEBUGGING_THIS_MODULE, f"{self.BBB} {C} {V} Appended2 {marker}='{text}' to get combined line {lastMarker}='{lastText}'" )
@@ -1047,6 +1050,10 @@ class USFMBibleBook( BibleBook ):
             if (text and '.Καὶ' in text) or (lastText and '.Καὶ' in lastText): assert False, "We want to stop here"
             if marker and not lastMarker:
                 lastMarker, lastText = marker, text
+
+        for problem,references in repeatedProblems.items():
+            loadErrors.append( f"{self.BBB} {references[0]} {problem}" if len(references)==1 else \
+                    f"{self.BBB} {problem} {len(references):,} times: {', '.join( references[:MAX_REFERENCES_SHOWN] )}{', …' if len(references)>MAX_REFERENCES_SHOWN else ''}" )
 
         if not originalBook.lines: # There were no lines!!!
             assert not lastMarker and not lastText
@@ -1138,7 +1145,7 @@ def briefDemo() -> None:
         else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Sorry, test folder '{testFolder}' doesn't exist on this computer." )
 
     if 0: # Test with translationCore test files
-        testFolder = Path( '/srv/Programming/ExternalPrograms/usfm-js/__tests__/resources/' )
+        testFolder = Path( '/mnt/SSDs/Programming/ExternalPrograms/usfm-js/__tests__/resources/' )
         for filename in os.listdir( testFolder ):
             if filename.endswith( '.usfm' ):
                 if BibleOrgSysGlobals.verbosityLevel > 0:
@@ -1208,7 +1215,7 @@ def fullDemo() -> None:
         else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Sorry, test folder '{testFolder}' doesn't exist on this computer." )
 
     if 0: # Test with translationCore test files
-        testFolder = Path( '/srv/Programming/ExternalPrograms/usfm-js/__tests__/resources/' )
+        testFolder = Path( '/mnt/SSDs/Programming/ExternalPrograms/usfm-js/__tests__/resources/' )
         for filename in os.listdir( testFolder ):
             if filename.endswith( '.usfm' ):
                 if BibleOrgSysGlobals.verbosityLevel > 0:

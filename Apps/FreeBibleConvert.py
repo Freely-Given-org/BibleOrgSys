@@ -80,8 +80,7 @@ def splitAndWriteBooks( entireBibleText, folderpath ):
         vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Writing {filepath}…" )
         with open( filepath, 'wt', encoding='utf-8' ) as bookFile:
             bookFile.write( splitText )
-        vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"  {len(splitText)} characters ({splitText.count('
-')} lines) written" )
+        vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"  {len(splitText)} characters ({splitText.count(chr(10))} lines) written" )
         writtenCount += 1
         vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{writtenCount} books written to {folderpath}" )
 # end of FreeBibleConvert.splitAndWriteBooks
@@ -112,14 +111,13 @@ def main() -> None:
     vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Loading {INPUT_FILEPATH}…" )
     with open( INPUT_FILEPATH, 'rt', encoding='utf-8' ) as textFile:
         original_text = textFile.read()
-    vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  Loaded {len(original_text):,} characters ({original_text.count('
-'):,} lines)" )
+    vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  Loaded {len(original_text):,} characters ({original_text.count(chr(10)):,} lines)" )
 
     # Preparation by inserting some lines at the beginning
     entireText = f'\\id FRT -- {ID_LINE}\n'
-    entireText += f'\\rem Converted by {!r}\n'
+    entireText += f'\\rem Converted by {PROGRAM_NAME_VERSION!r}\n'
     entireText += f'\\rem Converted from \'{INPUT_FILEPATH}\'\n'
-    entireText += f'\\rem Converted {datetime.now()}\n' )
+    entireText += f'\\rem Converted {datetime.now()}\n'
     entireText += original_text
 
     # More preparation

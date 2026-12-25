@@ -405,6 +405,14 @@ class CheckOptions:
         ...
 
     @property
+    def check_style(self) -> bool:
+        ...
+
+    @check_style.setter
+    def check_style(self, value: bool) -> None:
+        ...
+
+    @property
     def opening_chars(self) -> str:
         ...
 
@@ -862,6 +870,12 @@ class InternalBibleEntry:
 
     def getOriginalMarker(self) -> str:
         """Get the original marker"""
+
+    def isAdded(self) -> bool:
+        """
+        Check if BOS added this entry when processing the lines, i.e., it wasn't in the source file
+        (end markers, and nesting markers like `chapters`, or an `iot` that the source doesn't have).
+        """
 
     def getAdjustedText(self) -> str:
         """Get the adjusted text"""

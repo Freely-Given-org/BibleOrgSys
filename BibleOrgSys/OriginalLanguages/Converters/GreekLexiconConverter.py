@@ -39,8 +39,8 @@ DEBUGGING_THIS_MODULE = False
 
 # Greek lexicon folder
 # TODO: Fix temporary solution
-# DEFAULT_LEXICON_FOLDERPATH = Path( '/srv/Programming/ExternalPrograms/morphgnt/strongs-dictionary-xml/' ).resolve()
-DEFAULT_LEXICON_FOLDERPATH = Path( '/srv/Programming/ExternalPrograms/morphgnt/strongs-dictionary-xml/' )
+# DEFAULT_LEXICON_FOLDERPATH = Path( '/mnt/SSDs/Programming/ExternalPrograms/morphgnt/strongs-dictionary-xml/' ).resolve()
+DEFAULT_LEXICON_FOLDERPATH = Path( '/mnt/SSDs/Programming/ExternalPrograms/morphgnt/strongs-dictionary-xml/' )
 
 
 

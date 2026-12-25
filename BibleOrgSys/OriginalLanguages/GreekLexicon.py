@@ -187,7 +187,7 @@ def briefDemo() -> None:
     """
     BibleOrgSysGlobals.introduceProgram( __name__, PROGRAM_NAME_VERSION, LAST_MODIFIED_DATE )
 
-    testFolder = Path( '/srv/Programming/ExternalPrograms/morphgnt/strongs-dictionary-xml/' ) # Greek lexicon folder
+    testFolder = Path( '/mnt/SSDs/Programming/ExternalPrograms/morphgnt/strongs-dictionary-xml/' ) # Greek lexicon folder
 
     # Demonstrate the Greek Lexicon class
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
@@ -215,7 +215,7 @@ def fullDemo() -> None:
     """
     BibleOrgSysGlobals.introduceProgram( __name__, PROGRAM_NAME_VERSION, LAST_MODIFIED_DATE )
 
-    testFolder = Path( '/srv/Programming/ExternalPrograms/morphgnt/strongs-dictionary-xml/' ) # Greek lexicon folder
+    testFolder = Path( '/mnt/SSDs/Programming/ExternalPrograms/morphgnt/strongs-dictionary-xml/' ) # Greek lexicon folder
 
     # demonstrate the Greek Lexicon class
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:

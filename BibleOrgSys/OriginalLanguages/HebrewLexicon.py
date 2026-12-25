@@ -220,7 +220,7 @@ class HebrewLexiconSimple:
         from BibleOrgSys.OriginalLanguages.Converters.HebrewLexiconConverter import HebrewStrongsFileConverter, BrownDriverBriggsFileConverter
 
         if self.XMLFolder is None:
-            self.XMLFolder = Path( '/srv/Programming/WebDevelopment/OpenScriptures/HebrewLexicon/' ) # Hebrew lexicon folder
+            self.XMLFolder = Path( '/mnt/SSDs/Programming/WebDevelopment/OpenScriptures/HebrewLexicon/' ) # Hebrew lexicon folder
 
         hStr = HebrewStrongsFileConverter() # Create the empty object
         hStr.loadAndValidate( self.XMLFolder ) # Load the XML

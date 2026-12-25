@@ -69,7 +69,7 @@ def main() -> None:
     songs = SFMFile.SFMRecords()
     # Left the four default parameters at the end of the next line so you can see what's available
     songs.read( songsInputFilepath, key='c', ignoreSFMs=None, ignoreEntries=None, changePairs=None, encoding='utf-8' )
-    vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  {len(songs.records} songs loaded" ) )
+    vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  {len(songs.records)} songs loaded" )
     vPrint( 'Never', DEBUGGING_THIS_MODULE, songs )
 
     # Extract the information out of the file that we want to use for sorting

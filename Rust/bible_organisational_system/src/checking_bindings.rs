@@ -159,6 +159,11 @@ impl PyCheckOptions {
     fn set_check_added_units_compat(&mut self, value: bool) { self.inner.check_added_units = value; }
 
     #[getter]
+    fn check_style(&self) -> bool { self.inner.check_style }
+    #[setter]
+    fn set_check_style(&mut self, value: bool) { self.inner.check_style = value; }
+
+    #[getter]
     fn opening_chars(&self) -> String { self.inner.opening_chars.clone() }
     #[setter]
     fn set_opening_chars(&mut self, value: String) { self.inner.opening_chars = value; }
@@ -238,6 +243,7 @@ pub fn py_get_versification<'py>(
     let dict = PyDict::new(py);
     dict.set_item("versification", result)?;
     dict.set_item("errors", info.versification_errors)?;
+    dict.set_item("priority_errors", info.priority_errors)?; // List of (priority, message, (BBB, C, V))
 
     Ok(dict)
 }
@@ -406,6 +412,7 @@ pub fn py_get_bible_versification<'py>(
         res_list.append(info.reordered_verses)?;
         book_dict.set_item("versification", res_list)?;
         book_dict.set_item("errors", info.versification_errors)?;
+        book_dict.set_item("priority_errors", info.priority_errors)?;
         dict.set_item(bbb, book_dict)?;
     }
     Ok(dict)
