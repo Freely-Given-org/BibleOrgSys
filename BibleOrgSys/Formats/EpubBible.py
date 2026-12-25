@@ -42,13 +42,14 @@ import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 from BibleOrgSys.Formats.OSISXMLBible import OSIS_NOTE_ELEMENTS, OSIS_NOTE_WRAPPERS, OSIS_NOTE_MARKER_RE
 from BibleOrgSys.Formats.ZefaniaXMLBible import escapeXMLText, convertUSFMCharacterMarkersToZefania, ZEFANIA_NOTE_PLACEHOLDER
+import usfm_markers_py
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "EpubBible"
 PROGRAM_NAME = "EPub Bible format handler"
-PROGRAM_VERSION = '0.11'
+PROGRAM_VERSION = '0.20'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -676,6 +677,9 @@ def createEpubBible( BibleObject, outputFolderpath:Path, controlDict:dict ) -> b
 
 BOS = None
 
+EPUB_NOTE_CONTENT_MARKERS = ('fr','ft','fq','fqa','fk','fl','fv','xo','xt','xq','xk') # Used as class names by Haiola
+EPUB_TAG_MARKERS = { 'b':'bd', 'strong':'bd', 'i':'it', 'em':'em', 'sup':'sup' } # If there's no useful class name
+
 class EpubBible( Bible ):
     """
     Class for reading, validating, and converting EpubBible files.
@@ -714,374 +718,195 @@ class EpubBible( Bible ):
     # end of EpubBible.__init__
 
 
+    NAME_SPACE = '{http://www.w3.org/1999/xhtml}'
+
     def preload( self ) -> None:
         """
-        Load the compressed data file and import book objects.
+        Load the package details from the zipped container, and find out which books we have.
         """
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
-            fnPrint( DEBUGGING_THIS_MODULE, "EpubBible.preload()" )
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"\nLoading {self.sourceFilepath}…" )
 
         self.inputZipfile = ZipFile( self.sourceFilepath )
-        zipFileNameList = self.inputZipfile.namelist()
-        # dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Got filelist ({len(zipFileNameList)}) {zipFileNameList} from {self.sourceFilepath}" )
+        containerTree = ET.fromstring( self.inputZipfile.read( 'META-INF/container.xml' ) )
+        rootFilepath = next( element.get( 'full-path' ) for element in containerTree.iter() if element.tag.endswith( '}rootfile' ) )
+        self.contentFolder = rootFilepath.rpartition( '/' )[0] # Usually OEBPS = Open eBook Publication Structure
 
-        assert 'mimetype' in zipFileNameList
-        mimetypeStr = self.inputZipfile.read( 'mimetype' ).decode( 'utf-8' )
-        # dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Got mimetype ({len(mimetypeStr)}) {mimetypeStr=}" )
-        assert mimetypeStr == 'application/epub+zip'
+        packageTree = ET.fromstring( self.inputZipfile.read( rootFilepath ) )
+        manifestDict:dict[str,str] = {}
+        spineIDs:list[str] = []
+        for element in packageTree.iter():
+            tag = element.tag.rpartition( '}' )[2] if isinstance( element.tag, str ) else ''
+            if tag == 'title' and element.text and not self.name: self.name = element.text.strip()
+            elif tag == 'item': manifestDict[element.get( 'id' )] = element.get( 'href' )
+            elif tag == 'itemref': spineIDs.append( element.get( 'idref' ) ) # Tells us the book order
 
-        metafileList = [f for f in zipFileNameList if f.startswith( 'META-INF/' )]
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 2:
-            dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Got metafile list ({len(metafileList)}) {metafileList}" )
-        assert 'META-INF/container.xml' in metafileList
-        containerXML = self.inputZipfile.read( 'META-INF/container.xml' ).decode( 'utf-8' )
-        # dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Got container XML ({len(containerXML)}) {containerXML}" )
-        ixStart = containerXML.index( '<rootfile full-path="' )
-        ixEnd = containerXML.index( '"', ixStart+21+1 )
-        rootFilepath = containerXML[ixStart+21:ixEnd]
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 2:
-            dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Got {rootFilepath=}" )
-        # assert rootFilepath.endswith( 'content.opf' )
-        assert rootFilepath == 'OEBPS/content.opf' # OEBPS = Open eBook Publication Structure
-
-        contentOPF = self.inputZipfile.read( rootFilepath ).decode( 'utf-8' )
-        # dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Got content OPF XML ({len(contentOPF)}) {contentOPF}" )
-        contentTree = ET.fromstring( contentOPF )
-        # XMLNameSpace = "{http://www.idpf.org/2007/opf}"
-        location = 'ePub contents'
-        manifestDict = {}
-        spineEntries = []
-        for element in contentTree:
-            # dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Got element {element.tag} ({len(element)}) {element}" )
-            # tag = element.tag[len(XMLNameSpace):]
-            BibleOrgSysGlobals.checkXMLNoText( element, location, '5g78' )
-            BibleOrgSysGlobals.checkXMLNoTail( element, location, 'al1d' )
-            location = f'{location}-{element.tag}'
-            if element.tag.endswith( '}metadata' ):
-                BibleOrgSysGlobals.checkXMLNoAttributes( element, location, 'ks01' )
-                for subelement in element:
-                    sublocation = f'{location}-metadata'
-                    # dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Got metadata element {subelement.tag} ({len(subelement)}) {subelement}" )
-                    if subelement.tag.endswith( '}title' ):
-                        # dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Got spine subelement {subelement.tag} ({len(subelement)}) {subelement}" )
-                        BibleOrgSysGlobals.checkXMLNoTail( subelement, sublocation, 'cdb2' )
-                        # BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sublocation, '9s2d' ) # id=title
-                        BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation, 'kxs1' )
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 2:
-                            dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Title = {subelement.text}" )
-                    elif subelement.tag.endswith( '}language' ):
-                        # dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Got spine subelement {subelement.tag} ({len(subelement)}) {subelement}" )
-                        BibleOrgSysGlobals.checkXMLNoTail( subelement, sublocation, 'dkv3' )
-                        BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sublocation, 'kk32' )
-                        BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation, 'll23' )
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 2:
-                            dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Language = {subelement.text}" )
-                    elif subelement.tag.endswith( '}identifier' ):
-                        # dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Got spine subelement {subelement.tag} ({len(subelement)}) {subelement}" )
-                        BibleOrgSysGlobals.checkXMLNoTail( subelement, sublocation, 'z02l' )
-                        # BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sublocation, 'las0' ) # id=uid
-                        BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation, 'ks10' )
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 2:
-                            dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Identifier = {subelement.text}" )
-                    elif subelement.tag.endswith( '}rights' ):
-                        # dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Got spine subelement {subelement.tag} ({len(subelement)}) {subelement}" )
-                        BibleOrgSysGlobals.checkXMLNoTail( subelement, sublocation, 'z02l' )
-                        BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sublocation, 'las0' )
-                        BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation, 'ks10' )
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 2:
-                            dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Rights = {subelement.text}" )
-                    elif subelement.tag.endswith( '}meta' ):
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 2:
-                            dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Got spine subelement {subelement.tag} ({len(subelement)}) {subelement}" )
-                        BibleOrgSysGlobals.checkXMLNoText( subelement, sublocation, 'ls02' )
-                        BibleOrgSysGlobals.checkXMLNoTail( subelement, sublocation, 'kas1' )
-                        # BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sublocation, 'kas4' )
-                        BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation, 'kgf0' )
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 2:
-                            dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Rights = {subelement.text}" )
-                    else: raise ValueError( f"Unexpected EPub content metadata frame: {subelement.tag}" )
-            elif element.tag.endswith( '}manifest' ): # gives a unordered list of books
-                BibleOrgSysGlobals.checkXMLNoAttributes( element, location, 'j3jd' )
-                for subelement in element:
-                    sublocation = f'{location}-manifest'
-                    # dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Got manifest element {subelement.tag} ({len(subelement)}) {subelement}" )
-                    if subelement.tag.endswith( '}item' ):
-                        # dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Got spine subelement {subelement.tag} ({len(subelement)}) {subelement}" )
-                        BibleOrgSysGlobals.checkXMLNoText( subelement, sublocation, 'xv3d' )
-                        BibleOrgSysGlobals.checkXMLNoTail( subelement, sublocation, 'kjs2' )
-                        BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation, 'ks2f' )
-                        href = itemID = mediaType = None
-                        for attrib,value in subelement.items():
-                            if attrib=='href': href = value
-                            elif attrib=="id": itemID = value
-                            elif attrib=="media-type": mediaType = value
-                            else: logging.warning( f"Unprocessed '{attrib}' attribute ({value}) in content subelement" )
-                        manifestDict[itemID] = href
-                    else: raise ValueError( f"Unexpected EPub content manifest frame: {subelement.tag}" )
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 3:
-                    dPrint( 'Info', DEBUGGING_THIS_MODULE, f"Got manifest entries ({len(manifestDict)}) {manifestDict}" )
-            elif element.tag.endswith( '}spine' ): # tells us the book order
-                toc = None
-                for attrib,value in element.items():
-                    if attrib=='toc': toc = value
-                    else: logging.warning( f"Unprocessed '{attrib}' attribute ({value}) in spine element" )
-                assert toc == 'ncx'
-                for subelement in element:
-                    sublocation = f'{location}-spine'
-                    # dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Got spine element {subelement.tag} ({len(subelement)}) {subelement}" )
-                    if subelement.tag.endswith( '}itemref' ):
-                        # dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Got spine subelement {subelement.tag} ({len(subelement)}) {subelement}" )
-                        BibleOrgSysGlobals.checkXMLNoText( subelement, sublocation, '5w78' )
-                        BibleOrgSysGlobals.checkXMLNoTail( subelement, sublocation, 'alpd' )
-                        BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation, 'g2jd' )
-                        idref = linear = None
-                        for attrib,value in subelement.items():
-                            if attrib=='idref': idref = value
-                            elif attrib=="linear": linear = value
-                            else: logging.warning( f"Unprocessed '{attrib}' attribute ({value}) in spine subelement" )
-                        assert idref in manifestDict
-                        spineEntries.append( (idref,linear) )
-                    else: raise ValueError( f"Unexpected EPub content spine frame: {subelement.tag}" )
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 3:
-                    dPrint( 'Info', DEBUGGING_THIS_MODULE, f"Got spine entries ({len(spineEntries)}) {spineEntries}" )
-            else: raise ValueError( f"Unexpected EPub content frame: {element.tag}" )
-
-        self.ePubBookDict = {(idref[1:] if idref[0]=='x' and len(idref)==4 else idref):manifestDict[idref] for idref,_linear in spineEntries}
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 2:
-            dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Got ePubBookDict entries ({len(self.ePubBookDict)}) {self.ePubBookDict}" )
+        self.ePubBookDict:dict[str,str] = {} # BBB to filename
+        for itemID in spineIDs:
+            if itemID not in manifestDict:
+                logging.error( f"EpubBible: {itemID!r} is in the spine but not in the manifest" )
+                continue
+            bookCode = ( itemID[1:] if len(itemID)==4 and itemID[0]=='x' else itemID ).upper() # XML IDs can't start with a digit, e.g., 1sa
+            try: BBB = bos_books_codes_py.usfm_abbrev_to_bos_book_code( bookCode )
+            except KeyError:
+                if not bos_books_codes_py.is_valid_bos_book_code( bookCode ): continue # e.g., titlepage, nav, xindex
+                BBB = bookCode
+            self.ePubBookDict[BBB] = manifestDict[itemID]
+        if not self.ePubBookDict:
+            logging.critical( f"EpubBible: Couldn't find any Bible books in {self.sourceFilepath}" )
+        self.availableBBBs.update( self.ePubBookDict )
         self.preloaded = True
     # end of EpubBible.preload
 
-    NAME_SPACE = '{http://www.w3.org/1999/xhtml}'
+
     def loadBook( self, BBB:BookCode ) -> None:
         """
         Load the requested book out of the zipped container.
+
+        This handles the XHTML from Haiola (used by eBible.org) and from our own createEpubBible() above.
         """
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
             fnPrint( DEBUGGING_THIS_MODULE, f"EpubBible.loadBook( {BBB} )" )
         if not self.preloaded: self.preload()
+        if BBB in self.books: return # Already loaded
+        if BBB in self.triedLoadingBook:
+            logging.warning( f"We had already tried loading EpubBible {BBB} for {self.name}" )
+            return
+        self.triedLoadingBook[BBB] = True
 
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-            vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Loading {BBB}…" )
-        UUU = bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB )
-        uuu = UUU.lower()
-        bookFilename = self.ePubBookDict[uuu]
-        bookXMLContent = self.inputZipfile.read( f'OEBPS/{bookFilename}' ).decode( 'utf-8' )
-        # dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Got {BBB} XML ({len(bookXMLContent)}) {bookXMLContent}" )
-        bookTree = ET.fromstring( bookXMLContent )
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Loading {BBB}…" )
+        bookPath = f'{self.contentFolder}/{self.ePubBookDict[BBB]}' if self.contentFolder else self.ePubBookDict[BBB]
+        bookTree = ET.fromstring( self.inputZipfile.read( bookPath ) )
+
+        def getTag( element ) -> str: return element.tag.rpartition( '}' )[2] if isinstance( element.tag, str ) else ''
+
+        def getFormattedText( element, nested:bool=False, skip:tuple[str,...]=() ) -> str:
+            """ Returns the text inside a note with any formatting changed to USFM """
+            text = element.text or ''
+            for subelement in element:
+                tag, className = getTag( subelement ), subelement.get( 'class' ) or ''
+                if className in skip or tag == 'a': pass
+                elif className in EPUB_NOTE_CONTENT_MARKERS: text += f'\\{className} {getFormattedText( subelement )}'
+                else: text += makeCharacterField( tag, className, getFormattedText( subelement, nested=True ), nested )
+                text += subelement.tail or ''
+            return text
+
+        def makeCharacterField( tag:str, className:str, text:str, nested:bool ) -> str:
+            marker = className if className in EPUB_STYLES or usfm_markers_py.is_valid_marker( className ) else EPUB_TAG_MARKERS.get( tag )
+            if tag == 'br': return ' '
+            if not marker or not text.strip(): return text
+            plus = '+' if nested else ''
+            space = ' ' if text[0].isspace() else '' # because the one after the marker isn't part of the text
+            return f'{space}\\{plus}{marker} {text.lstrip()}\\{plus}{marker}*'
 
         # Firstly, we have to get the footnotes (if any) from the end of the file
-        notes = {}
-        for body in bookTree.findall( '{http://www.w3.org/1999/xhtml}body' ):
-            # print( f"Got {BBB} {body=}" )
-            for div1 in body.findall( '{http://www.w3.org/1999/xhtml}div' ):
-                # print( f" Got {BBB} {div1=}" )
-                for div2 in div1.findall( '{http://www.w3.org/1999/xhtml}div' ):
-                    # print( f"  Got {BBB} {div2=}" )
-                    for aside in div2.findall( '{http://www.w3.org/1999/xhtml}aside' ):
-                        print( f"   Got {BBB} {aside=}" )
-                        asideType = asideID = None
-                        for attrib,value in aside.items():
-                            if attrib=='id': asideID = value
-                            elif attrib=='{http://www.idpf.org/2007/ops}type': asideType = value
-                            else: logging.warning( f"Unprocessed '{attrib}' attribute ({value}) in aside" )
-                        assert asideType == 'footnote'
-                        asideStr = BibleOrgSysGlobals.elementStr(aside)
-                        print( f"{asideStr=}" )
-                        ft = asideStr.split( "'ft' Text='", 1 )[-1]
-                        ft = ft.replace( "',SubSubElement '{http://www.w3.org/1999/xhtml}span': Attribs: class='fqa' Text='", '\\fqa ' ) \
-                               .replace( "',SubSubElement '{http://www.w3.org/1999/xhtml}span': Attribs: class='ft' Text='", '\\ft ' ) \
-                               .replace( "' Tail='\\n\\n'", '' ).replace( "' Tail='\\n'", '' )
-                        assert 'Sub' not in ft and 'Attribs' not in ft and 'Text=' not in ft
-                        print( f"{ft=}" )
-                        assert asideID not in notes
-                        notes[asideID] = ft
+        notes:dict[str,str] = {}
+        for aside in bookTree.iter( f'{self.NAME_SPACE}aside' ):
+            origin = next( (link.text.strip() for link in aside.iter( f'{self.NAME_SPACE}a' ) if link.text and link.text.strip()), '' )
+            noteText = ''.join( getFormattedText( part, skip=('notemark','notebackref') ) for part in aside )
+            noteText = ' '.join( noteText.split() )
+            originMatch = re.match( r'(\d+:\d+[a-z]?(?:[-–]\d+)?):? ', noteText )
+            if originMatch: origin, noteText = originMatch.group( 1 ), noteText[originMatch.end():]
+            if not noteText.startswith( '\\f' ): noteText = f'\\ft {noteText}'
+            notes[aside.get( 'id' )] = ( f'\\fr {origin} ' if ':' in origin else '' ) + noteText
 
         thisBook = BibleBook( self, BBB )
         thisBook.objectNameString = 'ePub Bible Book object'
         thisBook.objectTypeString = 'ePub'
+        thisBook.addLine( 'id', bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB ).upper() )
 
-        # loadErrors:list[str] = []
-        location = f'{BBB} book contents'
-        lastC = None
-        for element in bookTree:
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 2:
-                dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"loadBook got element {element.tag} ({len(element)})" )
-            elementTag = element.tag[len(self.NAME_SPACE):]
-            location = f'{location}-{elementTag}'
-            BibleOrgSysGlobals.checkXMLNoText( element, location, 'bf03' )
-            BibleOrgSysGlobals.checkXMLNoTail( element, location, 'zf23' )
-            BibleOrgSysGlobals.checkXMLNoAttributes( element, location, 'm4d2' )
-            if elementTag == 'head':
-                pass # Don't need any of this yet
-            elif elementTag == 'body':
-                BibleOrgSysGlobals.checkXMLNoText( element, location, 'k874' )
-                BibleOrgSysGlobals.checkXMLNoTail( element, location, 'dj69' )
-                BibleOrgSysGlobals.checkXMLNoAttributes( element, location, 'j8jf' )
-                for subelement in element:
-                    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 2:
-                        dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"loadBook got subelement {subelement.tag} ({len(subelement)})" )
-                    subelementTag = subelement.tag[len(self.NAME_SPACE):]
-                    sublocation = f'{location}-{subelementTag}'
-                    BibleOrgSysGlobals.checkXMLNoText( subelement, sublocation, '4gfd' )
-                    BibleOrgSysGlobals.checkXMLNoTail( subelement, sublocation, '65hg' )
-                    if subelementTag == 'ul':
-                        BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sublocation, '7hf4' )
-                        pass
-                    elif subelementTag == 'div':
-                        divClass = None
-                        for attrib,value in subelement.items():
-                            if attrib=='class': divClass = value
-                            # elif attrib=="id": itemID = value
-                            # elif attrib=="media-type": mediaType = value
-                            else: logging.warning( f"Unprocessed '{attrib}' attribute ({value}) in div subelement" )
-                        for sub2element in subelement:
-                            # dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"loadBook got sub2element {sub2element.tag} ({len(sub2element)})" )
-                            sub2elementTag = sub2element.tag[len(self.NAME_SPACE):]
-                            sub2location = f'{sublocation}-{sub2elementTag}'
-                            BibleOrgSysGlobals.checkXMLNoTail( sub2element, sub2location, '2hdf' )
-                            # BibleOrgSysGlobals.checkXMLNoAttributes( sub2element, sub2location, '0d92' )
-                            if sub2elementTag == 'div':
-                                div2Class = div2ID = None
-                                for attrib,value in sub2element.items():
-                                    if attrib=='class': div2Class = value
-                                    elif attrib=='div2ID': div2ID = value
-                                    else: logging.warning( f"Unprocessed '{attrib}' attribute ({value}) in div2 subelement" )
-                                if div2Class in ('mt','mt1','mt2'):
-                                    BibleOrgSysGlobals.checkXMLNoSubelements( sub2element, sub2location, '6d42' )
-                                    thisBook.addLine( div2Class, sub2element.text.rstrip() )
-                                elif div2Class == 'b':
-                                    BibleOrgSysGlobals.checkXMLNoSubelements( sub2element, sub2location, 'kh85' )
-                                    assert sub2element.text == ' \xa0 ', f"{sub2element.text=}" # NBSP
-                                    thisBook.addLine( 'b', '' )
-                                elif div2Class in ('p','q','q1','q2'):
-                                    # BibleOrgSysGlobals.checkXMLNoText( sub2element, sub2location, 'bbde' )
-                                    text = sub2element.text.rstrip( '\n' ) if sub2element.text else ''
-                                    thisBook.addLine( div2Class, text )
-                                    for sub3element in sub2element:
-                                        # dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"loadBook got sub3element {sub3element.tag} ({len(sub3element)})" )
-                                        sub3elementTag = sub3element.tag[len(self.NAME_SPACE):]
-                                        sub3location = f'{sub2location}-{sub3elementTag}'
-                                        # BibleOrgSysGlobals.checkXMLNoText( sub3element, sub3location, 'jk84' )
-                                        # BibleOrgSysGlobals.checkXMLNoTail( sub3element, sub3location, '4dk7' )
-                                        # BibleOrgSysGlobals.checkXMLNoAttributes( sub3element, sublocation, 'sf92' )
-                                        BibleOrgSysGlobals.checkXMLNoSubelements( sub3element, sub3location, 'sfg6' )
-                                        tail = sub3element.tail.rstrip( '\n' ) if sub3element.tail else ''
-                                        if sub3elementTag == 'span': # Contains the verse number
-                                            # BibleOrgSysGlobals.checkXMLNoText( sub3element, sub3location, 'mhj9' )
-                                            # BibleOrgSysGlobals.checkXMLNoTail( sub3element, sub3location, 'mnb2' )
-                                            # BibleOrgSysGlobals.checkXMLNoAttributes( sub3element, sublocation, 'mw9w' )
-                                            BibleOrgSysGlobals.checkXMLNoSubelements( sub3element, sub3location, 'ad20' )
-                                            spanClass = spanID = None
-                                            for attrib,value in sub3element.items():
-                                                if attrib=='class': spanClass = value
-                                                elif attrib=="id": spanID = value
-                                                # elif attrib=="media-type": mediaType = value
-                                                else: logging.warning( f"Unprocessed '{attrib}' attribute ({value}) in p-span sub3element" )
-                                            if spanClass == 'verse':
-                                                # print( f"{spanClass=} {spanID=}" )
-                                                C, V = spanID[2:].split( '_' )
-                                                c, v = int(C), int(V)
-                                                # print( f"{BBB} {C}:{V}" )
-                                                if C != lastC:
-                                                    thisBook.addLine( 'c', C )
-                                                    lastC = C
-                                                thisBook.addLine( 'v', f'{V} {tail}')
-                                            elif spanClass == 'add':
-                                                assert spanID is None
-                                                thisBook.appendToLastLine( f'\\add {sub3element.text}\\add*{tail}')
-                                            else: raise ValueError( f"Unknown EPub {BBB} div2-p-span frame: {sub3elementTag} {spanClass=} {spanID=}" )
-                                        elif sub3elementTag == 'div': # When a paragraph crosses a chapter boundary
-                                            # BibleOrgSysGlobals.checkXMLNoText( sub3element, sub3location, 'mhj9' )
-                                            BibleOrgSysGlobals.checkXMLNoTail( sub3element, sub3location, 'mnb2' )
-                                            # BibleOrgSysGlobals.checkXMLNoAttributes( sub3element, sublocation, 'mw9w' )
-                                            BibleOrgSysGlobals.checkXMLNoSubelements( sub3element, sub3location, 'ad20' )
-                                            divClass = divID = None
-                                            for attrib,value in sub3element.items():
-                                                if attrib=='class': divClass = value
-                                                elif attrib=="id": divID = value
-                                                else: logging.warning( f"Unprocessed '{attrib}' attribute ({value}) in p-div sub3element" )
-                                            if divClass == 'psalmlabel':
-                                                # print( f"{spanClass=} {spanID=}" )
-                                                C, V = divID[2:].split( '_' )
-                                                assert V == '0'
-                                                c, v = int(C), int(V)
-                                                # print( f"{BBB} {C}:{V}" )
-                                                if C != lastC:
-                                                    thisBook.addLine( 'c', C )
-                                                    lastC = C
-                                            else: raise ValueError( f"Unknown EPub {BBB} div2-p-span frame: {sub3elementTag} {spanClass=} {spanID=}" )
-                                        elif sub3elementTag == 'a': # Used for footnotes
-                                            # BibleOrgSysGlobals.checkXMLNoText( sub3element, sub3location, 'mhj9' )
-                                            BibleOrgSysGlobals.checkXMLNoTail( sub3element, sub3location, 'mnb2' )
-                                            # BibleOrgSysGlobals.checkXMLNoAttributes( sub3element, sublocation, 'mw9w' )
-                                            BibleOrgSysGlobals.checkXMLNoSubelements( sub3element, sub3location, 'ad20' )
-                                            aHref = aType = aClass = None
-                                            for attrib,value in sub3element.items():
-                                                if attrib=='href': aHref = value
-                                                elif attrib=='{http://www.idpf.org/2007/ops}type': aType = value
-                                                elif attrib=='class': aClass = value
-                                                else: logging.warning( f"Unprocessed '{attrib}' attribute ({value}) in p-div sub3element" )
-                                            aKey = aHref[1:]
-                                            if aClass == 'noteref':
-                                                thisBook.appendToLastLine( '\\f + \\fr {C}:{V} \\ft {notes[aKey]}\\f*' )
-                                            else: raise ValueError( f"Unknown EPub {BBB} div2-p-span frame: {sub3elementTag} {spanClass=} {spanID=}" )
-                                        else: raise ValueError( f"Unexpected EPub {BBB} div2-p frame: {sub3elementTag}" )
-                                else:
-                                    # print( f"{div2Class=}" )
-                                    # BibleOrgSysGlobals.checkXMLNoText( sub2element, sub2location, '6df2' ) # Ignore the verse number
-                                    for sub3element in sub2element:
-                                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 2:
-                                            dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"loadBook got sub3element {sub3element.tag} ({len(sub3element)})" )
-                                        sub3elementTag = sub3element.tag[len(self.NAME_SPACE):]
-                                        sub3location = f'{sub2location}-{sub3elementTag}'
-                                        # BibleOrgSysGlobals.checkXMLNoTail( sub3element, sub3location, '4dk7' )
-                                        if sub3elementTag == 'span':
-                                            BibleOrgSysGlobals.checkXMLNoText( sub3element, sub3location, '9glk' )
-                                            BibleOrgSysGlobals.checkXMLNoTail( sub3element, sub3location, 'af7k' )
-                                            BibleOrgSysGlobals.checkXMLNoSubelements( sub3element, sub3location, 'f25g' )
-                                            spanClass = None
-                                            for attrib,value in subelement.items():
-                                                if attrib=='class': spanClass = value
-                                                # elif attrib=="id": itemID = value
-                                                # elif attrib=="media-type": mediaType = value
-                                                else: logging.warning( f"Unprocessed '{attrib}' attribute ({value}) in span sub3element" )
-                                        elif sub3elementTag == 'hr':
-                                            BibleOrgSysGlobals.checkXMLNoText( sub3element, sub3location, '8dk3' )
-                                            BibleOrgSysGlobals.checkXMLNoAttributes( sub3element, sublocation, 'lp85' )
-                                            BibleOrgSysGlobals.checkXMLNoSubelements( sub3element, sub3location, '98d3' )
-                                            pass # Ignore
-                                        elif sub3elementTag == 'aside':
-                                            BibleOrgSysGlobals.checkXMLNoText( sub3element, sub3location, '8dk4' )
-                                            pass # Already processed above
-                                        else: raise ValueError( f"Unexpected EPub {BBB} div2 frame: {sub3elementTag}" )
-                            else: raise ValueError( f"Unexpected EPub {BBB} div frame: {sub2elementTag}" )
-                    else: raise ValueError( f"Unexpected EPub {BBB} body frame: {subelementTag}" )
-            else: raise ValueError( f"Unexpected EPub {BBB} book frame: {elementTag}" )
+        lastC:str|None = None
+        currentMarker:str|None = None
+        pieces:list[str] = []
+        def finishLine() -> None:
+            nonlocal currentMarker, pieces
+            text = ' '.join( ''.join( pieces ).split() )
+            if currentMarker is not None: thisBook.addLine( currentMarker, text )
+            elif text: thisBook.appendToLastLine( f' {text}' )
+            currentMarker, pieces = None, []
+        def startLine( marker:str, text:str='' ) -> None:
+            nonlocal currentMarker, pieces
+            finishLine()
+            currentMarker, pieces = marker, [text]
+        def setChapter( C:str ) -> None:
+            nonlocal lastC
+            if C != lastC:
+                startLine( 'c', C )
+                finishLine()
+                lastC = C
+
+        def loadElement( element, nested:bool=False ) -> None:
+            """ Load an element from the body of the page (but not its tail) -- recursive """
+            tag, className, elementID = getTag( element ), element.get( 'class' ) or '', element.get( 'id' ) or ''
+            if tag in ('ul','ol','nav','hr','aside','img') or className in ('notes','footnote','c'): return # c is the displayed chapter number
+            if className in ('v','verse'):
+                match = re.fullmatch( r'C(\d+)V(.+)', elementID ) or re.fullmatch( r'\w\w(\d+)_(.+)', elementID )
+                displayedNumber = ''.join( element.itertext() ).strip()
+                if match: setChapter( match.group( 1 ) )
+                startLine( 'v', ( displayedNumber if not match or re.fullmatch( r'\d+[a-z]?(?:[-–,]\d+[a-z]?)+', displayedNumber ) else match.group( 2 ) ) + ' ' )
+                return
+            if className in ('chapter','chapterlabel','psalmlabel'):
+                match = re.fullmatch( r'C(\d+)', elementID ) or re.fullmatch( r'\w\w(\d+)_0', elementID )
+                if match: setChapter( match.group( 1 ) )
+                return
+            if tag == 'a' and className in ('note','noteref'):
+                noteText = notes.get( ( element.get( 'href' ) or '' ).rpartition( '#' )[2] )
+                if noteText: pieces.append( f'\\f + {noteText}\\f*' )
+                else: logging.warning( f"EpubBible: Missing note in {BBB} for {element.get( 'href' )!r}" )
+                return
+            if tag in ('p','h1','h2','h3','h4','h5','h6','div') and className == 'b':
+                startLine( 'b' ); finishLine(); return
+            if tag in ('p','h1','h2','h3','h4','h5','h6') or tag=='div' and usfm_markers_py.is_newline_marker( className ):
+                startLine( className if usfm_markers_py.is_newline_marker( className ) else 'p' )
+                loadContents( element )
+                finishLine()
+            elif tag == 'tr':
+                startLine( 'tr' )
+                for columnNumber,cell in enumerate( element, start=1 ):
+                    kind = 'th' if getTag( cell )=='th' else 'tc'
+                    if cell.get( 'class' ) == 'right': kind += 'r'
+                    pieces.append( f' \\{kind}{columnNumber} ' )
+                    loadContents( cell )
+                finishLine()
+            elif tag in ('div','section','table','tbody','thead','main','article'): loadContents( element )
+            elif className in ('va','ca'): pieces.append( f"\\{className} {''.join( element.itertext() ).strip( '() ' )}\\{className}*" ) # We add the parentheses when exporting
+            elif len( element ) == 0: pieces.append( makeCharacterField( tag, className, element.text or '', nested ) )
+            else: # Character formatting with other elements (maybe even verse numbers) inside it
+                marker = className if className in EPUB_STYLES or usfm_markers_py.is_valid_marker( className ) else EPUB_TAG_MARKERS.get( tag )
+                hasVerses = any( subelement.get( 'class' ) in ('v','verse') for subelement in element.iter() )
+                if marker and not hasVerses: pieces.append( f"\\{'+' if nested else ''}{marker} " )
+                loadContents( element, nested=nested or bool( marker and not hasVerses ) )
+                if marker and not hasVerses: pieces.append( f"\\{'+' if nested else ''}{marker}*" )
+
+        def loadContents( element, nested:bool=False ) -> None:
+            if element.text: pieces.append( element.text )
+            for subelement in element:
+                loadElement( subelement, nested )
+                if subelement.tail: pieces.append( subelement.tail )
+
+        loadContents( bookTree.find( f'{self.NAME_SPACE}body' ) )
+        finishLine()
         self.stashBook( thisBook )
-    # end of EpubBible.load
+    # end of EpubBible.loadBook
 
 
-    def load( self ) -> None:
+    def loadBooks( self ) -> None:
         """
         Load all the books out of the zipped container.
         """
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
-            fnPrint( DEBUGGING_THIS_MODULE, "EpubBible.load()" )
+            fnPrint( DEBUGGING_THIS_MODULE, "EpubBible.loadBooks()" )
         if not self.preloaded: self.preload()
 
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Loading ePub books from {self.sourceFilepath}…" )
-        loadErrors:list[str] = []
+        for BBB in self.ePubBookDict: self.loadBook( BBB )
+        self.inputZipfile.close()
+        self.doPostLoadProcessing()
+    # end of EpubBible.loadBooks
 
-        for idref,_bookPath in self.ePubBookDict.items():
-            # dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"{idref=} {_bookPath=}" )
-            if len(idref)==3:
-                BBB = bos_books_codes_py.usfm_abbrev_to_bos_book_code( idref.upper() )
-                self.loadBook( BBB )
-    # end of EpubBible.load
+    def load( self ) -> None: self.loadBooks()
 # end of EpubBible class
 
 

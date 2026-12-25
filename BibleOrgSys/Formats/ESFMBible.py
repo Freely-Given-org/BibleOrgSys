@@ -56,6 +56,7 @@ import requests
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, BOOKLIST_88
 from BibleOrgSys.InputOutput.USFMFilenames import USFMFilenames
+from BibleOrgSys.Formats.PTX7Bible import loadPTX7ProjectData
 from BibleOrgSys.Formats.PTX8Bible import loadPTX8ProjectData
 from BibleOrgSys.InputOutput.ESFMFile import ESFMFile
 from BibleOrgSys.Formats.ESFMBibleBook import ESFMBibleBook, ESFM_SEMANTIC_TAGS
@@ -64,7 +65,7 @@ from BibleOrgSys.Bible import Bible
 from BibleOrgSys.Reference.BookCode import BookCode
 from BibleOrgSys.BibleWriter import PROGRAM_VERSION as BW_PROGRAM_VERSION
 from BibleOrgSys.Internals.InlineMarkup import getSourceMarker
-from BibleOrgSys.Internals.InternalBibleBook import BOS_NESTING_MARKERS
+from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 import bos_books_codes_py
 import usfm_markers_py
 
@@ -72,7 +73,7 @@ import usfm_markers_py
 LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ESFMBible"
 PROGRAM_NAME = "ESFM Bible handler"
-PROGRAM_VERSION = '0.80'
+PROGRAM_VERSION = '0.81'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -109,11 +110,6 @@ def ESFMBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=Fa
         return False
     if not os.path.isdir( givenFolderName ):
         logging.critical( f"ESFMBibleFileCheck: Given {givenFolderName!r} path is not a folder" )
-        return False
-
-    # Check that there's a USFM Bible here first
-    from BibleOrgSys.Formats.USFMBible import USFMBibleFileCheck
-    if not USFMBibleFileCheck( givenFolderName, strictCheck, discountSSF=False ): # no autoloads
         return False
 
     # Find all the files and folders in this folder
@@ -356,7 +352,7 @@ class ESFMBible( Bible ):
             ssfFilepathList = self.USFMFilenamesObject.getSSFFilenames( searchAbove=True, auto=True )
             if len(ssfFilepathList) == 1: # Seems we found the right one
                 self.ssfFilepath = ssfFilepathList[0]
-                PTXSettingsDict = loadPTX8ProjectData( self, self.ssfFilepath )
+                PTXSettingsDict = loadPTX7ProjectData( self, self.ssfFilepath ) if os.path.isfile( self.ssfFilepath ) else loadPTX8ProjectData( self, self.ssfFilepath )
                 if PTXSettingsDict:
                     if 'PTX7' not in self.suppliedMetadata: self.suppliedMetadata['PTX7'] = {}
                     self.suppliedMetadata['PTX7']['SSF'] = PTXSettingsDict
@@ -815,145 +811,42 @@ class ESFMBible( Bible ):
 
 
 
+ESFM_EXPORT_VERSION = 'v0.5' # Because we don't write any word links
+
 def createESFMFiles( BibleObject, outputFolderpath:Path ) -> bool:
     """
-    Adjust the pseudo ESFM and write the ESFM files.
+    Write the ESFM files (which are USFM with an ESFM line in the header).
 
     Called by BibleWriter.toESFM (which does the set-up).
     """
-    #if not controlDict: controlDict = {}; ControlFiles.readControlFile( 'ControlFiles', "To_XXX_controls.txt", controlDict )
-    #assert controlDict and isinstance( controlDict, dict )
-
-    ignoredMarkers = set()
-
-    # Adjust the extracted outputs
     for BBB,bookObject in BibleObject.books.items():
-        internalBibleBookData = bookObject._processedLines
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "\ninternalBibleBookData", internalBibleBookData[:50] ); assert False, "We want to stop here"
         USFMAbbreviation = bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB )
         USFMNumber = bos_books_codes_py.bos_book_code_to_usfm_num_str( BBB )
 
-        filename = f"{USFMNumber}{USFMAbbreviation.upper()}BibleWriter.ESFM"
-        #if not os.path.exists( ESFMOutputFolder ): os.makedirs( ESFMOutputFolder )
-        filepath = os.path.join( outputFolderpath, BibleOrgSysGlobals.makeSafeFilename( filename ) )
+        # The header lines must come first (in this order)
+        idText = f'{USFMAbbreviation.upper()} — BibleOrgSys ESFM export v{BW_PROGRAM_VERSION}'
+        ESFMText = f'ESFM {ESFM_EXPORT_VERSION} {BBB}'
+        lines = []
+        for processedBibleEntry in bookObject._processedLines:
+            pseudoMarker, fullText = processedBibleEntry.getMarker(), processedBibleEntry.getFullText()
+            if '¬' in pseudoMarker or pseudoMarker in BOS_CUSTOM_NESTING_MARKERS or pseudoMarker in ('c#','vp#','v=',):
+                continue # Just ignore added markers -- they're not part of ESFM
+            if pseudoMarker == 'id' and not lines: idText = fullText
+            elif pseudoMarker in ('usfm','ide'): pass # We write these ourselves
+            elif pseudoMarker == 'rem' and fullText.startswith( 'ESFM v' ): ESFMText = fullText # Keep the original version number
+            elif pseudoMarker[-1] == '~': # It's a continuation of the previous line
+                if lines: lines[-1] += f'{'' if lines[-1][-1]==' ' else ' '}{fullText}'
+                else: logger.error( f"toESFM: Unexpected {pseudoMarker!r} at the beginning of {BBB}: {fullText!r}" )
+            else:
+                outputMarker = getSourceMarker( processedBibleEntry ) # e.g., ili3 that was processed as ili2
+                lines.append( f'\\{outputMarker} {fullText}' if fullText else f'\\{outputMarker}' )
+
+        filepath = os.path.join( outputFolderpath, BibleOrgSysGlobals.makeSafeFilename( f'{USFMNumber}{USFMAbbreviation.upper()}BibleWriter.ESFM' ) )
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f'  toESFM: Writing {filepath!r}…' )
-        indentLevel, indentSize =  0, 2
-        inField = None
-        vBridgeStartInt = vBridgeEndInt = None # For printing missing (bridged) verse numbers
-        initialMarkers = [processedBibleEntry.getMarker() for processedBibleEntry in internalBibleBookData[:4]]
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, initialMarkers )
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-            vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Adjusting ESFM output…" )
         with open( filepath, 'wt', encoding='utf-8' ) as myFile:
-            if BibleOrgSysGlobals.prependBOMFlag:
-                myFile.write( BibleOrgSysGlobals.BOM )
-            if 'id' not in initialMarkers:
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Write ID" )
-                myFile.write( f'\\id {USFMAbbreviation.upper()} — BibleOrgSys ESFM export v{BW_PROGRAM_VERSION}\n' )
-            if 'ide' not in initialMarkers:
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Write IDE" )
-                myFile.write( '\\ide UTF-8\n' )
-                if 'rem' not in initialMarkers:
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Write REM" )
-                    myFile.write( f'\\rem ESFM v0.5 {BBB}\n' )
-            for j, processedBibleEntry in enumerate( internalBibleBookData ):
-                pseudoMarker, value = processedBibleEntry.getMarker(), processedBibleEntry.getFullText()
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 5:
-                    dPrint( 'Never', DEBUGGING_THIS_MODULE, f"writeESFM {indentLevel=} now {BBB} {j} {pseudoMarker=} {value}" )
-                if j==1 and pseudoMarker=='ide':
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Write IDE 1" )
-                    myFile.write( '\\ide UTF-8\n' )
-                    if 'rem' not in initialMarkers:
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Write REM 2" )
-                        myFile.write( f'\\rem ESFM v0.5 {BBB}\n' )
-                    ESFMLine = ''
-                elif j==2 and pseudoMarker=='rem':
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Write REM 3" )
-                    if value != f'ESFM v0.5 {BBB}':
-                        logger.info( f"Updating {BBB} ESFM rem line from {value!r} to v0.5" )
-                    ESFMLine = f'\\rem ESFM v0.5 {BBB}'
-                else:
-                    if '¬' in pseudoMarker:
-                        if indentLevel > 0:
-                            indentLevel -= 1
-                        else:
-                            logger.error( f"toESFM: Indent level can't go negative at {BBB} {j} {pseudoMarker} {value!r}" )
-                            if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
-                                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toESFM: Indent level can't go negative at {BBB} {j} {pseudoMarker} {value!r}" )
-                                if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                    ESFMLine = ' ' * indentLevel * indentSize
-
-                    if pseudoMarker in ('c#','vp#',):
-                        ignoredMarkers.add( pseudoMarker )
-                        continue
-
-                    #value = cleanText # (temp)
-                    #dPrint( 'Never', DEBUGGING_THIS_MODULE, f"toESFM: pseudoMarker = {pseudoMarker!r} value = {value!r}" )
-                    # if 0 and removeVerseBridges and pseudoMarker in ('v','c',):
-                    #     if vBridgeStartInt and vBridgeEndInt:
-                    #         for vNum in range( vBridgeStartInt+1, vBridgeEndInt+1 ): # Fill in missing verse numbers
-                    #             ESFMLine += f'\n\\v {vNum}'
-                    #     vBridgeStartInt = vBridgeEndInt = None
-
-                    if pseudoMarker == 'vp#': continue
-                    elif pseudoMarker in ('v','f','fr','x','xo',): # These fields should always end with a space but the processing will have removed them
-                        #if BibleObject.doExtraChecking: assert value
-                        # if pseudoMarker=='v' and 0 and removeVerseBridges:
-                        #     vString = value
-                        #     for bridgeChar in ('-', '–', '—'): # hyphen, endash, emdash
-                        #         ix = vString.find( bridgeChar )
-                        #         if ix != -1:
-                        #             value = vString[:ix] # Remove verse bridges
-                        #             vEnd = vString[ix+1:]
-                        #             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, repr(value), repr(vEnd) )
-                        #             try: vBridgeStartInt, vBridgeEndInt = int( value ), int( vEnd )
-                        #             except ValueError:
-                                        # logger.warning( f"toESFM: bridge doesn't seem to be integers in {BBB} {vString!r}" )
-                        #                 vBridgeStartInt = vBridgeEndInt = None # One of them isn't an integer
-                        #             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, ' ', BBB, repr(vBridgeStartInt), repr(vBridgeEndInt) )
-                        #             break
-                        if value and value[-1] != ' ': value += ' ' # Append a space since it didn't have one
-                    elif pseudoMarker[-1]=='~' or usfm_markers_py.is_newline_marker(pseudoMarker): # Have a continuation field
-                        if inField is not None:
-                            ESFMLine += f'\\{inField}*' # Do a close marker for footnotes and cross-references
-                            inField = None
-
-                    if pseudoMarker[-1] == '~':
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"psMarker ends with squiggle: {pseudoMarker!r}={value!r}" )
-                        if BibleObject.doExtraChecking: assert pseudoMarker[:-1] in ('v','p','c')
-                        ESFMLine += (' ' if ESFMLine and ESFMLine[-1]!=' ' else '') + value
-                    else: # not a continuation marker
-                        adjValue = value
-                        #if pseudoMarker in ('it','bk','ca','nd',): # Character markers to be closed — had to remove ft and xt from this list for complex footnotes with f fr fq ft fq ft f*
-                        if pseudoMarker in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers: # Character markers to be closed
-                            #if (ESFMLine[-2]=='\\' or ESFMLine[-3]=='\\') and ESFMLine[-1]!=' ':
-                            if ESFMLine[-1] != ' ':
-                                ESFMLine += ' ' # Separate markers by a space e.g., \p\bk Revelation
-                                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                    dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toESFM: Added space to {ESFMLine[-2]!r} before {pseudoMarker!r}" )
-                            adjValue += f'\\{pseudoMarker}*' # Do a close marker
-                        elif pseudoMarker in ('f','x',): inField = pseudoMarker # Remember these so we can close them later
-                        elif pseudoMarker in ('fr','fq','ft','xo',): ESFMLine += ' ' # These go on the same line just separated by spaces and don't get closed
-                        #elif ESFMLine: ESFMLine += '\n' # paragraph markers go on a new line
-                        outputMarker = getSourceMarker( processedBibleEntry ) # e.g., ili3 that was processed as ili2
-                        if not value: ESFMLine += f'\\{outputMarker}'
-                        else: ESFMLine += f'\\{outputMarker} {adjValue}'
-
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, pseudoMarker, repr(ESFMLine) )
-                #if BBB=='GEN' and j > 20: assert False, "We want to stop here"
-                if ESFMLine: myFile.write( f'{ESFMLine}\n' )
-                if pseudoMarker in BOS_NESTING_MARKERS: # or pseudoMarker in ('ms','ms1','ms2','ms3'):
-                    indentLevel += 1
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, pseudoMarker, indentLevel )
-        if indentLevel !=  0:
-            logger.error( f"toESFM: Ended with wrong indent level of {indentLevel} for {BBB}" )
-            if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-
-    if ignoredMarkers:
-        logger.info( f"toESFM: Ignored markers were {ignoredMarkers}" )
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-            vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  WARNING: Ignored toESFM markers were {ignoredMarkers}" )
+            if BibleOrgSysGlobals.prependBOMFlag: myFile.write( BibleOrgSysGlobals.BOM )
+            myFile.write( '\n'.join( [f'\\id {idText}', '\\usfm 3.0', '\\ide UTF-8', f'\\rem {ESFMText}', *lines] ) + '\n' )
 
     # Now create a zipped collection
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:

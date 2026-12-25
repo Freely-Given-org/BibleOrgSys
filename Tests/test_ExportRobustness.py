@@ -54,7 +54,8 @@ class ExportRobustnessTestCase(unittest.TestCase):
         self.assertEqual( [(char.text,dict(char.attrib)) for char in root.iter( 'char' ) if char.get( 'style' )=='w'],
             [('Now', {'style':'w', 'x-occurrence':'1', 'x-occurrences':'2'}), ('he', {'style':'w', 'strong':'H1'}),
              ('she', {'style':'w', 'lemma':'a&b', 'strong':'H2'}), ('end', {'style':'w', 'x-occurrence':'1', 'x-occurrences':'1'})] )
-        for note in root.iter( 'note' ): note.clear()
+        for note in root.iter( 'note' ):
+            tail = note.tail; note.clear(); note.tail = tail
         self.assertIn( 'Now, he & she end.', re.sub( r'\s+', ' ', ''.join( root.itertext() ) ) )
 
     def test_USXTables(self) -> None:

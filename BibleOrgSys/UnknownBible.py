@@ -209,6 +209,8 @@ class UnknownBible:
             'VerseView XML Bible': ('VerseViewXMLBible', 'VerseViewXMLBibleFileCheck'),
             'CSV Bible': ('CSVBible', 'CSVBibleFileCheck'),
             'Forge Bible': ('ForgeForSwordSearcherBible', 'ForgeForSwordSearcherBibleFileCheck'),
+            'EasyWorship Bible': ('EasyWorshipBible', 'EasyWorshipBibleFileCheck'),
+            'EPUB Bible': ('EpubBible', 'EpubBibleFileCheck'),
             'VPL Bible': ('VPLBible', 'VPLBibleFileCheck'),
         }
 

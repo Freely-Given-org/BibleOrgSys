@@ -38,10 +38,10 @@ import usfm_markers_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleBookHandler"
 PROGRAM_NAME = "USX XML Bible book handler"
-PROGRAM_VERSION = '0.33'
+PROGRAM_VERSION = '0.34'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -319,6 +319,7 @@ class USXXMLBibleBook( BibleBook ):
                 charTail = charElement.tail
                 if charTail[0]=='\n': charTail = charTail.lstrip() # Paratext puts footnote parts on new lines
                 if charTail and charTail[-1] in ('\n','\t'): charTail = charTail.rstrip()
+                if '\n' in charTail: charTail = re.sub( r'\s*\n\s*', ' ', charTail ) # e.g., followed by another element in pretty-printed USX
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "charLine", repr(charLine), "charStyle", repr(charStyle), "charTail", repr(charTail) )
             if BibleOrgSysGlobals.strictCheckingFlag:
                 assert '\n' not in charLine
@@ -433,6 +434,7 @@ class USXXMLBibleBook( BibleBook ):
                 noteTail = noteElement.tail
                 if noteTail[0] in ('\n','\t'): noteTail = noteTail.lstrip() # Paratext puts multiple cross-references on new lines
                 if noteTail and noteTail[-1] in ('\n','\t'): noteTail = noteTail.rstrip()
+                if '\n' in noteTail: noteTail = re.sub( r'\s*\n\s*', ' ', noteTail )
                 noteField += noteTail
 
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
@@ -492,6 +494,9 @@ class USXXMLBibleBook( BibleBook ):
             # Now process the paragraph text (or write a paragraph marker anyway)
             paragraphText = paragraphXML.text if paragraphXML.text and paragraphXML.text.strip() else ''
             if version is None: paragraphText = paragraphText.rstrip() # Don't need to strip extra spaces in v2
+            if '\n' in paragraphText: # e.g., in pretty-printed USX
+                paragraphText = re.sub( r'\s*\n\s*', ' ', paragraphText ).lstrip()
+                if len(paragraphXML) == 0: paragraphText = paragraphText.rstrip()
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"USXXMLBibleBook.load newLine: {paragraphStyle!r} {paragraphText!r}" )
             self.addLine( paragraphStyle, paragraphText )
 

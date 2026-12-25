@@ -76,12 +76,13 @@ from BibleOrgSys.Internals.InlineMarkup import USFM_TABLE_CELL_RE, removeMilesto
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BookCode import BookCode
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, USFM_PRECHAPTER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
+from BibleOrgSys.Formats.VPLBible import guessBookCode
 
 
 LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "DrupalBible"
 PROGRAM_NAME = "DrupalBible Bible format handler"
-PROGRAM_VERSION = '0.14'
+PROGRAM_VERSION = '0.15'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -89,7 +90,7 @@ DEBUGGING_THIS_MODULE = False
 logger = logging.getLogger( SHORT_PROGRAM_NAME )
 
 
-filenameEndingsToAccept = ('.BC',) # Must be UPPERCASE
+filenameEndingsToAccept = ('.BC','.TXT') # Must be UPPERCASE
 
 
 
@@ -138,7 +139,7 @@ def DrupalBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=
     numFound = 0
     lastFilenameFound = None
     for thisFilename in sorted( foundFiles ):
-        if thisFilename.endswith( '.bc' ):
+        if thisFilename.lower().endswith( ('.bc','.txt') ):
             if strictCheck or BibleOrgSysGlobals.strictCheckingFlag:
                 firstLine = BibleOrgSysGlobals.peekIntoFile( thisFilename, givenFolderName )
                 if firstLine is None: continue # seems we couldn't decode the file
@@ -152,7 +153,7 @@ def DrupalBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, "DrupalBibleFileCheck got", numFound, givenFolderName, lastFilenameFound )
         if numFound == 1 and (autoLoad or autoLoadBooks):
-            uB = DrupalBible( givenFolderName, lastFilenameFound[:-3] ) # Remove the end of the actual filename ".bc"
+            uB = DrupalBible( givenFolderName, lastFilenameFound )
             if autoLoadBooks: uB.load() # Load and process the file
             return uB
         return numFound
@@ -181,12 +182,12 @@ def DrupalBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=
 
         # See if there's an DrupalBible project here in this folder
         for thisFilename in sorted( foundSubfiles ):
-            if thisFilename.endswith( '.bc' ):
+            if thisFilename.lower().endswith( ('.bc','.txt') ):
                 if strictCheck or BibleOrgSysGlobals.strictCheckingFlag:
                     firstLine = BibleOrgSysGlobals.peekIntoFile( thisFilename, tryFolderName )
                     if firstLine is None: continue # seems we couldn't decode the file
                     if ( not firstLine.startswith( '\ufeff*Bible' ) ) and ( not firstLine.startswith( "*Bible" ) ):
-                        vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"DrupalBible (unexpected) first line was {thisFilename!r} in {firstLine}" ); assert False, "We want to stop here"
+                        vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"DrupalBible (unexpected) first line was {thisFilename!r} in {firstLine}" )
                         continue
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "BFC_here", repr(tryFolderName), repr(thisFilename) )
                 foundProjects.append( (tryFolderName, thisFilename,) )
@@ -197,7 +198,7 @@ def DrupalBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=
             vPrint( 'Info', DEBUGGING_THIS_MODULE, "DrupalBibleFileCheck foundProjects", numFound, foundProjects )
         if numFound == 1 and (autoLoad or autoLoadBooks):
             if BibleOrgSysGlobals.debugFlag: assert len(foundProjects) == 1
-            uB = DrupalBible( foundProjects[0][0], foundProjects[0][1][:-3] ) # Remove the end of the actual filename ".bc"
+            uB = DrupalBible( foundProjects[0][0], foundProjects[0][1] )
             if autoLoadBooks: uB.load() # Load and process the file
             return uB
         return numFound
@@ -224,8 +225,9 @@ class DrupalBible( Bible ):
         self.objectTypeString = 'DrupalBible'
 
         # Now we can set our object variables
-        self.sourceFolder, self.givenName, self.encoding = sourceFolder, givenName, encoding
-        self.sourceFilepath =  os.path.join( self.sourceFolder, self.givenName+'.bc' )
+        filename = givenName if givenName.lower().endswith( ('.bc','.txt') ) else givenName+'.bc'
+        self.sourceFolder, self.givenName, self.encoding = sourceFolder, os.path.splitext( filename )[0], encoding
+        self.sourceFilepath = os.path.join( self.sourceFolder, filename )
 
         # Do a preliminary check on the readability of our file
         if not os.access( self.sourceFilepath, os.R_OK ):
@@ -243,6 +245,11 @@ class DrupalBible( Bible ):
         """
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Loading {self.sourceFilepath}…" )
+
+        def getBBB( bookCode:str ) -> str|None:
+            try: return bos_books_codes_py.drupal_book_code_to_bos_book_code( bookCode )
+            except KeyError: return guessBookCode( bookCode )
+        # end of getBBB
 
         status = 0 # 1 = getting chapters, 2 = getting verse data
         lastLine, lineCount = '', 0
@@ -280,18 +287,17 @@ class DrupalBible( Bible ):
                     else: # Get the book name details
                         bits = line.split( '|' )
                         bookCode, bookFullName, bookShortName, numChapters = bits
-                        assert bookShortName == bookCode
-                        BBBresult = bos_books_codes_py.drupal_book_code_to_bos_book_code( bookCode )
-                        BBB = BBBresult if isinstance( BBBresult, str ) else BBBresult[0] # Result can be string or list of strings (best guess first)
-                        bookDetails[BBB] = bookFullName, bookShortName, numChapters
+                        BBB = getBBB( bookCode )
+                        if BBB: bookDetails[BBB] = bookFullName.strip(), bookShortName, numChapters
+                        else: logging.critical( f"DrupalBible.load: Skipping book because unable to determine the book code from {bookCode!r} ({bookFullName})" )
 
                 elif status == 2: # Get the verse text
-                    bits = line.split( '|' )
+                    bits = line.split( '|', 4 )
                     bookCode, chapterNumberString, verseNumberString, lineMark, verseText = bits
                     #chapterNumber, verseNumber = int( chapterNumberString ), int( verseNumberString )
-                    if lineMark: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, repr(lineMark) ); assert False, "We want to stop here"
-                    BBBresult = bos_books_codes_py.drupal_book_code_to_bos_book_code( bookCode )
-                    BBB = BBBresult if isinstance( BBBresult, str ) else BBBresult[0] # Result can be string or list of strings (best guess first)
+                    if lineMark: logging.warning( f"DrupalBible.load: Ignored {lineMark!r} line mark at {bookCode} {chapterNumberString}:{verseNumberString}" )
+                    BBB = getBBB( bookCode )
+                    if not BBB: continue # We already reported this above
                     if BBB != lastBBB:
                         if lastBBB is not None:
                             self.stashBook( thisBook )
@@ -309,7 +315,7 @@ class DrupalBible( Bible ):
                 else: assert False, "We want to stop here"
 
         # Save the final book
-        self.stashBook( thisBook )
+        if lastBBB is not None: self.stashBook( thisBook )
         self.doPostLoadProcessing()
     # end of DrupalBible.load
 # end of DrupalBible class
@@ -362,7 +368,7 @@ def createDrupalBible( BibleObject, outputFolderpath:Path ) -> bool:
                 marker = entry.getMarker()
                 if marker == 'c': numChapters = entry.getCleanText()
             if numChapters:
-                writer.write( f"{bookCode}|{bookObject.assumedBookName}|{bookCode}|{numChapters}\n" )
+                writer.write( f"{bookCode}|{bookObject.assumedBookName.strip()}|{bookCode}|{numChapters}\n" )
         writer.write( '\n*Context\n#Book,Chapter,Verse,LineMark,Context\n' )
     # end of createDrupalBible.writeDrupalBibleChapters
 

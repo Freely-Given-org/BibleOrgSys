@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 from BibleOrgSys import BibleOrgSysGlobals
+from BibleOrgSys.Formats.MyBibleBible import MyBibleBible
 from BibleOrgSys.Formats.USFMBible import USFMBible
 
 
@@ -55,6 +56,65 @@ class MyBibleExportTestCase(unittest.TestCase):
         self.assertIn( '<n>First. Second paragraph. In extra</n>', verses[27] )
         # The verse before a missing verse isn't lost
         self.assertEqual( chapter15.get(2), 'Fifteen two.' )
+
+class MyBibleRoundTripTestCase(unittest.TestCase):
+    """ Check that verses, books, and headings aren't lost by exporting to MyBible and then loading the module again. """
+
+    SOURCES = {
+        'PSA': '\\id PSA\n\\c 3\n\\d A Psalm by David.\n\\q1\n\\v 1 Yahweh, how many!\n\\c 119\n\\q1\n\\v 8 I will observe.\n\\qa BET\n\\q1\n\\v 9 How can a young man?\n',
+        'SNG': '\\id SNG\n\\c 1\n\\p\n\\v 4 Take me away.\n\\sp Friends\n\\p We will be glad.\n',
+        'ROM': '\\id ROM\n\\c 14\n\\p\n\\v 23 Whatever.\n\\v 24 Now to him\n\\v 25 who is able.\n', # Beyond the KJV verses
+        'REV': '\\id REV\n\\c 12\n\\p\n\\v 17 The dragon.\n\\v 18 He stood.\n\\c 13\n\\p\n\\v 1 I saw.\n',
+        'ESG': '\\id ESG\n\\c 1\n\\p\n\\v 1 Greek Esther.\n',
+        'PS2': '\\id PS2\n\\c 1\n\\p\n\\v 1 I was small.\n',
+        'GES': '\\id 1ES\n\\c 1\n\\p\n\\v 1 Josias held.\n',
+        'LES': '\\id 2ES\n\\c 1\n\\p\n\\v 1 The second book.\n',
+        'MA4': '\\id 4MA\n\\c 1\n\\p\n\\v 1 Philosophy.\n' }
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        BibleOrgSysGlobals.setup( 'test_MyBibleExport', '0.1' )
+        BibleOrgSysGlobals.preloadCommonData()
+        cls.tempFolder = Path( tempfile.mkdtemp() )
+        sourceFolder = cls.tempFolder.joinpath( 'source' )
+        sourceFolder.mkdir()
+        for n,(BBB,text) in enumerate( cls.SOURCES.items(), start=1 ):
+            sourceFolder.joinpath( f'{n:02}{text[4:7]}TEST.SFM' ).write_text( text, encoding='utf-8' )
+        cls.bible = USFMBible( sourceFolder, givenAbbreviation='TEST' )
+        cls.bible.load()
+        outputFolder = cls.tempFolder.joinpath( 'mybible' )
+        cls.bible.toMyBible( outputFolder )
+        cls.filepath = next( fp for fp in outputFolder.glob( '**/*.SQLite3' ) if '.commentaries.' not in fp.name )
+        cls.reloaded = MyBibleBible( cls.filepath.parent, cls.filepath.name )
+        cls.reloaded.preload()
+        cls.reloaded.loadBooks()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        shutil.rmtree( cls.tempFolder )
+
+    def lines( self, BBB:str ) -> list[tuple[str,str]]:
+        return [(entry.getMarker(),entry.getCleanText()) for entry in self.reloaded.books[BBB]._processedLines]
+
+    def test_books( self ) -> None:
+        self.assertEqual( set(self.bible.books), set(self.SOURCES) )
+        self.assertEqual( set(self.reloaded.books), set(self.SOURCES) )
+        connection = sqlite3.connect( self.filepath )
+        numbers = { text:number for number,text in connection.execute( 'SELECT book_number, text FROM verses WHERE chapter=1 AND verse=1' ) }
+        connection.close()
+        self.assertEqual( numbers['Josias held.'], 165 ) # 1 Esdras
+        self.assertEqual( numbers['The second book.'], 468 ) # 2 Esdras
+
+    def test_versesBeyondKJV( self ) -> None:
+        self.assertEqual( [text for marker,text in self.lines( 'ROM' ) if marker=='v~'], ['Whatever.', 'Now to him', 'who is able.'] )
+        self.assertEqual( [text for marker,text in self.lines( 'REV' ) if marker in ('c','v','v~')], ['12', '17', 'The dragon.', '18', 'He stood.', '13', '1', 'I saw.'] )
+
+    def test_headings( self ) -> None:
+        psalms = self.lines( 'PSA' )
+        self.assertIn( ('d','A Psalm by David.'), psalms )
+        self.assertIn( ('qa','BET'), psalms )
+        self.assertIn( ('v~','Yahweh, how many!'), psalms )
+        self.assertIn( ('sp','Friends'), self.lines( 'SNG' ) )
 
 
 if __name__ == '__main__':

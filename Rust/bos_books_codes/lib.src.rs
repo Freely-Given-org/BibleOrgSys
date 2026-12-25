@@ -566,7 +566,8 @@ pub fn osis_book_code_to_bos_book_code<'a>(
 pub fn drupal_book_code_to_bos_book_code<'a>(
     drupal_book_code: &'a str,
 ) -> Result<&'static str, LookupError<'a>> {
-    if let Some(&array_index) = DRUPAL_BIBLE_ABBREVIATION_MAP.get(drupal_book_code) {
+    // Drupal Bible files usually have the codes in UPPER CASE, e.g., GEN and 1SM (but our table has Gen and 1Sm)
+    if let Some((_, &array_index)) = DRUPAL_BIBLE_ABBREVIATION_MAP.entries().find(|(code, _)| code.eq_ignore_ascii_case(drupal_book_code)) {
         Ok(BIBLE_BOOKS_CODES_ARRAY[array_index].BOS_book_code)
     } else {
         Err(LookupError::AbbrevNotFound("Drupal", drupal_book_code))

@@ -49,7 +49,9 @@ class USXUSFXFootnotesTestCase(unittest.TestCase):
         with self.assertNoLogs( 'BibleWriter', level='CRITICAL' ):
             self.bible.toUSFXXML( outputFolder )
         xml = next( outputFolder.glob( '**/*.xml' ) ).read_text( encoding='utf-8' )
-        self.checkFootnoteMarkers( xml )
+        for expected in ('<f caller="+"><fr>14:26 </fr><fl>Gr. </fl><ft>arms. </ft>','<cs sfm="fw">word </cs>','<fdc>','<fm>','<fp>'):
+            self.assertIn( expected, xml )
+        self.assertNotIn( '\\', xml )
 
 
 if __name__ == '__main__':
