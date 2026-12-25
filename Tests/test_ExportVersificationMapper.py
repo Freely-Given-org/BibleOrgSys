@@ -90,6 +90,42 @@ class ExportVersificationMapperTests( unittest.TestCase ):
                 self.assertEqual( lines[(4,1)], '' )
                 self.assertIn( 'Word3x24.', lines[(3,18)] )
 
+    def test_chapter_headings( self ) -> None:
+        """ Major headings between a chapter number and the first verse are only included when asked for (and only once). """
+        with tempfile.TemporaryDirectory() as folder:
+            makeHebrewMalachiFolder( Path( folder ) )
+            filepath = Path( folder ).joinpath( '39MAL.usfm' )
+            filepath.write_text( filepath.read_text( encoding='utf-8' ).replace( '\\c 3\n', '\\c 3\n\\ms1 Part\n\\mr (3–4)\n\\s1 Section\n' ), encoding='utf-8' )
+            for versification in ('org', None):
+                bible = USFMBible( folder, 'Test', versification=versification ) if versification else USFMBible( folder, 'Test' )
+                bible.loadBooks()
+                for include in (True, False):
+                    getVerseData = ExportVersificationMapper( bible, 'KJV', 'test' ).getBookVerseDataFunction( 'MAL', self.KJVVerseList, includeChapterHeadings=include )
+                    found = [(C,V,entry.getMarker()) for C, numVerses in enumerate( self.KJVVerseList, start=1 ) for V in range( 1, numVerses+1 )
+                                for entry in getVerseData( C, V ) or [] if entry.getMarker() in ('ms1','mr','s1')]
+                    self.assertEqual( found, [(3,1,'ms1'), (3,1,'mr'), (3,1,'s1')] if include else [(3,1,'s1')] )
+
+    def test_theWord_major_headings( self ) -> None:
+        """ Major headings and table rows before verse one aren't lost, and major headings go with the following verse. """
+        from BibleOrgSys.Formats.theWordBible import composeTheWordBook
+        with tempfile.TemporaryDirectory() as folder:
+            makeHebrewMalachiFolder( Path( folder ) )
+            filepath = Path( folder ).joinpath( '39MAL.usfm' )
+            filepath.write_text( filepath.read_text( encoding='utf-8' )
+                    .replace( '\\c 2\n', '\\c 2\n\\tr \\tc1 Cell\n' )
+                    .replace( '\\c 3\n', '\\c 3\n\\ms1 Part\n\\mr (3–4)\n\\s1 Section\n' )
+                    .replace( '\\v 5 Word3x5.', '\\ms1 Next\n\\mr (5)\n\\s1 Another\n\\p\n\\v 5 Word3x5.' ), encoding='utf-8' )
+            for versification in ('org', None):
+                bible = USFMBible( folder, 'Test', versification=versification ) if versification else USFMBible( folder, 'Test' )
+                bible.loadBooks()
+                bookLines = composeTheWordBook( bible, 'MAL', BibleOrganisationalSystem( 'GENERIC-KJB-66-ENG' ), {'unhandledMarkers':set(), 'bookNameMap':{}} )
+                lines = {(C,V):line for C,V,line in bookLines}
+                self.assertEqual( len(bookLines), sum(self.KJVVerseList) )
+                self.assertIn( 'Cell', lines[(2,1)] )
+                self.assertTrue( lines[(3,1)].startswith( '<TS2>Part<Ts><TS3>(3–4)<Ts><TS1>Section<Ts>' ), lines[(3,1)] )
+                self.assertNotIn( 'Next', lines[(3,4)] )
+                self.assertTrue( lines[(3,5)].startswith( '<TS2>Next<Ts><TS3>(5)<Ts><TS1>Another<Ts>' ), lines[(3,5)] )
+
 
 if __name__ == '__main__':
     unittest.main()

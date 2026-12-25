@@ -153,6 +153,7 @@ BOOK_TABLE = { # with Russian and English book names and abbreviations
     'SUS': ( '#ff9fb4', 325, '???', '???', 'Sus', 'Susanna'),
     'EZE': ( '#ff9fb4', 330, 'Иез', 'Иезекииль', 'Ezek', 'Ezekiel'),
     'DAN': ( '#ff9fb4', 340, 'Дан', 'Даниил', 'Dan', 'Daniel'),
+    'DNG': ( '#ff9fb4', 341, 'ДанГр', 'Даниил (греческий)', 'DanGr', 'Greek Daniel'), # Number as used by BibleMultiConverter (we haven't found it in any genuine modules)
     'BEL': ( '#ff9fb4', 345, '???', '???', 'Bel', 'Bel and Dragon'),
     'HOS': ( '#ffff99', 350, 'Ос', 'Осия', 'Hos', 'Hosea'),
     'JOL': ( '#ffff99', 360, 'Иоил', 'Иоиль', 'Joel', 'Joel'),
@@ -329,6 +330,8 @@ def MyBibleBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool
 
 
 MYBIBLE_INITIAL_HEADING_RE = re.compile( r'^(?:<pb/>)?(?:<br/><t>|<h>)(.*?)(?:</t><br/>|</h>)' ) # i.e., before the verse text
+MYBIBLE_MAJOR_HEADING_RE = re.compile( r'(?:<(?:br|pb)/>)*<t>(?:<b><i>((?:(?!</?t>).)+)</i></b>|<i><b>((?:(?!</?t>).)+)</b></i>)</t><br/>' ) # From our own exporter
+MYBIBLE_MAJOR_RANGE_RE = re.compile( r'<t>((?:(?!</?t>|<[bi]>).)+)</t><br/>' ) # Only straight after a major heading
 
 class MyBibleBible( Bible ):
     """
@@ -426,7 +429,7 @@ class MyBibleBible( Bible ):
                 longName = longName.strip() # Some have a \n at the end
                 if len(rows) == 66: BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( j+1 )
                 else:
-                    BBB = self.BibleOrganisationalSystem.getBBBFromText( longName ) # Might not work for other languages
+                    BBB = 'DNG' if bookNumber==BOOK_TABLE['DNG'][1] else self.BibleOrganisationalSystem.getBBBFromText( longName ) # Might not work for other languages
                     if BBB is None: BBB = self.BibleOrganisationalSystem.getBBBFromText( shortName ) # Might not work for other languages
                     if BBB in self.suppliedMetadata['MyBible']['BookInfo']: BBB = None # Can't be right
                 if BBB is None and bookNumber in BOOKNUMBER_TABLE: BBB = BOOKNUMBER_TABLE[bookNumber][0]
@@ -554,6 +557,18 @@ class MyBibleBible( Bible ):
 
             if line.endswith( '<BR>' ): line = line[:-4] # CSLU
 
+            # Our own exporter's major section headings (and any following reference range)
+            majorHeadings = [] # Of (marker, text) before the verse text
+            while match := MYBIBLE_MAJOR_HEADING_RE.match( line ):
+                majorHeadings.append( ('ms1',match.group(1)) if match.group(1) else ('ms2',match.group(2)) )
+                line = line[match.end():]
+                if match := MYBIBLE_MAJOR_RANGE_RE.match( line ):
+                    majorHeadings.append( ('mr',match.group(1)) )
+                    line = line[match.end():]
+            def convertMajorHeading( match ) -> str:
+                return ( f"\n\\ms1 {match.group(1)}" if match.group(1) else f"\n\\ms2 {match.group(2)}" ) + ( f"\n\\mr {match.group(3)}" if match.group(3) else '' ) + '\n\\m '
+            line = re.sub( f'{MYBIBLE_MAJOR_HEADING_RE.pattern}(?:{MYBIBLE_MAJOR_RANGE_RE.pattern})?', convertMajorHeading, line ) # Any in the middle of a verse
+
             # Our own exporter's Psalm titles, acrostic headings, and speakers (which can be in the middle of a verse)
             headingMarker = 'sp' if BBB in ('SNG','JOB') else 'qa' if BBB in ('PSA','PRO','LAM') else 's1'
             if BBB in ('PSA','PS2','HAB'): line = re.sub( r'^(?:<(?:br|pb)/>)*<t><i>((?:(?!</?i>).)*)</i></t>(?:<pb/>)?', '\n\\\\d \\1\n\\\\m ', line ) # Psalm titles
@@ -561,20 +576,26 @@ class MyBibleBible( Bible ):
             line = re.sub( r'(?:<(?:br|pb)/>)*<t><b>((?:(?!</?b>).)*)</b></t><br/>(?:<pb/>)?', f'\n\\\\{headingMarker} \\1\n\\\\m ', line )
 
             # Change MyBible format codes
-            line = line.replace( '<n>{', '\\f ' ).replace( '}</n>', '\\f*' ) # ISV
-            line = line.replace( '<n>', '\\f ' ).replace( '</n>', '\\f*' )
-            line = line.replace( '<f>', '\\fn ' ).replace( '</f>', '\\fn*' ) # BTI
-            line = line.replace( '<i>', '\\add ' ).replace( '</i>', '\\add*' )
-            line = line.replace( '<b>', '\\bd ' ).replace( '</b>', '\\bd*' ) # RHB
-            line = line.replace( '<e>', '\\em ' ).replace( '</e>', '\\em*' )
-            line = line.replace( '<J>', '\\wj ' ).replace( '</J>', '\\wj*' ).replace( '<J/>', '\\wj*' ) # ¥­£¥
-            line = line.replace( '<S>', '\\str ' ).replace( '</S>', '\\str*' )
-            line = line.replace( '<sup>', '\\sup ' ).replace( '</sup>', '\\sup*' )
+            def convertCharacterCodes( line:str ) -> str:
+                line = line.replace( '<n>{', '\\f ' ).replace( '}</n>', '\\f*' ) # ISV
+                line = line.replace( '<n>', '\\f ' ).replace( '</n>', '\\f*' )
+                line = line.replace( '<f>', '\\fn ' ).replace( '</f>', '\\fn*' ) # BTI
+                line = line.replace( '<i>', '\\add ' ).replace( '</i>', '\\add*' )
+                line = line.replace( '<b>', '\\bd ' ).replace( '</b>', '\\bd*' ) # RHB
+                line = line.replace( '<e>', '\\em ' ).replace( '</e>', '\\em*' )
+                line = line.replace( '<J>', '\\wj ' ).replace( '</J>', '\\wj*' ).replace( '<J/>', '\\wj*' ) # ¥­£¥
+                line = line.replace( '<S>', '\\str ' ).replace( '</S>', '\\str*' )
+                line = line.replace( '<sup>', '\\sup ' ).replace( '</sup>', '\\sup*' )
+                return line
+            line = convertCharacterCodes( line )
 
             # Split the headings and paragraphs out (\n is our temporary newline character)
             headings = []
             def saveHeading( match ) -> str: headings.append( match.group(1).strip() ); return ''
             line = MYBIBLE_INITIAL_HEADING_RE.sub( saveHeading, line )
+            preverseText = None
+            if match := re.match( r'<t>\\add ((?:(?!</?t>).)+)\\add\*</t>', line ): # Our own exporter's text before the first verse of a chapter
+                preverseText, line = match.group(1).strip(), line[match.end():]
             line = re.sub( r'<h>(.*?)</h>', '\n\\\\s1 \\1\n\\\\p ', line )
             line = line.replace( '<t>', '\n\\qm1 ' ).replace( '</t>', '\n\\m ' )
             line = re.sub( '<(?:br|BR)/?>', '\n\\\\m ', line )
@@ -594,7 +615,9 @@ class MyBibleBible( Bible ):
                 bookObject.addLine( 'c', str(C) )
                 lastC = C
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, repr(line) )
-            for heading in headings: bookObject.addLine( 's1', heading )
+            for marker,heading in majorHeadings: bookObject.addLine( marker, convertCharacterCodes( heading ).replace( '&lt;', '<' ).replace( '&gt;', '>' ).strip() )
+            for heading in headings: bookObject.addLine( 's1', heading.replace( '&lt;', '<' ).replace( '&gt;', '>' ) )
+            if preverseText: bookObject.addLine( 'p', preverseText.replace( '&lt;', '<' ).replace( '&gt;', '>' ) )
             match = re.match( r'\\sup \((\d+[-–]\d+)\)\\sup\* *', line ) # That's how our own exporter gives a verse range
             if match:
                 if (C,match.group(1)) == lastBridge: return # It's repeated for each verse in the range
@@ -605,10 +628,10 @@ class MyBibleBible( Bible ):
             segments = [] # Of (marker, text)
             for segment in line.split( '\n' ):
                 marker, _space, text = segment.strip().partition( ' ' )
-                segments.append( (marker[1:],text.strip()) if marker in ('\\p','\\m','\\qm1','\\s1','\\qa','\\sp','\\d','\\li1') else ('',segment.strip()) )
+                segments.append( (marker[1:],text.strip()) if marker in ('\\p','\\m','\\qm1','\\s1','\\qa','\\sp','\\d','\\li1','\\ms1','\\ms2','\\mr') else ('',segment.strip()) )
             while segments: # Handle headings and paragraphs that start before the verse text
                 marker, text = segments[0]
-                if marker in ('s1','qa','sp','d') or marker and not text:
+                if marker in ('s1','qa','sp','d','ms1','ms2','mr') or marker and not text:
                     if marker != 'm': bookObject.addLine( marker, text )
                     segments.pop( 0 )
                 elif marker: bookObject.addLine( marker, '' ); break
@@ -1043,16 +1066,20 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                 if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
                     assert marker not in theWordIgnoredIntroMarkers # these markers shouldn't occur in verses
 
-            if marker == 'ms1':
-                pass #composedLine += '<TS2>'+adjustLine(BBB,C,V,text)+'<Ts><pb/>'
-            elif marker in ('ms2','ms3'):
-                pass #composedLine += '<TS3>'+adjustLine(BBB,C,V,text)+'<Ts><pb/>'
+            if marker in ('ms1','ms2','ms3','ms4'): # Major section headings (and our importer recognises the bold italics)
+                if text:
+                    if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
+                        ourGlobals['lastLine'] = ourGlobals['lastLine'].rstrip() + '<pb/>' # append the new paragraph marker to the previous line
+                    startCode, endCode = ('<b><i>','</i></b>') if marker=='ms1' else ('<i><b>','</b></i>')
+                    composedLine += '<br/><t>'+startCode+adjustLine(BBB,C,V,text)+endCode+'</t><br/>'
             elif marker == 's1':
                 if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
                     ourGlobals['lastLine'] = ourGlobals['lastLine'].rstrip() + '<pb/>' # append the new paragraph marker to the previous line
                 composedLine += '<br/><t>'+adjustLine(BBB,C,V,text)+'</t><br/>'
             #elif marker == 's2': composedLine += '~^~b~^~i~^~f0 '+adjustLine(BBB,C,V,text)+'~^~cf0~^~b0~^~i0<pb/>'
-            elif marker in ( 's2', 's3','s4', 'sr','mr', ): composedLine += '<t>'+adjustLine(BBB,C,V,text)+'</t>'
+            elif marker in ( 's2', 's3','s4', 'sr', ): composedLine += '<t>'+adjustLine(BBB,C,V,text)+'</t>'
+            elif marker == 'mr':
+                if text: composedLine += '<t>'+adjustLine(BBB,C,V,text)+'</t><br/>'
             elif marker == 'd':
                 if text: composedLine += '<t><i>'+adjustLine(BBB,C,V,text).replace('<i>','').replace('</i>','')+'</i></t>' # Psalm title (and our importer recognises the italics)
             elif marker in ( 'qa', 'sp', ): # Acrostic headings and speakers can be in the middle of a verse (and our importer recognises the bold)
@@ -1126,6 +1153,10 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
             elif marker == 'cd': composedLine += '<i>'+adjustLine(BBB,C,V,text)+'</i>'
             elif marker in ( 'v~', 'XXXp~', ):
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, lastMarker )
+                if vCount==0 and marker=='v~': # Text before the first verse of a chapter, e.g., SIR 51 (and our importer recognises the italics)
+                    if text: composedLine += '<t><i>'+adjustLine(BBB,C,V,text).replace('<i>','').replace('</i>','').strip()+'</i></t>'
+                    lastMarker = marker
+                    continue
                 if lastMarker == 'p': composedLine += '<pb/>' # We had a continuation paragraph
                 elif lastMarker == 'm': composedLine += '<br/>' # We had a continuation paragraph
                 # NOTE: Other paragraph markers (e.g., q1) have already been handled above, so we only add the text (once) here
@@ -1161,7 +1192,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
 
         try: verseList = BOS.getNumVersesList( BBB )
         except KeyError: verseList = [] # The KJV versification doesn't have this book
-        getVerseData = versificationMapper.getBookVerseDataFunction( BBB, verseList ) # Puts verses into their KJV slots (if the versification is declared)
+        getVerseData = versificationMapper.getBookVerseDataFunction( BBB, verseList, includeChapterHeadings=True ) # Puts verses into their KJV slots (if the versification is declared)
         isRemapped = BBB in versificationMapper.remappedBooks # Then versification anomalies are already handled
         if not isRemapped: # MyBible modules can have any verse numbers, so make sure that we don't lose any of ours, e.g., ROM 14:24-26 or REV 12:18
             verseList = list( verseList )
@@ -1180,6 +1211,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
 
             # Write the verses
             C = V = 1
+            heldHeadings = []
             ourGlobals['lastLine'] = ourGlobals['lastBCV'] = None
             while True:
                 verseData = None
@@ -1187,14 +1219,9 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                     verseData = getVerseData( C, V )
                     if verseData is None: # Just ignore missing verses
                         (logging.info if isRemapped else logging.warning)( f"BibleWriter.toMyBible: no source verse for {BBB} {C}:{V}{' (after mapping the versification)' if isRemapped else ''}" )
-                    if V == 1 and verseData and not isRemapped: # Don't lose any table rows between the chapter number and the first verse
-                        try:
-                            verseData0, _context0 = bkData.getContextVerseData( (BBB,str(C),'0',) )
-                            rowEntries = [entry for entry in verseData0 if entry.getMarker()=='tr' and entry.getCleanText()]
-                            if rowEntries: verseData = rowEntries + list( verseData )
-                        except KeyError: pass # There's nothing before the first verse
                     composedLine = ''
-                    if verseData:
+                    if verseData: # Major headings at the end of a verse belong to the next one
+                        verseData, heldHeadings = splitTrailingMajorHeadings( heldHeadings + list( verseData ) )
                         composedLine = composeVerseLine( BBB, C, V, verseData, ourGlobals )
                         #if composedLine: # don't bother writing blank (unfinished?) verses
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toMyBible: Writing", BBB, nBBB, C, V, marker, repr(line) )
@@ -1234,7 +1261,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
 
     # Set-up their Bible reference system
     BOS = BibleOrganisationalSystem( 'GENERIC-KJB-80-ENG' )
-    from BibleOrgSys.Internals.ExportVersificationMapper import ExportVersificationMapper
+    from BibleOrgSys.Internals.ExportVersificationMapper import ExportVersificationMapper, splitTrailingMajorHeadings
     versificationMapper = ExportVersificationMapper( self, 'KJV', 'createMyBibleModule' ) # Puts verses into their KJV slots (if the versification is declared)
     extension = '.SQLite3'
     #BRL = BibleReferenceList( BOS, BibleObject=None )
@@ -1319,7 +1346,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
 
     BOOKS_TO_IGNORE = ( 'FRT', 'INT', 'BAK', 'GLS', 'OTH', 'XXA','XXB','XXC','XXD','XXE','XXF','XXG', 'NDX', 'UNK', )
 
-    # Greek Daniel has no MyBible book number of its own, but it can go in the Daniel slot if that's not needed
+    # Greek Daniel goes in the usual Daniel slot (like in genuine modules) if that's not needed
     bookTable = BOOK_TABLE
     if 'DNG' in self.books and 'DAN' not in self.books:
         bookTable = BOOK_TABLE | { 'DNG':BOOK_TABLE['DAN'][:4]+('DanGr','Greek Daniel') }
@@ -1328,7 +1355,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
     cursor.execute( 'CREATE TABLE books_all(book_color TEXT, book_number NUMERIC, short_name TEXT, long_name TEXT, is_present NUMERIC)' )
     exeStr = 'INSERT INTO books_all VALUES(?,?,?,?,?)'
     unknownBooks = [bkData.BBB for bkData in self if bkData.BBB not in BOOKS_TO_IGNORE and bkData.BBB not in bookTable]
-    if unknownBooks: # e.g., DNG (Daniel Greek)
+    if unknownBooks:
         logging.warning( f"createMyBibleModule: Ignoring books that we don't know how to encode in MyBible: {unknownBooks}" )
     for bkData in self:
         BBB = bkData.BBB
