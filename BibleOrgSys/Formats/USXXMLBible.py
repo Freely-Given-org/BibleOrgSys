@@ -45,13 +45,13 @@ from BibleOrgSys.Reference.BookCode import BookCode
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
-from usfm_markers_py import USFM_PRECHAPTER_MARKERS
+from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleHandler"
 PROGRAM_NAME = "USX XML Bible handler"
-PROGRAM_VERSION = '0.53'
+PROGRAM_VERSION = '0.54'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -447,6 +447,8 @@ class USXXMLBible( Bible ):
 IOR_RE = re.compile( r'<char style="ior">(.+?)</char>' )
 NOTE_FIELD_RE = re.compile( r'\\(\+?)(?!(?:f[a-z]*|x[a-z]+) )([a-y][a-z]*[1-5]?) ([^\\|]*)(?:\|([^\\]*))?\\\1\2\*' ) # A character field inside a note (excludes \\ft, \\xt, etc.)
 USX_CHAR_TAG_RE = re.compile( r'<char style="([^"]+)"[^>]*>|</char>' )
+# The text of these comes in the following v~ or p~ line(s), even for ones like cls, lit, pmo, and qr that must always have some text
+USX_OPEN_PARA_MARKERS = frozenset( USFM_BIBLE_PARAGRAPH_MARKERS ) | {'lh','lf','nb'}
 # USX book header paragraphs (e.g., \h, \toc1, \rem) can only contain text, so character formatting (e.g., \sup) is dropped from them
 USX_TEXT_ONLY_PARA_STYLES = ('ide','h','h1','h2','h3','toc1','toc2','toc3','toca1','toca2','toca3','rem','usfm')
 USX_TABLE_CELL_RE = re.compile( r'\\(t[hc])([rc]?)(?:(\d+)(?:-(\d+))?)?(?: +|$|(?=[\\<]))' ) # e.g., \\th1, \\tcr2, \\tc1-2 (spans two columns)
@@ -1243,7 +1245,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 if adjText and adjText.strip(): _writeText( adjText.strip() )
             # elif markerContentType == 'S': # S = sometimes, e.g., p,pi,q,q1,q2,q3,q4,m
             elif (markerContentType == 'S' # S = sometimes, e.g., p,pi,q,q1,q2,q3,q4,m
-            or marker == 'nb'): # nb -- treated the same in USX 3
+            or marker in USX_OPEN_PARA_MARKERS): # Their text comes in the following line(s)
                 _closeParagraph()
                 # if BBB=='RUT': print( f"S Have {C}:{V} oM={originalMarker} adjTxt={adjText}")
                 styles = [('style',originalMarker),('vid',f'{USXAbbrev} {C}:{V}')] \
@@ -1759,7 +1761,7 @@ def createUSX2XMLFiles( BibleObject, outputFolderpath:Path, controlDict:dict, va
                 if not adjText: logger.warning( f"toUSX2XML: Missing text for {marker}" ); continue
                 xw.removeFinalNewline( suppressFollowingIndent=True )
                 xw.writeLineText( handleInternalTextMarkersForUSX2(adjText)+xtra, noTextCheck=True ) # no checks coz might already have embedded XML
-            elif getMarkerContentType == 'N': # N = never, e.g., b, nb
+            elif getMarkerContentType == 'N' and marker not in USX_OPEN_PARA_MARKERS: # N = never, e.g., b
                 if haveOpenPara:
                     xw.removeFinalNewline( suppressFollowingIndent=True )
                     xw.writeLineClose( 'para' )
@@ -1767,7 +1769,7 @@ def createUSX2XMLFiles( BibleObject, outputFolderpath:Path, controlDict:dict, va
                 if adjText:
                     logger.error( f"toUSX2XML: {BBB} {C}:{V} has a {originalMarker} line containing text ({adjText!r}) that was ignored" )
                 xw.writeLineOpenSelfclose( 'para', ('style',marker) )
-            elif getMarkerContentType == 'S': # S = sometimes, e.g., p,pi,q,q1,q2,q3,q4,m
+            elif getMarkerContentType == 'S' or marker in USX_OPEN_PARA_MARKERS: # S = sometimes, e.g., p,pi,q,q1,q2,q3,q4,m
                 if haveOpenPara:
                     xw.removeFinalNewline( suppressFollowingIndent=True )
                     xw.writeLineClose( 'para' )
