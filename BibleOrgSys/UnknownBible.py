@@ -210,6 +210,7 @@ class UnknownBible:
             'CSV Bible': ('CSVBible', 'CSVBibleFileCheck'),
             'Forge Bible': ('ForgeForSwordSearcherBible', 'ForgeForSwordSearcherBibleFileCheck'),
             'EasyWorship Bible': ('EasyWorshipBible', 'EasyWorshipBibleFileCheck'),
+            'Pierce Online Bible': ('PierceOnlineBible', 'PierceOnlineBibleFileCheck'),
             'EPUB Bible': ('EpubBible', 'EpubBibleFileCheck'),
             'VPL Bible': ('VPLBible', 'VPLBibleFileCheck'),
         }
