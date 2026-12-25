@@ -100,6 +100,27 @@ class ReimportExportsTestCase( unittest.TestCase ):
         self.assertEqual( verses[('GEN','1','1')], EXPECTED[('GEN','1','1')] )
         self.assertEqual( verses[('MAT','1','2')], 'He said, "Follow me."' ) # The export changes curly quotes to straight ones
 
+    def test_reload_OSIS( self ) -> None:
+        """ Chapters inside poetry, words of Jesus, selah, tables, speakers and acrostic headings used to be lost. """
+        from BibleOrgSys.Formats.OSISXMLBible import OSISXMLBible
+        sourceFolder = self.tempFolder.joinpath( 'osisSource' )
+        sourceFolder.mkdir()
+        sourceFolder.joinpath( '19PSATEST.SFM' ).write_text( '\\id PSA\n\\h Psalms\n\\mt1 Psalms\n\\c 1\n\\q1\n\\v 1 Blessed\n\\q2 is he. \\qs Selah.\\qs*\n'
+                '\\c 2\n\\qa ALEPH\n\\q1\n\\v 1 Why?\n\\v 2 The kings\n', encoding='utf-8' )
+        sourceFolder.joinpath( '41MATTEST.SFM' ).write_text( MATTHEW + '\\tr \\tc1 Reuben \\tc2 Simeon\n\\p\n\\v 3 After.\n', encoding='utf-8' )
+        source = USFMBible( sourceFolder, givenAbbreviation='TEST' )
+        source.load()
+        outputFolder = self.tempFolder.joinpath( 'osisOutput' )
+        source.toOSISXML( outputFolder )
+        filepath = next( outputFolder.rglob( '*.xml' ) )
+        reloaded = OSISXMLBible( filepath.parent, givenName='TEST' )
+        reloaded.loadBooks()
+        self.assertEqual( set(reloaded.books), {'PSA','MAT'} )
+        words = { BBB:' '.join( entry.getFullText() or '' for entry in bookObject._processedLines ) for BBB,bookObject in reloaded.books.items() }
+        self.assertIn( '\\wj “Follow me.”\\wj*', words['MAT'] )
+        for text in ('Reuben','Simeon','After.'): self.assertIn( text, words['MAT'] )
+        for text in ('Selah.','ALEPH','Why?','The kings'): self.assertIn( text, words['PSA'] )
+
     def test_USFX_formatting( self ) -> None:
         reloaded = self.reload( 'toUSFXXML', 'USFX XML Bible' )
         for BBB in ('GEN','MAT'):

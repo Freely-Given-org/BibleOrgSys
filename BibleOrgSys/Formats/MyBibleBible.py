@@ -89,10 +89,10 @@ from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisational
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MyBibleBible"
 PROGRAM_NAME = "MyBible Bible format handler"
-PROGRAM_VERSION = '0.32'
+PROGRAM_VERSION = '0.33'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -132,11 +132,13 @@ BOOK_TABLE = { # with Russian and English book names and abbreviations
     'CH2': ( '#ffcc99', 140, '2Пар', '2-я Паралипоменон', '2Chr', '2 Chronicles'),
     'EZR': ( '#ffcc99', 150, 'Ездр', 'Ездра', 'Ezr', 'Ezra'),
     'NEH': ( '#ffcc99', 160, 'Неем', 'Неемия', 'Neh', 'Nehemiah'),
-    'LES': ( '#ffcc99', 165, '2Езд', '2-я Ездры', '2Esd', '2 Esdras'), # Was 740 -- NOT SURE ABOUT THIS ONE -- 2nd Ezra
+    'GES': ( '#ffcc99', 165, '2Езд', '2-я Ездры', '1Esd', '1 Esdras'), # The Greek book of nine chapters (called 2 Ezra in Russian Bibles)
     'TOB': ( '#ffcc99', 170, 'Тов', 'Товит', 'Tob', 'Tobit'),
     'EST': ( '#ffcc99', 190, 'Есф', 'Есфирь', 'Esth', 'Esther'),
+    'ESG': ( '#ffcc99', 192, 'ЕсфГр', 'Есфирь (греч.)', 'EstGr', 'Greek Esther'),
     'JOB': ( '#66ff99', 220, 'Иов', 'Иов', 'Job', 'Job'),
     'PSA': ( '#66ff99', 230, 'Пс', 'Псалтирь', 'Ps', 'Psalms'),
+    'PS2': ( '#66ff99', 232, 'Пс151', 'Псалом 151', 'Ps151', 'Psalm 151'),
     'PRO': ( '#66ff99', 240, 'Прит', 'Притчи', 'Prov', 'Proverbs'),
     'ECC': ( '#66ff99', 250, 'Еккл', 'Екклесиаст', 'Eccl', 'Ecclesiastes'),
     'SNG': ( '#66ff99', 260, 'Песн', 'Песня Песней', 'Song', 'Song of Solomon'),
@@ -167,7 +169,8 @@ BOOK_TABLE = { # with Russian and English book names and abbreviations
     'MA1': ( '#d3d3d3', 462, '1Мак', '1-я Маккавейская', '1Mac', '1 Maccabees'), # Was 200
     'MA2': ( '#d3d3d3', 464, '2Мак', '2-я Маккавейская', '2Mac', '2 Maccabees'), # Was 210
     'MA3': ( '#d3d3d3', 466, '3Мак', '3-я Маккавейская', '3Mac', '3 Maccabees'), # MAN appears at 466 in KJ-1769
-    'EZ5': ( '#d3d3d3', 468, '3Езд', '3-я Ездры', '3Esd', '3 Esdras'), # Was 750 -- NOT SURE ABOUT THIS ONE -- 3rd Ezra
+    'MA4': ( '#d3d3d3', 467, '4Мак', '4-я Маккавейская', '4Mac', '4 Maccabees'),
+    'LES': ( '#d3d3d3', 468, '3Езд', '3-я Ездры', '2Esd', '2 Esdras'), # The Latin book of sixteen chapters (called 3 Ezra in Russian Bibles)
     'MAT': ( '#ff6600', 470, 'Мат', 'От Матфея', 'Mat', 'Matthew'),
     'MRK': ( '#ff6600', 480, 'Мар', 'От Марка', 'Mar', 'Mark'),
     'LUK': ( '#ff6600', 490, 'Лук', 'От Луки', 'Luk', 'Luke'),
@@ -551,6 +554,12 @@ class MyBibleBible( Bible ):
 
             if line.endswith( '<BR>' ): line = line[:-4] # CSLU
 
+            # Our own exporter's Psalm titles, acrostic headings, and speakers (which can be in the middle of a verse)
+            headingMarker = 'sp' if BBB in ('SNG','JOB') else 'qa' if BBB in ('PSA','PRO','LAM') else 's1'
+            if BBB in ('PSA','PS2','HAB'): line = re.sub( r'^(?:<(?:br|pb)/>)*<t><i>((?:(?!</?i>).)*)</i></t>(?:<pb/>)?', '\n\\\\d \\1\n\\\\m ', line ) # Psalm titles
+            if BBB=='PSA' and V in (1,'1'): line = re.sub( r'^<t>((?:(?!</?t>).)*)</t><pb/>(?=<t>)', '\n\\\\d \\1\n\\\\m ', line ) # NRT Psalm titles
+            line = re.sub( r'(?:<(?:br|pb)/>)*<t><b>((?:(?!</?b>).)*)</b></t><br/>(?:<pb/>)?', f'\n\\\\{headingMarker} \\1\n\\\\m ', line )
+
             # Change MyBible format codes
             line = line.replace( '<n>{', '\\f ' ).replace( '}</n>', '\\f*' ) # ISV
             line = line.replace( '<n>', '\\f ' ).replace( '</n>', '\\f*' )
@@ -566,11 +575,11 @@ class MyBibleBible( Bible ):
             headings = []
             def saveHeading( match ) -> str: headings.append( match.group(1).strip() ); return ''
             line = MYBIBLE_INITIAL_HEADING_RE.sub( saveHeading, line )
-            if BBB=='PSA' and int(V)==1: line = re.sub( r'^<t>(.*?)</t><pb/>', saveHeading, line )
             line = re.sub( r'<h>(.*?)</h>', '\n\\\\s1 \\1\n\\\\p ', line )
             line = line.replace( '<t>', '\n\\qm1 ' ).replace( '</t>', '\n\\m ' )
             line = re.sub( '<(?:br|BR)/?>', '\n\\\\m ', line )
             line = re.sub( '<(?:pb|p)/?>', '\n\\\\p ', line )
+            line = re.sub( r'(?:^|\n\\[mp] )• *', '\n\\\\li1 ', line )
 
             # Check for left-overs
             if '<' in line or '>' in line: # or '{' in line or '}' in line: RSTI has braces
@@ -585,7 +594,7 @@ class MyBibleBible( Bible ):
                 bookObject.addLine( 'c', str(C) )
                 lastC = C
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, repr(line) )
-            for heading in headings: bookObject.addLine( 'd' if BBB=='PSA' and int(V)==1 else 's1', heading )
+            for heading in headings: bookObject.addLine( 's1', heading )
             match = re.match( r'\\sup \((\d+[-–]\d+)\)\\sup\* *', line ) # That's how our own exporter gives a verse range
             if match:
                 if (C,match.group(1)) == lastBridge: return # It's repeated for each verse in the range
@@ -596,10 +605,10 @@ class MyBibleBible( Bible ):
             segments = [] # Of (marker, text)
             for segment in line.split( '\n' ):
                 marker, _space, text = segment.strip().partition( ' ' )
-                segments.append( (marker[1:],text.strip()) if marker in ('\\p','\\m','\\qm1','\\s1') else ('',segment.strip()) )
+                segments.append( (marker[1:],text.strip()) if marker in ('\\p','\\m','\\qm1','\\s1','\\qa','\\sp','\\d','\\li1') else ('',segment.strip()) )
             while segments: # Handle headings and paragraphs that start before the verse text
                 marker, text = segments[0]
-                if marker == 's1' or marker and not text:
+                if marker in ('s1','qa','sp','d') or marker and not text:
                     if marker != 'm': bookObject.addLine( marker, text )
                     segments.pop( 0 )
                 elif marker: bookObject.addLine( marker, '' ); break
@@ -1043,9 +1052,13 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                     ourGlobals['lastLine'] = ourGlobals['lastLine'].rstrip() + '<pb/>' # append the new paragraph marker to the previous line
                 composedLine += '<br/><t>'+adjustLine(BBB,C,V,text)+'</t><br/>'
             #elif marker == 's2': composedLine += '~^~b~^~i~^~f0 '+adjustLine(BBB,C,V,text)+'~^~cf0~^~b0~^~i0<pb/>'
-            elif marker in ( 's2', 's3','s4', 'sr','mr', 'd', ): composedLine += '<t>'+adjustLine(BBB,C,V,text)+'</t>'
-            elif marker in ( 'qa', 'r', ):
-                if marker=='r' and text and text[0]!='(' and text[-1]!=')': # Put parenthesis around this if not already there
+            elif marker in ( 's2', 's3','s4', 'sr','mr', ): composedLine += '<t>'+adjustLine(BBB,C,V,text)+'</t>'
+            elif marker == 'd':
+                if text: composedLine += '<t><i>'+adjustLine(BBB,C,V,text).replace('<i>','').replace('</i>','')+'</i></t>' # Psalm title (and our importer recognises the italics)
+            elif marker in ( 'qa', 'sp', ): # Acrostic headings and speakers can be in the middle of a verse (and our importer recognises the bold)
+                if text: composedLine += '<br/><t><b>'+adjustLine(BBB,C,V,text)+'</b></t><br/>'
+            elif marker == 'r':
+                if text and text[0]!='(' and text[-1]!=')': # Put parenthesis around this if not already there
                     text = '(' + text + ')'
                 composedLine += '<br/><t>'+adjustLine(BBB,C,V,text)+'</t><br/>'
             elif marker in ( 'm', ):
@@ -1108,11 +1121,9 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                     ourGlobals['lastLine'] = ourGlobals['lastLine'].rstrip() + '<br/>' # append the new line to the previous line
                 else: composedLine += '<br/>'
                 composedLine += adjustLine(BBB,C,V,text.strip())
-            elif marker == 'li1': composedLine += '• '+adjustLine(BBB,C,V,text)
-            elif marker == 'li2': composedLine += '• '+adjustLine(BBB,C,V,text)
-            elif marker == 'li3': composedLine += '• '+adjustLine(BBB,C,V,text)
-            elif marker == 'li4': composedLine += '• '+adjustLine(BBB,C,V,text)
-            elif marker in ( 'cd', 'sp', ): composedLine += '<i>'+adjustLine(BBB,C,V,text)+'</i>'
+            elif marker in ( 'li1', 'li2', 'li3', 'li4', ): # Put each list item on a new line
+                composedLine += ('<br/>• ' if composedLine else '• ') + adjustLine(BBB,C,V,text)
+            elif marker == 'cd': composedLine += '<i>'+adjustLine(BBB,C,V,text)+'</i>'
             elif marker in ( 'v~', 'XXXp~', ):
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, lastMarker )
                 if lastMarker == 'p': composedLine += '<pb/>' # We had a continuation paragraph
@@ -1149,11 +1160,18 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
             fnPrint( DEBUGGING_THIS_MODULE, f"writeMyBibleBook( …, {BBB}, {nBBB}, …, {ourGlobals} )" )
 
         try: verseList = BOS.getNumVersesList( BBB )
-        except KeyError: return False
-        #nBBB = bos_books_codes_py.get_reference_number( BBB )
-        numC, numV = len(verseList), verseList[0]
+        except KeyError: verseList = [] # The KJV versification doesn't have this book
         getVerseData = versificationMapper.getBookVerseDataFunction( BBB, verseList ) # Puts verses into their KJV slots (if the versification is declared)
         isRemapped = BBB in versificationMapper.remappedBooks # Then versification anomalies are already handled
+        if not isRemapped: # MyBible modules can have any verse numbers, so make sure that we don't lose any of ours, e.g., ROM 14:24-26 or REV 12:18
+            verseList = list( verseList )
+            for Cstr,Vstr in bkData._CVIndex:
+                Vdigits = re.findall( r'\d+', Vstr )
+                if not Cstr.isdigit() or int(Cstr)<1 or not Vdigits or int(Vdigits[-1])<1: continue
+                while len(verseList) < int(Cstr): verseList.append( 1 )
+                verseList[int(Cstr)-1] = max( verseList[int(Cstr)-1], int(Vdigits[-1]) )
+        if not verseList: return False
+        numC, numV = len(verseList), verseList[0]
 
         ourGlobals['line'], ourGlobals['lastLine'] = '', None
         if bkData:
@@ -1169,20 +1187,6 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                     verseData = getVerseData( C, V )
                     if verseData is None: # Just ignore missing verses
                         (logging.info if isRemapped else logging.warning)( f"BibleWriter.toMyBible: no source verse for {BBB} {C}:{V}{' (after mapping the versification)' if isRemapped else ''}" )
-                    # Handle some common versification anomalies
-                    if isRemapped: pass # Already handled
-                    elif (BBB,C,V) == ('JN3',1,14): # Add text for v15 if it exists
-                        try:
-                            result15 = bkData.getContextVerseData( ('JN3','1','15',) )
-                            verseData15, context15 = result15
-                            verseData.extend( verseData15 )
-                        except KeyError: pass #  just ignore it
-                    elif (BBB,C,V) == ('REV',12,17): # Add text for v15 if it exists
-                        try:
-                            result18 = bkData.getContextVerseData( ('REV','12','18',) )
-                            verseData18, context18 = result18
-                            verseData.extend( verseData18 )
-                        except KeyError: pass #  just ignore it
                     if V == 1 and verseData and not isRemapped: # Don't lose any table rows between the chapter number and the first verse
                         try:
                             verseData0, _context0 = bkData.getContextVerseData( (BBB,str(C),'0',) )
@@ -1195,6 +1199,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                         #if composedLine: # don't bother writing blank (unfinished?) verses
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toMyBible: Writing", BBB, nBBB, C, V, marker, repr(line) )
                             #sqlObject.execute( 'INSERT INTO "Bible" VALUES(?,?,?,?)', (nBBB,C,V,composedLine) )
+                    if ourGlobals['lastLine'] in ('<pb/>','<br/>'): ourGlobals['lastLine'] = None # Don't write a missing verse that only had a paragraph break appended
                     # Stay one line behind (because paragraph indicators get appended to the previous line)
                     #   but write it even if this verse is missing, else it gets lost
                     if ourGlobals['lastBCV'] is not None \
@@ -1312,13 +1317,17 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
     conn.commit() # save (commit) the changes
 
 
-    BOOKS_TO_IGNORE = ( 'FRT', 'INT', 'BAK', 'GLS', 'OTH', 'XXA','XXB','XXC','XXD','XXE','XXF','XXG', 'NDX', 'UNK',
-                       'PS2', 'ESG','GES', 'MA4', ) # This line are ones containing verse data but which we don't know how to encode
+    BOOKS_TO_IGNORE = ( 'FRT', 'INT', 'BAK', 'GLS', 'OTH', 'XXA','XXB','XXC','XXD','XXE','XXF','XXG', 'NDX', 'UNK', )
+
+    # Greek Daniel has no MyBible book number of its own, but it can go in the Daniel slot if that's not needed
+    bookTable = BOOK_TABLE
+    if 'DNG' in self.books and 'DAN' not in self.books:
+        bookTable = BOOK_TABLE | { 'DNG':BOOK_TABLE['DAN'][:4]+('DanGr','Greek Daniel') }
 
     # Now create and fill the Bible books table
     cursor.execute( 'CREATE TABLE books_all(book_color TEXT, book_number NUMERIC, short_name TEXT, long_name TEXT, is_present NUMERIC)' )
     exeStr = 'INSERT INTO books_all VALUES(?,?,?,?,?)'
-    unknownBooks = [bkData.BBB for bkData in self if bkData.BBB not in BOOKS_TO_IGNORE and bkData.BBB not in BOOK_TABLE]
+    unknownBooks = [bkData.BBB for bkData in self if bkData.BBB not in BOOKS_TO_IGNORE and bkData.BBB not in bookTable]
     if unknownBooks: # e.g., DNG (Daniel Greek)
         logging.warning( f"createMyBibleModule: Ignoring books that we don't know how to encode in MyBible: {unknownBooks}" )
     for bkData in self:
@@ -1326,8 +1335,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
         if BBB in BOOKS_TO_IGNORE or BBB in unknownBooks: continue # No way to encode these books
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "LOOP1", self.name, BBB )
         adjBBB = BBB
-        #if BBB=='ESG': adjBBB = 'GES'
-        bookColor, bookNumber, rusAbbrev, rusName, engAbbrev, engName = BOOK_TABLE[adjBBB]
+        bookColor, bookNumber, rusAbbrev, rusName, engAbbrev, engName = bookTable[adjBBB]
 
         bookAbbrev = self.getSetting( BBB+'Abbreviation' )
         if not bookAbbrev: bookAbbrev = self.getSetting( BBB+'ShortName' )
@@ -1348,8 +1356,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
         if BBB in BOOKS_TO_IGNORE or BBB in unknownBooks: continue # No way to encode these books
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "LOOP2", self.name, BBB )
         adjBBB = BBB
-        #if BBB=='ESG': adjBBB = 'GES'
-        bookColor, bookNumber, rusAbbrev, rusName, engAbbrev, engName = BOOK_TABLE[adjBBB]
+        bookColor, bookNumber, rusAbbrev, rusName, engAbbrev, engName = bookTable[adjBBB]
         #cursor.execute( exeStr, (bookNumber, C, V, adjustedLine) )
         if writeMyBibleBook( cursor, BBB, bookNumber, bkData, mySettings ):
             try: conn.commit() # save (commit) the changes

@@ -5,8 +5,9 @@
 //!     into BOS raw lines with inline USFM character formatting,
 //!     e.g., `\w word|strong="H1234"\w*` and `\f + \fq ketiv\fq* \fqa qere\fqa*\f*`.
 //!
-//! The conversion follows the Python OSISXMLBible loader (__loadFile and its validate… functions)
-//!     so that both produce the same raw lines.
+//! The conversion started from the Python OSISXMLBible loader (__loadFile and its validate… functions),
+//!     which is now only a fallback. This one handles more elements, and any element that it doesn't know
+//!     still has its text loaded, so no Scripture text should ever be lost.
 
 use std::collections::HashMap;
 use std::fs;
@@ -25,6 +26,8 @@ pub struct OsisParseResults {
     pub metadata: HashMap<String, String>,
     /// (BBB, raw lines) in the order that they occur in the file
     pub books: Vec<(String, Vec<(String, String)>)>,
+    /// (BBB, load errors), e.g., for elements that we don't know (although their text is still loaded)
+    pub load_errors: Vec<(String, Vec<String>)>,
 }
 
 /// Markers that addLine doesn't standardise (from InternalBibleBook.py)
@@ -183,6 +186,12 @@ fn has_content(text: &Option<String>) -> bool {
     text.as_deref().is_some_and(|t| !t.trim().is_empty())
 }
 
+/// Append the tail unless it's only the line breaks and indents of the XML file
+fn append_tail(book: &mut Book, el: &Elem) {
+    if has_content(&el.tail) { book.append(&cl(&el.tail)); }
+    else if el.tail.as_deref().is_some_and(|t| !t.is_empty() && !t.contains('\n')) { book.append(" "); } // A space between two elements
+}
+
 fn starts_with_digit(text: &str) -> bool {
     text.chars().next().is_some_and(char::is_numeric)
 }
@@ -194,11 +203,12 @@ fn starts_with_digit(text: &str) -> bool {
 struct Book {
     bbb: String,
     lines: Vec<(String, String)>,
+    errors: Vec<String>,
 }
 
 impl Book {
     fn new(bbb: &str) -> Self {
-        Book { bbb: bbb.to_string(), lines: Vec::new() }
+        Book { bbb: bbb.to_string(), lines: Vec::new(), errors: Vec::new() }
     }
 
     /// Like InternalBibleBook.addLine()
@@ -237,29 +247,129 @@ struct Context {
     work_prefixes: HashMap<String, String>,
 }
 
+/// Handle any inline element, including its children and its tail
+///     (so that the text is always kept, even if we don't know the element)
+fn inline(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
+    match el.tag.as_str() {
+        "divineName" => divine_name(cx, book, el, vm),
+        "hi" => highlight(cx, book, el, vm),
+        "name" => proper_name(cx, book, el, vm),
+        "note" => note(cx, book, el, vm),
+        "seg" => seg(cx, book, el, vm),
+        "transChange" => trans_change(cx, book, el, vm),
+        "w" => word(cx, book, el, vm),
+        "foreign" => character_field(cx, book, el, Some("tl"), vm),
+        "signed" => character_field(cx, book, el, Some("sig"), vm),
+        "inscription" => character_field(cx, book, el, Some("sc"), vm),
+        "reference" if el.get("type") == Some("x-bookName") => character_field(cx, book, el, Some("bk"), vm),
+        "q" => {
+            let marker = quote_marker(el);
+            if let Some(marker) = marker { book.append(&format!("\\{marker} ")); }
+            book.append(opening_quote_mark(el));
+            book.append(&cl(&el.text));
+            for sub in &el.children { inline(cx, book, sub, vm); }
+            book.append(closing_quote_mark(el));
+            if let Some(marker) = marker { close_field(book, marker); }
+            append_tail(book, el);
+        }
+        "lb" => {
+            book.append(" ");
+            append_tail(book, el);
+        }
+        "reference" | "abbr" | "a" | "index" | "milestone" => character_field(cx, book, el, None, vm),
+        _ => {
+            book.errors.push(format!("Unknown {vm:?} element ({}) in {:?} (its text is still loaded)", el.tag, cl(&el.text)));
+            character_field(cx, book, el, None, vm);
+        }
+    }
+}
+
+/// An element that's just loaded as a USFM character field (or as plain text if there's no marker)
+fn character_field(cx: &Context, book: &mut Book, el: &Elem, marker: Option<&str>, vm: &str) {
+    if let Some(marker) = marker { book.append(&format!("\\{marker} ")); }
+    book.append(&cl(&el.text));
+    for sub in &el.children { inline(cx, book, sub, vm); }
+    if let Some(marker) = marker { close_field(book, marker); }
+    append_tail(book, el);
+}
+
+/// Close a USFM character field (or remove it if there was nothing in it)
+fn close_field(book: &mut Book, marker: &str) {
+    let opener = format!("\\{marker} ");
+    if let Some((_, text)) = book.lines.last_mut() && text.ends_with(&opener) {
+        text.truncate(text.len() - opener.len());
+    } else {
+        book.append(&format!("\\{marker}*"));
+    }
+}
+
+/// The words of Jesus are the only quotations with a USFM marker
+///     (milestones, i.e., with sID and eID, aren't loaded as character fields because they often cross verses)
+fn quote_marker(el: &Elem) -> Option<&'static str> {
+    (el.get("who") == Some("Jesus") && !is_milestone(el)).then_some("wj")
+}
+
+/// The quotation mark isn't in the text if the marker attribute has it
+fn opening_quote_mark(el: &Elem) -> &str {
+    el.attr("marker").unwrap_or("")
+}
+
+/// (A milestone already added its mark, whether opening or closing)
+fn closing_quote_mark(el: &Elem) -> &str {
+    if is_milestone(el) { return ""; }
+    match opening_quote_mark(el) {
+        "“" | "„" => "”",
+        "‘" | "‚" => "’",
+        "«" => "»",
+        "‹" => "›",
+        mark => mark,
+    }
+}
+
+fn is_milestone(el: &Elem) -> bool {
+    el.children.is_empty() && (el.attr("sID").is_some() || el.attr("eID").is_some())
+}
+
 fn divine_name(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
     book.append(&format!("\\nd {}", cl(&el.text)));
     for sub in &el.children {
-        if sub.tag == "w" { word(cx, book, sub, vm); }
+        inline(cx, book, sub, vm);
     }
     book.append("\\nd*");
-    if has_content(&el.tail) { book.append(&cl(&el.tail)); }
+    append_tail(book, el);
 }
+
+/// These ones don't have a USFM marker
+const KNOWN_SEG_TYPES: [&str; 11] = ["section", "x-small", "x-large", "x-suspended", "x-ketiv",
+    "x-maqqef", "x-sof-pasuq", "x-pe", "x-paseq", "x-samekh", "x-reversednun"];
 
 fn seg(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
     let marker = match el.get("type") {
-        None | Some("verseNumber") => Some("fv"),
+        None if el.get("editions") == Some("dc") => Some("fdc"),
+        Some("verseNumber") => Some("fv"),
+        None => (has_content(&el.text) && el.text.as_deref().unwrap().trim().chars().all(char::is_numeric)).then_some("fv"),
         Some("keyword") => Some("fk"),
         Some("otPassage") => Some("qt"),
-        Some(_) => None, // e.g., x-small, x-large, x-paseq, section (no USFM marker for these)
+        // These ones (and x-MARKER for any other USFM character marker) are in our own exports
+        Some("x-selah") => Some("qs"),
+        Some("x-label") => Some("fl"),
+        Some("x-witness") => Some("fw"),
+        Some("x-published") => Some("xop"),
+        Some("x-ot") => Some("xot"),
+        Some("x-nt") => Some("xnt"),
+        Some(seg_type) => seg_type.strip_prefix("x-").filter(|marker| usfm_markers::is_internal_marker(marker)),
+        // Any others don't have a USFM marker, e.g., x-small, x-large, x-paseq, section
     };
+    if marker.is_none() && let Some(seg_type) = el.get("type") && !KNOWN_SEG_TYPES.contains(&seg_type) {
+        book.errors.push(format!("Unknown {vm:?} seg type ({seg_type}) in {:?} (its text is still loaded)", cl(&el.text)));
+    }
     match marker {
         Some(marker) => book.append(&format!("\\{marker} {}", cl(&el.text))),
         None if el.get("type") == Some("section") => book.append(&format!(" {} ", cl(&el.text))),
         None => book.append(&cl(&el.text)),
     }
     for sub in &el.children {
-        if sub.tag == "divineName" { divine_name(cx, book, sub, vm); }
+        inline(cx, book, sub, vm);
     }
     if let Some(marker) = marker { book.append(&format!("\\{marker}*")); }
     book.append(&cl(&el.tail));
@@ -268,11 +378,7 @@ fn seg(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
 fn word(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
     book.append(&format!("\\w {}", cl(&el.text)));
     for sub in &el.children {
-        match sub.tag.as_str() {
-            "divineName" => divine_name(cx, book, sub, vm),
-            "seg" => seg(cx, book, sub, vm),
-            _ => {}
-        }
+        inline(cx, book, sub, vm);
     }
     let with_prefix = |path: &str, value: &str| match cx.work_prefixes.get(path) {
         Some(prefix) => format!("{prefix}:{value}"),
@@ -317,20 +423,15 @@ fn highlight(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
         Some("small-caps") => Some("sc"),
         Some("super") => Some("ord"),
         Some("normal") => Some("no"),
+        Some("acrostic") => Some("qac"),
         _ => None, // Keep the text (even though we don't know the formatting)
     };
     match marker {
-        Some(marker) => book.append(&format!("\\{marker} {}\\{marker}*", cl(&el.text))),
-        None => book.append(&cl(&el.text)),
+        Some(marker) if has_content(&el.text) || el.children.is_empty() => book.append(&format!("\\{marker} {}\\{marker}*", cl(&el.text))),
+        _ => book.append(&cl(&el.text)),
     }
-    for sub in &el.children {
-        match sub.tag.as_str() {
-            "hi" => highlight(cx, book, sub, vm),
-            "note" => note(cx, book, sub, vm),
-            _ => {}
-        }
-    }
-    if has_content(&el.tail) { book.append(&cl(&el.tail)); }
+    for sub in &el.children { inline(cx, book, sub, vm); }
+    append_tail(book, el);
 }
 
 /// A reading is loaded as \fqa (and any open \fq catchword is closed first)
@@ -359,8 +460,7 @@ fn rdg(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
                 if sub.get("type") == Some("x-paseq") && !book.last_text().ends_with(' ') { book.append(" "); }
                 seg(cx, book, sub, vm);
             }
-            "hi" => highlight(cx, book, sub, vm),
-            _ => {}
+            _ => inline(cx, book, sub, vm),
         }
     }
     if has_reading {
@@ -370,24 +470,23 @@ fn rdg(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
     if has_content(&el.tail) { book.append(&cl(&el.tail)); }
 }
 
-fn proper_name(book: &mut Book, el: &Elem) {
-    book.append(&format!("\\pn {}\\pn*", cl(&el.text)));
-    if has_content(&el.tail) { book.append(&cl(&el.tail)); }
+fn proper_name(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
+    let marker = if el.get("type") == Some("geographic") { "png" } else { "pn" };
+    character_field(cx, book, el, Some(marker), vm);
 }
 
 fn trans_change(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
     book.append(&format!("\\add {}", cl(&el.text)));
-    for sub in &el.children {
-        match sub.tag.as_str() {
-            "w" => word(cx, book, sub, vm),
-            "divineName" => divine_name(cx, book, sub, vm),
-            "name" => proper_name(book, sub),
-            "note" => note(cx, book, sub, vm),
-            "seg" => seg(cx, book, sub, vm),
-            _ => {}
-        }
-    }
+    for sub in &el.children { inline(cx, book, sub, vm); }
     book.append(&format!("\\add*{}", cl(&el.tail)));
+}
+
+/// Can have nested references in some OSIS files (some of them are nested by mistake)
+fn nested_reference_parts(cx: &Context, book: &mut Book, reference: &Elem, vm: &str) {
+    for sub in &reference.children {
+        if sub.tag == "reference" && !book.last_text().ends_with(' ') { book.append(" "); }
+        inline(cx, book, sub, vm);
+    }
 }
 
 /// A cross-reference or footnote
@@ -396,16 +495,15 @@ fn note(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
     let note_type = match el.attr("type") {
         Some(note_type) => note_type,
         None if el.attrs.is_empty() || note_n.is_some() => "footnote",
+        // Our own exports don't have a type for footnotes, but the source reference is inside the footnote
+        None if has_content(&el.text) || !el.children.iter().any(|sub| sub.tag == "reference" && sub.get("type") != Some("source")) => "footnote",
+        None if el.children.iter().any(|sub| sub.tag == "reference" && sub.get("type") == Some("source")) => "footnote",
         None => "crossReference",
     };
     let open_field = match note_type {
         "crossReference" => {
             book.append(&format!("\\x {}", note_n.unwrap_or("-")));
             Some("x")
-        }
-        "footnote" | "study" | "translation" | "variant" | "alternative" | "exegesis" => {
-            book.append(&format!("\\f {} ", note_n.unwrap_or("+")));
-            Some("f")
         }
         "x-index" => {
             book.append(&format!("\\f {} ", note_n.unwrap_or("~")));
@@ -415,7 +513,10 @@ fn note(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
             book.append(&format!("\\str {} ", note_n.unwrap_or("+ ")));
             Some("str")
         }
-        _ => None,
+        _ => { // footnote, study, translation, variant, alternative, exegesis, etc.
+            book.append(&format!("\\f {} ", note_n.unwrap_or("+")));
+            Some("f")
+        }
     };
 
     let note_text = el.text.as_deref().map(clean);
@@ -438,16 +539,17 @@ fn note(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
                     book.append(&format!("\\ft {note_text}"));
                 }
             }
-            "exegesis" | "study" | "translation" | "x-index" | "x-strongsMarkup" => book.append(&format!("\\ft {note_text}")),
-            _ => {}
+            _ => book.append(&format!("\\ft {note_text}")),
         }
     }
 
-    for sub in &el.children {
+    let mut have_anchor = false; // for a cross-reference
+    for (ix, sub) in el.children.iter().enumerate() {
         match sub.tag.as_str() {
             "reference" => {
                 let mut reference_text = sub.text.as_deref().unwrap_or("").trim().to_string();
-                let reference_tail = sub.tail.as_deref().unwrap_or("").trim();
+                let mut reference_tail = sub.tail.as_deref().unwrap_or("").trim_start();
+                if ix + 1 == el.children.len() { reference_tail = reference_tail.trim_end(); } // else keep any space before the next element
                 let reference_type = sub.get("type");
                 if !reference_text.is_empty() && reference_type.is_none() // Maybe we can infer the anchor reference
                 && vm.matches('.').count() == 2 { // Something like Gen.1.3
@@ -460,22 +562,25 @@ fn note(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
                                 anchor = note_text.to_string();
                             }
                         }
-                        book.append(&format!("\\xo {anchor}"));
+                        if !have_anchor { book.append(&format!("\\xo {anchor}")); }
+                        have_anchor = true;
+                        if reference_text.trim_end_matches(':').replace(':', ".") != anchor.trim().trim_end_matches(':').replace(':', ".") {
+                            book.append(&format!(" \\xt {}", clean(&reference_text)));
+                        }
+                        nested_reference_parts(cx, book, sub, vm);
+                        append_tail(book, sub);
                         continue;
-                    } else if note_type == "footnote" {
-                        book.add_line("v~", &anchor); // There's no USFM for this
                     }
                 }
                 match (note_type, reference_type) {
-                    ("crossReference", Some("source")) => book.append(&format!("\\xt {reference_text}")),
-                    ("crossReference", None) if sub.get("osisRef").is_some() => book.append(&format!("\\xt {}", clean(&reference_text))),
-                    ("footnote", Some("source")) => {
+                    ("crossReference", Some("source")) => {
+                        book.append(&format!("\\xo {} ", clean(&reference_text)));
+                        have_anchor = true;
+                    }
+                    ("crossReference", _) => book.append(&format!("\\xt {}", clean(&reference_text))),
+                    (_, Some("source")) => {
                         if !reference_text.ends_with(' ') { reference_text.push(' '); }
                         book.append(&format!("\\fr {}", clean(&reference_text)));
-                    }
-                    ("translation", Some("source")) => {
-                        if !reference_text.ends_with(' ') { reference_text.push(' '); }
-                        book.append(&format!("\\fr {reference_text}"));
                     }
                     ("translation", None) => {
                         match &note_text {
@@ -486,16 +591,9 @@ fn note(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
                             }
                         }
                     }
-                    _ => {}
+                    _ => if !reference_text.is_empty() { book.append(&format!("\\xt {}", clean(&reference_text))); }
                 }
-                for sub2 in &sub.children { // Can have nested references in some OSIS files
-                    match sub2.tag.as_str() {
-                        "reference" => book.append(&format!("\\xo {}", sub2.text.as_deref().unwrap_or(""))),
-                        "foreign" => book.append(&format!("\\tl {}\\tl*", cl(&sub2.text))),
-                        "seg" => seg(cx, book, sub2, vm),
-                        _ => {}
-                    }
-                }
+                nested_reference_parts(cx, book, sub, vm);
                 if !reference_tail.is_empty() {
                     let field = if note_type == "crossReference" { "xt" } else { "ft" };
                     book.append(&format!("\\{field} {}", clean(reference_tail)));
@@ -504,9 +602,7 @@ fn note(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
             "q" => {
                 let q_text = sub.text.as_deref().unwrap_or("").trim().replace('\n', "\\fp ");
                 book.append(&format!("\\fq {q_text}"));
-                for sub2 in &sub.children {
-                    if sub2.tag == "transChange" { trans_change(cx, book, sub2, vm); }
-                }
+                for sub2 in &sub.children { inline(cx, book, sub2, vm); }
                 if has_content(&sub.tail) { book.append(&format!("\\ft {}", cl(&sub.tail))); }
             }
             "catchWord" => {
@@ -527,13 +623,9 @@ fn note(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
                     book.append(&format!("\\fq* {}", cl(&sub.tail).trim_start()));
                 }
             }
-            "hi" => highlight(cx, book, sub, vm),
             "rdg" => rdg(cx, book, sub, vm),
-            "divineName" => divine_name(cx, book, sub, vm),
-            "name" => proper_name(book, sub),
-            "seg" => seg(cx, book, sub, vm),
-            "transChange" => trans_change(cx, book, sub, vm),
-            _ => {} // e.g., nested notes and foreign aren't loaded
+            "note" => book.errors.push(format!("Ignored a {vm:?} note inside another note")),
+            _ => inline(cx, book, sub, vm),
         }
     }
     if let Some(open_field) = open_field { book.append(&format!("\\{open_field}*")); }
@@ -582,18 +674,19 @@ fn verse_element(book: &mut Book, el: &Elem) -> String {
 fn title(cx: &Context, book: &mut Book, el: &Elem, cm: &str, vm: &str) {
     let mut vm = vm.to_string(); // Any verse milestone here doesn't get passed back
     let title_text = cl(&el.text);
-    if !title_text.is_empty() {
-        if !cm.is_empty() {
-            if el.attr("type") == Some("parallel") {
-                book.add_line("sr", &title_text);
-            } else if el.attr("canonical") == Some("true") {
-                book.add_line("d", &title_text);
-            } else { // let's guess that it's a section heading
-                book.add_line(&format!("s{}", el.attr("level").unwrap_or("")), &title_text);
-            }
-        } else { // must be in the introduction if it's before all chapter milestones
-            book.add_line("imt", &title_text);
-        }
+    if !title_text.is_empty() || el.children.iter().any(|sub| !matches!(sub.tag.as_str(), "title" | "verse" | "foreign")) {
+        let level = el.attr("level").unwrap_or("");
+        let marker = match el.attr("type") {
+            Some("chapter") => "cl".to_string(),
+            Some("main") if cm.is_empty() => format!("mt{level}"),
+            _ if cm.is_empty() => format!("imt{level}"), // must be in the introduction if it's before all chapter milestones
+            Some("parallel") => "r".to_string(),
+            Some("acrostic") => "qa".to_string(),
+            Some("scope") => (if el.children.iter().any(|sub| sub.tag == "reference") { "sr" } else { "mr" }).to_string(),
+            _ if el.attr("canonical") == Some("true") => "d".to_string(),
+            _ => format!("s{level}"), // let's guess that it's a section heading
+        };
+        book.add_line(&marker, &title_text);
     }
     for sub in &el.children {
         match sub.tag.as_str() {
@@ -610,17 +703,13 @@ fn title(cx: &Context, book: &mut Book, el: &Elem, cm: &str, vm: &str) {
                     }
                 }
             }
-            "hi" => highlight(cx, book, sub, &vm),
-            "note" => note(cx, book, sub, &vm),
-            "w" => word(cx, book, sub, &vm), // Probably a canonical Psalm title
             "abbr" => book.append(&format!("{}{}", sub.text.as_deref().unwrap_or(""), sub.tail.as_deref().unwrap_or(""))),
-            "transChange" => trans_change(cx, book, sub, &vm),
             "foreign" => {
-                if vm.contains("Ps") { book.add_line("qa", sub.text.as_deref().unwrap_or("")); }
+                let marker = if vm.contains("Ps") || el.attr("type") == Some("acrostic") { "qa" } else { "s" };
+                book.add_line(marker, sub.text.as_deref().unwrap_or(""));
             }
             "verse" => vm = verse_element(book, sub),
-            "seg" => seg(cx, book, sub, &vm),
-            _ => {}
+            _ => inline(cx, book, sub, &vm), // e.g., w in a canonical Psalm title
         }
     }
 }
@@ -699,18 +788,93 @@ impl<'a> BookConverter<'a> {
 
     fn verse(&mut self, el: &Elem) {
         self.vm = verse_element(self.books.last_mut().unwrap(), el);
+        let verse_number = if let Some(verse_number) = self.vm.strip_prefix("verseContainer.") { verse_number }
+                           else if let Some(contents) = self.vm.strip_prefix("verseContents#") { contents.split('#').next().unwrap_or("") }
+                           else { return; };
+        // It's a container so process the text and the subelements
+        let text = if has_content(&el.text) { format!("{verse_number} {}", cl(&el.text)) } else { format!("{verse_number} ") };
+        self.book().add_line("v", &text);
+        for sub in &el.children { self.element(sub); }
+    }
+
+    /// Handles any element that can contain (or be) Scripture text, including its tail
+    fn element(&mut self, el: &Elem) {
+        match el.tag.as_str() {
+            "chapter" => self.chapter_element(el),
+            "verse" => self.verse(el),
+            "title" => self.title(el),
+            "p" => self.paragraph(el),
+            "lg" => self.line_group(el),
+            "l" => self.line(el),
+            "list" => self.list(el, 1),
+            "table" => self.table(el),
+            "div" => self.sub_div(el),
+            "closer" => self.closer(el),
+            "lb" => {
+                self.line_break();
+                append_tail(self.book(), el);
+            }
+            "milestone" if matches!(el.get("type"), Some("pb" | "x-sd" | "x-sd1" | "x-sd2" | "x-sd3" | "x-sd4")) => {
+                let marker = el.get("type").unwrap().trim_start_matches("x-").to_string();
+                self.book().add_line(&marker, "");
+                if has_content(&el.tail) { self.book().append(&cl(&el.tail)); }
+            }
+            "milestone" => self.milestone(el),
+            "speaker" => {
+                self.book().add_line("sp", &cl(&el.text));
+                for sub in &el.children { self.element(sub); }
+            }
+            "q" => self.quotation(el),
+            "seg" if el.get("type") == Some("x-harmony") => self.book().add_line("r", &cl(&el.text)), // Parallel passages after a section heading
+            _ => inline(self.cx, self.books.last_mut().unwrap(), el, &self.vm),
+        }
+    }
+
+    /// A quotation can contain verse and chapter milestones, and whole paragraphs
+    ///     (but USFM character fields have to be closed at the end of the line)
+    fn quotation(&mut self, el: &Elem) {
+        let marker = quote_marker(el);
+        if let Some(marker) = marker { self.book().append(&format!("\\{marker} ")); }
+        self.book().append(opening_quote_mark(el));
+        self.book().append(&cl(&el.text));
+        for sub in &el.children {
+            let starts_line = matches!(sub.tag.as_str(), "chapter" | "verse" | "title" | "p" | "lg" | "l" | "list" | "table" | "div" | "lb" | "milestone")
+                              && sub.attr("eID").is_none();
+            let Some(marker) = marker.filter(|_| starts_line) else {
+                self.element(sub);
+                continue;
+            };
+            close_field(self.book(), marker);
+            self.element(sub);
+            if let Some((last_marker, text)) = self.book().lines.last_mut() { // Reopen it
+                match last_marker.as_str() {
+                    "c" => {}
+                    "v" => { // after the verse number
+                        let number_length = text.find(' ').unwrap_or(text.len());
+                        let verse_text = text[number_length..].trim_start().to_string();
+                        text.truncate(number_length);
+                        text.push_str(&format!(" \\{marker} {verse_text}"));
+                    }
+                    _ => text.push_str(&format!("\\{marker} ")),
+                }
+            }
+        }
+        self.book().append(closing_quote_mark(el));
+        if let Some(marker) = marker { close_field(self.book(), marker); }
+        append_tail(self.book(), el);
     }
 
     fn title(&mut self, el: &Elem) {
-        title(self.cx, self.books.last_mut().unwrap(), el, &self.cm, &self.vm);
+        let book = self.books.last_mut().unwrap();
+        // If a verse has only just started, then the heading goes before it, e.g., the acrostic headings in the KJV
+        let verse_line = book.lines.pop_if(|(marker, text)| marker == "v" && !text.trim_end().contains(' '));
+        title(self.cx, book, el, &self.cm, &self.vm);
+        if let Some(verse_line) = verse_line {
+            book.lines.push(verse_line);
+            if has_content(&el.tail) { book.append(&cl(&el.tail)); }
+        } else if has_content(&el.tail) { book.add_line("m", &cl(&el.tail)); }
     }
 
-    fn note(&mut self, el: &Elem) { note(self.cx, self.books.last_mut().unwrap(), el, &self.vm); }
-    fn word(&mut self, el: &Elem) { word(self.cx, self.books.last_mut().unwrap(), el, &self.vm); }
-    fn highlight(&mut self, el: &Elem) { highlight(self.cx, self.books.last_mut().unwrap(), el, &self.vm); }
-    fn divine_name(&mut self, el: &Elem) { divine_name(self.cx, self.books.last_mut().unwrap(), el, &self.vm); }
-    fn trans_change(&mut self, el: &Elem) { trans_change(self.cx, self.books.last_mut().unwrap(), el, &self.vm); }
-    fn seg(&mut self, el: &Elem) { seg(self.cx, self.books.last_mut().unwrap(), el, &self.vm); }
 
     fn line_break(&mut self) { self.book().add_line("m", ""); }
 
@@ -720,52 +884,62 @@ impl<'a> BookConverter<'a> {
     }
 
     fn table(&mut self, el: &Elem) {
-        self.book().add_line("tr", " ");
-        self.book().append(&cl(&el.tail));
+        for row in el.children.iter().filter(|sub| sub.tag == "row") {
+            self.book().add_line("tr", "");
+            for (ix, cell) in row.children.iter().filter(|sub| sub.tag == "cell").enumerate() {
+                let cell_type = if cell.get("role") == Some("label") { "th" } else { "tc" };
+                let align = match cell.get("align") { Some("right") => "r", Some("center") => "c", _ => "" };
+                let space = if ix > 0 && !self.book().last_text().ends_with(' ') { " " } else { "" };
+                self.book().append(&format!("{space}\\{cell_type}{align}{} {}", ix + 1, cl(&cell.text).trim_start()));
+                for sub in &cell.children { self.element(sub); }
+            }
+        }
+        if has_content(&el.tail) { self.book().append(&cl(&el.tail)); }
     }
 
     fn line_group(&mut self, el: &Elem) {
-        for sub in &el.children {
-            match sub.tag.as_str() {
-                "l" => {
-                    let level = sub.attr("level").unwrap_or("1");
-                    let text = sub.text.as_deref().map(clean).unwrap_or_default();
-                    self.book().add_line(&format!("q{level}"), &text);
-                    for sub2 in &sub.children {
-                        match sub2.tag.as_str() {
-                            "verse" => self.verse(sub2),
-                            "note" => self.note(sub2),
-                            "divineName" => self.divine_name(sub2),
-                            "hi" => self.highlight(sub2),
-                            "w" => self.word(sub2),
-                            _ => {}
-                        }
-                    }
-                }
-                "divineName" => self.divine_name(sub),
-                "verse" => self.verse(sub),
-                _ => {}
-            }
+        for sub in &el.children { self.element(sub); }
+        if has_content(&el.tail) { self.book().add_line("m", &cl(&el.tail)); } // This is the main text of the verse (outside of the quotation indents)
+    }
+
+    /// A line of poetry
+    fn line(&mut self, el: &Elem) {
+        if is_milestone(el) { // <l sID="…"/>text<l eID="…"/>
+            if el.attr("sID").is_some() { self.book().add_line(&format!("q{}", el.attr("level").unwrap_or("1")), &cl(&el.tail)); }
+            else if has_content(&el.tail) { self.book().append(&cl(&el.tail)); }
+            return;
         }
-        if el.tail.as_deref().is_some_and(|t| !t.is_empty()) { // This is the main text of the verse (outside of the quotation indents)
-            let tail = cl(&el.tail);
-            self.book().add_line("m", &tail);
-        }
+        let level = el.attr("level");
+        let marker = match el.attr("type").and_then(|t| t.strip_prefix("x-")) {
+            Some(code @ ("qr" | "qc" | "qd")) => code.to_string(),
+            Some("qm") => format!("qm{}", level.unwrap_or("1")),
+            _ => format!("q{}", level.unwrap_or("1")),
+        };
+        self.book().add_line(&marker, &cl(&el.text));
+        for sub in &el.children { self.element(sub); }
+        if has_content(&el.tail) { self.book().append(&cl(&el.tail)); }
     }
 
     fn list(&mut self, el: &Elem, level: usize) {
         for sub in &el.children {
+            if sub.tag == "head" {
+                self.book().add_line("lh", &cl(&sub.text));
+                for sub2 in &sub.children { self.element(sub2); }
+                continue;
+            }
             if sub.tag != "item" { continue; }
-            let marker = if !self.cm.is_empty() { format!("li{level}") } else { format!("io{level}") }; // No chapter so we're in the introduction
+            let in_chapter = !self.cm.is_empty();
+            let marker = match sub.attr("type") { // These types are in our own exports
+                Some("x-lf") => "lf".to_string(),
+                Some(t) if t.starts_with("x-indent-") => format!("{}{}", if in_chapter { "li" } else { "ili" }, &t[9..]),
+                Some(t) if t.starts_with("x-lim-indent-") => format!("lim{}", &t[13..]),
+                _ if in_chapter => format!("li{level}"),
+                _ => format!("io{level}"), // No chapter so we're in the introduction
+            };
             if has_content(&sub.text) { self.book().add_line(&marker, &cl(&sub.text)); }
+            else if sub.children.iter().any(|sub2| sub2.tag != "list") { self.book().add_line(&marker, ""); }
             for sub2 in &sub.children {
-                match sub2.tag.as_str() {
-                    "verse" => self.verse(sub2),
-                    "note" => self.note(sub2),
-                    "hi" => self.highlight(sub2),
-                    "list" => self.list(sub2, level + 1),
-                    _ => {}
-                }
+                if sub2.tag == "list" { self.list(sub2, level + 1); } else { self.element(sub2); }
             }
         }
     }
@@ -785,36 +959,13 @@ impl<'a> BookConverter<'a> {
         let mut just_finished_lg = false;
         for sub in &el.children {
             match sub.tag.as_str() {
-                "chapter" => self.chapter(sub), // A chapter break within a paragraph (relatively rare)
                 "verse" => {
                     if just_finished_lg { self.book().add_line("m", ""); } // Have a verse straight after a LG (without an intervening p)
                     self.verse(sub);
                 }
-                "note" => self.note(sub),
-                "lg" => self.line_group(sub),
-                "reference" => {
-                    if sub.get("type") == Some("x-bookName") {
-                        let text = format!("\\bk {}\\bk*", cl(&sub.text));
-                        self.book().append(&text);
-                    }
-                    if has_content(&sub.tail) { self.book().append(&cl(&sub.tail)); }
-                }
-                "hi" => self.highlight(sub),
-                "lb" => self.line_break(),
-                "w" => self.word(sub),
-                "signed" => {
-                    let text = format!("\\sg {}\\sg*", cl(&sub.text));
-                    self.book().append(&text);
-                }
-                "divineName" => self.divine_name(sub),
-                "name" => proper_name(self.book(), sub),
-                "seg" => self.seg(sub),
-                "transChange" => self.trans_change(sub),
-                "foreign" => {
-                    let text = format!("\\tl {}\\tl*", cl(&sub.text));
-                    self.book().append(&text);
-                }
-                _ => {}
+                "reference" if self.cm.is_empty() && sub.get("type").is_none() => // in the introduction
+                    character_field(self.cx, self.books.last_mut().unwrap(), sub, Some("ior"), &self.vm),
+                _ => self.element(sub),
             }
             if matches!(sub.tag.as_str(), "verse" | "note" | "lg" | "reference" | "hi" | "lb") {
                 just_finished_lg = sub.tag == "lg";
@@ -835,140 +986,23 @@ impl<'a> BookConverter<'a> {
 
     /// A div inside the book div, e.g., a section or an introduction
     fn sub_div(&mut self, el: &Elem) {
-        for sub in &el.children {
-            match sub.tag.as_str() {
-                "chapter" => self.chapter(sub),
-                "verse" => self.verse(sub),
-                "title" => self.title(sub), // section heading
-                "p" => self.paragraph(sub), // Most scripture data occurs in here
-                "list" => self.list(sub, 1),
-                "lg" => self.line_group(sub),
-                "div" => {
-                    for sub2 in &sub.children {
-                        match sub2.tag.as_str() {
-                            "title" => self.title(sub2),
-                            "p" => self.paragraph(sub2),
-                            "lg" => self.line_group(sub2),
-                            "list" => self.list(sub2, 1),
-                            "chapter" => self.chapter(sub2),
-                            "verse" => self.verse(sub2),
-                            "hi" => self.highlight(sub2),
-                            "lb" => self.line_break(),
-                            _ => {}
-                        }
-                    }
-                }
-                "lb" => self.line_break(),
-                "closer" => self.closer(sub),
-                "table" => self.table(sub),
-                "w" => self.word(sub),
-                "transChange" => self.trans_change(sub),
-                "milestone" => self.milestone(sub),
-                _ => {}
-            }
-        }
+        if el.get("type") == Some("colophon") { self.book().add_line("cls", &cl(&el.text)); }
+        else if has_content(&el.text) { self.book().add_line("p", &cl(&el.text)); }
+        for sub in &el.children { self.element(sub); }
     }
 
-    /// A <q> directly in the book div
-    fn quote(&mut self, el: &Elem) {
-        for sub in &el.children {
-            match sub.tag.as_str() {
-                "verse" => self.verse(sub),
-                "transChange" => self.trans_change(sub),
-                "note" => self.note(sub),
-                "w" => self.word(sub),
-                "p" => {
-                    let text = el.text.as_deref().unwrap_or("");
-                    self.book().add_line("p", if text == "¶" { "" } else { text });
-                }
-                _ => {}
-            }
-        }
-    }
-
-    /// A chapter element directly in the book div, which might be a container
-    fn top_level_chapter(&mut self, el: &Elem) {
+    /// A chapter element, which might be a container
+    fn chapter_element(&mut self, el: &Elem) {
+        let is_container = !el.children.is_empty() || ["osisID", "sID", "eID"].iter().all(|name| el.attr(name).is_none());
         self.chapter(el);
-        let Some(osis_chapter_id) = self.cm.strip_prefix("chapterContainer.").map(str::to_string) else { return; };
-        let chapter_number = osis_chapter_id.split('.').nth(1).unwrap_or("").to_string();
+        if !is_container { return; }
+        let chapter_number = el.attr("osisID").and_then(|id| id.split('.').nth(1)).unwrap_or("").to_string();
         self.book().add_line("c", &chapter_number);
-        for sub in &el.children {
-            match sub.tag.as_str() {
-                "p" => self.paragraph(sub),
-                "title" => self.title(sub),
-                "w" => self.word(sub),
-                "transChange" => self.trans_change(sub),
-                "divineName" => self.divine_name(sub),
-                "milestone" => self.milestone(sub),
-                "q" => {
-                    for sub2 in &sub.children {
-                        match sub2.tag.as_str() {
-                            "w" => self.word(sub2),
-                            "transChange" => self.trans_change(sub2),
-                            "divineName" => self.divine_name(sub2),
-                            "milestone" => self.milestone(sub2),
-                            "verse" => self.verse(sub2),
-                            "note" => self.note(sub2),
-                            _ => {}
-                        }
-                    }
-                    self.book().add_line("q1", "");
-                }
-                "note" => self.note(sub),
-                "inscription" => {
-                    self.book().append("\\sc ");
-                    for sub2 in &sub.children {
-                        if sub2.tag == "w" { self.word(sub2); }
-                    }
-                    let text = format!("\\sc*{}", cl(&sub.tail));
-                    self.book().append(&text);
-                }
-                "verse" => {
-                    self.verse(sub);
-                    if let Some(verse_number) = self.vm.strip_prefix("verseContainer.").map(str::to_string) {
-                        self.book().add_line("v", &format!("{verse_number} "));
-                        for sub2 in &sub.children {
-                            match sub2.tag.as_str() {
-                                "w" => self.word(sub2),
-                                "seg" => self.seg(sub2),
-                                "note" => self.note(sub2),
-                                _ => {}
-                            }
-                        }
-                    } else if let Some(contents) = self.vm.strip_prefix("verseContents#").map(str::to_string) {
-                        let (verse_number, verse_text) = contents.split_once('#').unwrap_or((&contents, ""));
-                        let mut data = verse_number.to_string();
-                        if !verse_text.trim().is_empty() {
-                            data.push(' ');
-                            data.push_str(&verse_text.replace('\n', ""));
-                        }
-                        self.book().add_line("v", &data);
-                    }
-                }
-                _ => {}
-            }
-        }
+        for sub in &el.children { self.element(sub); }
     }
 
     fn convert(&mut self, div: &Elem) {
-        for el in &div.children {
-            match el.tag.as_str() {
-                "title" => self.title(el),
-                "div" => self.sub_div(el),
-                "p" => self.paragraph(el),
-                "q" => self.quote(el),
-                "chapter" => self.top_level_chapter(el),
-                "verse" => self.verse(el), // Some OSIS Bibles have verse milestones directly in the book div
-                "lg" => self.line_group(el),
-                "transChange" => self.trans_change(el),
-                "note" => self.note(el),
-                "lb" => self.line_break(),
-                "list" => self.list(el, 1),
-                "table" => self.table(el),
-                "w" => self.word(el),
-                _ => {}
-            }
-        }
+        for el in &div.children { self.element(el); }
     }
 }
 
@@ -1093,6 +1127,7 @@ pub fn parse_osis_str(content: &str) -> Result<OsisParseResults, BosError> {
     books.extend(converted.into_iter().flatten());
 
     Ok(OsisParseResults {
+        load_errors: books.iter().filter(|book| !book.errors.is_empty()).map(|book| (book.bbb.clone(), book.errors.clone())).collect(),
         metadata,
         books: books.into_iter().filter(|book| !book.lines.is_empty()).map(|book| (book.bbb, book.lines)).collect(),
     })
@@ -1197,12 +1232,60 @@ mod tests {
     fn cross_reference_and_poetry() {
         let lines = lines_of(r#"<div type="book" osisID="Ps"><chapter osisID="Ps.1"/>
           <lg><l level="1"><verse sID="Ps.1.1" osisID="Ps.1.1"/>Blessed<note type="crossReference" osisRef="Ps.1.1"><reference osisRef="Prov.4.14">Prov 4:14</reference></note> is</l><l level="2">the one</l></lg></div>"#);
-        assert_eq!(&lines[3..], &[line("q1", ""), line("v", r"1 Blessed\x -\xo 1.1\x* is"), line("q2", "the one")]);
+        assert_eq!(&lines[3..], &[line("q1", ""), line("v", r"1 Blessed\x -\xo 1.1 \xt Prov 4:14\x* is"), line("q2", "the one")]);
     }
 
     #[test]
     fn verse_number_never_joined_to_text() {
         let lines = lines_of(r#"<div type="book" osisID="Gen"><chapter osisID="Gen.1"/><verse osisID="Gen.1.1" sID="Gen.1.1"/>In<verse eID="Gen.1.1"/></div>"#);
         assert_eq!(lines.last().unwrap(), &line("v", "1 In"));
+    }
+
+    #[test]
+    fn chapters_inside_poetry_are_loaded() {
+        let lines = lines_of(r#"<div type="book" osisID="Ps"><chapter sID="Ps.1" osisID="Ps.1"/>
+          <lg><l level="1"><verse sID="Ps.1.1" osisID="Ps.1.1"/>One <seg type="x-selah">Selah.</seg><verse eID="Ps.1.1"/></l>
+            <chapter eID="Ps.1"/><chapter sID="Ps.2" osisID="Ps.2"/><l level="2"><verse sID="Ps.2.1" osisID="Ps.2.1"/>Two <transChange type="added">more</transChange></l></lg></div>"#);
+        assert_eq!(&lines[2..], &[line("c", "1"), line("q1", ""), line("v", r"1 One \qs Selah.\qs*"),
+                                  line("c", "2"), line("q2", ""), line("v", r"1 Two \add more\add*")]);
+    }
+
+    #[test]
+    fn words_of_jesus_are_closed_at_each_verse() {
+        let lines = lines_of(r#"<div type="book" osisID="Matt"><chapter osisID="Matt.5"/><p><verse sID="Matt.5.2" osisID="Matt.5.2"/>saying, <q who="Jesus" marker="">Blessed<verse eID="Matt.5.2"/><verse sID="Matt.5.3" osisID="Matt.5.3"/>are the <w>poor</w></q> he said.</p></div>"#);
+        assert_eq!(&lines[4..], &[line("v", r"2 saying, \wj Blessed\wj*"), line("v", r"3 \wj are the \w poor\w*\wj* he said.")]);
+    }
+
+    #[test]
+    fn quotation_marks_can_be_in_milestones() {
+        let lines = lines_of(r#"<div type="book" osisID="Gen"><chapter osisID="Gen.1"/><verse sID="Gen.1.3" osisID="Gen.1.3"/>God said, <q sID="1" marker="“"/>Light!<q eID="1" marker="”"/> Then <q marker="‘">more</q>.</div>"#);
+        assert_eq!(lines.last().unwrap(), &line("v", "3 God said, “Light!” Then ‘more’."));
+    }
+
+    #[test]
+    fn tables_speakers_and_unknown_elements_keep_their_text() {
+        let lines = lines_of(r#"<div type="book" osisID="Num"><chapter osisID="Num.7"/>
+          <table><row><cell role="label">Day</cell><cell align="right">Tribe <hi type="bold">x</hi></cell></row></table>
+          <speaker>Friends</speaker><p><verse sID="Num.7.1" osisID="Num.7.1"/>One <unknown>two</unknown> three</p></div>"#);
+        assert_eq!(&lines[3..], &[line("tr", r"\th1 Day \tcr2 Tribe \bd x\bd*"), line("sp", "Friends"), line("p", ""), line("v", "1 One two three")]);
+    }
+
+    #[test]
+    fn untyped_note_with_source_is_a_footnote() {
+        let lines = lines_of(r#"<div type="book" osisID="Gen"><chapter osisID="Gen.1"/><verse sID="Gen.1.1" osisID="Gen.1.1"/>God<note osisRef="Gen.1.1" osisID="Gen.1.1!footnote.1"><reference type="source" osisRef="Gen.1.1">1:1 </reference>See <reference osisRef="Exod.1.1">Exo 1:1</reference> also.</note></div>"#);
+        assert_eq!(lines.last().unwrap(), &line("v", r"1 God\f + \fr 1:1 \ft See \xt Exo 1:1\ft also.\f*"));
+    }
+
+    #[test]
+    fn acrostic_heading_goes_before_its_verse() {
+        let lines = lines_of(r#"<div type="book" osisID="Ps"><chapter osisID="Ps.119"/><verse sID="Ps.119.1" osisID="Ps.119.1"/><title type="acrostic" canonical="true"><foreign n="א">ALEPH.</foreign></title>Blessed <w>are</w></div>"#);
+        assert_eq!(&lines[3..], &[line("qa", "ALEPH."), line("v", r"1 Blessed \w are\w*")]);
+    }
+
+    #[test]
+    fn colophon_text_is_kept() {
+        let lines = lines_of(r#"<div type="book" osisID="Rom"><chapter osisID="Rom.16"/><verse sID="Rom.16.27" osisID="Rom.16.27"/>Amen.<verse eID="Rom.16.27"/>
+          <div type="colophon" osisID="Rom.c">Written <transChange type="added">and sent</transChange> by Phebe.</div></div>"#);
+        assert_eq!(lines.last().unwrap(), &line("cls", r"Written \add and sent\add* by Phebe."));
     }
 }

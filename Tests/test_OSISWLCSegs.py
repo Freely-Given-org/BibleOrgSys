@@ -39,7 +39,7 @@ class OSISWLCSegsTestCase(unittest.TestCase):
         """
         Returns the text of the verse (without the word attributes) and the load errors.
 
-        Like the WLC, there's a file for each book, so it's loaded by the Python code (not the Rust parser).
+        Like the WLC, there's a file for each book, so in strict mode it's loaded by the Python code (not the Rust parser).
         """
         BibleOrgSysGlobals.setup( 'test_OSISWLCSegs', '0.1' )
         BibleOrgSysGlobals.preloadCommonData()

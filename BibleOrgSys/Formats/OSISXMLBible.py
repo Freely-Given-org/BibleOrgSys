@@ -60,7 +60,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.82'
+PROGRAM_VERSION = '0.83'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -447,29 +447,16 @@ class OSISXMLBible( Bible ):
             else: # Just single threaded
                 for filename in self.possibleFilenames:
                     pathname = os.path.join( self.sourceFolder, filename )
-                    loadedBooks = self.__loadFile( pathname )
+                    loadedBooks = self.__loadFileQuickly( pathname )
                     for loadedBook,bookLoadErrors in loadedBooks:
                         self.stashBook( loadedBook )
                         loadErrors += bookLoadErrors
         elif os.path.isfile( self.sourceFilepath ): # most often we have all the Bible books in one file
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
                 vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Using optimized Rust OSIS parser for {self.sourceFilepath}…" )
-            try:
-                results = parseOsis( str(self.sourceFilepath) )
-                for bbb, raw_lines in results['books'].items():
-                    bBook = BibleBook( self, bbb )
-                    bBook.objectNameString = 'OSIS XML Bible Book object'
-                    bBook.objectTypeString = 'OSIS'
-                    bBook._rawLines = raw_lines
-                    self.stashBook( bBook )
-                if 'metadata' in results:
-                    self.suppliedMetadata['OSIS'].update( results['metadata'] )
-            except Exception as err:
-                logging.warning( f"Rust OSIS parser failed: {err}. Falling back to Python parser." )
-                loadedBooks = self.__loadFile( self.sourceFilepath )
-                for loadedBook,bookLoadErrors in loadedBooks:
-                    self.stashBook( loadedBook )
-                    loadErrors += bookLoadErrors
+            for loadedBook,bookLoadErrors in self.__loadFileQuickly( self.sourceFilepath ):
+                self.stashBook( loadedBook )
+                loadErrors += bookLoadErrors
         else:
             logging.critical( f"OSISXMLBible: Didn't find anything to load at {self.sourceFilepath}" )
             loadErrors.append( f"OSISXMLBible: Didn't find anything to load at {self.sourceFilepath}" )
@@ -522,11 +509,11 @@ class OSISXMLBible( Bible ):
         loadErrors:list[str] = []
         pathname = os.path.join( self.sourceFolder, filename )
         self._loadOSISVersificationMetadata(pathname)
-        loadedBooks = self.__loadFile( pathname )
+        loadedBooks = self.__loadFileQuickly( pathname )
         assert len(loadedBooks) == 1
-        for loadedBook,loadErrors in loadedBooks:
+        for loadedBook,bookLoadErrors in loadedBooks:
             self.stashBook( loadedBook )
-            loadErrors += loadErrors
+            loadErrors += bookLoadErrors
         self.bookNeedsReloading[BBB] = False
         if loadErrors:
             if 'Load Errors' not in self.checkResultsDictionary: self.checkResultsDictionary['Load Errors'] = []
@@ -552,11 +539,41 @@ class OSISXMLBible( Bible ):
             vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"  LoadingMP {self.name} book from {XMLBookFilename} from {self.sourceFolder}…" )
 
         pathname = os.path.join( self.sourceFolder, XMLBookFilename )
-        result = self.__loadFile( pathname )
+        result = self.__loadFileQuickly( pathname )
         assert len(result) == 1 # only one book
         assert len(result[0]) == 2 # book and errors
         return result[0]
     # end of OSISXMLBible._loadBookFileMP function
+
+
+    def __loadFileQuickly( self, OSISFilepath ) -> list[tuple[BibleBook,list[str]]]:
+        """
+        Load a single source XML file with the Rust parser, or with the (slower) Python code if that fails.
+
+        NOTE: The Rust parser handles more OSIS elements (without losing any text),
+            e.g., quotations, chapters inside poetry, speakers, and tables.
+
+        In strict checking mode, books in separate files are loaded by the Python code which stops at anything unexpected.
+        """
+        if BibleOrgSysGlobals.strictCheckingFlag and self.possibleFilenames and len(self.possibleFilenames) > 1:
+            return self.__loadFile( OSISFilepath )
+        try: results = parseOsis( str(OSISFilepath) )
+        except Exception as err:
+            logging.warning( f"Rust OSIS parser failed: {err}. Falling back to Python parser." )
+            return self.__loadFile( OSISFilepath )
+
+        bookList = []
+        for BBB, rawLines in results['books'].items():
+            thisBook = BibleBook( self, BBB )
+            thisBook.objectNameString = 'OSIS XML Bible Book object'
+            thisBook.objectTypeString = 'OSIS'
+            thisBook._rawLines = rawLines
+            bookLoadErrors = results['loadErrors'].get( BBB, [] )
+            for errorMsg in bookLoadErrors: logging.error( f"OSISXMLBible {BBB}: {errorMsg}" )
+            bookList.append( (thisBook,bookLoadErrors) )
+        if 'metadata' in results: self.suppliedMetadata['OSIS'].update( results['metadata'] )
+        return bookList
+    # end of OSISXMLBible.__loadFileQuickly
 
 
     def __loadFile( self, OSISFilepath ) -> list[BibleBook]:

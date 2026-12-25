@@ -30,5 +30,12 @@ pub fn py_parse_osis<'py>(
     }
     dict.set_item("books", books_dict)?;
 
+    // Load errors
+    let load_errors_dict = PyDict::new(py);
+    for (bbb, errors) in results.load_errors {
+        load_errors_dict.set_item(bbb, errors)?;
+    }
+    dict.set_item("loadErrors", load_errors_dict)?;
+
     Ok(dict)
 }
