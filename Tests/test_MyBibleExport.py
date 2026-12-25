@@ -124,6 +124,29 @@ class MyBibleRoundTripTestCase(unittest.TestCase):
                                             ('ms1','Part Three'), ('mr','(1:4)'), ('s1','Attack'), ('v~','Judah attacked,'), ('ms1','Middle'), ('mr','(1:4b)'), ('v~','and won.')] )
         self.assertEqual( wanted( 'PSA' )[:4], [('ms1','BOOK 1'), ('mr','(Psalms 1–41)'), ('d','A Psalm by David.'), ('v~','Yahweh, how many!')] )
 
+    def test_GreekDaniel( self ) -> None:
+        """ Greek Daniel has its own number if there's also a Daniel, else it uses the Daniel number. """
+        DAN = '\\id DAN\n\\h Daniel\n\\c 1\n\\p\n\\v 1 Hebrew one.\n'
+        DNG = '\\id DAG\n\\h Daniel (Greek)\n\\c 1\n\\p\n\\v 1 Greek one.\n\\c 3\n\\p\n\\v 97 Promoted.\n\\c 14\n\\p\n\\v 42 Bel.\n'
+        for sources,expected in ( ((DAN,DNG), {'DAN':340,'DNG':341}), ((DNG,), {'DNG':340}) ):
+            with self.subTest( expected=expected ), tempfile.TemporaryDirectory() as folder:
+                sourceFolder = Path( folder ).joinpath( 'source' )
+                sourceFolder.mkdir()
+                for n,text in enumerate( sources, start=1 ): sourceFolder.joinpath( f'{n:02}{text[4:7]}TEST.SFM' ).write_text( text, encoding='utf-8' )
+                bible = USFMBible( sourceFolder, givenAbbreviation='TEST' )
+                bible.load()
+                bible.toMyBible( Path( folder ).joinpath( 'mybible' ) )
+                filepath = next( fp for fp in Path( folder ).glob( 'mybible/**/*.SQLite3' ) if '.commentaries.' not in fp.name )
+                connection = sqlite3.connect( filepath )
+                rows = connection.execute( 'SELECT chapter, verse, text FROM verses WHERE book_number=? ORDER BY chapter', (expected['DNG'],) ).fetchall()
+                connection.close()
+                self.assertEqual( [(C,V) for C,V,_text in rows], [(1,1),(3,97),(14,42)] )
+                reloaded = MyBibleBible( filepath.parent, filepath.name )
+                reloaded.preload()
+                self.assertEqual( {BBB:info['bookNumber'] for BBB,info in reloaded.suppliedMetadata['MyBible']['BookInfo'].items()}, expected )
+                reloaded.loadBooks()
+                self.assertEqual( set(reloaded.books), set(expected) )
+
 
 if __name__ == '__main__':
     unittest.main()

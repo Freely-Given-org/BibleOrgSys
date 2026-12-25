@@ -153,6 +153,7 @@ BOOK_TABLE = { # with Russian and English book names and abbreviations
     'SUS': ( '#ff9fb4', 325, '???', '???', 'Sus', 'Susanna'),
     'EZE': ( '#ff9fb4', 330, 'Иез', 'Иезекииль', 'Ezek', 'Ezekiel'),
     'DAN': ( '#ff9fb4', 340, 'Дан', 'Даниил', 'Dan', 'Daniel'),
+    'DNG': ( '#ff9fb4', 341, 'ДанГр', 'Даниил (греческий)', 'DanGr', 'Greek Daniel'), # Number as used by BibleMultiConverter (we haven't found it in any genuine modules)
     'BEL': ( '#ff9fb4', 345, '???', '???', 'Bel', 'Bel and Dragon'),
     'HOS': ( '#ffff99', 350, 'Ос', 'Осия', 'Hos', 'Hosea'),
     'JOL': ( '#ffff99', 360, 'Иоил', 'Иоиль', 'Joel', 'Joel'),
@@ -428,7 +429,7 @@ class MyBibleBible( Bible ):
                 longName = longName.strip() # Some have a \n at the end
                 if len(rows) == 66: BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( j+1 )
                 else:
-                    BBB = self.BibleOrganisationalSystem.getBBBFromText( longName ) # Might not work for other languages
+                    BBB = 'DNG' if bookNumber==BOOK_TABLE['DNG'][1] else self.BibleOrganisationalSystem.getBBBFromText( longName ) # Might not work for other languages
                     if BBB is None: BBB = self.BibleOrganisationalSystem.getBBBFromText( shortName ) # Might not work for other languages
                     if BBB in self.suppliedMetadata['MyBible']['BookInfo']: BBB = None # Can't be right
                 if BBB is None and bookNumber in BOOKNUMBER_TABLE: BBB = BOOKNUMBER_TABLE[bookNumber][0]
@@ -1337,7 +1338,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
 
     BOOKS_TO_IGNORE = ( 'FRT', 'INT', 'BAK', 'GLS', 'OTH', 'XXA','XXB','XXC','XXD','XXE','XXF','XXG', 'NDX', 'UNK', )
 
-    # Greek Daniel has no MyBible book number of its own, but it can go in the Daniel slot if that's not needed
+    # Greek Daniel goes in the usual Daniel slot (like in genuine modules) if that's not needed
     bookTable = BOOK_TABLE
     if 'DNG' in self.books and 'DAN' not in self.books:
         bookTable = BOOK_TABLE | { 'DNG':BOOK_TABLE['DAN'][:4]+('DanGr','Greek Daniel') }
@@ -1346,7 +1347,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
     cursor.execute( 'CREATE TABLE books_all(book_color TEXT, book_number NUMERIC, short_name TEXT, long_name TEXT, is_present NUMERIC)' )
     exeStr = 'INSERT INTO books_all VALUES(?,?,?,?,?)'
     unknownBooks = [bkData.BBB for bkData in self if bkData.BBB not in BOOKS_TO_IGNORE and bkData.BBB not in bookTable]
-    if unknownBooks: # e.g., DNG (Daniel Greek)
+    if unknownBooks:
         logging.warning( f"createMyBibleModule: Ignoring books that we don't know how to encode in MyBible: {unknownBooks}" )
     for bkData in self:
         BBB = bkData.BBB
