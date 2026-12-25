@@ -38,6 +38,19 @@ PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 DEBUGGING_THIS_MODULE = False
 
 
+MAJOR_HEADING_MARKERS = ('ms1','ms2','ms3','ms4','mr')
+
+def splitTrailingMajorHeadings( verseData:list ) -> tuple[list,list]:
+    """
+    Our index puts a major heading (that's followed by another heading) at the end of the previous verse,
+        so return the verse entries without any final major headings, plus the headings that belong to the next verse.
+    """
+    count = len( verseData )
+    while count and verseData[count-1].getMarker() in MAJOR_HEADING_MARKERS: count -= 1
+    return list( verseData[:count] ), list( verseData[count:] )
+# end of splitTrailingMajorHeadings
+
+
 class ExportVersificationMapper:
     """
     Finds the native verse data for each (C,V) of a fixed export versification.
@@ -66,24 +79,30 @@ class ExportVersificationMapper:
     # end of ExportVersificationMapper.__init__
 
 
-    def getBookVerseDataFunction( self, BBB:BookCode, targetVerseList:list[int] ):
+    def getBookVerseDataFunction( self, BBB:BookCode, targetVerseList:list[int], includeChapterHeadings:bool=False ):
         """
         Returns a function getVerseData( C:int, V:int ) -> list of entries or None
             for the given book of the export versification (with targetVerseList from BOS.getNumVersesList).
 
         Chapter-zero and verse-zero (e.g., KJV Psalm titles) slots aren't returned:
             any text that maps there is put at the start of verse one.
+
+        If includeChapterHeadings is set, major headings (and their ranges) and table rows
+            that come between a chapter number and its first verse are put at the start of verse one.
         """
         bookObject = self.BibleObject.books.get( BBB )
 
         def getNativeVerseData( C:int, V:int ):
             if bookObject is None: return None
-            try: return list( bookObject.getContextVerseData( (BBB,str(C),str(V),) )[0] )
+            try: entries = list( bookObject.getContextVerseData( (BBB,str(C),str(V),) )[0] )
             except KeyError: return None
+            if includeChapterHeadings and self._isFirstVerse( bookObject, str(C), str(V) ):
+                return self._getChapterHeadings( BBB, bookObject, str(C) ) + entries
+            return entries
         # end of getNativeVerseData
 
         if not self.active or bookObject is None: return getNativeVerseData
-        plan = self._makeBookPlan( BBB, bookObject, targetVerseList )
+        plan = self._makeBookPlan( BBB, bookObject, targetVerseList, includeChapterHeadings )
         if plan is None:
             self.unmappedBooks.append( BBB )
             return getNativeVerseData
@@ -92,7 +111,20 @@ class ExportVersificationMapper:
     # end of ExportVersificationMapper.getBookVerseDataFunction
 
 
-    def _makeBookPlan( self, BBB:BookCode, bookObject, targetVerseList:list[int] ) -> dict|None:
+    @staticmethod
+    def _isFirstVerse( bookObject, C:str, Vlabel:str ) -> bool:
+        """ Is this the first verse that we have in the (native) chapter? """
+        return Vlabel == next( (V for thisC,V in bookObject._CVIndex if thisC==C and V!='0'), None )
+
+    @staticmethod
+    def _getChapterHeadings( BBB:BookCode, bookObject, C:str ) -> list:
+        """ Returns any major headings, ranges, and table rows between the (native) chapter number and the first verse. """
+        try: entries = bookObject.getContextVerseData( (BBB,C,'0',) )[0]
+        except KeyError: return []
+        return [entry for entry in entries if entry.getMarker() in (*MAJOR_HEADING_MARKERS,'tr') and entry.getCleanText()]
+
+
+    def _makeBookPlan( self, BBB:BookCode, bookObject, targetVerseList:list[int], includeChapterHeadings:bool=False ) -> dict|None:
         """
         Returns a dict of (targetC,targetV) -> list of native entries,
             or None if nothing in the book could be mapped.
@@ -102,6 +134,12 @@ class ExportVersificationMapper:
             for entry in portion.entries:
                 if entry.getMarker() == 'v': return portion.reference[1], (entry.getCleanText() or '').strip()
             return portion.reference[1], portion.reference[2]
+
+        def headingsBefore( key:tuple[str,str] ) -> list:
+            """ Chapter headings to go before this native verse (unless verse zero has already been placed) """
+            if includeChapterHeadings and (key[0],'0') not in placedAt and self._isFirstVerse( bookObject, *key ):
+                return self._getChapterHeadings( BBB, bookObject, key[0] )
+            return []
 
         plan:dict[tuple[int,int],list] = {}
         placedAt:dict[tuple[str,str],tuple[int,int]] = {} # native (C,Vlabel) -> target (C,V)
@@ -123,7 +161,7 @@ class ExportVersificationMapper:
                     key = portionKey( portion )
                     if key in placedAt: continue # Already used (by an earlier verse of a split or bridge)
                     placedAt[key] = slot
-                    plan.setdefault( slot, [] ).extend( portion.entries )
+                    plan.setdefault( slot, [] ).extend( headingsBefore( key ) + list( portion.entries ) )
                     if key != (str(targetC),str(targetV)): self.movedVerseCount += 1
         if not mappedCount: return None
 
@@ -133,7 +171,7 @@ class ExportVersificationMapper:
         lastSlot, pending, appendedKeys = None, [], []
         for key in nativeKeys:
             if key in placedAt: lastSlot = placedAt[key]; continue
-            try: entries = list( bookObject.getContextVerseData( (BBB,key[0],key[1],) )[0] )
+            try: entries = headingsBefore( key ) + list( bookObject.getContextVerseData( (BBB,key[0],key[1],) )[0] )
             except KeyError: continue
             if key[0].isdigit() and key[1].isdigit() \
             and (sameSlot := (int(key[0]),int(key[1]))) in unmappableSlots and sameSlot not in plan:

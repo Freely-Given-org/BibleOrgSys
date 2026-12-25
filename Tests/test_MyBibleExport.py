@@ -61,10 +61,11 @@ class MyBibleRoundTripTestCase(unittest.TestCase):
     """ Check that verses, books, and headings aren't lost by exporting to MyBible and then loading the module again. """
 
     SOURCES = {
-        'PSA': '\\id PSA\n\\c 3\n\\d A Psalm by David.\n\\q1\n\\v 1 Yahweh, how many!\n\\c 119\n\\q1\n\\v 8 I will observe.\n\\qa BET\n\\q1\n\\v 9 How can a young man?\n',
+        'PSA': '\\id PSA\n\\c 3\n\\ms1 BOOK 1\n\\mr (Psalms 1–41)\n\\d A Psalm by David.\n\\q1\n\\v 1 Yahweh, how many!\n\\c 119\n\\q1\n\\v 8 I will observe.\n\\qa BET\n\\q1\n\\v 9 How can a young man?\n',
         'SNG': '\\id SNG\n\\c 1\n\\p\n\\v 4 Take me away.\n\\sp Friends\n\\p We will be glad.\n',
         'ROM': '\\id ROM\n\\c 14\n\\p\n\\v 23 Whatever.\n\\v 24 Now to him\n\\v 25 who is able.\n', # Beyond the KJV verses
         'REV': '\\id REV\n\\c 12\n\\p\n\\v 17 The dragon.\n\\v 18 He stood.\n\\c 13\n\\p\n\\v 1 I saw.\n',
+        'JDG': '\\id JDG\n\\c 1\n\\ms1 Part One\n\\mr (1:1–3:6)\n\\s1 Judah\n\\p\n\\v 1 After the death.\n\\v 2 Judah goes.\n\\ms2 Part Two\n\\p\n\\v 3 Come up.\n\\ms1 Part Three\n\\mr (1:4)\n\\s1 Attack\n\\p\n\\v 4 Judah attacked,\n\\ms1 Middle\n\\mr (1:4b)\n\\p and won.\n',
         'ESG': '\\id ESG\n\\c 1\n\\p\n\\v 1 Greek Esther.\n',
         'PS2': '\\id PS2\n\\c 1\n\\p\n\\v 1 I was small.\n',
         'GES': '\\id 1ES\n\\c 1\n\\p\n\\v 1 Josias held.\n',
@@ -115,6 +116,13 @@ class MyBibleRoundTripTestCase(unittest.TestCase):
         self.assertIn( ('qa','BET'), psalms )
         self.assertIn( ('v~','Yahweh, how many!'), psalms )
         self.assertIn( ('sp','Friends'), self.lines( 'SNG' ) )
+
+    def test_majorHeadings( self ) -> None:
+        def wanted( BBB:str ) -> list[tuple[str,str]]: return [(marker,text) for marker,text in self.lines( BBB ) if marker in ('ms1','ms2','mr','s1','d','v~')]
+        self.assertEqual( wanted( 'JDG' ), [('ms1','Part One'), ('mr','(1:1–3:6)'), ('s1','Judah'), ('v~','After the death.'),
+                                            ('v~','Judah goes.'), ('ms2','Part Two'), ('v~','Come up.'),
+                                            ('ms1','Part Three'), ('mr','(1:4)'), ('s1','Attack'), ('v~','Judah attacked,'), ('ms1','Middle'), ('mr','(1:4b)'), ('v~','and won.')] )
+        self.assertEqual( wanted( 'PSA' )[:4], [('ms1','BOOK 1'), ('mr','(Psalms 1–41)'), ('d','A Psalm by David.'), ('v~','Yahweh, how many!')] )
 
 
 if __name__ == '__main__':

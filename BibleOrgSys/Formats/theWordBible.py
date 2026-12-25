@@ -1204,7 +1204,7 @@ class theWordBible( Bible ):
 THEWORD_HEADING_FORMATS = { # USFM marker: (start tags, end tags)
     'mt1':('<TS1>','<Ts>'), 'mte1':('<TS1>','<Ts>'), 'mt2':('<TS2>','<Ts>'), 'mte2':('<TS2>','<Ts>'),
     'mt3':('<TS3>','<Ts>'), 'mt4':('<TS3>','<Ts>'),
-    'ms1':('<TS2>','<Ts>'), 'ms2':('<TS3>','<Ts>'), 'ms3':('<TS3>','<Ts>'), 'mr':('<TS3>','<Ts>'),
+    'ms1':('<TS2>','<Ts>'), 'ms2':('<TS3>','<Ts>'), 'ms3':('<TS3>','<Ts>'), 'ms4':('<TS3>','<Ts>'), 'mr':('<TS3>','<Ts>'),
     's1':('<TS1>','<Ts>'), 's2':('<TS2>','<Ts>'), 's3':('<TS3>','<Ts>'), 's4':('<TS3>','<Ts>'), 'sr':('<TS3>','<Ts>'), 'd':('<TS3>','<Ts>'),
     'sd1':('<TS3>','<Ts>'), 'sd2':('<TS3>','<Ts>'), 'sd3':('<TS3>','<Ts>'), 'sd4':('<TS3>','<Ts>'),
     'qa':('<TS3><i>','</i><Ts>'), 'r':('<TS3><i>','</i><Ts>'),
@@ -1303,7 +1303,7 @@ def theWordComposeVerseLine( BBB:BookCode, C:str, V:str, verseData, ourGlobals )
 
         if marker in THEWORD_HEADING_FORMATS:
             if text:
-                if marker == 's1': addBreak( '<CM>' )
+                if marker in ('s1','ms1','ms2','ms3','ms4'): addBreak( '<CM>' )
                 if marker=='r' and text[0]!='(' and text[-1]!=')': text = f'({text})' # Put parenthesis around this if not already there
                 startTags, endTags = THEWORD_HEADING_FORMATS[marker]
                 composedLine += f'{startTags}{theWordAdjustLine(BBB,C,V,text,ourGlobals).strip()}{endTags}'
@@ -1349,7 +1349,7 @@ def composeTheWordBook( BibleObject, BBB:BookCode, BOS, ourGlobals ) -> list[tup
         and 'missingVerseCount' and 'extraVerseCount' are added up in it,
         and the 'versificationMapper' is kept there.
     """
-    from BibleOrgSys.Internals.ExportVersificationMapper import ExportVersificationMapper
+    from BibleOrgSys.Internals.ExportVersificationMapper import ExportVersificationMapper, splitTrailingMajorHeadings
     bkData = BibleObject.books[BBB] if BBB in BibleObject.books else None
     verseList = BOS.getNumVersesList( BBB )
     numC = len(verseList)
@@ -1357,12 +1357,13 @@ def composeTheWordBook( BibleObject, BBB:BookCode, BOS, ourGlobals ) -> list[tup
     if 'versificationMapper' not in ourGlobals:
         ourGlobals['versificationMapper'] = ExportVersificationMapper( BibleObject, 'KJV', 'composeTheWordBook' )
     versificationMapper = ourGlobals['versificationMapper']
-    getVerseData = versificationMapper.getBookVerseDataFunction( BBB, verseList )
+    getVerseData = versificationMapper.getBookVerseDataFunction( BBB, verseList, includeChapterHeadings=True )
     isRemapped = BBB in versificationMapper.remappedBooks # Then bridges and extra verses are already handled
 
     resettheWordMargins( ourGlobals )
     ourGlobals['line'] = theWordHandleIntroduction( BBB, bkData, ourGlobals ) if bkData else '' # Book headings (stuff before chapter 1)
     bookLines, bookMissingVerses, unusedChapters = [], [], []
+    heldHeadings = [] # Major headings that belong to the next verse
     lastTextIndex = None # Paragraph indicators get appended to the last line with text
     for C in range( 1, numC+1 ):
         numV = verseList[C-1]
@@ -1390,6 +1391,7 @@ def composeTheWordBook( BibleObject, BBB:BookCode, BOS, ourGlobals ) -> list[tup
                                         if match: extraV = int(match.group(2))
                                         break
                                 extraV += 1
+                    verseData, heldHeadings = splitTrailingMajorHeadings( heldHeadings + list( verseData ) )
                     ourGlobals['lastLine'] = bookLines[lastTextIndex][2] if lastTextIndex is not None else None
                     composedLine = theWordComposeVerseLine( BBB, C, V, verseData, ourGlobals )
                     if lastTextIndex is not None: # It might have had a paragraph indicator appended
@@ -1397,6 +1399,7 @@ def composeTheWordBook( BibleObject, BBB:BookCode, BOS, ourGlobals ) -> list[tup
             assert '\n' not in composedLine # This would mess everything up
             bookLines.append( (C, V, composedLine) )
             if composedLine: lastTextIndex = len(bookLines) - 1
+    if heldHeadings: logging.warning( f"composeTheWordBook: {BBB} major heading(s) with no following verse weren't exported: {[entry.getCleanText() for entry in heldHeadings]}" )
     if bkData is not None:
         extraC = numC + 1
         while getVerseData( extraC, 1 ) is not None: unusedChapters.append( extraC ); extraC += 1
