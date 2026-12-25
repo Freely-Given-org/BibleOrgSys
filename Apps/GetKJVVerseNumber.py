@@ -104,13 +104,13 @@ def main() -> None:
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, results )
             successFlag, haveWarnings, BBB, C, V, S = results
             if successFlag:
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{!r} converted to {userInput} {BBB}:{C} in our internal system." )
+                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{userInput!r} converted to {BBB}:{C} in our internal system." )
                 absoluteVerseNumber = ourBibleOrganisationalSystem.getAbsoluteVerseNumber( BBB, C, V )
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  {BBB} {C}:{V} is verse number {absoluteVerseNumber:,} in the {ourVersificationSystem} versification system." )
                 if BibleOrgSysGlobals.debugFlag:
                     vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  {BBB} {C}:{V} is verse number 0x{absoluteVerseNumber:04x} in the {ourVersificationSystem} versification system." )
             else:
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Unable to find a valid single verse reference in your input: {!r}" )
+                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Unable to find a valid single verse reference in your input: {userInput!r}" )
 # end of main
 
 def fullDemo() -> None:

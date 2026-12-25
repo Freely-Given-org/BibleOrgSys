@@ -88,7 +88,7 @@ def main() -> None:
         -v (verbose) is 4.
     """
     BibleOrgSysGlobals.introduceProgram( __name__, PROGRAM_NAME_VERSION, LAST_MODIFIED_DATE )
-    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"\n{SHORT_PROGRAM_NAME}: processing input folder {!r} …" )
+    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"\n{SHORT_PROGRAM_NAME}: processing input folder {str(inputFolder)!r} …" )
 
     # Try to detect and read/load the Bible file(s)
     unknownBible = UnknownBible( inputFolder ) # Tell it the folder to start looking in

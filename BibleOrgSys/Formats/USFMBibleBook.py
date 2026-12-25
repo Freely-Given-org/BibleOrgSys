@@ -1145,7 +1145,7 @@ def briefDemo() -> None:
         else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Sorry, test folder '{testFolder}' doesn't exist on this computer." )
 
     if 0: # Test with translationCore test files
-        testFolder = Path( '/srv/Programming/ExternalPrograms/usfm-js/__tests__/resources/' )
+        testFolder = Path( '/mnt/SSDs/Programming/ExternalPrograms/usfm-js/__tests__/resources/' )
         for filename in os.listdir( testFolder ):
             if filename.endswith( '.usfm' ):
                 if BibleOrgSysGlobals.verbosityLevel > 0:
@@ -1215,7 +1215,7 @@ def fullDemo() -> None:
         else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Sorry, test folder '{testFolder}' doesn't exist on this computer." )
 
     if 0: # Test with translationCore test files
-        testFolder = Path( '/srv/Programming/ExternalPrograms/usfm-js/__tests__/resources/' )
+        testFolder = Path( '/mnt/SSDs/Programming/ExternalPrograms/usfm-js/__tests__/resources/' )
         for filename in os.listdir( testFolder ):
             if filename.endswith( '.usfm' ):
                 if BibleOrgSysGlobals.verbosityLevel > 0:

@@ -23,7 +23,7 @@ Sword front-ends only know the versifications compiled into them
     so we can't make our own.
 
 Usage: SwordVersificationsConverter.py [SwordSourceFolder]
-    (the default is /srv/Programming/ExternalPrograms/Crosswire/sword)
+    (the default is /mnt/SSDs/Programming/ExternalPrograms/Crosswire/sword)
 """
 from pathlib import Path
 import re
@@ -72,7 +72,7 @@ def readSwordVersifications( swordFolderpath:Path ) -> dict[str,tuple[list,list]
 
 
 def main() -> None:
-    swordFolderpath = Path( sys.argv[1] if len(sys.argv) > 1 else '/srv/Programming/ExternalPrograms/Crosswire/sword' )
+    swordFolderpath = Path( sys.argv[1] if len(sys.argv) > 1 else '/mnt/SSDs/Programming/ExternalPrograms/Crosswire/sword' )
     versifications = readSwordVersifications( swordFolderpath )
     lines = ['# -*- coding: utf-8 -*-',
              '# SPDX-License-Identifier: MPL-2.0',

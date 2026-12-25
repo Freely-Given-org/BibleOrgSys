@@ -3828,7 +3828,7 @@ def briefDemo() -> None:
     """
     BibleOrgSysGlobals.introduceProgram( __name__, PROGRAM_NAME_VERSION, LAST_MODIFIED_DATE )
 
-    mainTestFolder = Path( '/srv/Programming/ExternalPrograms/SIL_NRSI/sldr/sldr/' )
+    mainTestFolder = Path( '/mnt/SSDs/Programming/ExternalPrograms/SIL_NRSI/sldr/sldr/' )
     if 1: # test load all SIL LDML files (cloned from GitHub)
         for something in sorted( os.listdir( mainTestFolder ) ):
             somepath = os.path.join( mainTestFolder, something )

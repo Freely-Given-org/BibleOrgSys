@@ -455,7 +455,7 @@ def briefDemo() -> None:
     """
     BibleOrgSysGlobals.introduceProgram( __name__, PROGRAM_NAME_VERSION, LAST_MODIFIED_DATE )
 
-    fileFolder = Path( '/srv/Programming/ExternalPrograms/morphgnt/sblgnt/' )
+    fileFolder = Path( '/mnt/SSDs/Programming/ExternalPrograms/morphgnt/sblgnt/' )
 
     # Demonstrate the Greek NT class
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
