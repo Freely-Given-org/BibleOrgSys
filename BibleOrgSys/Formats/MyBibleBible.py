@@ -593,6 +593,9 @@ class MyBibleBible( Bible ):
             headings = []
             def saveHeading( match ) -> str: headings.append( match.group(1).strip() ); return ''
             line = MYBIBLE_INITIAL_HEADING_RE.sub( saveHeading, line )
+            preverseText = None
+            if match := re.match( r'<t>\\add ((?:(?!</?t>).)+)\\add\*</t>', line ): # Our own exporter's text before the first verse of a chapter
+                preverseText, line = match.group(1).strip(), line[match.end():]
             line = re.sub( r'<h>(.*?)</h>', '\n\\\\s1 \\1\n\\\\p ', line )
             line = line.replace( '<t>', '\n\\qm1 ' ).replace( '</t>', '\n\\m ' )
             line = re.sub( '<(?:br|BR)/?>', '\n\\\\m ', line )
@@ -614,6 +617,7 @@ class MyBibleBible( Bible ):
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, repr(line) )
             for marker,heading in majorHeadings: bookObject.addLine( marker, convertCharacterCodes( heading ).replace( '&lt;', '<' ).replace( '&gt;', '>' ).strip() )
             for heading in headings: bookObject.addLine( 's1', heading.replace( '&lt;', '<' ).replace( '&gt;', '>' ) )
+            if preverseText: bookObject.addLine( 'p', preverseText.replace( '&lt;', '<' ).replace( '&gt;', '>' ) )
             match = re.match( r'\\sup \((\d+[-–]\d+)\)\\sup\* *', line ) # That's how our own exporter gives a verse range
             if match:
                 if (C,match.group(1)) == lastBridge: return # It's repeated for each verse in the range
@@ -1149,6 +1153,10 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
             elif marker == 'cd': composedLine += '<i>'+adjustLine(BBB,C,V,text)+'</i>'
             elif marker in ( 'v~', 'XXXp~', ):
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, lastMarker )
+                if vCount==0 and marker=='v~': # Text before the first verse of a chapter, e.g., SIR 51 (and our importer recognises the italics)
+                    if text: composedLine += '<t><i>'+adjustLine(BBB,C,V,text).replace('<i>','').replace('</i>','').strip()+'</i></t>'
+                    lastMarker = marker
+                    continue
                 if lastMarker == 'p': composedLine += '<pb/>' # We had a continuation paragraph
                 elif lastMarker == 'm': composedLine += '<br/>' # We had a continuation paragraph
                 # NOTE: Other paragraph markers (e.g., q1) have already been handled above, so we only add the text (once) here

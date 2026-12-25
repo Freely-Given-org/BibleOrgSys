@@ -66,6 +66,7 @@ class MyBibleRoundTripTestCase(unittest.TestCase):
         'ROM': '\\id ROM\n\\c 14\n\\p\n\\v 23 Whatever.\n\\v 24 Now to him\n\\v 25 who is able.\n', # Beyond the KJV verses
         'REV': '\\id REV\n\\c 12\n\\p\n\\v 17 The dragon.\n\\v 18 He stood.\n\\c 13\n\\p\n\\v 1 I saw.\n',
         'JDG': '\\id JDG\n\\c 1\n\\ms1 Part One\n\\mr (1:1–3:6)\n\\s1 Judah\n\\p\n\\v 1 After the death.\n\\v 2 Judah goes.\n\\ms2 Part Two\n\\p\n\\v 3 Come up.\n\\ms1 Part Three\n\\mr (1:4)\n\\s1 Attack\n\\p\n\\v 4 Judah attacked,\n\\ms1 Middle\n\\mr (1:4b)\n\\p and won.\n',
+        'SIR': '\\id SIR\n\\c 50\n\\p\n\\v 29 Strong.\n\\c 51\n\\p A Prayer of Jesus.\n\\q1\n\\v 1 I will give thanks,\n\\q1 and praise you.\n',
         'ESG': '\\id ESG\n\\c 1\n\\p\n\\v 1 Greek Esther.\n',
         'PS2': '\\id PS2\n\\c 1\n\\p\n\\v 1 I was small.\n',
         'GES': '\\id 1ES\n\\c 1\n\\p\n\\v 1 Josias held.\n',
@@ -146,6 +147,11 @@ class MyBibleRoundTripTestCase(unittest.TestCase):
                 self.assertEqual( {BBB:info['bookNumber'] for BBB,info in reloaded.suppliedMetadata['MyBible']['BookInfo'].items()}, expected )
                 reloaded.loadBooks()
                 self.assertEqual( set(reloaded.books), set(expected) )
+
+    def test_textBeforeFirstVerse( self ) -> None:
+        """ It mustn't become part of the text of verse one. """
+        self.assertEqual( [(marker,text) for marker,text in self.lines( 'SIR' ) if marker in ('c','v','v~')],
+            [('c','50'), ('v','29'), ('v~','Strong.'), ('c','51'), ('v~','A Prayer of Jesus.'), ('v','1'), ('v~','I will give thanks,'), ('v~','and praise you.')] )
 
 
 if __name__ == '__main__':
