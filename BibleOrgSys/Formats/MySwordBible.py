@@ -67,6 +67,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 
 FILENAME_ENDINGS_TO_ACCEPT = ('.MYBIBLE',) # Must be UPPERCASE
 BIBLE_FILENAME_ENDINGS_TO_ACCEPT = ('.BBL.MYBIBLE',) # Must be UPPERCASE
+NON_BIBLE_FILENAME_ENDINGS = ('.CMT.MYBIBLE','.DCT.MYBIBLE','.BOK.MYBIBLE','.JOR.MYBIBLE') # Commentaries, dictionaries, books, and journals -- must be UPPERCASE
 
 
 
@@ -109,10 +110,9 @@ def MySwordBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool
         elif os.path.isfile( somepath ):
             somethingUpper = something.upper()
             somethingUpperProper, somethingUpperExt = os.path.splitext( somethingUpper )
-            #ignore = False
-            #for ending in FILENAME_ENDINGS_TO_IGNORE:
-                #if somethingUpper.endswith( ending): ignore=True; break
-            #if ignore: continue
+            if somethingUpper.endswith( NON_BIBLE_FILENAME_ENDINGS ):
+                logging.warning( f"MySwordBibleFileCheck: Ignored {something!r} because it's not a Bible module" )
+                continue
             #if not somethingUpperExt[1:] in EXTENSION_TO_IGNORE: # Compare without the first dot
             if somethingUpperExt in FILENAME_ENDINGS_TO_ACCEPT:
                 foundFiles.append( something )
@@ -153,10 +153,9 @@ def MySwordBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool
                 elif os.path.isfile( somepath ):
                     somethingUpper = something.upper()
                     somethingUpperProper, somethingUpperExt = os.path.splitext( somethingUpper )
-                    #ignore = False
-                    #for ending in FILENAME_ENDINGS_TO_IGNORE:
-                        #if somethingUpper.endswith( ending): ignore=True; break
-                    #if ignore: continue
+                    if somethingUpper.endswith( NON_BIBLE_FILENAME_ENDINGS ):
+                        logging.warning( f"MySwordBibleFileCheck: Ignored {something!r} because it's not a Bible module" )
+                        continue
                     #if not somethingUpperExt[1:] in EXTENSION_TO_IGNORE: # Compare without the first dot
                     if somethingUpperExt in FILENAME_ENDINGS_TO_ACCEPT:
                         foundSubfiles.append( something )

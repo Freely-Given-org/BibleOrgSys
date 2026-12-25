@@ -28,6 +28,7 @@ import multiprocessing
 import re
 import usfm_markers_py
 import tarfile
+import traceback
 import zipfile
 
 from BibleOrgSys import BibleOrgSysGlobals
@@ -60,7 +61,28 @@ FOOTNOTE_CONTENT_MARKERS = ('ft','fq','fqa','fk','fl','fw','fp','fv','fdc','fm')
 FOOTNOTE_CONTENT_MARKER_OPENERS = tuple( f'{marker} ' for marker in FOOTNOTE_CONTENT_MARKERS )
 FOOTNOTE_CONTENT_MARKER_CLOSERS = tuple( f'{marker}*' for marker in FOOTNOTE_CONTENT_MARKERS )
 
+# A note caller is normally one character, e.g., + or - or a (but a longer word is likely to be the start of the note text)
+NOTE_CALLER_RE = re.compile( r'((?:&[a-z]+;|[^\s<&]){1,2})(?:\s+|(?=<))' )
+
 logger = logging.getLogger( SHORT_PROGRAM_NAME )
+
+
+def splitNoteCaller( noteText:str ) -> tuple[str,str]:
+    """
+    Split the beginning of a footnote or cross-reference (up to its first note marker) into the caller and any text,
+        e.g., '+ ' gives ('+','') but '+ <char style="nd">Lord</char> or' gives ('+','<char style="nd">Lord</char> or').
+
+    Some imported Bibles have the text of the note without any caller, so then the caller defaults to +.
+
+    The caller is returned ready to go inside an XML attribute.
+    """
+    noteText = noteText.strip()
+    if '<' not in noteText and ' ' not in noteText: caller, text = noteText, '' # The usual case
+    else:
+        match = NOTE_CALLER_RE.match( noteText )
+        caller, text = (match.group(1), noteText[match.end():]) if match else ('+', noteText)
+    return caller.replace( '"', '&quot;' ), text
+# end of splitNoteCaller
 
 
 def USXXMLBibleFileCheck( givenFolderName:Path|str, strictCheck:bool=True, autoLoad:bool=False, autoLoadBooks:bool=False ) -> 'bool | USXXMLBible | int | None':
@@ -265,9 +287,11 @@ class USXXMLBible( Bible ):
     # end of USXXMLBible.loadBook
 
 
-    def _loadBookMP( self, BBB:BookCode, filename=None ) -> USXXMLBibleBook|None:
+    def _loadBookMP( self, BBB:BookCode, filename=None ) -> USXXMLBibleBook|str|None:
         """
         Used for multiprocessing.
+
+        If the book can't be loaded, returns a string with the error.
 
         NOTE: You should ensure that preload() has been called first.
         """
@@ -285,8 +309,12 @@ class USXXMLBible( Bible ):
         if BibleOrgSysGlobals.verbosityLevel > 2 or BibleOrgSysGlobals.debugFlag: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  USXXMLBible: Loading {BBB} from {self.name} from {self.sourceFolder}…" )
         if filename is None: filename = self.possibleFilenameDict[BBB]
         UBB = USXXMLBibleBook( self, BBB )
-        UBB.load( filename, self.givenFolderName, self.encoding )
-        UBB.validateMarkers()
+        try:
+            UBB.load( filename, self.givenFolderName, self.encoding )
+            UBB.validateMarkers()
+        except Exception as err: # Don't lose the whole Bible because of one bad book
+            if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: raise
+            return self._describeBookLoadError( BBB, filename, err )
         #for j, something in enumerate( UBB._processedLines ):
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, j, something )
             #if j > 100: break
@@ -297,6 +325,18 @@ class USXXMLBible( Bible ):
     # end of USXXMLBible._loadBookMP
 
 
+    def _describeBookLoadError( self, BBB:BookCode, filename, err:Exception ) -> str:
+        """
+        Log a book that couldn't be loaded, and return a description of the error (to be saved in the load errors).
+        """
+        if not isinstance( err, ValueError ): # It's not a problem that we expected
+            logging.error( ''.join( traceback.format_exception( err ) ) )
+        errorMsg = f"Left out {BBB} because {filename} couldn't be loaded: {str(err) or type(err).__name__}"
+        logging.critical( f"USXXMLBible: {errorMsg}" )
+        return errorMsg
+    # end of USXXMLBible._describeBookLoadError
+
+
     def loadBooks( self ) -> None:
         """
         Load the books.
@@ -305,6 +345,7 @@ class USXXMLBible( Bible ):
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"USXXMLBible: Loading {self.name} books from {self.givenFolderName}…" )
 
         if not self.preloadDone: self.preload()
+        loadErrors:list[str] = []
 
         # Do a preliminary check on the contents of our folder
         foundFiles, foundFolders = [], []
@@ -338,6 +379,8 @@ class USXXMLBible( Bible ):
                 #assert len(results) == len(parameters)
                 for j, UBB in enumerate( results ):
                     BBB = parameters[j]
+                    if UBB is None: continue # Already loaded
+                    if isinstance( UBB, str ): loadErrors.append( UBB ); continue # It couldn't be loaded
                     #self.books[BBB] = UBB
                     UBB.containerBibleObject = self # Because the pickling and unpickling messes this up
                     self.stashBook( UBB )
@@ -352,7 +395,11 @@ class USXXMLBible( Bible ):
             BibleOrgSysGlobals.alreadyMultiprocessing = False
         else: # Just single threaded
             for BBB,filename in self.possibleFilenameDict.items():
-                self.loadBook( BBB, filename ) # also saves it
+                try: self.loadBook( BBB, filename ) # also saves it
+                except Exception as err: # Don't lose the whole Bible because of one bad book
+                    if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: raise
+                    loadErrors.append( self._describeBookLoadError( BBB, filename, err ) )
+        if loadErrors: self.checkResultsDictionary['Load Errors'] = loadErrors
 
         if not self.books: # Didn't successfully load any regularly named books -- maybe the files have weird names??? -- try to be intelligent here
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
@@ -555,7 +602,12 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             """
             Convert USFM attributes to XML ones, e.g., |MRK 4:26 from \\vid to ref="MRK 4:26"
             """
-            return ''.join( f''' {name}="{value.replace('"','&quot;')}"''' for name,value in parseAttributes( USFMmarker, USFMattributes ) )
+            attributeDict:dict[str,str] = {}
+            for name,value in parseAttributes( USFMmarker, USFMattributes ):
+                if name not in attributeDict: attributeDict[name] = value
+                elif value != attributeDict[name]: # XML can't have the same attribute twice (but it's harmless if it's just repeated, e.g., x-tw in the UHB)
+                    logger.error( f"toUSXXML: Ignored second {name} attribute {value!r} (after {attributeDict[name]!r}) for \\{USFMmarker} in {BBB} {C}:{V}" )
+            return ''.join( f''' {name}="{value.replace('"','&quot;')}"''' for name,value in attributeDict.items() )
 
         def _convertMilestone( match ) -> str:
             """ Convert a USFM milestone, e.g., \\qt-s |who="Pilate"\\* to <ms style="qt-s" who="Pilate" /> """
@@ -706,7 +758,9 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toUSXXML:_processXRef", j, "'"+token+"'", "from", '"'+USXxref+'"', xoOpen, xtOpen )
                     lcToken = token.lower()
                     if j==0: # The first token (but the x has already been removed)
-                        USXxrefXML += f'caller="{token.rstrip()}" style="x">' if version>=2 else 'caller="{}">'
+                        caller, leadingText = splitNoteCaller( token )
+                        USXxrefXML += f'caller="{caller}" style="x">'
+                        if leadingText: USXxrefXML += f'<char style="xt" closed="false">{leadingText}</char>'
                     elif lcToken.startswith('xo '): # xref reference follows
                         if xoOpen: # We have multiple xo fields one after the other (probably an encoding error)
                             if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert not xtOpen
@@ -781,7 +835,9 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"USX _processFootnote {j}: '{token}'  {frOpen} {fTextOpen} {fCharOpen}  '{USXfootnote}'" )
                     lcToken = token.lower()
                     if j==0:
-                        USXfootnoteXML += f'caller="{token.rstrip()}" style="f">'
+                        caller, leadingText = splitNoteCaller( token )
+                        USXfootnoteXML += f'caller="{caller}" style="f">'
+                        if leadingText: USXfootnoteXML += f'<char style="ft" closed="false">{leadingText}</char>'
                     elif lcToken.startswith('fr '): # footnote reference follows
                         if frOpen:
                             if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert not fTextOpen
@@ -945,8 +1001,9 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                     #assert 0 <= adjIndex <= len(verse)
                     #adjText = checkText( extraText, checkLeftovers=False ) # do any general character formatting
                     #if adjText!=extraText: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"_processXRefsAndFootnotes: {extraType}@{extraIndex}-{offset}={adjIndex} {extraText!r} now {adjText!r}" )
-                    if extraType == 'fn':
+                    if extraType in ('fn','en'):
                         extra = _processFootnote( _convertNoteFields( MLWriter.escape_characters( extraText ) ) )
+                        if extraType == 'en': extra = extra.replace( ' style="f">', ' style="fe">', 1 ) # Endnote
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fn got", extra )
                     elif extraType == 'xr':
                         extra = _processXRef( _convertNoteFields( MLWriter.escape_characters( extraText ) ) )
@@ -1362,8 +1419,9 @@ def createUSX2XMLFiles( BibleObject, outputFolderpath:Path, controlDict:dict, va
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toUSX2XML:processXRef", j, "'"+token+"'", "from", '"'+USXxref+'"', xoOpen, xtOpen )
                     lcToken = token.lower()
                     if j==0: # The first token (but the x has already been removed)
-                        USXxrefXML += ('caller="{}" style="x">' if version>=2 else 'caller="{}">') \
-                            .format( token.rstrip() )
+                        caller, leadingText = splitNoteCaller( token )
+                        USXxrefXML += f'caller="{caller}" style="x">' if version>=2 else f'caller="{caller}">'
+                        if leadingText: USXxrefXML += f'<char style="xt" closed="false">{leadingText}</char>'
                     elif lcToken.startswith('xo '): # xref reference follows
                         if xoOpen: # We have multiple xo fields one after the other (probably an encoding error)
                             if BibleObject.doExtraChecking: assert not xtOpen
@@ -1427,7 +1485,9 @@ def createUSX2XMLFiles( BibleObject, outputFolderpath:Path, controlDict:dict, va
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"USX processFootnote {j}: '{token}'  {frOpen} {fTextOpen} {fCharOpen}  '{USXfootnote}'" )
                     lcToken = token.lower()
                     if j==0:
-                        USXfootnoteXML += f'caller="{token.rstrip()}">'
+                        caller, leadingText = splitNoteCaller( token )
+                        USXfootnoteXML += f'caller="{caller}">'
+                        if leadingText: USXfootnoteXML += f'<char style="ft" closed="false">{leadingText}</char>'
                     elif lcToken.startswith('fr '): # footnote reference follows
                         if frOpen:
                             if BibleObject.doExtraChecking: assert not fTextOpen
@@ -1578,8 +1638,9 @@ def createUSX2XMLFiles( BibleObject, outputFolderpath:Path, controlDict:dict, va
                     #assert 0 <= adjIndex <= len(verse)
                     #adjText = checkText( extraText, checkLeftovers=False ) # do any general character formatting
                     #if adjText!=extraText: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"processXRefsAndFootnotes: {extraType}@{extraIndex}-{offset}={adjIndex} {extraText!r} now {adjText!r}" )
-                    if extraType == 'fn':
+                    if extraType in ('fn','en'):
                         extra = processFootnote( MLWriter.escape_characters( extraText ) )
+                        if extraType == 'en': extra = extra.replace( '<note style="f" ', '<note style="fe" ', 1 ) # Endnote
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fn got", extra )
                     elif extraType == 'xr':
                         extra = processXRef( MLWriter.escape_characters( extraText ) )

@@ -264,8 +264,8 @@ def createEasyWorshipBible( BibleObject, outputFolder=None ) -> bool:
     assert encodedNameBytes[0]==0x78 and encodedNameBytes[1]==0xda # Zlib compression header
     assert len(encodedNameBytes) <= 26
 
-    filename = f'{baseName}{FILENAME_ENDING}'.lower()
-    filepath = os.path.join( outputFolder, BibleOrgSysGlobals.makeSafeFilename( filename ) )
+    filename = BibleOrgSysGlobals.makeSafeFilename( f'{baseName}{FILENAME_ENDING}'.lower() ) # e.g., a name might contain a slash
+    filepath = os.path.join( outputFolder, filename )
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
         vPrint( 'Info', DEBUGGING_THIS_MODULE, '  createEasyWorshipBible: ' + f"Writing {filepath!r}…" )
     bookAddress = startingBookAddress = 14872 + len(name) + 18 + 4 # Name is something like ezFreeXXX
@@ -291,8 +291,8 @@ def createEasyWorshipBible( BibleObject, outputFolder=None ) -> bool:
             try: bookName = BibleObject.books[BBB].shortTOCName
             except (KeyError,AttributeError): bookName = None # KeyError if no BBB, AttributeError if no shortTOCName
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, len(bookName) if bookName else '', bookName )
-            assert bookName is None or len(bookName) <= 51
-            if bookName: bookNameBytes = bookName.encode( 'utf8' )
+            # There's only room for 51 bytes (not characters), so shorten any longer names without splitting a character
+            if bookName: bookNameBytes = bookName.encode( 'utf8' )[:51].decode( 'utf8', errors='ignore' ).rstrip().encode( 'utf8' )
             else: bookNameBytes = b'' # Not compulsory -- will default to English
             myFile.write( bookNameBytes + b'\x00' * (51 - len(bookNameBytes)) )
 
@@ -475,13 +475,10 @@ class EasyWorshipBible( Bible ):
             blockName = f'bookInfoBlock-{bookNumber}'
             keep[blockName] = (index,bookInfoBlock)
             #dPrint( 'Never', DEBUGGING_THIS_MODULE, blockName, hexlify( bookInfoBlock ), bookInfoBlock )
-            bookName = ''
-            for j in range( 32 ):
-                char8 = fileBytes[index+j]
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, char8, repr(char8) )
-                if char8 < 0x20: break # bookName seems quite optional -- maybe the English ones are assumed if empty???
-                bookName += chr( char8 )
-            assert fileBytes[index+j:index+51] == b'\x00' * (51-j) # Skipped some zeroes here
+            bookNameBytes, _nul, remainder = bookInfoBlock.partition( b'\x00' ) # The names are optional -- maybe the English ones are assumed if empty???
+            if remainder.strip( b'\x00' ): logging.warning( f"EasyWorshipBible.load: Ignored unexpected bytes after the name of book {bookNumber}: {remainder!r}" )
+            try: bookName = bookNameBytes.decode( 'utf-8' )
+            except UnicodeDecodeError: bookName = bookNameBytes.decode( 'cp1252', errors='replace' )
             index += 51
             if bookName and bookName[-1] == '.': bookName = bookName[:-1] # Remove final period
             #dPrint( 'Info', DEBUGGING_THIS_MODULE, 'bookName', repr(bookName) )

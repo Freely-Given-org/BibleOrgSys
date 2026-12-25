@@ -178,6 +178,10 @@ def createBibleDoorTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
             fullText, _ = removeMilestonesAndAttributes( fullText )
             if '¬' in pseudoMarker or pseudoMarker in BOS_CUSTOM_NESTING_MARKERS: continue # Just ignore most added markers — not needed here
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{C}:{V} {pseudoMarker}={cleanText}" )
+            if pseudoMarker == 'c' and not cleanText.isdigit(): # e.g., '20\\k' from a mistake in the file
+                logger.error( f"_toBibleDoorText {BibleObject.abbreviation} has a bad chapter number {cleanText!r} after {BBB} {C}:{V}" )
+                cleanText = cleanText[:len(cleanText)-len(cleanText.lstrip('0123456789'))]
+                if not cleanText: continue
             if pseudoMarker in USFM_PRECHAPTER_MARKERS \
             or C == 'I': # This second part also copes with misuse of
                 if BibleObject.doExtraChecking:
@@ -228,7 +232,9 @@ def createBibleDoorTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
                 C, V = cleanText, '1' # doesn't handle footnotes on chapter numbers
                 if C in ('0', '1'):
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"currentText={currentText}" )
-                    assert not currentText
+                    if currentText: # e.g., verses before the first chapter marker because of a mistake in the file
+                        logger.error( f"_toBibleDoorText {BibleObject.abbreviation} has unexpected text before {BBB} chapter {C}" )
+                        savePreviousSection()
                     savedC, savedV = C, V
                     sectionCV = f'{C}v{V}'
             elif pseudoMarker == 'c#':

@@ -69,6 +69,8 @@ PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
 
+SWORD_CONF_UTF8_RE = re.compile( rb'^[ \t]*Encoding[ \t]*=[ \t]*UTF-?8[ \t]*\r?$', re.IGNORECASE | re.MULTILINE )
+
 
 # Folders where to try looking for modules
 #   These should be the folders that contain mods.d and modules folders inside them
@@ -138,7 +140,12 @@ class SwordModuleConfiguration:
         if not os.path.exists( self.confPath) and filename.lower()!=filename: # Try a lower case
             logging.info( f"loadConf: Trying {filename.lower()!r} instead of {filename!r}" )
             self.confPath = os.path.join( self.swordFolder, 'mods.d/', filename.lower() )
-        with open( self.confPath, 'rt', encoding=DEFAULT_SWORD_CONF_ENCODING ) as myFile: # Automatically closes the file when done
+        with open( self.confPath, 'rb' ) as myFile: confBytes = myFile.read()
+        confEncoding = DEFAULT_SWORD_CONF_ENCODING
+        if SWORD_CONF_UTF8_RE.search( confBytes ): # The Encoding field applies to the conf file as well as to the module
+            try: confBytes.decode( 'utf-8' ); confEncoding = 'utf-8-sig'
+            except UnicodeDecodeError: logging.warning( f"loadConf: {self.confPath} says that it's UTF-8 but it isn't" )
+        with open( self.confPath, 'rt', encoding=confEncoding ) as myFile: # Automatically closes the file when done
             processConfLines( self.abbreviation, myFile, self.confDict )
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, self.confDict )
 

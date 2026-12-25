@@ -333,7 +333,11 @@ fn check_usx(scan: &DirectoryScan, _strict: bool) -> Option<DetectedBible> {
 }
 
 fn check_mysword(scan: &DirectoryScan, _strict: bool) -> Option<DetectedBible> {
-    if let Some(f) = scan.files.iter().find(|f| f.to_uppercase().ends_with(".MYBIBLE")) {
+    if let Some(f) = scan.files.iter().find(|f| {
+        let u = f.to_uppercase();
+        // MySword commentaries, dictionaries, books, and journals have names like X.cmt.mybible
+        u.ends_with(".MYBIBLE") && ![".CMT.MYBIBLE", ".DCT.MYBIBLE", ".BOK.MYBIBLE", ".JOR.MYBIBLE"].iter().any(|ending| u.ends_with(ending))
+    }) {
         return Some(DetectedBible {
             format: BibleFormat::MySword,
             path: scan.path.clone(),
@@ -405,7 +409,11 @@ fn check_scripture_burrito(scan: &DirectoryScan, _strict: bool) -> Option<Detect
 }
 
 fn check_dbl(scan: &DirectoryScan, _strict: bool) -> Option<DetectedBible> {
-    if scan.files.iter().any(|f| f.to_lowercase() == "metadata.xml") && scan.folders.iter().any(|f| f.starts_with("USX_") || f == "USX") {
+    let has_usx_folder = |folders: &[String]| folders.iter().any(|f| f.starts_with("USX_") || f == "USX");
+    // Bundles from DBL metadata version 2.1 on have the USX_1 folder inside a release folder
+    if scan.files.iter().any(|f| f.to_lowercase() == "metadata.xml")
+    && (has_usx_folder(&scan.folders)
+        || scan.folders.iter().any(|f| f.to_lowercase() == "release" && has_usx_folder(&DirectoryScan::scan(&scan.path.join(f)).folders))) {
         return Some(DetectedBible {
             format: BibleFormat::DBL,
             path: scan.path.clone(),
@@ -420,7 +428,7 @@ fn check_mybible(scan: &DirectoryScan, _strict: bool) -> Option<DetectedBible> {
     if let Some(f) = scan.files.iter().find(|f| {
         let u = f.to_uppercase();
         // Other databases that come with a MyBible Bible have names like X.dictionary.SQLite3
-        u.ends_with(".SQLITE3") && ![".DICTIONARY.", ".CROSSREFERENCES.", ".SUBHEADINGS.", ".DEVOTIONS.", ".PLAN.", ".WORDS."].iter().any(|part| u.contains(part))
+        u.ends_with(".SQLITE3") && ![".DICTIONARY.", ".COMMENTARIES.", ".CROSSREFERENCES.", ".SUBHEADINGS.", ".DEVOTIONS.", ".PLAN.", ".WORDS."].iter().any(|part| u.contains(part))
     }) {
         return Some(DetectedBible {
             format: BibleFormat::MyBible,
@@ -989,7 +997,24 @@ mod tests {
     #[test]
     fn other_files_are_not_bibles() {
         let dir = make_folder("others", &[("notes.txt", "Some notes about 1:1 meetings\nIn 2020 we met\n"),
-                                          ("X.dictionary.SQLite3", ""), ("README", "Read me\n")]);
+                                          ("X.dictionary.SQLite3", ""), ("X.commentaries.SQLite3", ""),
+                                          ("X.cmt.mybible", ""), ("X.dct.mybible", ""), ("README", "Read me\n")]);
+        assert_eq!(formats(&dir), vec![]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dbl_bundles_are_detected() {
+        for (name, usx_folder) in [("dbl20", "USX_1"), ("dbl22", "release/USX_1")] {
+            let dir = make_folder(name, &[("metadata.xml", "<DBLMetadata version=\"2.2.1\"/>")]);
+            fs::create_dir_all(dir.join(usx_folder)).unwrap();
+            fs::write(dir.join(usx_folder).join("JHN.usx"), "<usx version=\"3.0\">\n<book code=\"JHN\" style=\"id\"/>\n</usx>\n").unwrap();
+            let detected = detect_bibles(&dir, true);
+            assert_eq!(detected.iter().filter(|d| d.format == BibleFormat::DBL).count(), 1, "{name}");
+            let _ = fs::remove_dir_all(&dir);
+        }
+        let dir = make_folder("dblrelease", &[("metadata.xml", "<DBLMetadata/>")]);
+        fs::create_dir_all(dir.join("release").join("audio")).unwrap();
         assert_eq!(formats(&dir), vec![]);
         let _ = fs::remove_dir_all(&dir);
     }

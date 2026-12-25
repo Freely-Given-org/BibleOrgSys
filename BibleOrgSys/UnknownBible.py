@@ -227,6 +227,11 @@ class UnknownBible:
                 from BibleOrgSys.Internals.InternalBible import InternalBible
                 if isinstance(result, InternalBible):
                     result.setVersificationSystem(self._requestedVersification)
+            if autoLoad and ( result is None or isinstance( result, int ) ): # Includes False if the checker had an error
+                # The checker didn't find exactly one Bible, so there's nothing loaded, e.g., two OSIS files in the folder
+                self.foundType = f"Multiple found: {best_match.format}s" if result and result > 1 else 'None found'
+                logger.error( f"UnknownBible.search: Didn't load any {best_match.format} from {best_match.path}: {self.foundType}" )
+                return self.foundType
             return result
         
         return self.foundType
