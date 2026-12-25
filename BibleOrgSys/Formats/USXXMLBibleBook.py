@@ -86,6 +86,20 @@ class USXXMLBibleBook( BibleBook ):
         loadErrors:list[str] = []
 
 
+        USFMAbbreviation = bos_books_codes_py.bos_book_code_to_usfm_abbrev( self.BBB ).upper()
+        def checkMilestoneId( idName:str, idValue:str, expectedCV:str, location:str ) -> None:
+            """
+            Report any sid or eid attribute that doesn't match where we are, e.g., 'LEV 1:2' after a missing chapter marker.
+                (The attribute isn't used for anything else.)
+            """
+            if idValue.replace( '\u200f', '' ) != f'{USFMAbbreviation} {expectedCV}'.replace( '\u200f', '' ):
+                errorMsg = f"{idName} attribute ({idValue}) doesn't match {self.BBB} {expectedCV}"
+                logging.error( f"KR62 {errorMsg} in {location}" )
+                loadErrors.append( f"{errorMsg} in {location} (KR62)" )
+                if BibleOrgSysGlobals.strictCheckingFlag: assert False, errorMsg
+        # end of load.checkMilestoneId
+
+
         def loadChapterNumberField( chapterNumberElement, chapterNumberLocation:str ) -> None:
             """
             """
@@ -105,9 +119,7 @@ class USXXMLBibleBook( BibleBook ):
                 for attrib,value in chapterNumberElement.items():
                     if attrib=='eid':
                         chapterEndId = value
-                        assert chapterEndId[:3] in filename
-                        assert chapterEndId[3] == ' '
-                        assert chapterEndId[4:] == C
+                        checkMilestoneId( 'eid', chapterEndId, C, chapterNumberLocation )
                     else:
                         logging.error( f"MG53 Unprocessed {attrib} attribute ({value}) in {chapterNumberLocation}" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
@@ -123,9 +135,7 @@ class USXXMLBibleBook( BibleBook ):
                     elif attrib=='pubnumber': pubNumber = value
                     elif attrib=='sid':
                         chapterStartId = value
-                        assert chapterStartId[:3] in filename
-                        assert chapterStartId[3] == ' '
-                        assert chapterStartId[4:] == C
+                        checkMilestoneId( 'sid', chapterStartId, C, chapterNumberLocation )
                     else:
                         logging.error( f"MG52 Unprocessed {attrib} attribute ({value}) in {chapterNumberLocation}" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
@@ -163,11 +173,7 @@ class USXXMLBibleBook( BibleBook ):
                 for attrib,value in verseNumberElement.items():
                     if attrib=='eid':
                         verseEndId = value
-                        assert verseEndId[:3] in filename
-                        assert verseEndId[3] == ' '
-                        colonIx = verseEndId.index( ':' )
-                        assert verseEndId[4:colonIx] == C
-                        assert verseEndId[colonIx+1:] == V
+                        checkMilestoneId( 'eid', verseEndId, f'{C}:{V}', verseNumberLocation )
                     else:
                         logging.error( f"KR61 Unprocessed {attrib} attribute ({value}) in {verseNumberLocation}" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"

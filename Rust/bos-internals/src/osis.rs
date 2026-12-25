@@ -1008,7 +1008,7 @@ impl<'a> BookConverter<'a> {
 
 /// Converts a book div into one (or occasionally more) books
 fn convert_book_div(cx: &Context, div: &Elem) -> Vec<Book> {
-    let mut osis_id = if div.get("type") == Some("bookGroup") { // a book group without book divs: start with the book of the first chapter
+    let mut osis_id = if matches!(div.get("type"), Some("bookGroup" | "testament")) { // a book group without book divs: start with the book of the first chapter
         div.children.iter().find(|el| el.tag == "chapter")
             .and_then(|el| el.attr("osisID").or(el.attr("sID")))
             .map_or("", |id| id.split('.').next().unwrap_or(""))
@@ -1090,6 +1090,22 @@ pub fn parse_osis<P: AsRef<Path>>(path: P) -> Result<OsisParseResults, BosError>
     parse_osis_str(&content)
 }
 
+/// Add the book divs from the given elements, including those inside testaments and book groups (which can be nested).
+fn collect_book_divs<'a>(elements: impl Iterator<Item = &'a Elem>, book_divs: &mut Vec<&'a Elem>) {
+    for el in elements.filter(|el| el.tag == "div") {
+        match el.get("type") {
+            Some("bookGroup" | "testament") => {
+                let count_before = book_divs.len();
+                collect_book_divs(el.children.iter(), book_divs);
+                // Some OSIS Bibles have no book divs: the books just follow each other in the group, separated by chapter elements
+                if book_divs.len() == count_before && el.children.iter().any(|sub| sub.tag == "chapter") { book_divs.push(el); }
+            }
+            Some("book") => book_divs.push(el),
+            _ => {}
+        }
+    }
+}
+
 pub fn parse_osis_str(content: &str) -> Result<OsisParseResults, BosError> {
     let root = parse_tree(content)?;
     let text_element = if root.tag == "osisText" { &root }
@@ -1108,21 +1124,9 @@ pub fn parse_osis_str(content: &str) -> Result<OsisParseResults, BosError> {
         books.push(convert_front_matter(&cx, front));
     }
 
-    // Find the book divs (which might be inside book groups)
+    // Find the book divs (which might be inside testaments and/or book groups)
     let mut book_divs: Vec<&Elem> = Vec::new();
-    for el in elements.filter(|el| el.tag == "div") {
-        match el.get("type") {
-            Some("bookGroup") => {
-                let group_books = el.children.iter().filter(|sub| sub.tag == "div" && sub.get("type") == Some("book"));
-                let count_before = book_divs.len();
-                book_divs.extend(group_books);
-                // Some OSIS Bibles have no book divs: the books just follow each other in the group, separated by chapter elements
-                if book_divs.len() == count_before && el.children.iter().any(|sub| sub.tag == "chapter") { book_divs.push(el); }
-            }
-            Some("book") => book_divs.push(el),
-            _ => {}
-        }
-    }
+    collect_book_divs(elements, &mut book_divs);
     let converted: Vec<Vec<Book>> = book_divs.par_iter().map(|div| convert_book_div(&cx, div)).collect();
     books.extend(converted.into_iter().flatten());
 
@@ -1187,6 +1191,21 @@ mod tests {
         let exodus = &results.books[1].1;
         assert_eq!(&exodus[2..], &[line("mt1", "Out of Egypt"), line("c", "1"), line("v", "1 These are the names.")]);
         assert_eq!(results.books[0].1.iter().filter(|(marker, _)| marker == "c").count(), 1);
+    }
+
+    #[test]
+    fn books_inside_testaments_are_loaded() {
+        let books = r#"<div type="book" osisID="Gen"><chapter osisID="Gen.1"/><verse sID="Gen.1.1" osisID="Gen.1.1"/>In the beginning.</div>
+          <div type="book" osisID="Exod"><chapter osisID="Exod.1"/><verse sID="Exod.1.1" osisID="Exod.1.1"/>These are the names.</div>"#;
+        for body in [format!(r#"<div type="testament" canonical="true"><title>Old Testament</title>{books}</div>"#),
+                     format!(r#"<div type="testament"><div type="bookGroup"><title>Law</title>{books}</div></div>"#)] {
+            // The XML declaration is optional
+            for text in [wrap(&body), wrap(&body).split_once('\n').unwrap().1.to_string()] {
+                let results = parse_osis_str(&text).unwrap();
+                let bbbs: Vec<&str> = results.books.iter().map(|(bbb, _)| bbb.as_str()).collect();
+                assert_eq!(bbbs, ["GEN", "EXO"], "{body}");
+            }
+        }
     }
 
     #[test]

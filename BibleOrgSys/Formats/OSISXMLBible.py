@@ -31,6 +31,7 @@ CHANGELOG:
                     but line breaks and indents in the XML file are no longer reported as load errors
                 Recognise book files named with English book names (e.g., James.xml, 1Kings.xml, Philemon.xml)
                     and don't assert if a book file isn't recognised
+    2026-12-25 Load books inside testament divs, accept files without an XML declaration, and only leave out the malformed books from malformed files
     2026-12-20 Export \\add (and \\wj) inside \\sig as segments, because OSIS doesn't allow transChange (or q) inside signed
 """
 import logging
@@ -41,6 +42,7 @@ import zipfile
 from pathlib import Path
 from xml.etree.ElementTree import ElementTree, ParseError
 import multiprocessing
+import tempfile
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
@@ -50,6 +52,7 @@ from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKER
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
 from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBibleBook import InternalBibleExtraList
+from BibleOrgSys.Internals.MalformedXML import keepWellFormedBooks
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
 import bos_books_codes_py
@@ -60,11 +63,14 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.83'
+PROGRAM_VERSION = '0.84'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
 
+
+OSIS_START_RE = re.compile( r'\s*<osis(?:Text)?(?:[\s>]|$)' )
+OSIS_BOOK_START_PATTERN = r'''<(?:\w+:)?div\b[^>]*\btype\s*=\s*["']book["'][^>]*>'''
 
 FILENAME_ENDINGS_TO_IGNORE = ('.ZIP.GO', '.ZIP.DATA') # Must be UPPERCASE
 EXTENSIONS_TO_IGNORE = ( 'ASC', 'BAK', 'BAK2', 'BAK3', 'BAK4', 'BBLX', 'BC', 'CCT', 'CSS', 'DOC', 'DTS', 'HTM','HTML',
@@ -107,12 +113,17 @@ def findOSISBookCodeInFilename( filename:str ) -> str|None:
 
 def looksLikeOSISXMLFile( filename:str, folderName ) -> bool:
     """
-    Returns True if the file starts with an XML declaration followed by an <osis element.
+    Returns True if the file starts with an XML declaration followed by an <osis element,
+        or just with the <osis element (because the XML declaration is optional).
     """
-    firstLines = BibleOrgSysGlobals.peekIntoFile( filename, folderName, numLines=3 )
-    if not firstLines or len(firstLines)<2: return False
-    if not firstLines[0].lstrip( '﻿' ).startswith( ('<?xml version="1.0"', "<?xml version='1.0'") ):
-        return False
+    firstLine = BibleOrgSysGlobals.peekIntoFile( filename, folderName )
+    if not firstLine: return False
+    firstLine = firstLine.lstrip( '\ufeff' )
+    if OSIS_START_RE.match( firstLine ): return True
+    if not firstLine.startswith( ('<?xml version="1.0"', "<?xml version='1.0'") ): return False
+    if '<osis' in firstLine: return True
+    firstLines = BibleOrgSysGlobals.peekIntoFile( filename, folderName, numLines=3 ) \
+                or BibleOrgSysGlobals.peekIntoFile( filename, folderName, numLines=2 ) or [] # peekIntoFile returns None if there's not enough lines
     return any( '<osis' in line for line in firstLines[1:] )
 # end of looksLikeOSISXMLFile
 
@@ -441,7 +452,7 @@ class OSISXMLBible( Bible ):
                     results = pool.map( self._loadBookFileMP, self.possibleFilenames ) # have the pool do our loads
                     assert len(results) == len(self.possibleFilenames)
                     for bBook,bookLoadErrors in results:
-                        self.stashBook( bBook ) # Saves them in the correct order
+                        if bBook is not None: self.stashBook( bBook ) # Saves them in the correct order
                         loadErrors += bookLoadErrors
                 BibleOrgSysGlobals.alreadyMultiprocessing = False
             else: # Just single threaded
@@ -449,13 +460,13 @@ class OSISXMLBible( Bible ):
                     pathname = os.path.join( self.sourceFolder, filename )
                     loadedBooks = self.__loadFileQuickly( pathname )
                     for loadedBook,bookLoadErrors in loadedBooks:
-                        self.stashBook( loadedBook )
+                        if loadedBook is not None: self.stashBook( loadedBook )
                         loadErrors += bookLoadErrors
         elif os.path.isfile( self.sourceFilepath ): # most often we have all the Bible books in one file
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
                 vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Using optimized Rust OSIS parser for {self.sourceFilepath}…" )
             for loadedBook,bookLoadErrors in self.__loadFileQuickly( self.sourceFilepath ):
-                self.stashBook( loadedBook )
+                if loadedBook is not None: self.stashBook( loadedBook )
                 loadErrors += bookLoadErrors
         else:
             logging.critical( f"OSISXMLBible: Didn't find anything to load at {self.sourceFilepath}" )
@@ -512,7 +523,7 @@ class OSISXMLBible( Bible ):
         loadedBooks = self.__loadFileQuickly( pathname )
         assert len(loadedBooks) == 1
         for loadedBook,bookLoadErrors in loadedBooks:
-            self.stashBook( loadedBook )
+            if loadedBook is not None: self.stashBook( loadedBook )
             loadErrors += bookLoadErrors
         self.bookNeedsReloading[BBB] = False
         if loadErrors:
@@ -546,7 +557,7 @@ class OSISXMLBible( Bible ):
     # end of OSISXMLBible._loadBookFileMP function
 
 
-    def __loadFileQuickly( self, OSISFilepath ) -> list[tuple[BibleBook,list[str]]]:
+    def __loadFileQuickly( self, OSISFilepath ) -> list[tuple[BibleBook|None,list[str]]]:
         """
         Load a single source XML file with the Rust parser, or with the (slower) Python code if that fails.
 
@@ -554,15 +565,34 @@ class OSISXMLBible( Bible ):
             e.g., quotations, chapters inside poetry, speakers, and tables.
 
         In strict checking mode, books in separate files are loaded by the Python code which stops at anything unexpected.
+
+        If the XML is malformed, any malformed books are left out (and reported) but the others are still loaded.
+            Then the first entry in the result has None instead of a book, along with the errors.
         """
         if BibleOrgSysGlobals.strictCheckingFlag and self.possibleFilenames and len(self.possibleFilenames) > 1:
             return self.__loadFile( OSISFilepath )
+        bookList = []
         try: results = parseOsis( str(OSISFilepath) )
         except Exception as err:
-            logging.warning( f"Rust OSIS parser failed: {err}. Falling back to Python parser." )
-            return self.__loadFile( OSISFilepath )
+            try: ElementTree().parse( OSISFilepath )
+            except (ParseError, LookupError, ValueError) as parseErr: # The XML is malformed, so the Python parser can't load it either
+                logging.critical( f"OSISXMLBible: Malformed XML in {OSISFilepath}: {parseErr}" )
+                goodXML, problems = keepWellFormedBooks( OSISFilepath, OSIS_BOOK_START_PATTERN )
+                for problem in problems: logging.critical( f"OSISXMLBible: {problem}" )
+                bookList.append( (None,[f"Malformed XML in {os.path.basename( OSISFilepath )}: {parseErr}"] + problems) )
+                if goodXML is None: return bookList
+                with tempfile.TemporaryDirectory() as tempFolder:
+                    goodFilepath = Path( tempFolder, 'WellFormedBooks.xml' )
+                    goodFilepath.write_text( goodXML, encoding='utf-8' )
+                    try: results = parseOsis( str(goodFilepath) )
+                    except Exception as err2:
+                        logging.critical( f"OSISXMLBible: Unable to load the well-formed books from {OSISFilepath}: {err2}" )
+                        bookList[0][1].append( f"Unable to load the well-formed books: {err2}" )
+                        return bookList
+            else:
+                logging.warning( f"Rust OSIS parser failed: {err}. Falling back to Python parser." )
+                return self.__loadFile( OSISFilepath )
 
-        bookList = []
         for BBB, rawLines in results['books'].items():
             thisBook = BibleBook( self, BBB )
             thisBook.objectNameString = 'OSIS XML Bible Book object'
@@ -593,7 +623,7 @@ class OSISXMLBible( Bible ):
         except ParseError as err:
             logging.critical( f"Loader parse error in xml file {OSISFilepath}: {sys.exc_info()[0]} {err}" )
             loadErrors.append( f"Loader parse error in xml file {OSISFilepath}: {sys.exc_info()[0]} {err}" )
-            return
+            return [(None,loadErrors)]
         if BibleOrgSysGlobals.debugFlag: assert self.XMLTree # Fail here if we didn't load anything at all
 
         # Find the main (osis) container
@@ -679,7 +709,12 @@ class OSISXMLBible( Bible ):
                     else: logging.info( "No front matter division" )
 
                 self.divs, self.divTypesString = [], None
+                mainElements = []
                 for element in textElement:
+                    if element.tag in (OSISXMLBible.divTag,'div') and element.get( 'type' ) == 'testament':
+                        mainElements += [subelement for subelement in element if subelement.tag in (OSISXMLBible.divTag,'div')] # Skips the testament title
+                    else: mainElements.append( element )
+                for element in mainElements:
                     if element.tag == OSISXMLBible.divTag or (not BibleOrgSysGlobals.strictCheckingFlag and element.tag == 'div'):
                         sub2location = "div in " + sublocation
                         BibleOrgSysGlobals.checkXMLNoText( element, sub2location, '3a2s', loadErrors )
@@ -3771,7 +3806,7 @@ def convertUSFMCharacterMarkersToOSIS( text:str, context:str='p', location:str='
         """ Append the close string, handling any USFM attributes in the element's content. """
         marker, _tag, closeString, openIndex = entry
         content = ''.join( output[openIndex+1:] )
-        if '|' in content: # USFM attributes, e.g., \w gracious|lemma="grace" strong="H1234"\w*
+        if '|' in content.rpartition( '>' )[2]: # USFM attributes, e.g., \w gracious|lemma="grace" strong="H1234"\w* (but not ones inside a nested element)
             content, attributes = content.rsplit( '|', 1 )
             del output[openIndex+1:]
             output.append( content )
@@ -4100,7 +4135,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                     #assert 0 <= adjIndex <= len(verse)
                     adjText = checkOSISText( escapeOSISText(extraText), 'note' ) # do any general character formatting on the notes (but leave the note markers)
                     #if adjText!=extraText: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"processXRefsAndFootnotes: {extraType}@{extraIndex}-{offset}={adjIndex} {extraText!r} now {adjText!r}" )
-                    if extraType in ('fn','xr'):
+                    if extraType in ('fn','en','xr'): # Endnotes are handled like footnotes
                         extra = processNote( adjText, extraType )
                     elif extraType == 'fig':
                         logging.critical( "OSISXML figure not handled yet" )

@@ -67,7 +67,7 @@ import zipfile
 from datetime import datetime
 from collections import defaultdict
 from pathlib import Path
-from xml.etree.ElementTree import ElementTree
+from xml.etree.ElementTree import ElementTree, ParseError, fromstring
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
@@ -78,6 +78,7 @@ from BibleOrgSys.Formats.OSISXMLBible import OSIS_NOTE_ELEMENTS, OSIS_NOTE_WRAPP
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
 from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, InternalBibleExtraList
+from BibleOrgSys.Internals.MalformedXML import keepWellFormedBooks
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 import bos_books_codes_py
@@ -312,7 +313,14 @@ class ZefaniaXMLBible( Bible ):
         """
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f"Loading {self.sourceFilepath}…" )
-        self.XMLTree = ElementTree().parse( self.sourceFilepath )
+        try: self.XMLTree = ElementTree().parse( self.sourceFilepath )
+        except ParseError as err: # Leave out any malformed books (but still load the others)
+            logging.critical( f"ZefaniaXMLBible: Malformed XML in {self.sourceFilepath}: {err}" )
+            goodXML, problems = keepWellFormedBooks( self.sourceFilepath, rf'<{BOOK_TAG}\b[^>]*>' )
+            for problem in problems: logging.critical( f"ZefaniaXMLBible: {problem}" )
+            self.checkResultsDictionary['Load Errors'] = [f"Malformed XML in {self.sourceFilename}: {err}"] + problems
+            if goodXML is None: return
+            self.XMLTree = fromstring( goodXML )
         if BibleOrgSysGlobals.debugFlag: assert self.XMLTree # Fail here if we didn't load anything at all
 
         # Find the main (bible) container

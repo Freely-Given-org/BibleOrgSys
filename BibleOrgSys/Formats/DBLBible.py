@@ -37,7 +37,7 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible
 from BibleOrgSys.Formats.USXXMLBibleBook import USXXMLBibleBook
 # from BibleOrgSys.Formats.PTX7Bible import loadPTX7Languages, loadPTXVersifications
-from BibleOrgSys.Formats.PTX8Bible import getFlagFromAttribute
+from BibleOrgSys.Formats.PTX8Bible import getFlagFromAttribute, loadPTX8Languages, loadPTX8Versifications
 
 
 LAST_MODIFIED_DATE = '2026-10-06' # by RJH
@@ -49,9 +49,26 @@ PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 DEBUGGING_THIS_MODULE = False
 
 
-COMPULSORY_FILENAMES = ( 'METADATA.XML', 'LICENSE.XML', 'STYLES.XML' ) # Must all be UPPER-CASE
-NUM_REQUIRED_FILENAMES = len(COMPULSORY_FILENAMES) - 1 # Seems styles.xml might not be compulsory???
-POSSIBLE_FOLDERNAMES = ( 'RELEASE' ) # Must all be UPPER-CASE
+COMPULSORY_FILENAME = 'METADATA.XML' # Must be UPPER-CASE. (license.xml is optional, and styles.xml is inside the release folder in newer bundles)
+RELEASE_FOLDERNAME = 'RELEASE' # Contains the USX_1, etc. folder in newer bundles (from DBL metadata version 2.1). Must be UPPER-CASE
+
+
+def findUSXFolderNames( bundleFolder:Path|str ) -> list[str]:
+    """
+    Return the folders that contain the USX books in a DBL bundle,
+        relative to the main folder of the bundle, e.g., ['USX_1'] or ['release/USX_1'].
+    """
+    foundNames = []
+    for something in sorted( os.listdir( bundleFolder ) ):
+        if not os.path.isdir( os.path.join( bundleFolder, something ) ): continue
+        somethingUpper = something.upper()
+        if somethingUpper == 'USX' or somethingUpper.startswith( 'USX_' ): foundNames.append( something )
+        elif somethingUpper == RELEASE_FOLDERNAME:
+            foundNames += [f'{something}/{name}' for name in sorted( os.listdir( os.path.join( bundleFolder, something ) ) )
+                            if (name.upper() == 'USX' or name.upper().startswith( 'USX_' ))
+                            and os.path.isdir( os.path.join( bundleFolder, something, name ) )]
+    return foundNames
+# end of findUSXFolderNames
 
 
 def DBLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=False, autoLoadBooks:bool=False ) -> 'bool | DBLBible | int | None':
@@ -92,14 +109,8 @@ def DBLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=Fal
         elif os.path.isfile( somepath ): foundFiles.append( something )
 
     # See if the compulsory files and folder are here in this given folder
-    numFound = numFilesFound = numFoldersFound = 0
-    for filename in foundFiles:
-        if filename.upper() in COMPULSORY_FILENAMES: numFilesFound += 1
-    for folderName in foundFolders:
-        if folderName.upper().startswith('USX_') \
-        or folderName.upper() in POSSIBLE_FOLDERNAMES:
-            numFoldersFound += 1
-    if numFilesFound>=NUM_REQUIRED_FILENAMES and numFoldersFound>0: numFound += 1
+    numFound = 0
+    if any( filename.upper()==COMPULSORY_FILENAME for filename in foundFiles ) and findUSXFolderNames( givenFolderName ): numFound += 1
 
     ## See if there's an USXBible project here in this given folder
     #numFound = 0
@@ -141,14 +152,7 @@ def DBLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=Fal
         except PermissionError: pass # can't read folder, e.g., system folder
 
         # See if the compulsory files and folder are here in this given folder
-        numFilesFound = numFoldersFound = 0
-        for filename in foundSubfiles:
-            if filename.upper() in COMPULSORY_FILENAMES: numFilesFound += 1
-        for folderName in foundSubfolders:
-            if folderName.upper().startswith('USX_') \
-            or folderName.upper() in POSSIBLE_FOLDERNAMES:
-                numFoldersFound += 1
-        if numFilesFound>=NUM_REQUIRED_FILENAMES and numFoldersFound>0:
+        if any( filename.upper()==COMPULSORY_FILENAME for filename in foundSubfiles ) and findUSXFolderNames( tryFolderName ):
             foundProjects.append( tryFolderName )
             numFound += 1
 
@@ -276,13 +280,19 @@ class DBLBible( Bible ):
         if self.suppliedMetadata is None: self.suppliedMetadata = {}
         self.suppliedMetadata['DBL'] = {}
 
-        self.loadDBLLicense()
+        # Newer bundles have the styles, versification, and language files (as well as the USX folder) inside the release folder
+        self.releaseFilepath = self.sourceFilepath
+        for folderName in foundFolders:
+            if folderName.upper() == RELEASE_FOLDERNAME: self.releaseFilepath = os.path.join( self.sourceFilepath, folderName )
+        self.filepathsNotYetLoaded = [os.path.join( self.releaseFilepath, something ) for something in os.listdir( self.releaseFilepath )] # Used by the PTX8 functions
+
         self.loadDBLMetadata() # into self.suppliedMetadata['DBL'] (still in DBL format)
+        self.loadDBLLicense() # After the metadata (which starts a new dictionary)
         self.applySuppliedMetadata( 'DBL' ) # copy into self.settingsDict (standardised)
         self.loadDBLStyles()
-        result = loadPTX8Versifications( self )
+        result = loadPTX8Versifications( self, self.releaseFilepath )
         if result: self.suppliedMetadata['DBL']['Versifications'] = result
-        result = loadPTX8Languages( self )
+        result = loadPTX8Languages( self, self.releaseFilepath )
         if result: self.suppliedMetadata['DBL']['Languages'] = result
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'DBLLicense', len(DBLLicense), DBLLicense )
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'DBLMetadata', len(self.suppliedMetadata), self.suppliedMetadata )
@@ -296,16 +306,19 @@ class DBLBible( Bible ):
 
     def loadDBLLicense( self ) -> None:
         """
-        Load the metadata.xml file and parse it into the dictionary self.suppliedMetadata.
+        Load the license.xml file (if there is one) and parse it into the dictionary self.suppliedMetadata.
         """
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
             fnPrint( DEBUGGING_THIS_MODULE, "loadDBLLicense()" )
 
         licenseFilepath = os.path.join( self.sourceFilepath, 'license.xml' )
+        if not os.path.isfile( licenseFilepath ):
+            logging.warning( f"DBLBible: No license file in {self.sourceFilepath}" )
+            return
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f"DBLBible.loading license data from {licenseFilepath}…" )
         self.XMLTree = ElementTree().parse( licenseFilepath )
-        assert self.XMLTree # Fail here if we didn't load anything at all
+        assert self.XMLTree is not None # Fail here if we didn't load anything at all
 
         DBLLicense = {}
         #loadErrors:list[str] = []
@@ -372,7 +385,7 @@ class DBLBible( Bible ):
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f"DBLBible.loading supplied DBL metadata from {mdFilepath}…" )
         self.XMLTree = ElementTree().parse( mdFilepath )
-        assert self.XMLTree # Fail here if we didn't load anything at all
+        assert self.XMLTree is not None # Fail here if we didn't load anything at all
 
         def getContents( element, location ) -> None:
             """
@@ -461,6 +474,7 @@ class DBLBible( Bible ):
         #loadErrors:list[str] = []
 
         # Find the main container
+        self.DBLMetadataVersion = None
         if self.XMLTree.tag=='DBLMetadata':
             location = f"DBL Metadata ({self.XMLTree.tag}) file"
             BibleOrgSysGlobals.checkXMLNoText( self.XMLTree, location )
@@ -481,8 +495,9 @@ class DBLBible( Bible ):
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"mdType={mdType!r} mdTypeVersion={mdTypeVersion!r} mdVersion={mdVersion!r} mdID={mdID!r} mdRevision={mdRevision!r}" )
                 assert mdType is None or mdType == 'text'
                 assert mdTypeVersion is None or mdTypeVersion in ( '1.2','1.3','1.5', )
-                assert mdVersion is None or mdVersion in ( '2.0','2.1', ) # This is all we know about
-                assert mdRevision in ( '1','2','3','4','5','6','7','8', )
+                assert mdRevision is None or mdRevision.isdigit()
+            if mdVersion not in ( None, '2.0','2.1','2.2','2.2.1', ): # This is all we know about
+                logging.warning( f"Not sure if we can handle DBL metadata version {mdVersion}" )
             self.DBLMetadataVersion = mdVersion
 
             # Now process the actual metadata
@@ -580,7 +595,7 @@ class DBLBible( Bible ):
                                 BibleOrgSysGlobals.checkXMLNoAttributes( sub2element, sub3location )
                                 BibleOrgSysGlobals.checkXMLNoSubelements( sub2element, sub3location )
                                 BibleOrgSysGlobals.checkXMLNoTail( sub2element, sub3location )
-                                rightsHolder[sub2element.tag] = sub2element.text
+                                rightsAdmin[sub2element.tag] = sub2element.text
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "rightsAdmin", rightsAdmin )
                             assert 'rightsAdmin' not in agencies
                             agencies['rightsAdmin'] = rightsAdmin
@@ -791,7 +806,7 @@ class DBLBible( Bible ):
                             items = subelement.items()
                             assert len(items)==1 and items[0][0]=='contentType'
                             contentType = items[0][1]
-                            assert contentType in ('xhtml',)
+                            if contentType not in ('xhtml','plain','text'): logging.warning( f"Unexpected {contentType!r} copyright statement type in metadata" )
                             if not len(subelement) and subelement.text:
                                 copyright[subelement.tag+'-'+contentType] = subelement.text
                             else:
@@ -805,7 +820,7 @@ class DBLBible( Bible ):
                                     items = sub2element.items()
                                     assert len(items)==1 and items[0][0]=='type'
                                     contentType = items[0][1]
-                                    assert contentType in ('xhtml',)
+                                    if contentType not in ('xhtml','plain','text'): logging.warning( f"Unexpected {contentType!r} copyright statement type in metadata" )
                                     if not len(subelement) and subelement.text:
                                         copyright[subelement.tag+'-'+contentType] = sub2element.text
                                     else:
@@ -832,7 +847,7 @@ class DBLBible( Bible ):
                             items = subelement.items()
                             assert len(items)==1 and items[0][0]=='contentType'
                             contentType = items[0][1]
-                            assert contentType in ('xhtml',)
+                            if contentType not in ('xhtml','plain','text'): logging.warning( f"Unexpected {contentType!r} copyright statement type in metadata" )
                             if not len(subelement) and subelement.text:
                                 self.suppliedMetadata['DBL'][element.tag][subelement.tag+'-'+contentType] = subelement.text
                             else:
@@ -1146,6 +1161,7 @@ class DBLBible( Bible ):
                                             else:
                                                 logging.warning( f"Unprocessed {attrib} attribute ({value}) in {sub4location}" )
                                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
+                                        if name is None: name = role or source # Newer bundles don't have a name attribute here
                                         assert name not in structure
                                         structure[name] = (name,role,source)
                                         #if 'USXFolderName' not in self.suppliedMetadata['DBL'] \
@@ -1193,7 +1209,7 @@ class DBLBible( Bible ):
                     self.availableBBBs.add( BBB )
             else: logging.error( f"loadDBLMetadata: No books in contents (maybe has divisions?) {self.sourceFilepath}" ) # need to add code if so
         elif 'publications' in self.suppliedMetadata['DBL']:
-            for someKey,pubDict in self.suppliedMetadata['DBL']['publications'].items():
+            for someKey,pubDict in sorted( self.suppliedMetadata['DBL']['publications'].items(), key=lambda item: not item[1]['DefaultFlag'] ): # Use the default one if possible
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, someKey, pubDict )
                 if 'CanonicalContent' in pubDict:
                     for USFMBookCode in pubDict['CanonicalContent']:
@@ -1204,8 +1220,7 @@ class DBLBible( Bible ):
                     if 'Structure' in pubDict:
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'Structure', pubDict['Structure'] )
                         for bookSomething,bookInfo in pubDict['Structure'].items():
-                            if self.DBLMetadataVersion == '2.0': assert bookInfo[2].startswith( 'USX_' )
-                            elif self.DBLMetadataVersion == '2.1': assert bookInfo[2].startswith( 'release/USX_' )
+                            if not bookInfo[2] or not bookInfo[2].lower().endswith( '.usx' ): continue
                             self.suppliedMetadata['DBL']['USXFolderName'] = os.path.dirname( bookInfo[2] )
                             logging.info( f"USX folder is {self.suppliedMetadata['DBL']['USXFolderName']}" )
                             break
@@ -1293,12 +1308,15 @@ class DBLBible( Bible ):
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
             fnPrint( DEBUGGING_THIS_MODULE, "loadDBLStyles()" )
 
-        if self.DBLMetadataVersion == '2.1': styleFilepath = os.path.join( self.sourceFilepath, 'release/', 'styles.xml' )
-        else: styleFilepath = os.path.join( self.sourceFilepath, 'styles.xml' )
+        styleFilepath = os.path.join( self.releaseFilepath, 'styles.xml' )
+        if not os.path.isfile( styleFilepath ): styleFilepath = os.path.join( self.sourceFilepath, 'styles.xml' )
+        if not os.path.isfile( styleFilepath ):
+            logging.warning( f"DBLBible: No styles file in {self.sourceFilepath}" )
+            return
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f"DBLBible.loading styles from {styleFilepath}…" )
         self.XMLTree = ElementTree().parse( styleFilepath )
-        assert self.XMLTree # Fail here if we didn't load anything at all
+        assert self.XMLTree is not None # Fail here if we didn't load anything at all
 
         def getStyle( element, location ) -> None:
             """
@@ -1543,19 +1561,24 @@ class DBLBible( Bible ):
             return # No use continuing
 
         # Determine which is the USX subfolder
+        foundUSXFolderNames = findUSXFolderNames( self.sourceFilepath )
         if 'USXFolderName' in self.suppliedMetadata['DBL']:
-            self.USXFolderpath = os.path.join( self.sourceFilepath, self.suppliedMetadata['DBL']['USXFolderName'] + '/' )
+            USXFolderName = self.suppliedMetadata['DBL']['USXFolderName']
         else:
             possibilities = []
             haveDefault = False
-            for someKey in self.suppliedMetadata['DBL']['contents']:
+            for someKey in self.suppliedMetadata['DBL'].get( 'contents', {} ):
                 if someKey.startswith( 'bookList' ): possibilities.append( someKey )
                 if '(default)' in someKey: haveDefault = someKey
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "possibilities", possibilities )
-            bookListKey = haveDefault if haveDefault else possibilities[0]
-            USXFolderName = 'USX_' + bookListKey[9:10]
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "USXFolderName", USXFolderName )
-            self.USXFolderpath = os.path.join( self.sourceFilepath, USXFolderName + '/' )
+            bookListKey = haveDefault if haveDefault else possibilities[0] if possibilities else ''
+            USXFolderName = 'USX_' + ( bookListKey[9:10] or '1' )
+        if not os.path.isdir( os.path.join( self.sourceFilepath, USXFolderName ) ): # The metadata doesn't match the actual folders
+            if not foundUSXFolderNames:
+                logging.critical( f"DBLBible.loadBooks: Couldn't find any USX folders in '{self.sourceFilepath}'" )
+                return # No use continuing
+            logging.error( f"DBLBible.loadBooks: Using {foundUSXFolderNames[0]} because there's no {USXFolderName} folder in '{self.sourceFilepath}'" )
+            USXFolderName = foundUSXFolderNames[0]
+        self.USXFolderpath = os.path.join( self.sourceFilepath, USXFolderName + '/' )
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "USXFolderpath", self.USXFolderpath )
 
         ## Work out our filenames
@@ -1563,43 +1586,32 @@ class DBLBible( Bible ):
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fo", self.USXFilenamesObject )
 
         # Load the books one by one -- assuming that they have regular Paratext style filenames
-        if 'OurBookList' in self.suppliedMetadata['DBL']:
-            for BBB in self.suppliedMetadata['DBL']['OurBookList']:
-                filename = bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB ).upper() + '.usx'
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
-                    vPrint( 'Never', DEBUGGING_THIS_MODULE, f"About to load {BBB} from {filename} …" )
-                UBB = USXXMLBibleBook( self, BBB )
+        loadErrors:list[str] = []
+        for BBB in self.suppliedMetadata['DBL']['OurBookList']: # Always set by loadDBLMetadata
+            filename = bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB ).upper() + '.usx'
+            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
+                vPrint( 'Never', DEBUGGING_THIS_MODULE, f"About to load {BBB} from {filename} …" )
+            UBB = USXXMLBibleBook( self, BBB )
+            try:
                 UBB.load( filename, self.USXFolderpath, self.encoding )
                 UBB.validateMarkers()
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, UBB )
-                self.books[BBB] = UBB
-                # Make up our book name dictionaries while we're at it
-                assumedBookNames = UBB.getAssumedBookNames()
-                for assumedBookName in assumedBookNames:
-                    self.BBBToNameDict[BBB] = assumedBookName
-                    assumedBookNameLower = assumedBookName.lower()
-                    self.bookNameDict[assumedBookNameLower] = BBB # Store the deduced book name (just lower case)
-                    self.combinedBookNameDict[assumedBookNameLower] = BBB # Store the deduced book name (just lower case)
-                    if ' ' in assumedBookNameLower: self.combinedBookNameDict[assumedBookNameLower.replace(' ','')] = BBB # Store the deduced book name (lower case without spaces)
-        else:
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "bookListKey", bookListKey )
-            for USFMBookCode in self.suppliedMetadata['DBL']['contents'][bookListKey]['books']:
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "USFMBookCode", USFMBookCode )
-                BBB = bos_books_codes_py.usfm_abbrev_to_bos_book_code( USFMBookCode )
-                filename = USFMBookCode + '.usx'
-                UBB = USXXMLBibleBook( self, BBB )
-                UBB.load( filename, self.USXFolderpath, self.encoding )
-                UBB.validateMarkers()
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, UBB )
-                self.books[BBB] = UBB
-                # Make up our book name dictionaries while we're at it
-                assumedBookNames = UBB.getAssumedBookNames()
-                for assumedBookName in assumedBookNames:
-                    self.BBBToNameDict[BBB] = assumedBookName
-                    assumedBookNameLower = assumedBookName.lower()
-                    self.bookNameDict[assumedBookNameLower] = BBB # Store the deduced book name (just lower case)
-                    self.combinedBookNameDict[assumedBookNameLower] = BBB # Store the deduced book name (just lower case)
-                    if ' ' in assumedBookNameLower: self.combinedBookNameDict[assumedBookNameLower.replace(' ','')] = BBB # Store the deduced book name (lower case without spaces)
+            except Exception as err: # Don't lose the whole Bible because of one bad (or missing) book
+                if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: raise
+                errorMsg = f"Left out {BBB} because {filename} couldn't be loaded: {str(err) or type(err).__name__}"
+                logging.critical( f"DBLBible: {errorMsg}" )
+                loadErrors.append( errorMsg )
+                continue
+            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, UBB )
+            self.stashBook( UBB )
+            # Make up our book name dictionaries while we're at it
+            assumedBookNames = UBB.getAssumedBookNames()
+            for assumedBookName in assumedBookNames:
+                self.BBBToNameDict[BBB] = assumedBookName
+                assumedBookNameLower = assumedBookName.lower()
+                self.bookNameDict[assumedBookNameLower] = BBB # Store the deduced book name (just lower case)
+                self.combinedBookNameDict[assumedBookNameLower] = BBB # Store the deduced book name (just lower case)
+                if ' ' in assumedBookNameLower: self.combinedBookNameDict[assumedBookNameLower.replace(' ','')] = BBB # Store the deduced book name (lower case without spaces)
+        if loadErrors: self.checkResultsDictionary['Load Errors'] = loadErrors
 
         if not self.books: # Didn't successfully load any regularly named books -- maybe the files have weird names??? -- try to be intelligent here
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:

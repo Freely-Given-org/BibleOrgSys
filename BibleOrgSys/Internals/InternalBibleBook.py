@@ -1776,7 +1776,10 @@ class InternalBibleBook:
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, self.getVersification() )
         lastChapterNumberString =  self.versificationList[-1][0] # The last chapter number
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "NumChapters", lastChapterNumberString )
-        return int( lastChapterNumberString )
+        try: return int( lastChapterNumberString )
+        except ValueError: # e.g., '20\k' from a mistake in the file
+            logging.error( f"getNumChapters: Bad last chapter number {lastChapterNumberString!r} in {self.BBB}" )
+            return max( (int(C) for C,_numVerses in self.versificationList if C.isdigit()), default=0 )
     # end of InternalBibleBook.getNumChapters
 
 

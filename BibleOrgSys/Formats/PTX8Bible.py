@@ -312,18 +312,21 @@ def loadPTX8ProjectData( BibleObject, sourceFolder, encoding:str='utf-8' ) -> di
 
 
 
-def loadPTX8Languages( BibleObject ) -> dict|None:
+def loadPTX8Languages( BibleObject, folderpath=None ) -> dict|None:
     """
     Load the something.ldml files (which are LDML XML files) and parse them into the dictionary PTXLanguages.
 
     LDML = Locale Data Markup Language (see http://unicode.org/reports/tr35/tr35-4.html)
+
+    The files are in the main folder of the Bible unless a different folderpath is given.
     """
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
         fnPrint( DEBUGGING_THIS_MODULE, "loadPTX8Languages()" )
 
+    if folderpath is None: folderpath = BibleObject.sourceFilepath
     languageFilenames = []
-    for something in os.listdir( BibleObject.sourceFilepath ):
-        somepath = os.path.join( BibleObject.sourceFilepath, something )
+    for something in os.listdir( folderpath ):
+        somepath = os.path.join( folderpath, something )
         if os.path.isfile(somepath) and something.upper().endswith('.LDML'): languageFilenames.append( something )
     #if len(languageFilenames) > 1:
         #logging.error( f"Got more than one language file: {languageFilenames}" )
@@ -336,16 +339,16 @@ def loadPTX8Languages( BibleObject ) -> dict|None:
         languageName = languageFilename[:-5] # Remove the .ldml
         assert languageName not in PTXLanguages
 
-        languageFilepath = os.path.join( BibleObject.sourceFilepath, languageFilename )
+        languageFilepath = os.path.join( folderpath, languageFilename )
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
             vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"PTX8Bible.loading language from {languageFilepath}…" )
 
         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag or DEBUGGING_THIS_MODULE:
-            thisLDMLFile = LDMLFile( BibleObject.sourceFilepath, languageFilename )
+            thisLDMLFile = LDMLFile( folderpath, languageFilename )
             PTXLanguages[languageName] = thisLDMLFile.load()
         else:
             try:
-                thisLDMLFile = LDMLFile( BibleObject.sourceFilepath, languageFilename )
+                thisLDMLFile = LDMLFile( folderpath, languageFilename )
                 PTXLanguages[languageName] = thisLDMLFile.load()
             except Exception as err:
                 logging.error( f'LDMLFile load of {languageFilename} failed with {sys.exc_info()[0]} {err}' )
@@ -366,10 +369,12 @@ def loadPTX8Languages( BibleObject ) -> dict|None:
 
 
 
-def loadPTX8Versifications( BibleObject ) -> dict|None:
+def loadPTX8Versifications( BibleObject, folderpath=None ) -> dict|None:
     """
     Load the versification files (which is a text file)
         and parse it into the dictionary PTXVersifications.
+
+    The files are in the main folder of the Bible unless a different folderpath is given.
     """
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
         fnPrint( DEBUGGING_THIS_MODULE, "loadPTX8Versifications()" )
@@ -380,9 +385,10 @@ def loadPTX8Versifications( BibleObject ) -> dict|None:
 
     #PTXVersifications = { 'VerseCounts':{}, 'Mappings':{}, 'Omitted':[] }
 
+    if folderpath is None: folderpath = BibleObject.sourceFilepath
     versificationFilenames = []
-    for something in os.listdir( BibleObject.sourceFilepath ):
-        somepath = os.path.join( BibleObject.sourceFilepath, something )
+    for something in os.listdir( folderpath ):
+        somepath = os.path.join( folderpath, something )
         if os.path.isfile(somepath) and something.upper().endswith('.VRS'): versificationFilenames.append( something )
     #if len(versificationFilenames) > 1:
         #logging.error( f"Got more than one versification file: {versificationFilenames}" )
@@ -393,7 +399,7 @@ def loadPTX8Versifications( BibleObject ) -> dict|None:
     for versificationFilename in versificationFilenames:
         versificationName = versificationFilename[:-4] # Remove the .vrs
 
-        versificationFilepath = os.path.join( BibleObject.sourceFilepath, versificationFilename )
+        versificationFilepath = os.path.join( folderpath, versificationFilename )
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
             vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"PTX8Bible.loading versification from {versificationFilepath}…" )
 

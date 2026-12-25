@@ -100,7 +100,7 @@ DEBUGGING_THIS_MODULE = False
 
 FILENAME_ENDINGS_TO_ACCEPT = ( '.SQLITE3', ) # Must be UPPERCASE
 BIBLE_FILENAME_ENDINGS_TO_ACCEPT = ( '.SQLITE3', '.COMMENTARIES.SQLITE3', ) # Must be UPPERCASE
-FILENAME_PARTS_TO_REJECT = ( '.DICTIONARY.', '.CROSSREFERENCES.', ) # Must be UPPERCASE
+FILENAME_PARTS_TO_REJECT = ( '.DICTIONARY.', '.COMMENTARIES.', '.CROSSREFERENCES.', '.SUBHEADINGS.', '.DEVOTIONS.', '.PLAN.', '.WORDS.', ) # Must be UPPERCASE
 
 
 KNOWN_INFO_FIELD_NAMES = ( 'description',
@@ -216,6 +216,44 @@ for bBBB,bStuff in BOOK_TABLE.items():
 assert len(BOOKNUMBER_TABLE) == len(BOOK_TABLE)
 # We only use the BOOKNUMBER_TABLE for CREATING modules -- not for reading
 
+
+
+def balanceWJ( line:str ) -> str:
+    """
+    Close and reopen any \\wj fields (words of Jesus) that extend over more than one paragraph or poetry line,
+        because each of our lines has to contain complete character fields.
+
+    The parts of the line are separated by \\n and might start with a paragraph marker.
+    """
+    if '\n' not in line or '\\wj' not in line: return line
+    newParts, isOpen = [], False
+    for part in line.split( '\n' ):
+        match = re.match( r'\s*\\(?:p|m|qm1|li1) ?', part )
+        start, text = (match.group(0),part[match.end():]) if match else ('',part)
+        isHeading = not match and re.match( r'\s*\\(?:s1|qa|sp|d|ms1|ms2|mr) ', part )
+        if isOpen and not isHeading: text = f'\\wj {text}'
+        if not isHeading: isOpen = text.rfind( '\\wj ' ) > text.rfind( '\\wj*' )
+        if isOpen and not isHeading: text = f'{text.rstrip()}\\wj*'
+        newParts.append( start + re.sub( r'\\wj \s*\\wj\*', '', text ) )
+    return '\n'.join( newParts )
+# end of balanceWJ
+
+
+# The text after these is normally in a following v~ field
+MYBIBLE_EMPTY_PARAGRAPH_MARKERS = ('m','p','b','pi1','pi2','pi3','pmc','pc','pr','pmr','cls','nb','ib','mi1','pm','pmo',
+                                    'q1','q2','q3','q4','qm1','qm2','qm3','qr','qc','qd',)
+
+
+def getBBBsFromBookNumbers( bookNumbers:list ) -> list[BookCode]|None:
+    """
+    Convert the (standard) MyBible book numbers of a 66-book Bible to our book codes.
+        (The order of the rows can't be used, because James follows Acts in many Russian Bibles.)
+
+    Returns None if the numbers aren't all standard ones.
+    """
+    if len( set( bookNumbers ) ) != len( bookNumbers ) or any( bookNumber not in BOOKNUMBER_TABLE for bookNumber in bookNumbers ): return None
+    return [BOOKNUMBER_TABLE[bookNumber][0] for bookNumber in bookNumbers]
+# end of getBBBsFromBookNumbers
 
 
 def MyBibleBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=False, autoLoadBooks:bool=False ) -> 'bool | MyBibleBible | int | None':
@@ -417,17 +455,18 @@ class MyBibleBible( Bible ):
             self.cursor.execute( 'select * from books_all' )
             rows = self.cursor.fetchall()
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BOOKS_ALL rows", len(rows) )
-            isPresent = True
+            # The columns can be in different orders, and some modules have extra ones like sorting_order
+            columnNames = [column[0].lower() for column in self.cursor.description]
+            numberedBBBs = getBBBsFromBookNumbers( [row[columnNames.index( 'book_number' )] for row in rows] ) if len(rows)==66 and 'book_number' in columnNames else None
             for j, row in enumerate( rows ):
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{list(row)}" )
-                if len(row) == 6: bookNumber, shortName, longName, title, bookColor, isPresent = row
-                elif len(row) == 5: # There's two different possible orders here
-                    if isinstance( row[0], str ) and row[0].startswith( '#' ): bookColor, bookNumber, shortName, longName, isPresent = row
-                    else: bookNumber, shortName, longName, bookColor, isPresent = row
-                else:
-                    raise ValueError( f"Unexpected number of columns in MyBible BOOKS_ALL table row: {len(row)}" )
+                rowDict = dict( zip( columnNames, row ) )
+                try: bookNumber, shortName, longName = rowDict['book_number'], rowDict['short_name'] or '', rowDict['long_name'] or ''
+                except KeyError as err: raise ValueError( f"Missing column in MyBible BOOKS_ALL table: {err} (only have {columnNames})" ) from err
+                title, bookColor, isPresent = rowDict.get( 'title' ), rowDict.get( 'book_color' ), rowDict.get( 'is_present', True )
                 longName = longName.strip() # Some have a \n at the end
-                if len(rows) == 66: BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( j+1 )
+                if numberedBBBs: BBB = numberedBBBs[j]
+                elif len(rows) == 66: BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( j+1 )
                 else:
                     BBB = 'DNG' if bookNumber==BOOK_TABLE['DNG'][1] else self.BibleOrganisationalSystem.getBBBFromText( longName ) # Might not work for other languages
                     if BBB is None: BBB = self.BibleOrganisationalSystem.getBBBFromText( shortName ) # Might not work for other languages
@@ -438,7 +477,7 @@ class MyBibleBible( Bible ):
                     continue
                 self.suppliedMetadata['MyBible']['BookInfo'][BBB] = \
                     { 'bookNumber':bookNumber, 'longName':longName, 'shortName':shortName, 'title':title, 'bookColor':bookColor, 'isPresent':isPresent } \
-                        if len(row)==6 else \
+                        if 'title' in rowDict else \
                     { 'bookNumber':bookNumber, 'longName':longName, 'shortName':shortName, 'isPresent':isPresent, 'bookColor':bookColor }
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
                 vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  Loaded book info ({len(rows)}) from BOOKS_ALL table" )
@@ -451,13 +490,15 @@ class MyBibleBible( Bible ):
                 rows = self.cursor.fetchall()
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BOOKS rows", len(rows) )
                 isPresent = True
+                numberedBBBs = getBBBsFromBookNumbers( [row[1] for row in rows] ) if len(rows)==66 else None
                 for j, row in enumerate( rows ):
                     try: bookColor, bookNumber, shortName, longName = row
                     except ValueError: bookColor, bookNumber, shortName, longName, isPresent = row
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, bookColor, bookNumber, shortName, longName, isPresent )
                     if BibleOrgSysGlobals.debugFlag: assert bookNumber in BOOKNUMBER_TABLE
                     longName = longName.strip() # Why do some have a \n at the end???
-                    if len(rows) == 66: BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( j+1 )
+                    if numberedBBBs: BBB = numberedBBBs[j]
+                    elif len(rows) == 66: BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( j+1 )
                     else:
                         BBB = self.BibleOrganisationalSystem.getBBBFromText( longName ) # Might not work for other languages
                         if BBB is None: BBB = self.BibleOrganisationalSystem.getBBBFromText( shortName ) # Might not work for other languages
@@ -626,7 +667,7 @@ class MyBibleBible( Bible ):
             else: lastBridge = None
 
             segments = [] # Of (marker, text)
-            for segment in line.split( '\n' ):
+            for segment in balanceWJ( line ).split( '\n' ):
                 marker, _space, text = segment.strip().partition( ' ' )
                 segments.append( (marker[1:],text.strip()) if marker in ('\\p','\\m','\\qm1','\\s1','\\qa','\\sp','\\d','\\li1','\\ms1','\\ms2','\\mr') else ('',segment.strip()) )
             while segments: # Handle headings and paragraphs that start before the verse text
@@ -1036,8 +1077,15 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
         vCount = 0
         lastMarker = gotVP = None
         #if BBB=='MAT' and C==4 and 14<V<18: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, ourGlobals, verseData )
+        markersAndTexts = []
         for verseDataEntry in verseData:
             marker, text = verseDataEntry.getMarker(), verseDataEntry.getFullText()
+            if text and marker in MYBIBLE_EMPTY_PARAGRAPH_MARKERS: # Then the source text has a mistake, e.g., an unpaired character marker
+                logging.error( f"toMyBible.composeVerseLine: Unexpected text with {marker} marker at {BBB} {C}:{V} {text!r}" )
+                markersAndTexts.append( (marker,'') )
+                if not re.fullmatch( r'(?:\\[a-z0-9+-]+\*?\s*)+', text ): markersAndTexts.append( ('v~',text) ) # Don't lose any actual words
+            else: markersAndTexts.append( (marker,text) )
+        for marker, text in markersAndTexts:
             text, _ = removeMilestonesAndAttributes( text )
             text = removeOptionalLineBreaks( text )
             if '\\t' in text: text = USFM_TABLE_CELL_RE.sub( ' ', text ) # MyBible has no tables (these can also be in v~ lines if a verse starts inside a table row)
