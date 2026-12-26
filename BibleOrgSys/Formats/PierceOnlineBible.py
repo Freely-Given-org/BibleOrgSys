@@ -6,14 +6,15 @@
 #
 # Module handling Larry Pierce's "Online Bible" files
 #
-# Copyright (C) 2015-2022 Robert Hunt
+# Copyright (C) 2015-2026 Robert Hunt
 # Author: Robert Hunt <Freely.Given.org+BOS@gmail.com>
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 r"""
-Module reading and loading Larry Pierce's Online Bible undocumented binary files.
+Module reading and loading Larry Pierce's Online Bible undocumented binary files,
+    and also writing the text files that the program can import.
     NOTE: This is NOT an "online" Bible (but preceded widespread internet)
 
 Files are usually:
@@ -38,25 +39,69 @@ The dictionary also includes punctuation, which starts with a space and then a c
 
 The text can contain the following markup:
     {note}   [added words]   \\#Ge 1:1\\ reference   \\italics\\   \@italics\@   \!«Psalm title»\!   <<Psalm title>>
+
+
+We can't write the binary files, but createOnlineBible() writes an .exp text file, e.g.,
+    $$$ Ge 1:1
+    In the beginning God created the heaven and the earth.
+    $$$ Ge 1:2
+    …
+    which the user has to import into the program and then compile (on Windows).
+
+    The instructions are at https://onlinebible.net/help/helpeng/source/html/howtoaddbibleversions.htm
+        with the formatting codes at https://onlinebible.net/help/helpeng/source/html/formatting_text_in_notes.htm
+        and the cross-references at https://onlinebible.net/help/helpeng/source/html/adding_cross_references_to_notes.htm
+    Other details (the UTF-8 encoding, line breaks as \&, and section headings inside notes) are from the OnLineBible format
+        in BibleMultiConverter (https://github.com/schierlm/BibleMultiConverter),
+        and the use of brackets for added words, etc., is from the publisher's own modules.
+
+    The filename must be the same as the name that the user gives the new module, plus .exp
+        (and an uncompiled module should start with an underline character).
+    NewBkNms.Lst has the names of the books, and goes into the control folder of the new module, e.g., _TEST00
+    If the Bible has Strong's numbers, there's a second .exp file which includes them,
+        because the user has to select that option when defining the module.
+
+    Codes that aren't in the list above:
+        \$heading\$   \!(4:1)\! for the original number of a verse that isn't in the KJV   \& new line
+        !! before punctuation that's by itself (otherwise the program reports it as an error)
+        #7 for an ordinary number if the text has Strong's numbers
+
+    Limitations:
+        Only the 66 books can be exported.
+        Only KJV verse numbers are allowed, so any others are added to the end of the last allowed verse (with their own number in front).
+        Section headings go into notes, because we don't know of any other place for them.
+        Introductions aren't included, and nor are red letters or paragraph breaks between verses.
+
+CHANGELOG:
+    2026-12-26 Rewrote the loading code
+    2026-12-26 Added export of .exp files
 """
 from pathlib import Path
 import logging
 import os
 import re
 import struct
+import zipfile
 
 import bos_books_codes_py
+from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
+from BibleOrgSys.Formats.theWordBible import makeTheWordBookNameMap
+from BibleOrgSys.Formats.YETBible import HEADING_MARKER_RE as SECTION_HEADING_MARKER_RE, IGNORED_MARKER_RE, NOTE_FIELD_RE, REFERENCE_MARKER_RE, findYETTargets
+from BibleOrgSys.Internals.InlineMarkup import cleanVerseText, removeOptionalLineBreaks, replaceCharacterMarkers, replaceTableCellMarkers
+from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
+from BibleOrgSys.Reference.BibleVersificationSystems import BibleVersificationSystem
+from BibleOrgSys.Reference.BookCode import BookCode
 
 
 LAST_MODIFIED_DATE = '2026-12-26' # by RJH
 SHORT_PROGRAM_NAME = "PierceOnlineBible"
 PROGRAM_NAME = "Pierce Online Bible format handler"
-PROGRAM_VERSION = '0.30'
+PROGRAM_VERSION = '0.40'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -525,6 +570,394 @@ class PierceOnlineBible( Bible ):
             thisBook.addLine( 'cls', convertText( colophon, C, V ) )
     # end of PierceOnlineBible.__addVerse
 # end of PierceOnlineBible class
+
+
+
+# The rest of the file is for exporting
+
+ONLINE_BIBLE_BOOK_ABBREVIATIONS = { 'GEN':'Ge', 'EXO':'Ex', 'LEV':'Le', 'NUM':'Nu', 'DEU':'De', 'JOS':'Jos', 'JDG':'Jud',
+                    'RUT':'Ru', 'SA1':'1Sa', 'SA2':'2Sa', 'KI1':'1Ki', 'KI2':'2Ki', 'CH1':'1Ch', 'CH2':'2Ch',
+                    'EZR':'Ezr', 'NEH':'Ne', 'EST':'Es', 'JOB':'Job', 'PSA':'Ps', 'PRO':'Pr', 'ECC':'Ec',
+                    'SNG':'So', 'ISA':'Isa', 'JER':'Jer', 'LAM':'La', 'EZE':'Eze', 'DAN':'Da', 'HOS':'Ho',
+                    'JOL':'Joe', 'AMO':'Am', 'OBA':'Ob', 'JNA':'Jon', 'MIC':'Mic', 'NAH':'Na', 'HAB':'Hab',
+                    'ZEP':'Zep', 'HAG':'Hag', 'ZEC':'Zec', 'MAL':'Mal',
+                    'MAT':'Mt', 'MRK':'Mr', 'LUK':'Lu', 'JHN':'Joh', 'ACT':'Ac', 'ROM':'Ro',
+                    'CO1':'1Co', 'CO2':'2Co', 'GAL':'Ga', 'EPH':'Eph', 'PHP':'Php', 'COL':'Col',
+                    'TH1':'1Th', 'TH2':'2Th', 'TI1':'1Ti', 'TI2':'2Ti', 'TIT':'Tit', 'PHM':'Phm',
+                    'HEB':'Heb', 'JAM':'Jas', 'PE1':'1Pe', 'PE2':'2Pe',
+                    'JN1':'1Jo', 'JN2':'2Jo', 'JN3':'3Jo', 'JDE':'Jude', 'REV':'Re' } # In order
+ONLINE_BIBLE_ABBREVIATION_LIST = list( ONLINE_BIBLE_BOOK_ABBREVIATIONS.values() )
+
+# Private characters are used for the codes while the text is being changed
+BOLD_CHARACTER, ITALIC_CHARACTER, SMALL_CAPS_START, SMALL_CAPS_END, STRONGS_START, STRONGS_END = '\uF8E0', '\uF8E1', '\uF8E2', '\uF8E3', '\uF8E4', '\uF8E5'
+FIRST_NOTE_CHARACTER, NUM_NOTE_CHARACTERS = 0xE000, 0x1800
+BOLD_CODES, ITALIC_CODES = (BOLD_CHARACTER,BOLD_CHARACTER), (ITALIC_CHARACTER,ITALIC_CHARACTER)
+ONLINE_BIBLE_NOTE_FORMATS = { 'nd':((SMALL_CAPS_START,SMALL_CAPS_END),), **{ marker:(ITALIC_CODES,) for marker in ('it','em','bdit','tl','bk') } }
+ONLINE_BIBLE_HEADING_FORMATS = { 'nd':ONLINE_BIBLE_NOTE_FORMATS['nd'], 'add':(('[',']'),) }
+ONLINE_BIBLE_FORMATS = { **ONLINE_BIBLE_NOTE_FORMATS, 'add':(('[',']'),), 'bd':(BOLD_CODES,), 'bdit':(BOLD_CODES,ITALIC_CODES),
+                    **{ marker:(ITALIC_CODES,) for marker in ('it','em','sls','tl','bk','qs','dc') } }
+
+STRONGS_ATTRIBUTE_RE = re.compile( r'\b(?:x-)?strong="([^"]*)"' )
+STRONGS_VALUE_RE = re.compile( r'(?<![A-Za-z0-9])([HG]?) ?(\d+)[A-Za-z]?(?![\d:])' )
+MAX_HEBREW_STRONGS, MAX_GREEK_STRONGS = 8674, 5624 # Higher numbers are used for verb tenses, etc.
+
+
+def getStrongsNumbers( value:str, isNT:bool ) -> list[int]:
+    """
+    Get the numbers from a Strong's attribute, e.g., 'H1254a' or 'b:H7225' or 'G2316 G3588'.
+
+    The Online Bible works out whether they're Hebrew or Greek from the testament, so any from the other one are left out,
+        as are any numbers that aren't really Strong's (e.g., for Hebrew prefixes).
+    But numbers without an H or G are from an Online Bible module, so they're always kept (as some are for verb tenses, etc.).
+    """
+    results = []
+    for match in STRONGS_VALUE_RE.finditer( value ):
+        digits = match.group(2)
+        if not match.group(1):
+            results.append( int( digits ) )
+            continue
+        if (match.group(1)=='G') != isNT: continue
+        if isNT and len(digits)==5: digits = digits[:4] # e.g., unfoldingWord has G30560 for 3056
+        number = int( digits )
+        if 0 < number <= (MAX_GREEK_STRONGS if isNT else MAX_HEBREW_STRONGS): results.append( number )
+    return results
+# end of getStrongsNumbers
+
+
+def getExtraStrongsNumbers( extra, isNT:bool ) -> list[int]:
+    """ Get the numbers from an extra, e.g., 'God|strong="H430"' or just '430'. """
+    if extra.getType() == 'str': return getStrongsNumbers( extra.getText(), isNT )
+    if extra.getType() == 'ww' and (match := STRONGS_ATTRIBUTE_RE.search( extra.getText() )): return getStrongsNumbers( match.group(1), isNT )
+    return []
+# end of getExtraStrongsNumbers
+
+
+def cleanOnlineBibleText( text:str, formats:dict ) -> str:
+    """
+    Convert text with USFM character formatting to our private characters (and [added words]),
+        and change any other characters that the Online Bible would take as codes.
+    """
+    text = cleanVerseText( text )
+    if '\\t' in text: text = replaceTableCellMarkers( text )[0] # There's no tables, so we just write the text of the cells
+    text = removeOptionalLineBreaks( text )
+    text = text.replace( '{', '[' ).replace( '}', ']' ).replace( '|', '¦' ).replace( '¶', '' ) # Would be footnotes or variants (and some Bibles use braces for added words)
+    text = replaceCharacterMarkers( text, formats ).replace( '\\', '/' ).replace( '$$$', '$' )
+    text = re.sub( f'{SMALL_CAPS_START}([^{SMALL_CAPS_END}]*){SMALL_CAPS_END}', lambda match: match.group(1).upper(), text ) # e.g., LORD
+    # The brackets and codes should be next to the words
+    text = re.sub( rf'\[(\s*)([^\[\]]*?)(\s*)\]', lambda match: f'{match.group(1)}[{match.group(2)}]{match.group(3)}' if match.group(2) else match.group(1), text )
+    for character in (BOLD_CHARACTER,ITALIC_CHARACTER):
+        text = re.sub( f'{character}(\\s*)([^{character}]*?)(\\s*){character}',
+                        lambda match: f'{match.group(1)}{character}{match.group(2)}{character}{match.group(3)}' if match.group(2) else match.group(1), text )
+    return ' '.join( text.split() )
+# end of cleanOnlineBibleText
+
+
+def linkOnlineBibleReferences( text:str, BBB:BookCode, bookNameMap:dict[str,int] ) -> str:
+    """
+    Change the references in the text, e.g., 'Ps 90:2; Jes 40:21-22; 41:3', to links with the program's own abbreviations,
+        e.g., '\\\\#Ps 90:2; Isa 40:21-22; 41:3\\\\'.
+    Any that we can't understand (or aren't in the 66 books) are left as they are.
+    """
+    pieces, separator, isLinked = [], '', False
+    previousBook = previousC = None # In the same link
+    for part,target in findYETTargets( text, BBB, bookNameMap ):
+        reference = None
+        if target:
+            positions = [(position>>16, (position>>8) & 0xff, position & 0xff) for position in map( int, target.split( '-' ) )]
+            bookIndex, C, V = positions[0]
+            if bookIndex < len(ONLINE_BIBLE_ABBREVIATION_LIST):
+                if not isLinked: previousBook = previousC = None
+                if bookIndex != previousBook: reference = f'{ONLINE_BIBLE_ABBREVIATION_LIST[bookIndex]} {C}:{V}'
+                elif C == previousC and ',' in separator: reference = str( V )
+                else: reference = f'{C}:{V}'
+                previousBook, previousC = bookIndex, positions[-1][1]
+                if len(positions) > 1: reference += f'-{positions[1][2]}' if positions[1][1]==C else f'-{positions[1][1]}:{positions[1][2]}'
+        elif re.fullmatch( r'\s*[;,]\s*', part ):
+            separator = part
+            continue
+        if reference:
+            comment = match.group(0) if (match := re.search( r'\s*\([^()]*\)\s*\.?\s*$', part )) else '' # e.g., Isa 40:3 (LXX)
+            if not comment and part.rstrip().endswith( '.' ): reference += '.' # The publisher puts this inside the link
+            pieces.append( f'{separator}{reference}' if isLinked else f'{separator}\\\\#{reference}' )
+            if comment: pieces.append( f'\\\\{comment.rstrip()}' )
+            isLinked = not comment
+        else:
+            pieces.append( ( '\\\\' if isLinked else '' ) + separator + part )
+            isLinked = False
+        separator = ''
+    return ''.join( pieces ) + ( '\\\\' if isLinked else '' ) + separator.rstrip()
+# end of linkOnlineBibleReferences
+
+
+def createOnlineBibleNote( noteText:str, BBB:BookCode, bookNameMap:dict[str,int] ) -> str:
+    """
+    Convert the text of a USFM footnote or cross-reference, e.g., '+ \\fr 1:3 \\fq light \\ft Or, \\fqa lamp',
+        to the contents of an Online Bible note, e.g., '[light:] Or, [lamp]'.
+    """
+    noteText = re.sub( r'^\s*\S+\s+(?=\\)', '', noteText ) # Remove the caller
+    fields = NOTE_FIELD_RE.split( noteText ) # Text, then marker, ending, text, marker, ending, text…
+    result = ''
+    for marker,ending,text in zip( ['']+fields[1::3], ['']+fields[2::3], fields[0::3] ):
+        if ending == '*': marker = ''
+        if marker in ('fr','xo'): continue # The note is already in the verse
+        startSpace, endSpace = ' ' if text[:1].isspace() else '', ' ' if text[-1:].isspace() else ''
+        if marker == 'xt':
+            text, _bar, link = text.partition( '|' )
+            text = cleanOnlineBibleText( text, ONLINE_BIBLE_NOTE_FORMATS )
+            linkedText = linkOnlineBibleReferences( text, BBB, bookNameMap )
+            if link and '\\\\#' not in linkedText: # The original text wasn't a full reference
+                linkedLink = linkOnlineBibleReferences( link.strip(), BBB, bookNameMap )
+                if '\\\\#' in linkedLink: linkedText = f'{text} ({linkedLink})'
+            text = linkedText
+        else:
+            text = cleanOnlineBibleText( text, ONLINE_BIBLE_NOTE_FORMATS )
+            if text and marker in ('fq','fqa','fk','xq','xk'):
+                isHeadword = marker in ('fq','fk') and not result.strip() # The words that the note is about
+                match = re.fullmatch( r'(.*?)([\s,;:.]*)' if isHeadword else r'(.*?)([\s,;:]*)', text )
+                if match.group(1) and '[' not in match.group(1):
+                    if isHeadword: text = f'[{match.group(1)}:]'
+                    else: text = f'[{match.group(1)}]{match.group(2)}'
+        if text: result += f'{startSpace}{text}{endSpace}'
+        elif result: result += endSpace
+    return ' '.join( result.split() )
+# end of createOnlineBibleNote
+
+
+ONLINE_BIBLE_CODE_RE = re.compile( r'\\\\#[^\\]*\\\\|\\!\([^()]*\)\\!|\\[\\@$&!]|\n' )
+
+def finishOnlineBibleVerse( text:str, notes:list[str], includeStrongs:bool ) -> str:
+    """
+    Replace all of our private characters with the Online Bible codes and the notes.
+    """
+    noteClass = f'[{chr( FIRST_NOTE_CHARACTER )}-{chr( FIRST_NOTE_CHARACTER+NUM_NOTE_CHARACTERS-1 )}]'
+    # Any punctuation goes in front of the note, e.g., word, {note} next word
+    text = re.sub( rf'((?:\s*{noteClass})+)((?:[,.;:!?)\]’”…{BOLD_CHARACTER}{ITALIC_CHARACTER}]|»(?!\\!))+)(?!\w)', r'\2\1', text )
+    if includeStrongs:
+        # Don't put numbers in the middle of words, e.g., days 3117' or LORD 3068's
+        text = re.sub( rf"(?<=\w)((?:{STRONGS_START}\d+{STRONGS_END})+)(['’-]?\w+(?!\w|{STRONGS_START})|['’](?!\w))", r'\2\1', text )
+        # The same with Strong's numbers and closing codes, e.g., [word] 853.
+        text = re.sub( rf'((?:{STRONGS_START}\d+{STRONGS_END})+)([\]{BOLD_CHARACTER}{ITALIC_CHARACTER}])(?!\w)', r'\2\1', text )
+    for j,note in enumerate( notes ): text = text.replace( chr( FIRST_NOTE_CHARACTER+j ), f' {{{note}}} ' )
+    text = text.replace( '} »\\!', '}»\\!' ) # At the end of a Psalm title
+    if includeStrongs:
+        def markNumber( match ) -> str:
+            """ Numbers with internal punctuation, e.g., 4:1 or 2,172, are never taken as Strong's numbers. """
+            return match.group(0) if re.search( r'\d[.,:]\d', match.group(0) ) else re.sub( r'(?<!\d)(?=\d)', '#', match.group(0) )
+        parts, index = [], 0
+        protectedRE = re.compile( rf'{ONLINE_BIBLE_CODE_RE.pattern}|{STRONGS_START}\d+{STRONGS_END}' )
+        for match in protectedRE.finditer( text ):
+            parts += [re.sub( r'\d+(?:[.,:-]\d+)*', markNumber, text[index:match.start()] ), match.group(0)]
+            index = match.end()
+        text = ''.join( parts ) + re.sub( r'\d+(?:[.,:-]\d+)*', markNumber, text[index:] )
+        text = re.sub( rf'{STRONGS_END}(?=\w)', f'{STRONGS_END} ', text )
+        text = re.sub( f'{STRONGS_END}?{STRONGS_START}', ' ', text ).replace( STRONGS_END, '' )
+    text = text.replace( BOLD_CHARACTER, '\\\\' ).replace( ITALIC_CHARACTER, '\\@' )
+
+    lines = []
+    for line in text.split( '\n' ):
+        words = []
+        for word in line.split():
+            # Punctuation by itself would be reported as an "orphan token"
+            leftover = ONLINE_BIBLE_CODE_RE.sub( '', word )
+            if leftover and not any( character.isalnum() for character in leftover ) and not re.fullmatch( r'[{}]+', leftover ):
+                prefix = re.match( r'(?:\\[\\@$&!]|\{)*', word ).group(0)
+                word = f'{prefix}!!{word[len(prefix):]}'
+            words.append( word )
+        line = re.sub( r'^\\& ', r'\\&', ' '.join( words ) )
+        if line: lines.append( line )
+    result = '\n'.join( lines )
+    result = re.sub( r'\{ ', '{', re.sub( r' \}', '}', result ) )
+    return re.sub( r'(?:\n\\&)+$', '', result )
+# end of finishOnlineBibleVerse
+
+
+def getOnlineBibleVerses( BBB:BookCode, bookObject, numVersesList:list[int], bookNameMap:dict[str,int], includeStrongs:bool, unhandledMarkers:set[str] ) -> dict[tuple[int,int],str]:
+    """
+    Get the text for each verse in a book.
+
+    numVersesList has the number of verses in each chapter that the Online Bible will accept.
+
+    Returns a dictionary with (chapterNumber,verseNumber) keys (but not necessarily in order).
+    """
+    isNT = list( ONLINE_BIBLE_BOOK_ABBREVIATIONS ).index( BBB ) >= 39
+    verses:dict[tuple[int,int],tuple[list[str],list[str]]] = {} # Lists of text pieces and of notes for each verse
+    chapterNumber = 0 # Still in the introduction
+    currentKey = None
+    label = '' # The original verse number, if it needs to be displayed in the text
+    pendingHeadings:list[str] = []
+    pendingTitles:list[tuple[str,list[str]]] = [] # Each with its own notes
+    pendingBreak = False
+
+    def getKey( verseNumber:int ) -> tuple[int,int]:
+        """ If the verse isn't in the KJV, returns the key for the last one that is. """
+        if chapterNumber > len(numVersesList): return len(numVersesList), numVersesList[-1]
+        return chapterNumber, min( verseNumber, numVersesList[chapterNumber-1] )
+
+    def insertExtras( entry, saveNote ) -> str:
+        """ Returns the adjusted text with the codes from saveNote for any notes, and any Strong's numbers after their words. """
+        text = entry.getAdjustedText() or ''
+        for extra in reversed( list( entry.getExtras() or () ) ):
+            if extra.getType() in ('fn','en','xr'): code = saveNote( createOnlineBibleNote( extra.getText(), BBB, bookNameMap ) )
+            elif includeStrongs: code = ''.join( f'{STRONGS_START}{number}{STRONGS_END}' for number in getExtraStrongsNumbers( extra, isNT ) )
+            else: continue
+            text = f'{text[:extra.getIndex()]}{code}{text[extra.getIndex():]}'
+        return text
+
+    def addText( entry ) -> None:
+        nonlocal label, pendingBreak
+        pieces, notes = verses.setdefault( currentKey, ([],[]) )
+        def saveNote( note:str ) -> str:
+            if not note or len(notes) >= NUM_NOTE_CHARACTERS: return ''
+            notes.append( note )
+            return chr( FIRST_NOTE_CHARACTER+len(notes)-1 )
+        text = ''
+        if entry is not None:
+            text = cleanOnlineBibleText( insertExtras( entry, saveNote ), ONLINE_BIBLE_FORMATS )
+            if not text: return
+        if pendingBreak and pieces: pieces.append( '\n\\&' )
+        pendingBreak = False
+        pieces += [saveNote( heading ) for heading in pendingHeadings]
+        if label: pieces.append( label )
+        for title,titleNotes in pendingTitles:
+            noteCodes = { FIRST_NOTE_CHARACTER+j:saveNote( note ) for j,note in enumerate( titleNotes ) }
+            pieces.append( f'\\!«{title.translate( noteCodes )}»\\!' )
+        if text: pieces.append( text )
+        pendingHeadings.clear(); pendingTitles.clear(); label = ''
+
+    for entry in bookObject._processedLines:
+        marker, text = entry.getMarker(), entry.getAdjustedText() or ''
+        if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('c#','c~','v=','vp#'): continue
+
+        if marker == 'c':
+            if pendingTitles: addText( None ) # There was no following verse
+            match = re.match( r'\d+', text.strip() )
+            if match and int( match.group() ) > 0:
+                chapterNumber, label, pendingBreak = int( match.group() ), '', False
+                currentKey = getKey( 1 ) # Any text before the first verse goes there too
+                if chapterNumber > len(numVersesList):
+                    logging.warning( f"toOnlineBible: {BBB} chapter {chapterNumber} isn't in the KJV so it's appended to {currentKey[0]}:{currentKey[1]}" )
+            else: logging.error( f"toOnlineBible: Bad chapter number in {BBB}: {text!r}" )
+        elif chapterNumber == 0: pass # Ignore the book headers and introduction
+        elif marker == 'v':
+            V = text.strip()
+            match = re.match( r'\d+', V )
+            if match:
+                verseNumber = max( 1, int( match.group() ) )
+                currentKey = getKey( verseNumber )
+                needsLabel = V != str( currentKey[1] ) or currentKey[0] != chapterNumber
+            else:
+                logging.error( f"toOnlineBible: Bad verse number in {BBB} {chapterNumber}: {V!r}" )
+                needsLabel = bool( V )
+            label = f'\\!({chapterNumber}:{V})\\!' if needsLabel else '' # e.g., for a verse range
+        elif SECTION_HEADING_MARKER_RE.fullmatch( marker ):
+            headingNotes = []
+            def saveHeadingNote( note:str ) -> str:
+                if not note: return ''
+                headingNotes.append( note )
+                return chr( FIRST_NOTE_CHARACTER+len(headingNotes)-1 )
+            heading = cleanOnlineBibleText( insertExtras( entry, saveHeadingNote ), ONLINE_BIBLE_HEADING_FORMATS )
+            if marker in ('d','qa'):
+                if heading: pendingTitles.append( (heading,headingNotes) ) # Psalm titles, etc., go in the text
+            else: # It goes into a note, so any other notes have to go after it
+                heading = re.sub( f'{STRONGS_START}[0-9]+{STRONGS_END}|[{chr( FIRST_NOTE_CHARACTER )}-{chr( FIRST_NOTE_CHARACTER+NUM_NOTE_CHARACTERS-1 )}]', '', heading )
+                if heading: pendingHeadings.append( f'\\${heading}\\$' )
+                pendingHeadings += reversed( headingNotes )
+        elif REFERENCE_MARKER_RE.fullmatch( marker ):
+            references = cleanOnlineBibleText( text, ONLINE_BIBLE_NOTE_FORMATS )
+            if re.fullmatch( r'\((?:[^()]|\([^()]*\))*\)|\[[^\[\]]*\]', references ): references = references[1:-1].strip()
+            if references: pendingHeadings.append( linkOnlineBibleReferences( references, BBB, bookNameMap ) )
+        elif IGNORED_MARKER_RE.fullmatch( marker ) or marker == 'nb': pass
+        else:
+            if marker in USFM_BIBLE_PARAGRAPH_MARKERS or marker in ('b','pb') or marker.startswith( ('q','li','lh','lf','tr') ): pendingBreak = True
+            elif marker not in ('v~','p~','XXXp~') and text: unhandledMarkers.add( marker ) # but still keep the text
+            if text or entry.getExtras(): addText( entry ) # Some verses only have a footnote, e.g., ACT 8:37
+    if pendingTitles and currentKey: addText( None ) # e.g., at the end of Habakkuk
+
+    results = {}
+    for key,(pieces,notes) in verses.items():
+        if (text := finishOnlineBibleVerse( ' '.join( pieces ), notes, includeStrongs )): results[key] = text
+    return results
+# end of getOnlineBibleVerses
+
+
+def haveStrongsNumbers( BibleObject ) -> bool:
+    """ Do any of the words in the 66 books have a Strong's number? """
+    for j,BBB in enumerate( ONLINE_BIBLE_BOOK_ABBREVIATIONS ):
+        if BBB not in BibleObject.books: continue
+        isNT = j >= 39
+        for entry in BibleObject.books[BBB]._processedLines:
+            if any( getExtraStrongsNumbers( extra, isNT ) for extra in entry.getExtras() or () ): return True
+    return False
+# end of haveStrongsNumbers
+
+
+def createOnlineBible( BibleObject, outputFolderpath:Path ) -> bool:
+    """
+    Write the Bible as an .exp text file (and also a zipped copy including the book names) for Larry Pierce's Online Bible.
+    If there are any Strong's numbers, there's also a second file which includes them.
+
+    Called by BibleWriter.toOnlineBible (which does the set-up).
+    """
+    bookNameMap = makeTheWordBookNameMap( BibleObject )
+    if BibleObject.objectTypeString == 'OLB': # References already use the program's own abbreviations, e.g., Jud for Judges
+        bookNameMap = { **bookNameMap, **{ abbreviation.lower():j for j,abbreviation in enumerate( ONLINE_BIBLE_ABBREVIATION_LIST, start=1 ) } }
+    KJVVersification = BibleVersificationSystem( 'KJV' )
+    unhandledMarkers:set[str] = set()
+
+    # Module names can only have up to 31 characters
+    name = str( BibleObject.abbreviation or BibleObject.shortName or BibleObject.name or 'Bible' )
+    name = re.sub( r'\W+', '_', name, flags=re.ASCII ).strip( '_' ) or 'Bible'
+
+    exports = [(f'_{name[:30]}', False)]
+    if haveStrongsNumbers( BibleObject ): exports.append( (f'_{name[:22]}_Strongs', True) )
+    exportedFilepaths, exportedBooks = [], []
+    for moduleName,includeStrongs in exports:
+        lines, exportedBooks = [], []
+        for BBB,abbreviation in ONLINE_BIBLE_BOOK_ABBREVIATIONS.items():
+            verses = {}
+            if BBB in BibleObject.books:
+                numVersesList = [int(numVerses) for numVerses in KJVVersification.getNumVersesList( BBB )]
+                verses = getOnlineBibleVerses( BBB, BibleObject.books[BBB], numVersesList, bookNameMap, includeStrongs, unhandledMarkers )
+                if verses: exportedBooks.append( BBB )
+            if BBB=='MAT' and includeStrongs: verses[(1,1)] = f"0 {verses.get( (1,1), '' )}".strip() # Tells the program that there's Strong's numbers
+            for (C,V),text in sorted( verses.items() ): lines += [f'$$$ {abbreviation} {C}:{V}', text]
+        if not exportedBooks: break
+        filepath = Path( outputFolderpath, f'{moduleName}.exp' )
+        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  toOnlineBible: Writing {filepath}…" )
+        with open( filepath, 'wt', encoding='utf-8-sig', newline='\r\n' ) as myFile: # It's a Windows program
+            for line in lines: myFile.write( f'{line}\n' )
+        exportedFilepaths.append( filepath )
+
+    if unhandledMarkers: logging.warning( f"toOnlineBible: Unhandled markers were {unhandledMarkers}" )
+    unhandledBooks = [str(BBB) for BBB in BibleObject.books if BBB not in ONLINE_BIBLE_BOOK_ABBREVIATIONS]
+    if unhandledBooks: logging.warning( f"toOnlineBible: Unhandled books were {unhandledBooks}" )
+    if not exportedFilepaths:
+        logging.error( "toOnlineBible: No verses to export" )
+        return False
+
+    # Each line has the name (up to 15 characters) and then the program's abbreviation
+    nameLines = []
+    for BBB in exportedBooks:
+        possibleNames = [' '.join( replaceCharacterMarkers( str( bookName or '' ), {} ).split() ) for bookName in
+                            ( BibleObject.getShortTOCName( BBB ), BibleObject.getAssumedBookName( BBB ), BibleObject.getBooknameAbbreviation( BBB ) )]
+        possibleNames = [bookName for bookName in possibleNames if bookName] or [bos_books_codes_py.get_english_name_nr( BBB )]
+        bookName = next( (bookName for bookName in possibleNames if len(bookName) <= 15), possibleNames[0][:15].strip() )
+        nameLines.append( f'{bookName} {ONLINE_BIBLE_BOOK_ABBREVIATIONS[BBB]}\n' )
+    namesText = ''.join( nameLines )
+    try: namesText.encode( 'cp1252' ); namesEncoding = 'cp1252'
+    except UnicodeEncodeError: namesEncoding = 'utf-8-sig'
+    namesFilepath = Path( outputFolderpath, 'NewBkNms.Lst' )
+    with open( namesFilepath, 'wt', encoding=namesEncoding, newline='\r\n' ) as myFile: myFile.write( namesText )
+
+    for filepath in exportedFilepaths:
+        with zipfile.ZipFile( f'{filepath}.zip', 'w', compression=zipfile.ZIP_DEFLATED ) as zf:
+            zf.write( filepath, filepath.name )
+            zf.write( namesFilepath, namesFilepath.name )
+
+    if BibleOrgSysGlobals.maxProcesses > 1:
+        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  BibleWriter.toOnlineBible finished successfully." )
+    return True
+# end of createOnlineBible
 
 
 

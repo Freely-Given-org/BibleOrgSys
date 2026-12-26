@@ -58,6 +58,7 @@ Contains functions:
     toDrupalBible( outputFolderpath:Path|None=None )
     toAccordance( outputFolderpath:Path|None=None )
     toYET( outputFolderpath:Path|None=None ) for the Quick Bible app
+    toOnlineBible( outputFolderpath:Path|None=None ) for importing into Larry Pierce's Online Bible
     toPhotoBible( outputFolderpath:Path|None=None )
     toODF( outputFolderpath:Path|None=None ) for LibreOffice/OpenOffice exports
     toTeX( outputFolderpath:Path|None=None ) and thence to PDF
@@ -89,6 +90,7 @@ CHANGELOG:
     2026-12-24 Keep the text of table rows in toODF and toSwordSearcher, and remove table cell markers and // from toDrupalBible
     2026-12-25 Moved most of the remaining export code into the Formats modules
     2026-12-25 Added Accordance and YET (Quick Bible) exports
+    2026-12-26 Added Online Bible export
 """
 from typing import Any
 import os
@@ -1240,6 +1242,27 @@ class BibleWriter( InternalBible ):
 
 
 
+    def toOnlineBible( self, outputFolderpath:Path|None=None ) -> bool:
+        """
+        Write the Bible as a text file that can be imported into Larry Pierce's Online Bible.
+
+        See createOnlineBible in Formats/PierceOnlineBible.py for the details.
+        """
+        from BibleOrgSys.Formats.PierceOnlineBible import createOnlineBible
+
+        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
+            vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Running BibleWriter:toOnlineBible…" )
+        if self.doExtraChecking: assert self.books
+
+        if not self.doneSetupGeneric: self.__setupWriter()
+        if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_OnlineBible_' + ('Reexport/' if self.objectTypeString=='OLB' else 'Export/') )
+        if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
+
+        return createOnlineBible( getBibleWithHebrewCanonBooks( self, 'toOnlineBible' ), outputFolderpath )
+    # end of BibleWriter.toOnlineBible
+
+
+
     def toPhotoBible( self, outputFolderpath:Path|None=None ) -> bool:
         """
         Write the internal Bible format out into small JPEG (photo) files
@@ -1417,6 +1440,7 @@ class BibleWriter( InternalBible ):
         DrOutputFolder = os.path.join( givenOutputFolderName, 'BOS_DrupalBible_' + ('Reexport/' if self.objectTypeString=='DrupalBible' else 'Export/' ) )
         accordanceOutputFolder = os.path.join( givenOutputFolderName, 'BOS_Accordance_Export/' )
         YETOutputFolder = os.path.join( givenOutputFolderName, 'BOS_YET_' + ('Reexport/' if self.objectTypeString=='YET' else 'Export/' ) )
+        onlineBibleOutputFolder = os.path.join( givenOutputFolderName, 'BOS_OnlineBible_' + ('Reexport/' if self.objectTypeString=='OLB' else 'Export/' ) )
         photoOutputFolder = os.path.join( givenOutputFolderName, 'BOS_PhotoBible_Export/' )
         ODFOutputFolder = os.path.join( givenOutputFolderName, 'BOS_ODF_Export/' )
         TeXOutputFolder = os.path.join( givenOutputFolderName, 'BOS_TeX_Export/' )
@@ -1491,6 +1515,7 @@ class BibleWriter( InternalBible ):
             DrExportResult = self.toDrupalBible( DrOutputFolder )
             AccordanceExportResult = self.toAccordance( accordanceOutputFolder )
             YETExportResult = self.toYET( YETOutputFolder )
+            OnlineBibleExportResult = self.toOnlineBible( onlineBibleOutputFolder )
             if wantPhotoBible: PhotoBibleExportResult = self.toPhotoBible( photoOutputFolder )
             if wantODFs: ODFExportResult = self.toODF( ODFOutputFolder )
             if wantPDFs: TeXExportResult = self.toTeX( TeXOutputFolder ) # Put this last since it's slowest
@@ -1514,7 +1539,7 @@ class BibleWriter( InternalBible ):
                                     self.toZefaniaXML, self.toHaggaiXML, self.toOpenSongXML,
                                     self.toRoundtripXML, self.toBebliaXML, self.toBibleQuote,
                                     self.toSwordModule, self.totheWord, self.toMySword, self.toESword, self.toMyBible,
-                                    self.toSwordSearcher, self.toDrupalBible, self.toAccordance, self.toYET, ]
+                                    self.toSwordSearcher, self.toDrupalBible, self.toAccordance, self.toYET, self.toOnlineBible, ]
             self.__outputFolders = [photoOutputFolder, #ODFOutputFolder,
                                     TeXOutputFolder,
                                     pickledBibleOutputFolder, listOutputFolder,
@@ -1527,7 +1552,7 @@ class BibleWriter( InternalBible ):
                                     zefOutputFolder, hagOutputFolder, OSOutputFolder,
                                     roundtripOutputFolder, bebliaOutputFolder, bibleQuoteOutputFolder,
                                     swOutputFolder, tWOutputFolder, MySwOutputFolder, ESwOutputFolder, MyBOutputFolder,
-                                    SwSOutputFolder, DrOutputFolder, accordanceOutputFolder, YETOutputFolder, ]
+                                    SwSOutputFolder, DrOutputFolder, accordanceOutputFolder, YETOutputFolder, onlineBibleOutputFolder, ]
             assert len(self.__outputFolders) == len(self.__outputProcesses)
             numWorkers = getNumExportWorkers( len(self.__outputProcesses) )
             vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.doAllExports: Running {len(self.__outputProcesses)} exports on {numWorkers} CPUs" )
@@ -1583,7 +1608,7 @@ class BibleWriter( InternalBible ):
                 USX2ExportResult, USX3ExportResult, USFXExportResult, OSISExportResult, ZefExportResult, HagExportResult, OSExportResult,
                 RoundtripXMLExportResult, BebliaExportResult, BibleQuoteExportResult,
                 swExportResult, tWExportResult, MySwExportResult, ESwExportResult, MyBExportResult, SwSExportResult,
-                DrExportResult, AccordanceExportResult, YETExportResult ) = results
+                DrExportResult, AccordanceExportResult, YETExportResult, OnlineBibleExportResult ) = results
             if wantODFs: # Do this one separately (coz it's so much longer, plus often locks up)
                 # Timeout is now done per book inside the toODF function
                 #if BibleOrgSysGlobals.alreadyMultiprocessing or 'win' in sys.platform: # SIGALRM doesn't work
@@ -1790,6 +1815,11 @@ class BibleWriter( InternalBible ):
                 YETExportResult = False
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toYET: Unexpected {err}: {traceback.format_exc()})' )
                 logger.error( f"BibleWriter.doAllExports.toYET: Oops, failed with {err}!" )
+            try: OnlineBibleExportResult = self.toOnlineBible( onlineBibleOutputFolder )
+            except Exception as err:
+                OnlineBibleExportResult = False
+                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toOnlineBible: Unexpected {err}: {traceback.format_exc()})' )
+                logger.error( f"BibleWriter.doAllExports.toOnlineBible: Oops, failed with {err}!" )
             if wantPhotoBible:
                 try: PhotoBibleExportResult = self.toPhotoBible( photoOutputFolder )
                 except Exception as err:
@@ -1823,6 +1853,7 @@ class BibleWriter( InternalBible ):
                 'swExport':swExportResult,
                 'tWExport':tWExportResult, 'MySwExport':MySwExportResult, 'ESwExport':ESwExportResult, 'MyBExport':MyBExportResult,
                 'SwSExport':SwSExportResult, 'DrExport':DrExportResult, 'AccordanceExport':AccordanceExportResult, 'YETExport':YETExportResult,
+                'OnlineBibleExport':OnlineBibleExportResult,
                 'PhotoBibleExport':PhotoBibleExportResult, 'ODFExport':ODFExportResult, 'TeXExport':TeXExportResult, }
 
         # Don't report success for XML files that can't even be parsed
