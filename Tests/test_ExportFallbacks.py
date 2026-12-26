@@ -5,7 +5,8 @@
 """
 Tests for exporting things that some formats have no direct place for:
     Greek Daniel and Esther and the Letter of Jeremiah, lettered verses (e.g., 50a),
-    titles between verses, double spaces where notes were removed, and Greek and Hebrew words in TeX.
+    titles between verses, double spaces where notes were removed, and Greek and Hebrew words in TeX,
+    chapters that aren't in the KJV, words that are only tagged, and note references with other punctuation.
 """
 import logging
 import re
@@ -42,6 +43,26 @@ PSALMS = HEADER.format( 'PSA', 'Psalms' ) + '''\\c 1
 DANIEL_GREEK = HEADER.format( 'DAG', 'Daniel (Greek)' ) + '\\c 1\n\\p\n\\v 1 In the third year.\n\\v 2 The Lord gave.\n'
 ESTHER_GREEK = HEADER.format( 'ESG', 'Esther (Greek)' ) + '\\c 1\n\\p\n\\v 1 In the second year.\n'
 OTHER = HEADER.format( 'OTH', 'Other' ) + '\\ip Other things.\n'
+
+JOEL_GERMAN = HEADER.format( 'JOL', 'Joel' ) + '''\\c 1
+\\p
+\\v 1 Eins\\f + \\fr 1,1 \\ft Notiz\\f*.
+\\v 2 Zwei\\f + \\fr 1:2. \\ft Notiz\\f*.
+\\c 3
+\\p
+\\v 1 Und danach.
+\\v 5 Ende von drei.
+\\c 4
+\\s1 Gericht
+\\p
+\\v 1-2 Denn siehe.
+\\v 3 Und das Los.
+\\v 21 Und der HERR wohnt in Zion.
+'''
+ALIGNED = HEADER.format( 'RUT', 'Ruth' ) + '''\\c 1
+\\p
+\\v 1 \\w Now|x-occurrence="1" x-occurrences="1"\\w* a \\w gnat\\w* and \\w judge|judges\\w* and \\w famine|strong="H7458"\\w*.
+'''
 
 
 class ExportFallbackTests( unittest.TestCase ):
@@ -149,6 +170,32 @@ class ExportFallbackTests( unittest.TestCase ):
         TeXText = next( self.folder.glob( '*GEN*.tex' ) ).read_text( encoding='utf-8' )
         self.assertIn( '\\BibleGreekText{ἐν} \\BibleGreekText{ἀρχῇ}', TeXText )
         self.assertIn( '\\BibleHebrewText{בְּרֵאשִׁית בָּרָא} and α.', TeXText )
+
+    def test_chapters_not_in_the_KJV( self ) -> None:
+        thisBible = self.getBible( JOL=JOEL_GERMAN )
+        lines = [line for line in self.export( thisBible, 'totheWord', '*.ot' ).split( '\n' ) if 'Zion' in line]
+        self.assertEqual( len(lines), 1 )
+        positions = [lines[0].index( text ) for text in ('Gericht', '(4:1-2)', 'Denn siehe.', '(4:3)', 'Und das Los.', '(4:21)', 'Und der HERR')]
+        self.assertEqual( positions, sorted( positions ) )
+        self.assertNotIn( 'Ende von drei', lines[0] ) # Because it's in verse 5
+        for methodName,globPattern in (('toMySword','*.mybible'), ('toESword','*.bbl*')):
+            outputFolder = self.folder.joinpath( methodName )
+            outputFolder.mkdir()
+            self.assertTrue( getattr( thisBible, methodName )( outputFolder ) )
+            filepath = next( path for path in outputFolder.glob( globPattern ) if path.suffix != '.zip' )
+            connection = sqlite3.connect( filepath )
+            rows = connection.execute( "select Chapter,Verse from Bible where Book=29 and Scripture like '%Denn siehe.%Und der HERR%'" ).fetchall()
+            connection.close()
+            with self.subTest( methodName ): self.assertEqual( rows, [(3,21)] )
+
+    def test_only_glossary_words_are_bold( self ) -> None:
+        text = self.export( self.getBible( RUT=ALIGNED ), 'totheWord', '*.ot' )
+        self.assertIn( 'Now a <b>gnat</b> and <b>judge</b> and famine<WH7458>.', text )
+
+    def test_note_references_with_other_punctuation( self ) -> None:
+        xml = self.export( self.getBible( JOL=JOEL_GERMAN ), 'toOSISXML', '*.xml' )
+        self.assertIn( '<reference type="source" osisRef="Joel.1.1">1,1 </reference>', xml )
+        self.assertIn( '<reference type="source" osisRef="Joel.1.2">1:2. </reference>', xml )
 
 
 class SwordFallbackTests( unittest.TestCase ):
