@@ -44,7 +44,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_M
 LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MarkdownBible"
 PROGRAM_NAME = "Markdown Bible exporter"
-PROGRAM_VERSION = '0.02'
+PROGRAM_VERSION = '0.03'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -503,13 +503,13 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
                     if not inTable:
                         myFile.write( f"\n|{'|'.join( {'r':' ---: ','c':' :---: '}.get( cell[:1], ' --- ' ) for cell in cells )}|" )
                         inTable = True
-                elif adjText:
+                elif adjText or extras: # Some verses only have a footnote, e.g., ACT 8:37
                     formattedText = __formatMarkdownVerseText( BBB, C, V, adjText, extras ).strip()
                     if marker == 'd' and V != '0' and formattedText and not heldTitle: # e.g., the letter headings in some versions of Psalm 119
                         heldTitle = formattedText # which belong to the next verse (if there is one)
                         continue
                     if heldTitle: textBuffer += (' ' if textBuffer else '') + heldTitle; heldTitle = '' # It was in the middle of a verse
-                    if formattedText: textBuffer += (' ' if textBuffer else '\n\n' if V=='0' and C!='-1' else '') + formattedText # Don't run a Psalm title into the chapter number
+                    if formattedText: textBuffer += ('' if textBuffer and not adjText.strip() else ' ' if textBuffer else '\n\n' if V=='0' and C!='-1' else '') + formattedText # Don't run a Psalm title into the chapter number
             if heldTitle: textBuffer += (' ' if textBuffer else '') + heldTitle # e.g., at the end of Habakkuk
             if textBuffer: myFile.write( f"{textBuffer}\n" ) # Write the last bit
             if ourGlobals['noteDefinitions']: # Write the footnotes, endnotes, and cross-references
