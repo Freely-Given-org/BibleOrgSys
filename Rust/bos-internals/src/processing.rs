@@ -7,6 +7,7 @@ use compact_str::CompactString;
 use indexmap::IndexMap;
 use rayon::prelude::*;
 use regex::Regex;
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use crate::inline_markup::remove_milestones_and_attributes;
@@ -44,6 +45,68 @@ impl Default for ProcessLinesOptions {
             object_type: ObjectType::Usfm3,
         }
     }
+}
+
+/// Closes any character formatting (e.g., `\\it`) that wasn't closed inside a footnote, endnote, or cross-reference.
+///
+/// As in USFM, open formatting ends at the next note field marker (e.g., `\\ft`) or at the end of the note,
+///     so `\\fr 41:51 \\it Manase: \\ft It means…` becomes `\\fr 41:51 \\it Manase:\\it* \\ft It means…`.
+/// Any late closing marker for formatting that we've already closed is removed.
+/// Formatting that's correctly closed (including nested formatting) is never changed.
+pub fn close_character_markers_in_note(note: &str) -> Cow<'_, str> {
+    // Doesn't match milestones like \\qt-s
+    static NOTE_MARKER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\(\+?)([a-z]+[0-9]*)(\*| |$|\\)").unwrap());
+    if !note.contains('\\') { return Cow::Borrowed(note); }
+
+    // These ones can correctly contain other note fields, e.g., `\\xot \\xt Isa 7:14\\xot*`
+    let is_formatting = |name: &str| !matches!(name, "xop" | "xot" | "xnt" | "xdc" | "fdc" | "rq" | "cat" | "ref" | "jmp")
+        && usfm_markers::is_internal_marker(name) && !usfm_markers::is_note_marker(name)
+        && usfm_markers::get_marker_closure_type(name) == Some('A');
+    // Closes formatting until there's only `keep` ones left open
+    fn close_until(keep: usize, result: &mut String, open: &mut Vec<(&str, &str)>, already_closed: &mut Vec<String>) {
+        if open.len() <= keep { return; }
+        // Any space before the next marker belongs after the closing markers
+        let spaces = result.split_off(result.trim_end().len());
+        for (plus, name) in open.drain(keep..).rev() {
+            result.push_str(&format!("\\{plus}{name}*"));
+            already_closed.push(format!("{plus}{name}"));
+        }
+        result.push_str(&spaces);
+    }
+
+    let mut result = String::with_capacity(note.len() + 8);
+    let mut open: Vec<(&str, &str)> = Vec::new(); // (plus, name)
+    let mut already_closed: Vec<String> = Vec::new(); // Ones that we had to close ourselves
+    let mut last_pos = 0;
+    let mut search_pos = 0;
+    while let Some(cap) = NOTE_MARKER_RE.captures_at(note, search_pos) {
+        let (plus, name, ending) = (cap.get(1).unwrap().as_str(), cap.get(2).unwrap().as_str(), cap.get(3).unwrap());
+        let start = cap.get(0).unwrap().start();
+        // If this marker is immediately followed by another one, then that backslash isn't part of this one
+        let end = if ending.as_str() == "\\" { ending.start() } else { ending.end() };
+        search_pos = end;
+        result.push_str(&note[last_pos..start]);
+        last_pos = end;
+
+        if is_formatting(name) {
+            if ending.as_str() == "*" {
+                if let Some(ix) = open.iter().rposition(|&(_, open_name)| open_name == name) {
+                    close_until(ix+1, &mut result, &mut open, &mut already_closed); // So that they're always nested properly
+                    open.pop();
+                }
+                else if let Some(ix) = already_closed.iter().position(|closed| closed.trim_start_matches('+') == name) {
+                    already_closed.remove(ix);
+                    continue; // Drop this late closing marker
+                }
+            } else { open.push((plus, name)); }
+        } else if usfm_markers::is_note_marker(name) && plus.is_empty() && ending.as_str() != "*" {
+            close_until(0, &mut result, &mut open, &mut already_closed);
+        }
+        result.push_str(&note[start..end]);
+    }
+    result.push_str(&note[last_pos..]);
+    close_until(0, &mut result, &mut open, &mut already_closed);
+    if result == note { Cow::Borrowed(note) } else { Cow::Owned(result) }
 }
 
 /// Port of Python `_processLineFix`.
@@ -192,9 +255,16 @@ pub fn line_fix_and_move_extras_out(
             continue;
         };
 
+        let content = if matches!(extra_type, ExtraType::Footnote | ExtraType::Endnote | ExtraType::CrossRef) {
+            let closed_content = close_character_markers_in_note(content);
+            if let Cow::Owned(_) = closed_content {
+                errors.push(format!("{line_location} Closed unclosed character formatting in {marker} note: {content:?}"));
+            }
+            closed_content
+        } else { Cow::Borrowed(content) };
         let clean_note = content.replace(r"\ft ", "").replace(r"\xt ", "").replace(r"\fqa ", "");
 
-        let extra = InternalBibleExtra::new_unchecked(extra_type, final_adj_char_count, content, clean_note);
+        let extra = InternalBibleExtra::new_unchecked(extra_type, final_adj_char_count, content.as_ref(), clean_note);
         extras.push(extra);
 
         last_pos = full_match.end();
@@ -582,6 +652,36 @@ mod tests {
         assert_eq!(clean_text, "at till");
         let extras: Vec<_> = extras.iter().map(|extra| (extra.extra_type(), extra.note_text().to_string())).collect();
         assert_eq!(extras, vec![(ExtraType::WordWithAttributes, r#"at|strong="H4772""#.to_string()), (ExtraType::Footnote, "+ \\ft K feet".to_string())]);
+    }
+
+    #[test]
+    fn test_unclosed_formatting_in_notes_is_closed() {
+        for (note, expected) in [
+            // As sent to the Bible Drop Box
+            (r"+ \fr 41:51 \it Manase: \ft i lalu basa.\ft*", r"+ \fr 41:51 \it Manase:\it* \ft i lalu basa.\ft*"),
+            (r"+ \ft See \it this", r"+ \ft See \it this\it*"),
+            (r"+ \ft A \bd b \+it c \ft d", r"+ \ft A \bd b \+it c\+it*\bd* \ft d"),
+            (r"+ \fr 1:1 \it a \ft b\it* c", r"+ \fr 1:1 \it a\it* \ft b c"), // Closed too late
+            (r"+ \ft \it a \bd b\it*\bd* c", r"+ \ft \it a \bd b\bd*\it* c"), // Closed in the wrong order
+            (r"- \xo 1:1 \it Compare \xt Gen 1:1", r"- \xo 1:1 \it Compare\it* \xt Gen 1:1"),
+        ] { assert_eq!(close_character_markers_in_note(note), expected, "for {note}"); }
+
+        for note in [ // These ones are fine
+            r"+ \fr 1:1 \ft Plain \fq text \ft here\ft*",
+            r"+ \ft A \it b\it* c \bd d \+it e\+it* f\bd* \fqa g",
+            r"+ \ft A \bd b \it c\it* d\bd*",
+            r#"+ \ft K \+w feet|lemma="x" strong="H4772"\+w* \qt-s |who="God"\*word\qt-e\*"#,
+            r"- \xo 1:1 \xot \xt Isa 7:14\xot* \xt Mat 1:23",
+            "+ No markers",
+        ] { assert!(matches!(close_character_markers_in_note(note), Cow::Borrowed(_)), "for {note}: {}", close_character_markers_in_note(note)); }
+
+        // The original text isn't changed, but the note is
+        let mut errors = Vec::new();
+        let (adj_text, _clean_text, extras) = line_fix_and_move_extras_out(
+            r"Manase\f + \fr 41:51 \it Manase: \ft lalu\f* hai", "41", "51", "GEN", "v~", &ProcessLinesOptions::default(), &mut errors);
+        assert_eq!(adj_text, "Manase hai");
+        assert_eq!(extras.iter().next().unwrap().note_text(), r"+ \fr 41:51 \it Manase:\it* \ft lalu");
+        assert_eq!(errors.len(), 1);
     }
 
     #[test]

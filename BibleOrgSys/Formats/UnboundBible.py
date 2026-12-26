@@ -85,10 +85,10 @@ from BibleOrgSys.Bible import Bible, BibleBook
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "UnboundBible"
 PROGRAM_NAME = "Unbound Bible format handler"
-PROGRAM_VERSION = '0.29'
+PROGRAM_VERSION = '0.30'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -204,7 +204,7 @@ def UnboundBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool
                     firstLine = BibleOrgSysGlobals.peekIntoFile( thisFilename, tryFolderName )
                     if firstLine is None: continue # seems we couldn't decode the file
                     if firstLine != "#THE UNBOUND BIBLE (www.unboundbible.org)":
-                        vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"UnB (unexpected) first line was {thisFilename!r} in {firstLine}" ); assert False, "We want to stop here"
+                        vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"UnB (unexpected) first line was {thisFilename!r} in {firstLine}" )
                         continue
                 foundProjects.append( (tryFolderName, thisFilename,) )
                 lastFilenameFound = thisFilename

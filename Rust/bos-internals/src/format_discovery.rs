@@ -546,21 +546,20 @@ fn check_sword(scan: &DirectoryScan, _strict: bool) -> Option<DetectedBible> {
     None
 }
 
+/// Detects a folder containing an Unbound Bible (the same as UnboundBibleFileCheck in UnboundBible.py),
+///     e.g., `asv_utf8.txt` which starts with `#THE UNBOUND BIBLE (www.unboundbible.org)`.
+///
+/// The folder often also contains `asv_utf8_mapped_to_NRSVA.txt`, etc., but they're not separate Bibles.
 fn check_unbound(scan: &DirectoryScan, _strict: bool) -> Option<DetectedBible> {
-    let count = scan.files.iter().filter(|f| {
-        let upper = f.to_uppercase();
-        (upper.ends_with(".TXT") || upper.ends_with(".CSV")) && bos_books_codes::BIBLE_BOOKS_CODES_ARRAY.iter().any(|entry| upper.contains(entry.BOS_book_code))
-    }).count();
-
-    if count > 5 {
-        return Some(DetectedBible {
+    scan.files.iter()
+        .find(|f| f.ends_with("_utf8.txt")
+            && read_first_lines(&scan.path.join(f), 1).first().is_some_and(|line| line.trim_end().starts_with("#THE UNBOUND BIBLE")))
+        .map(|f| DetectedBible {
             format: BibleFormat::Unbound,
             path: scan.path.clone(),
-            name: "Unbound Bible".to_string(),
-            confidence: 60,
-        });
-    }
-    None
+            name: f.clone(),
+            confidence: 100,
+        })
 }
 
 fn check_csv(scan: &DirectoryScan, strict: bool) -> Option<DetectedBible> {
@@ -934,6 +933,29 @@ mod tests {
 
     fn formats(dir: &Path) -> Vec<BibleFormat> {
         check_scan(&DirectoryScan::scan(dir), true).iter().map(|d| d.format).collect()
+    }
+
+    #[test]
+    fn unbound_bible_is_detected() {
+        let header = "#THE UNBOUND BIBLE (www.unboundbible.org)\r\n#name\tEnglish: Test\r\n";
+        let mapped = format!("\r\n{header}");
+        for files in [
+            vec![("test_utf8.txt", header)],
+            vec![("Readme.txt", "Readme"), ("book_names.txt", "01O\tGenesis\r\n"), ("test.html", "<html></html>"), ("test_mapping_to_NRSVA.txt", "#columns\r\n"),
+                 ("test_utf8.txt", header), ("test_utf8_mapped_to_NRSVA.txt", &mapped)],
+        ] {
+            let dir = make_folder("unbound", &files);
+            assert_eq!(formats(&dir), vec![BibleFormat::Unbound]);
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn other_text_files_are_not_unbound() {
+        let names = ["GEN.txt", "EXO.txt", "LEV.txt", "NUM.txt", "DEU.txt", "JOS.txt", "notes_utf8.txt"];
+        let dir = make_folder("not_unbound", &names.map(|name| (name, "Just some notes\n")));
+        assert!(!formats(&dir).contains(&BibleFormat::Unbound));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

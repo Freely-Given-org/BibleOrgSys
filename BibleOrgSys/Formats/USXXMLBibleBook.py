@@ -38,10 +38,10 @@ import usfm_markers_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleBookHandler"
 PROGRAM_NAME = "USX XML Bible book handler"
-PROGRAM_VERSION = '0.34'
+PROGRAM_VERSION = '0.35'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -729,7 +729,9 @@ class USXXMLBibleBook( BibleBook ):
                             logging.error( f"Found '\\{USFMMarker}' unknown USFM Marker after {self.BBB} {C}:{V} at beginning of line (with no text)" )
                         self.addPriorityError( 100, C, V, f"Found \\{USFMMarker} unknown USFM Marker on new line in file" )
                         fixed = False
-                        if not BibleOrgSysGlobals.missionCriticalFlag: # Keep the unknown marker paragraph unchanged (including any verses, etc. inside it) unless it's clearly an error
+                        if not BibleOrgSysGlobals.missionCriticalFlag \
+                        or any( verseElement.get('number') for verseElement in element.iter( 'verse' ) ): # Never drop verses, even in mission-critical mode
+                            # Keep the unknown marker paragraph unchanged (including any verses, etc. inside it) unless it's clearly an error
                             BibleOrgSysGlobals.checkUnknownNewlineMarker( USFMMarker, f"{self.workName} {self.BBB} {C}:{V}" )
                             loadParagraph( element, location )
                             fixed = True
@@ -750,6 +752,7 @@ class USXXMLBibleBook( BibleBook ):
                                     fixed = True
                                     break
                         if not fixed: # Otherwise, don't bother processing this line -- it'll just cause more problems later on
+                            self.addPriorityError( 100, C, V, f"Left out \\{USFMMarker} paragraph because it has an unknown USFM Marker" )
                             loadErrors.append( f"{self.BBB} {C}:{V} Ignoring '\\{USFMMarker}' unknown USFM Marker at beginning of line (with no text)" )
                             logging.critical( f"Ignoring '\\{USFMMarker}' unknown USFM Marker after {self.workName} {self.BBB} {C}:{V} at beginning of line (with no text)" )
                 elif element.tag == 'table':

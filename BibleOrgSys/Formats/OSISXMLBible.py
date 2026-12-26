@@ -50,6 +50,7 @@ from BibleOrgSys.Reference.ISO_639_3_Languages import ISO_639_3_Languages
 from BibleOrgSys.Bible import Bible, BibleBook
 from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKERS, OFTEN_IGNORED_USFM_HEADER_MARKERS
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
+from BibleOrgSys.Internals.ExportHelpers import getVerseEndIndexes
 from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBibleBook import InternalBibleExtraList
 from BibleOrgSys.Internals.MalformedXML import keepWellFormedBooks
@@ -4321,7 +4322,9 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
         gotVP = None
         C, V = '-1', '-1' # So first/id line starts at -1:0
         currentChapterNumberString, verseNumberString = '-1', '0' # Updated at each c and v line (but notes can occur in the introduction)
-        for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
+        # Blank lines and headings inside a verse can give extra end markers for the same verse, so find the real ends
+        verseEndIndexes = getVerseEndIndexes( bkData._processedLines )
+        for lineIndex,processedBibleEntry in enumerate( bkData._processedLines ): # Process internal Bible data lines
             marker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
             text, extras = removeMilestonesAndAttributes( text, extras )
             if marker != 'tr' and openStack and openStack[-1][1] == 'table': closeTop() # USFM tables don't have end markers
@@ -4334,7 +4337,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
             if marker[0] == '¬': # A BOS end marker
                 baseMarker = marker[1:]
                 if baseMarker == 'v':
-                    if haveOpenVsID != False:
+                    if haveOpenVsID != False and lineIndex in verseEndIndexes:
                         writerObject.writeLineOpenSelfclose( 'verse', ('eID',haveOpenVsID) )
                         haveOpenVsID = False
                 elif baseMarker == 'c':
@@ -4421,6 +4424,9 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                 writeVerseStart( writerObject, BBB, chapterRef, verseNumberString )
             elif marker in ('v~','XXXp~',):
                 writeText( text, extras, 0 )
+                if haveOpenVsID != False and lineIndex in verseEndIndexes: # This text came after a heading in the middle of the verse
+                    writerObject.writeLineOpenSelfclose( 'verse', ('eID',haveOpenVsID) )
+                    haveOpenVsID = False
 
             elif marker in HEADING_DIV_RANKS: # ms1..ms3, s1..s4
                 rank = HEADING_DIV_RANKS[marker]

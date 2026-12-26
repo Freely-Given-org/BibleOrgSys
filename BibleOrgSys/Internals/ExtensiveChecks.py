@@ -49,7 +49,7 @@ from BibleOrgSys.Reference.BibleVersificationSystems import BibleVersificationSy
 LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ExtensiveChecks"
 PROGRAM_NAME = "Extensive Bible checks"
-PROGRAM_VERSION = '0.20'
+PROGRAM_VERSION = '0.21'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -79,8 +79,10 @@ REFERENCE_TOKEN_RE = re.compile( rf'(?P<num>\d+)(?P<suffix>[a-e](?![^\W\d_]))?|(
 ROMAN_NUMERAL_RE = re.compile( r'(?=[ivxlc])(c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})' )
 FIELD_MARKER_RE = re.compile( r'\\(\+?[a-z][a-z0-9-]*)(\*?) ?' )
 
+# Words that mean a chapter in the current book, e.g., Kap. 3,19
+CHAPTER_WORDS = { 'ch','chs','chap','chaps','chapter','chapters','kap','kapitel','cap','chapitre','chapitres','capitulo','capitulos' }
 # Words that mean the current book (or chapter or verse), rather than the name of a book
-CURRENT_BOOK_WORDS = { 'v','vv','vs','vss','ver','verse','verses','ch','chs','chap','chaps','chapter','chapters','kap','cap','cf','see','and','also','with','und','et','y','voir','ver','compare','siehe','above','below' }
+CURRENT_BOOK_WORDS = CHAPTER_WORDS | { 'v','vv','vs','vss','ver','verse','verses','cf','see','and','also','with','und','et','y','voir','ver','compare','siehe','vease','veanse','above','below' }
 
 
 def normaliseName( name:str ) -> str:
@@ -615,6 +617,11 @@ class ExtensiveBibleChecker:
                 for C in missingChapters: section.addProblem( f'{name} {C}', 'This chapter is missing or doesn’t have any verses' )
                 for C in sorted( { C for C,_V in missingVerses } ):
                     inChapter = [CV for CV in missingVerses if CV[0]==C]
+                    lastV = max( verses[C] )
+                    if len(inChapter) <= 4 and (atEnd := [CV for CV in inChapter if CV[1] > lastV]): # The numbering is often different there
+                        section.addProblem( f'{name} {summariseVerses( atEnd )}', f'This chapter ends at verse {lastV}, but it goes to verse {atEnd[-1][1]} in similar Bibles, so please check that no text is missing (because the verses might just be numbered differently)' )
+                        inChapter = [CV for CV in inChapter if CV not in atEnd]
+                        if not inChapter: continue
                     section.addProblem( f'{name} {summariseVerses( inChapter )}', f'{"This verse is" if len(inChapter)==1 else "These verses are"} missing (or might be joined to another verse)' )
                 for C in sorted( { C for C,_V in emptyVerses } ):
                     inChapter = [CV for CV in emptyVerses if CV[0]==C]
@@ -662,9 +669,14 @@ class ExtensiveBibleChecker:
                             or [origin for origins in self.origins.values() for _BBB,_C,_V,origin in origins] )
 
         found:list[tuple[ReferenceField,Reference]] = []
+        uncertain:list[tuple[ReferenceField,Reference]] = [] # From ordinary text, so we can't be as sure about what they are
         for referenceField in strictFields:
             for reference in parser.parse( referenceField ): found.append( (referenceField,reference) )
-        looseRE = re.compile( rf'(?<![^\W\d_])(?:[1-5]\.? ?)?{WORD_PATTERN}\.? ?\d+ ?[:.,] ?\d+(?: ?[{DASHES}] ?\d+(?:[:.]\d+)?)?(?:; ?\d+[:.]\d+(?:[{DASHES}]\d+)?)*' )
+        # If there's a comma after the chapter, then there's a period between separate verses, e.g., Kap. 3,19.21.23; 7,35
+        moreSeparators, moreVerses = (r'[:.,]', r'(?:\.\d+(?![\d,]))*') if parser.chapterVerseSeparator==',' else (r'[:.]', '')
+        looseRE = re.compile( rf'(?<![^\W\d_])(?:[1-5]\.? ?)?{WORD_PATTERN}\.? ?\d+ ?[:.,] ?\d+(?: ?[{DASHES}] ?\d+(?:{moreSeparators}\d+)?)?{moreVerses}'
+                              rf'(?:; ?\d+{moreSeparators}\d+(?:[{DASHES}]\d+)?{moreVerses})*' )
+        nameAtEndRE = re.compile( rf'((?:[1-5]\.? ?)?{WORD_PATTERN})[.,]* *$' )
         singleSeparator = r',' if parser.chapterVerseSeparator==',' else r'[:.]'
         for referenceField in self.referenceFields:
             if referenceField.strictFlag: continue
@@ -674,15 +686,31 @@ class ExtensiveBibleChecker:
                 if re.search( r'[A-Z]{2,}:\s*$', referenceField.text[:match.start()] ): continue # e.g., KJB: Ps.30.5 is about some other version
                 if not re.search( rf'\d ?{singleSeparator} ?\d', text ): continue
                 if ':' not in text: text = re.sub( r'(\d)\. (?=\d)', r'\1.', text ) # e.g., Mich 7. 18
-                BBB = nameFinder.find( name )
-                if not BBB or BBB[0]=='?': continue # In ordinary text, we only want the ones that are certain
-                for reference in parser.parse( ReferenceField( referenceField.BBB, referenceField.C, referenceField.V, referenceField.marker, text, False ) ):
-                    if reference.name: found.append( (referenceField,reference) )
+                currentBBB = referenceField.BBB
+                isChapterWord = normaliseName( name ) in CHAPTER_WORDS
+                if isChapterWord: # It's in this book unless there's a book name right before it, e.g., Jes., Kap. 3,19
+                    if (match2 := nameAtEndRE.search( referenceField.text[:match.start()] )) \
+                    and (namedBBB := nameFinder.find( match2[1] )) and namedBBB[0]!='?' and normaliseName( match2[1] ) not in CURRENT_BOOK_WORDS: currentBBB = namedBBB
+                else:
+                    BBB = nameFinder.find( name )
+                    if not BBB or BBB[0]=='?': # Then it might just be an ordinary word, e.g., approximately 3.5 metres
+                        word = name.lstrip( '12345. ' )
+                        if BBB and len(word) > 1 and word[0].isupper() and normaliseName( name ) not in CURRENT_BOOK_WORDS \
+                        and re.search( rf'\d{parser.chapterVerseSeparator if parser.chapterVerseSeparator!="." else "[.]"}[1-9]\d?(?!\d)', text ):
+                            for reference in parser.parse( ReferenceField( referenceField.BBB, referenceField.C, referenceField.V, referenceField.marker, text, False ) ):
+                                if reference.name and reference.BBB[0]=='?': uncertain.append( (referenceField,reference) )
+                        continue
+                for reference in parser.parse( ReferenceField( currentBBB, referenceField.C, referenceField.V, referenceField.marker, text, False ) ):
+                    if reference.name or isChapterWord: found.append( (referenceField,reference) )
 
-        chosenBooks = nameFinder.chooseBooks( [reference for _referenceField,reference in found],
+        chosenBooks = nameFinder.chooseBooks( [reference for _referenceField,reference in found+uncertain],
                                 lambda BBB,C,V,endC,endV: self.__findProblem( Reference( BBB, C, V, endC, endV, '', None ) ) is None )
         checked:list[tuple[ReferenceField,Reference,str|None]] = []
         unknownNames:dict[str,list[ReferenceField]] = defaultdict( list )
+        for referenceField,reference in uncertain:
+            BBB = chosenBooks.get( reference.BBB )
+            if BBB and self.__findProblem( Reference( BBB, reference.C, reference.V, reference.endC, reference.endV, '', None ) ) is None: found.append( (referenceField,reference) )
+            else: unknownNames[reference.name].append( referenceField ) # It might not even be a reference
         for referenceField,reference in found:
             reference.BBB = chosenBooks.get( reference.BBB, reference.BBB )
             if reference.BBB[0] == '?': unknownNames[reference.name].append( referenceField )
@@ -755,7 +783,7 @@ class ExtensiveBibleChecker:
             for BBB,C,V,origin in self.origins[originMarker]:
                 place = (makePlace( BBB, C, V ), f'\\{originMarker} {origin}')
                 if separator := getSeparator( origin ): usage[f'Between the chapter and verse in the origins of {description}'][show( separator )].append( place )
-                if match := re.search( r'\d[a-e]?([^\w\s]?)$', origin ): usage[f'After the origins of {description}'][f'‘{match[1]}’' if match[1] else 'nothing'].append( place )
+                if match := re.search( r'\d[a-z]?([^\w\s]?)$', origin ): usage[f'After the origins of {description}'][f'‘{match[1]}’' if match[1] else 'nothing'].append( place )
         listSeparator = '.' if parser.chapterVerseSeparator==',' else ','
         for referenceField in strictFields:
             place = (referenceField.place, f'\\{referenceField.marker} {referenceField.text}')

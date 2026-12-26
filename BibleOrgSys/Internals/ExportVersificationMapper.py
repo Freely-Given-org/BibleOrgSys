@@ -18,21 +18,26 @@ Native verses that have no slot are put into the slot with the same number if th
     couldn't be mapped either and is still empty (e.g., English Nehemiah 7:68 which has no Hebrew counterpart),
     otherwise they're appended to the slot of the native verse before them, so no text is lost.
 
+If a verse has a section heading in the middle of it (e.g., Song of Songs 1:4),
+    the heading and the rest of the verse are kept with that verse (where our index puts them with the next one).
+
 CHANGELOG:
+    2026-12-26 Keep all of a verse together if it has a section heading in the middle
     2026-12-20 First version (for theWord, MySword, e-Sword, and MyBible)
 """
 from __future__ import annotations
 import logging
 
+from BibleOrgSys.Internals.ExportHelpers import getVerseEndIndexes, splitOffPreviousVerse
 from BibleOrgSys.Reference.BibleVersificationMappings import VersificationMappingError, get_default_mapping_engine
 from BibleOrgSys.Reference.BookCode import BookCode
 from BibleOrgSys.BibleOrgSysGlobals import vPrint
 
 
-LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ExportVersificationMapper"
 PROGRAM_NAME = "BOS export versification mapper"
-PROGRAM_VERSION = '0.01'
+PROGRAM_VERSION = '0.02'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -91,18 +96,20 @@ class ExportVersificationMapper:
             that come between a chapter number and its first verse are put at the start of verse one.
         """
         bookObject = self.BibleObject.books.get( BBB )
+        verseContinuations = ({},set()) if bookObject is None else self._getVerseContinuations( BBB, bookObject )
 
         def getNativeVerseData( C:int, V:int ):
             if bookObject is None: return None
             try: entries = list( bookObject.getContextVerseData( (BBB,str(C),str(V),) )[0] )
             except KeyError: return None
+            entries = self._keepVerseTogether( str(C), entries, verseContinuations )
             if includeChapterHeadings and self._isFirstVerse( bookObject, str(C), str(V) ):
                 return self._getChapterHeadings( BBB, bookObject, str(C) ) + entries
             return entries
         # end of getNativeVerseData
 
         if not self.active or bookObject is None: return getNativeVerseData
-        plan = self._makeBookPlan( BBB, bookObject, targetVerseList, includeChapterHeadings )
+        plan = self._makeBookPlan( BBB, bookObject, targetVerseList, verseContinuations, includeChapterHeadings )
         if plan is None:
             self.unmappedBooks.append( BBB )
             return getNativeVerseData
@@ -124,7 +131,46 @@ class ExportVersificationMapper:
         return [entry for entry in entries if entry.getMarker() in (*MAJOR_HEADING_MARKERS,'tr') and entry.getCleanText()]
 
 
-    def _makeBookPlan( self, BBB:BookCode, bookObject, targetVerseList:list[int], includeChapterHeadings:bool=False ) -> dict|None:
+    @staticmethod
+    def _getVerseContinuations( BBB:BookCode, bookObject ) -> tuple[dict[tuple[str,str],list],set[tuple[str,str]]]:
+        """
+        Returns a dict of (native) (C,verse number text) -> list of entries,
+            for those verses that continue after a section heading in the middle of the verse,
+            plus the set of (C,verse number text) of the verses that our index put those entries at the beginning of.
+        """
+        processedLines = bookObject._processedLines
+        if not any( processedLines[lineIndex].getMarker() == 'v~' for lineIndex in getVerseEndIndexes( processedLines ) ):
+            return {}, set() # This is the usual case
+        continuations:dict[tuple[str,str],list] = {}
+        continuedAfter:set[tuple[str,str]] = set()
+        lastC = lastLabel = None
+        for (C,V),_entry in sorted( bookObject._CVIndex.items(), key=lambda item:item[1].getEntryIndex() ):
+            try: entries = bookObject.getContextVerseData( (BBB,C,V,) )[0]
+            except KeyError: continue
+            labels = [(entry.getCleanText() or '').strip() for entry in entries if entry.getMarker() == 'v']
+            if not labels: continue
+            if C == lastC and labels[0] != lastLabel:
+                previousEntries, _entries = splitOffPreviousVerse( entries )
+                if previousEntries:
+                    continuations[(C,lastLabel)] = previousEntries
+                    continuedAfter.add( (C,labels[0]) )
+            lastC, lastLabel = C, labels[-1]
+        return continuations, continuedAfter
+    # end of ExportVersificationMapper._getVerseContinuations
+
+    @staticmethod
+    def _keepVerseTogether( C:str, entries:list, verseContinuations:tuple[dict,set] ) -> list:
+        """ Returns the entries without any text from the previous verse, but with any that our index put with the next verse. """
+        continuations, continuedAfter = verseContinuations
+        if not continuations: return entries
+        labels = [(entry.getCleanText() or '').strip() for entry in entries if entry.getMarker() == 'v']
+        if not labels: return entries
+        if (C,labels[0]) in continuedAfter: _previousEntries, entries = splitOffPreviousVerse( entries )
+        return entries + continuations.get( (C,labels[-1]), [] )
+    # end of ExportVersificationMapper._keepVerseTogether
+
+
+    def _makeBookPlan( self, BBB:BookCode, bookObject, targetVerseList:list[int], verseContinuations:tuple[dict,set], includeChapterHeadings:bool=False ) -> dict|None:
         """
         Returns a dict of (targetC,targetV) -> list of native entries,
             or None if nothing in the book could be mapped.
@@ -161,7 +207,7 @@ class ExportVersificationMapper:
                     key = portionKey( portion )
                     if key in placedAt: continue # Already used (by an earlier verse of a split or bridge)
                     placedAt[key] = slot
-                    plan.setdefault( slot, [] ).extend( headingsBefore( key ) + list( portion.entries ) )
+                    plan.setdefault( slot, [] ).extend( headingsBefore( key ) + self._keepVerseTogether( key[0], list( portion.entries ), verseContinuations ) )
                     if key != (str(targetC),str(targetV)): self.movedVerseCount += 1
         if not mappedCount: return None
 
@@ -171,7 +217,7 @@ class ExportVersificationMapper:
         lastSlot, pending, appendedKeys = None, [], []
         for key in nativeKeys:
             if key in placedAt: lastSlot = placedAt[key]; continue
-            try: entries = headingsBefore( key ) + list( bookObject.getContextVerseData( (BBB,key[0],key[1],) )[0] )
+            try: entries = headingsBefore( key ) + self._keepVerseTogether( key[0], list( bookObject.getContextVerseData( (BBB,key[0],key[1],) )[0] ), verseContinuations )
             except KeyError: continue
             if key[0].isdigit() and key[1].isdigit() \
             and (sameSlot := (int(key[0]),int(key[1]))) in unmappableSlots and sameSlot not in plan:

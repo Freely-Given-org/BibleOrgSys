@@ -151,7 +151,7 @@ def createBibleDoorTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
                             + USFM_ALL_BIBLE_PARAGRAPH_MARKERS \
                             + ['r','d','ms1','mr','sr','sp','ib','b','nb','cl¤','tr']
     headingMarkers = ('','s1','s2','s3','s4','r','ms1','mr','sr') # Verse text can't go directly into these
-    majorHeadingMarkers = ('ms1','ms2','ms3','mr') # These belong with the following section
+    keepWithNextMarkers = ('ms1','ms2','ms3','mr','s1','sr','r') # These (including the first of two \s1 lines) belong with the following section
     if 'discoveryResults' not in BibleObject.__dict__: BibleObject.discover() # We need to know which books have section headings
     for BBB,bookObject in BibleObject.books.items():
         haveSectionHeadingsForBook = BibleObject.discoveryResults[BBB]['haveSectionHeadings']
@@ -203,9 +203,9 @@ def createBibleDoorTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
                 and ((C in ('I','0') or needToSaveByChapter) \
                     or (BBB=='PRO' and cleanText in ('11','12','13','14','15','16','17','18','19','20','21','22','26','27','28','29')))
                 ):
-                headingOnly = currentText and all( line.split( paragraphDelimiter, 1 )[0] in majorHeadingMarkers for line in currentText.split( '\n' ) )
-                if pseudoMarker=='s1' and headingOnly: # e.g., \ms1 and \mr before the first \s1 of a chapter
-                    pass # Keep the major heading with this section (rather than making it a section on its own)
+                headingOnly = currentText and all( line.split( paragraphDelimiter, 1 )[0] in keepWithNextMarkers for line in currentText.split( '\n' ) )
+                if pseudoMarker=='s1' and headingOnly: # e.g., \ms1 and \mr before the first \s1 of a chapter, or two \s1 lines together
+                    pass # Keep the earlier heading with this section (rather than making it a section on its own)
                 elif currentText: # start a new section
                     if pseudoMarker=='s1':
                         assert haveSectionHeadingsForBook
