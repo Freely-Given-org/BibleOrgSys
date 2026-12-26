@@ -95,6 +95,17 @@ class ExtensiveCheckTests( unittest.TestCase ):
         """ Only look for obvious references in ordinary text """
         self.assertEqual( self.checkReferences( 'about 3:00 p.m. or 5:99 miles', 'See Matt 5:44.', 'KJB: Gen.3.99', marker='xta' ), ['\\xta Matt 5:44: there’s no verse 44 in chapter 5 (the last one is 20)'] )
 
+    def testChapterWordsInNoteText( self ) -> None:
+        """ Kap. 3,19 is in the same book unless there's another book name right before it """
+        genesis = makeChapters( 7 )
+        for V,note in enumerate( ('Vergl. Kap. 3,19.25; 7,5', 'S. die Anm. zu Kap. 6,30', 'Matt., Kap. 12,3', 'S. Kap. 9,4', 'wie Xyzzy. 4,5', 'ungefähr 3,5 Ellen', 'Etwa 20,000 Mann'), start=1 ):
+            genesis[(1,V)] += f'\\f + \\fr 1,{V} \\ft {note}\\f*'
+        section = self.check( makeBook( 'GEN', 'Genesis', genesis ), makeBook( 'MAT', 'Matthäus', makeChapters( 12 ), 'Matt' ), finishedOptions=FinishedOptions( all=True ) )[1]
+        self.assertEqual( [place for place,_message in section.problems], ['Genesis 1:1','Genesis 1:2','Genesis 1:4'], section.problems )
+        self.assertIn( '3:25: there’s no verse 25 in chapter 3', section.problems[0][1] )
+        self.assertIn( 'Found 3 references', section.notes[0] ) # 3,19 and 7,5 and Matt 12,3
+        self.assertEqual( section.tables[0][2], [['Xyzzy','1','Genesis 1:5']] )
+
     def testUnfinishedBook( self ) -> None:
         unfinished = { CV:text for CV,text in makeChapters( 12 ).items() if CV[0] in (2,7,12) }
         genesis = makeChapters( 5 )
@@ -137,6 +148,12 @@ class ExtensiveCheckTests( unittest.TestCase ):
         del verses[(13,13)], verses[(13,12)], verses[(13,11)]
         self.check( makeBook( '2CO', '2 Corinthians', verses ), finishedOptions=FinishedOptions( all=True ) )
         self.assertEqual( len(self.completeness.problems), 1 )
+        self.assertIn( 'This chapter ends at verse 10', self.completeness.problems[0][1] )
+
+        del verses[(13,5)] # This one isn't at the end
+        self.check( makeBook( '2CO', '2 Corinthians', verses ), finishedOptions=FinishedOptions( all=True ) )
+        self.assertEqual( len(self.completeness.problems), 2 )
+        self.assertEqual( self.completeness.problems[1], ('2 Corinthians 13:5','This verse is missing (or might be joined to another verse)') )
 
     def testImpossibleReferenceToUnfinishedBook( self ) -> None:
         jude = makeChapters( 1, 10 )
@@ -161,6 +178,12 @@ class ExtensiveCheckTests( unittest.TestCase ):
         genesis[(1,7)] += '\\f + \\ft No origin\\f*'
         self.assertEqual( self.check( makeBook( 'GEN', 'Genesis', genesis ) )[0].problems,
                           [('Genesis 1:5','\\fr 1:6 doesn’t match its verse'), ('Genesis 1:7','This footnote doesn’t have any \\fr origin')] )
+
+    def testOriginsOfLetteredVerses( self ) -> None:
+        kings = makeChapters( 2 )
+        kings[(2,4)] += '\\f + \\fr 2:4 \\ft Good\\f*\n\\v 4l And more\\f + \\fr 2:4l \\ft Good\\f*'
+        rows = dict( self.check( makeBook( '1KI', '1 Kings', kings ) )[2].tables[0][2] )
+        self.assertEqual( rows['After the origins of footnotes'], 'nothing × 2' )
 
     def testHeaders( self ) -> None:
         verses = makeChapters( 2 )
