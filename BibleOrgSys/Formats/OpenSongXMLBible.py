@@ -65,6 +65,7 @@ import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.InlineMarkup import MULTIPLE_SPACES_RE
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BibleBooksNames import BibleBooksNamesSystems
@@ -74,7 +75,7 @@ from BibleOrgSys.InputOutput.MLWriter import MLWriter
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-15' # by RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OpenSongBible"
 PROGRAM_NAME = "OpenSong XML Bible format handler"
 PROGRAM_VERSION = '0.41'
@@ -266,7 +267,7 @@ def createOpenSongXML( BibleObject, outputFolder:Path, controlDict:dict, validat
 
         def appendToVerse( text:str ) -> None:
             """ Append the (clean) text to the current verse (with a newline if there was a break before it). """
-            text = OPENSONG_LEFTOVER_MARKER_RE.sub( '', text ).strip() if '\\' in text else text.strip()
+            text = MULTIPLE_SPACES_RE.sub( ' ', OPENSONG_LEFTOVER_MARKER_RE.sub( '', text ) if '\\' in text else text ).strip() # There can be a double space where a note was
             if not text: return
             if verse is None:
                 if haveOpenChapter and C != '0': pendingPrefix.append( BibleOrgSysGlobals.makeSafeXML( text ) )

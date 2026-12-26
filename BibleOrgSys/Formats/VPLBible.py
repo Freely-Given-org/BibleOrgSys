@@ -124,10 +124,11 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 import bos_books_codes_py
 from BibleOrgSys.Internals.InlineMarkup import VERSE_CHARACTER_MARKER_RE, removeOptionalLineBreaks, cleanVerseText
+from BibleOrgSys.Internals.ExportHelpers import joinLetteredVerses
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "VPLBible"
 PROGRAM_NAME = "VPL Bible format handler"
 PROGRAM_VERSION = '0.62'
@@ -1146,7 +1147,7 @@ def createVPLFile( BibleObject, outputFolderpath:Path ) -> bool:
                 numVerses += 1
             # end of createVPLFile.writeVerse
 
-            for entry in bookObject._processedLines:
+            for entry in joinLetteredVerses( bookObject._processedLines ): # This format only has plain verse numbers
                 marker = entry.getMarker()
                 if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('c#','v=','vp#'):
                     continue # Just ignore added markers — not needed here

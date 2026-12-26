@@ -66,6 +66,8 @@ def parseAttributes( marker:str, attributeString:str|None ) -> list[tuple[str,st
 # USFM optional line break, but not the // in a URL, or without any spaces, e.g., drought//sword (alternative words in the OET-LV)
 USFM_OPTIONAL_LINE_BREAK_RE = re.compile( r'(?:^|\s+)//\s*|(?<!:)//(?:\s+|$)' )
 
+MULTIPLE_SPACES_RE = re.compile( r' {2,}' ) # e.g., left where a note between two spaces was removed
+
 def removeOptionalLineBreaks( text:str ) -> str:
     """
     Replace any USFM optional line breaks, e.g., Yosefu, //wanawe, with a single space (for exports that can't use them).

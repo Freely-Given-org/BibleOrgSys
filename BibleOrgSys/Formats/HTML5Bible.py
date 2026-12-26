@@ -42,7 +42,7 @@ import usfm_markers_py
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "HTML5Bible"
 PROGRAM_NAME = "HTML5 Bible exporter"
 PROGRAM_VERSION = '0.01'
@@ -463,6 +463,7 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
     Called by BibleWriter.toHTML5 (which does the set-up).
     """
     WEBoutputFolder = os.path.join( outputFolderpath, 'Website/' )
+    os.makedirs( WEBoutputFolder, exist_ok=True ) # So that the style file can be copied there
 
     # Copy across our css style files
     for filenamePart in ( 'BibleBook', ):
@@ -739,7 +740,7 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
                 #if not haveOpenParagraph:
                     #logger.warning( f"toHTML5: Have {marker} introduction section heading {text} outside a paragraph in {BBB}" )
                     #writerObject.writeLineOpen( 'p', ('class','unknownParagraph') ); haveOpenParagraph = True
-                if text: writerObject.writeLineOpenClose( 'h3', text, ('class','introductionSectionHeading'+marker[2]) )
+                if text or extras: writerObject.writeLineOpenClose( 'h3', formatHTMLVerseText( BBB, C, V, text, extras, ourGlobals ), ('class','introductionSectionHeading'+marker[2]), noTextCheck=haveExtraFormatting )
             elif marker in ('ip','ipi','ipq','ipr', 'im','imi','imq', 'iq1','iq2','iq3', 'iex', ):
                 if haveOpenParagraph:
                     logger.error( f"toHTML5: didn't expect {marker} field with paragraph still open at {BBB} {C}:{V}" )

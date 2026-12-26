@@ -27,12 +27,12 @@ import zipfile
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import vPrint
-from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes
+from BibleOrgSys.Internals.InlineMarkup import MULTIPLE_SPACES_RE, removeMilestonesAndAttributes
 from BibleOrgSys.Reference.BookCode import BookCode
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "PlainTextBible"
 PROGRAM_NAME = "Plain text Bible exporter"
 PROGRAM_VERSION = '0.01'
@@ -158,7 +158,7 @@ def createPlainTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
                 elif text:
                     #if marker not in ('XXXp~','v~'): # The most common ones
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toText.writeTextFile: Using marker {marker!r}:{text!r}" )
-                    textBuffer += (' ' if textBuffer else '') + text
+                    textBuffer += (' ' if textBuffer else '') + MULTIPLE_SPACES_RE.sub( ' ', text ) # There can be a double space where a note was
             if textBuffer: myFile.write( f"{textBuffer}\n" ) # Write the last bit
 
                 #if verseByVerse:

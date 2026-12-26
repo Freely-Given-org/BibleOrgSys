@@ -28,6 +28,7 @@ The newer EasyWorship (SQLite) format isn't handled.
 """
 import logging
 import os.path
+import re
 from pathlib import Path
 import struct
 import zlib
@@ -37,12 +38,14 @@ import multiprocessing
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
+from BibleOrgSys.Internals.ExportHelpers import joinLetteredVerses
+from BibleOrgSys.Internals.InlineMarkup import MULTIPLE_SPACES_RE
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-12-21' # by RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "EasyWorshipBible"
 PROGRAM_NAME = "EasyWorship Bible format handler"
 PROGRAM_VERSION = '0.21'
@@ -201,7 +204,7 @@ def createEasyWorshipBible( BibleObject, outputFolder=None ) -> bool:
                 textBuffer += ('\r\n\r\n' if textBuffer else '') + f'{C}:{V} {verseText}'
                 lastVWritten = V
             verseText = ''
-        for entry in pseudoESFMData:
+        for entry in joinLetteredVerses( pseudoESFMData ): # This format only has plain verse numbers
             marker, text = entry.getMarker(), entry.getCleanText()
             if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS: continue # Just ignore added markers -- not needed here
             elif marker == 'c':
@@ -209,8 +212,9 @@ def createEasyWorshipBible( BibleObject, outputFolder=None ) -> bool:
                 C = int( text ) # Just so we get an error if we have something different
                 V = lastVWritten = '0'
             elif marker == 'v':
-                writeVerse()
+                if V != '0': writeVerse() # else any text before the first verse (e.g., a letter heading in Psalm 119) goes into that verse
                 V = text
+                if (match := re.fullmatch( r'(\d+)[A-Za-z]+', V.strip() )): V = match.group(1) # e.g., 3a if there's no plain verse 3
                 for bridgeChar in ('-', '–', '—'): # hyphen, endash, emdash
                     ix = V.find( bridgeChar )
                     if ix != -1:
@@ -226,7 +230,7 @@ def createEasyWorshipBible( BibleObject, outputFolder=None ) -> bool:
                         V = vStart
                         break
             elif marker == 'v~': # Verse text (maybe one of several lines, e.g., for poetry)
-                if text: verseText = f'{verseText} {text}' if verseText else text
+                if text: verseText = MULTIPLE_SPACES_RE.sub( ' ', f'{verseText} {text}' if verseText else text )
             else:
                 ignoredMarkers.add( marker )
         writeVerse()

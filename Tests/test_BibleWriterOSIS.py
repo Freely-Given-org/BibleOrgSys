@@ -134,18 +134,21 @@ class SwordModuleTestCase(unittest.TestCase):
         GREEK_DANIEL = '<div type="book" osisID="AddDan"><chapter sID="AddDan.1" osisID="AddDan.1"/><p><verse sID="AddDan.1.1" osisID="AddDan.1.1"/>Daniel one.<verse eID="AddDan.1.1"/></p><chapter eID="AddDan.1"/>' \
                         '<chapter sID="AddDan.13" osisID="AddDan.13"/><p><verse sID="AddDan.13.1" osisID="AddDan.13.1"/>Susanna.<verse eID="AddDan.13.1"/></p><chapter eID="AddDan.13"/>' \
                         '<chapter sID="AddDan.14" osisID="AddDan.14"/><p><verse sID="AddDan.14.1" osisID="AddDan.14.1"/>Bel.<verse eID="AddDan.14.1"/></p><chapter eID="AddDan.14"/></div>'
-        osisText = SAMPLE_OSIS.replace( '<div type="book" osisID="Tob">', GREEK_DANIEL + '<div type="book" osisID="Tob">' )
-        with tempfile.TemporaryDirectory() as folder:
-            folderpath = Path( folder )
-            _moduleDriver, versificationName, counts = writeSwordRawTextModule( osisText, folderpath, 'Test', versificationName='NRSVA' )
-            self.assertEqual( versificationName, 'NRSVA' )
-            self.assertEqual( (counts['skippedBooks'], counts['skippedVerses']), (0, 1) ) # Greek Daniel 1:1 is skipped
-            layout = SwordVersificationLayout( 'NRSVA' )
-            OT = self.readEntries( folderpath, 'ot' )
-            self.assertIn( 'Susanna.', OT[layout.getKey( 'Sus', 1, 1 )[1]] )
-            self.assertIn( 'Bel.', OT[layout.getKey( 'Bel', 1, 1 )[1]] )
-            self.assertNotIn( 'Daniel one.', ''.join( OT ) )
-            self.assertIn( 'Tobit.', OT[layout.getKey( 'Tob', 1, 1 )[1]] )
+        DANIEL = '<div type="book" osisID="Dan"><chapter sID="Dan.1" osisID="Dan.1"/><p><verse sID="Dan.1.1" osisID="Dan.1.1"/>Hebrew Daniel.<verse eID="Dan.1.1"/></p><chapter eID="Dan.1"/></div>'
+        layout = SwordVersificationLayout( 'NRSVA' )
+        for haveDaniel in (False, True): # Greek Daniel only goes into Daniel if there isn't one already
+            with self.subTest( haveDaniel=haveDaniel ), tempfile.TemporaryDirectory() as folder:
+                osisText = SAMPLE_OSIS.replace( '<div type="book" osisID="Tob">', (DANIEL if haveDaniel else '') + GREEK_DANIEL + '<div type="book" osisID="Tob">' )
+                folderpath = Path( folder )
+                _moduleDriver, versificationName, counts = writeSwordRawTextModule( osisText, folderpath, 'Test', versificationName='NRSVA' )
+                self.assertEqual( versificationName, 'NRSVA' )
+                self.assertEqual( (counts['skippedBooks'], counts['skippedVerses']), (0, 1 if haveDaniel else 0) )
+                OT = self.readEntries( folderpath, 'ot' )
+                self.assertIn( 'Susanna.', OT[layout.getKey( 'Sus', 1, 1 )[1]] )
+                self.assertIn( 'Bel.', OT[layout.getKey( 'Bel', 1, 1 )[1]] )
+                self.assertIn( 'Hebrew Daniel.' if haveDaniel else 'Daniel one.', OT[layout.getKey( 'Dan', 1, 1 )[1]] )
+                if haveDaniel: self.assertNotIn( 'Daniel one.', ''.join( OT ) )
+                self.assertIn( 'Tobit.', OT[layout.getKey( 'Tob', 1, 1 )[1]] )
 
 
 

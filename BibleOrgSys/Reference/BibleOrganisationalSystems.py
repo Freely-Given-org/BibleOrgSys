@@ -64,7 +64,7 @@ from BibleOrgSys.Reference.BookCode import BookCode, internBookCodes
 from typing import Self
 
 
-LAST_MODIFIED_DATE = '2026-12-16' # by RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleOrganisationalSystems"
 PROGRAM_NAME = "Bible Organisation Systems handler"
 PROGRAM_VERSION = '0.40'
@@ -357,7 +357,7 @@ class BibleOrganisationalSystem( BibleBookOrderSystem, BibleVersificationSystem,
         if myBooks is not None:
             for BBB in myBooks:
                 if not BibleBookOrderSystem.containsBook( self, BBB ):
-                    logging.error( f"Book {BBB!r} is included in {self.__systemName} system but missing from {BibleBookOrderSystem.getBookOrderSystemName( self )} book order system" )
+                    logging.info( f"Book {BBB!r} is included in {self.__systemName} system but missing from {BibleBookOrderSystem.getBookOrderSystemName( self )} book order system" )
     # end of BibleOrganisationalSystem.__init__
 
 
@@ -433,7 +433,8 @@ class BibleOrganisationalSystem( BibleBookOrderSystem, BibleVersificationSystem,
                 result = self.__boss.getOrganisationalSystemValue( trySystemName, valueName )
                 if result is not None: return result
         # else we couldn't find it anywhere
-        logging.error( f"{self.getOrganisationalSystemName()} Bible Organisational System has no {valueName} specified (c)" )
+        # Our GENERIC systems aren't expected to specify everything, e.g., they have no booksNamesSystem
+        (logging.info if self.getOrganisationalSystemName().startswith( 'GENERIC' ) else logging.error)( f"{self.getOrganisationalSystemName()} Bible Organisational System has no {valueName} specified (c)" )
     # end of BibleOrganisationalSystem.getOrganisationalSystemValue
 
 

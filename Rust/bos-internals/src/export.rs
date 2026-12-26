@@ -50,6 +50,16 @@ fn plain_text_with_alternate_numbers(entry: &InternalBibleEntry) -> Cow<'_, str>
     Cow::Owned(MARKER_RE.replace_all(bracketed_text.trim_start(), "").into_owned())
 }
 
+/// Appends the text, but with any multiple spaces (e.g., left where a note between two spaces was removed) as a single space.
+fn push_with_single_spaces(buffer: &mut String, text: &str) {
+    if !text.contains("  ") { buffer.push_str(text); return; }
+    let mut last_was_space = false;
+    for ch in text.chars() {
+        if ch != ' ' || !last_was_space { buffer.push(ch); }
+        last_was_space = ch == ' ';
+    }
+}
+
 /// Core parallel plain-text exporter.
 pub fn export_to_text(
     books: &HashMap<String, InternalBibleEntryList>,
@@ -148,7 +158,7 @@ pub fn export_to_text(
                     if !text_buffer.is_empty() {
                         text_buffer.push(' ');
                     }
-                    text_buffer.push_str(text);
+                    push_with_single_spaces(&mut text_buffer, text); // There can be a double space where a note was
                 }
             }
 
@@ -999,10 +1009,11 @@ pub fn export_to_html5(
                     }
                 } else if matches!(marker, "is1" | "is2") {
                     close_blocks!();
-                    if !text.is_empty() {
+                    if !text.is_empty() || has_extras {
+                        let formatted = format_html_verse_text(bbb, &c, &v, text, extras, &mut globals);
                         let marker_char = marker.chars().nth(2).unwrap_or('1');
                         let class_name = format!("introductionSectionHeading{}", marker_char);
-                        let _ = writer.write_line_open_close("h3", text, Some(&[("class", &class_name)]));
+                        let _ = writer.write_line_open_close("h3", &formatted, Some(&[("class", &class_name)]));
                     }
                 } else if matches!(marker, "ip" | "ipi" | "ipq" | "ipr" | "im" | "imi" | "imq" | "iq1" | "iq2" | "iq3" | "iex") {
                     close_blocks!();
@@ -1256,7 +1267,7 @@ pub fn export_to_html5(
 
 #[cfg(test)]
 mod tests {
-    use super::{balance_html_spans, escape_note_text, plain_text_with_alternate_numbers, InternalBibleEntry};
+    use super::{balance_html_spans, escape_note_text, plain_text_with_alternate_numbers, push_with_single_spaces, InternalBibleEntry};
 
     #[test]
     fn test_plain_text_with_alternate_numbers() {
@@ -1268,6 +1279,14 @@ mod tests {
         assert_eq!(plain_text_with_alternate_numbers(&entry("v~", r"forever. \ca 3\ca*", "forever. 3")), "forever. (3)");
         assert_eq!(plain_text_with_alternate_numbers(&entry("v~", r#"\va 3:1\va* \w And|strong="H1961"\w* it"#, "3:1 And it")), "(3:1) And it");
         assert_eq!(plain_text_with_alternate_numbers(&entry("c~", r"\ca 4\ca*", "4")), "(4)");
+    }
+
+    #[test]
+    fn test_push_with_single_spaces() {
+        let mut buffer = String::from("Start ");
+        push_with_single_spaces(&mut buffer, "no doubles");
+        push_with_single_spaces(&mut buffer, " and  some   more");
+        assert_eq!(buffer, "Start no doubles and some more");
     }
 
     #[test]
