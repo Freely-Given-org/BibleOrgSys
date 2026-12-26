@@ -61,6 +61,7 @@ import multiprocessing
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, BOOKLIST_OT39, BOOKLIST_NT27
 from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, removeOptionalLineBreaks
+from bible_organisational_system import InternalBibleEntry
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 import usfm_markers_py
 import bos_books_codes_py
@@ -70,10 +71,10 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "theWordBible"
 PROGRAM_NAME = "theWord Bible format handler"
-PROGRAM_VERSION = '0.63'
+PROGRAM_VERSION = '0.64'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -397,6 +398,7 @@ def theWordHandleIntroduction( BBB:BookCode, bookData, ourGlobals ):
 
 
 USFM_WORD_FIELD_RE = re.compile( r'\\(\+?)w (.*?)\\\1w\*', re.DOTALL )
+NON_GLOSSARY_ATTRIBUTE_RE = re.compile( r'\b(?:strong|srcloc|x-[\w-]+)\s*=' ) # These are used for tagging or aligning ordinary words
 STRONGS_NUMBER_RE = re.compile( r'([HG]?)0*(\d+)[a-z]?', re.IGNORECASE )
 
 def convertUSFMWordFields( line:str, outputFormat:str ) -> tuple[str,bool]:
@@ -405,7 +407,8 @@ def convertUSFMWordFields( line:str, outputFormat:str ) -> tuple[str,bool]:
         into the given module format, keeping the word and any Strong's numbers:
             'theWord' and 'e-Sword': Paul<WG3972>
             'MyBible': Paul<S>3972</S> (MyBible works out Hebrew/Greek from the book)
-    For theWord, \\w fields without Strong's numbers are kept (without attributes) and later shown in bold.
+    For theWord, \\w fields that seem to be glossary entries are kept (without attributes) and later shown in bold,
+        but not words that are only tagged or aligned, e.g., \\w Paul|x-occurrence="1" x-occurrences="1"\\w*
     Other attributes (lemma, morphology, etc.) are dropped,
         as are Strong's numbers without an H or G prefix, and any letter suffixes (e.g., H1254a → H1254).
 
@@ -424,7 +427,7 @@ def convertUSFMWordFields( line:str, outputFormat:str ) -> tuple[str,bool]:
                 if numberMatch and numberMatch.group(1):
                     numbers.append( (numberMatch.group(1).upper(), numberMatch.group(2)) )
         if numbers: foundStrongs = True
-        elif outputFormat == 'theWord': # Keep plain (e.g., glossary) \\w fields, which theWord shows in bold
+        elif outputFormat == 'theWord' and not NON_GLOSSARY_ATTRIBUTE_RE.search( attributes ): # Keep plain (e.g., glossary) \\w fields, which theWord shows in bold
             return f'\\{match.group(1)}w {word}\\{match.group(1)}w*'
         if outputFormat == 'MyBible':
             return word + ''.join( f'<S>{number}</S>' for _prefix,number in numbers )
@@ -1343,7 +1346,8 @@ def composeTheWordBook( BibleObject, BBB:BookCode, BOS, ourGlobals ) -> list[tup
         into its KJV slot (see ExportVersificationMapper), and any verse without a slot
         is appended to the previous verse.
     Otherwise, text that doesn't fit the KJV versification is kept by appending extra verses
-        (with the verse numbers in parenthesis) to the last verse of the chapter.
+        (with the verse numbers in parenthesis) to the last verse of the chapter,
+        and extra chapters (with numbers like 4:1) to the last verse of the book.
 
     ourGlobals is a dictionary of persistent variables (see theWordComposeVerseLine),
         and 'missingVerseCount' and 'extraVerseCount' are added up in it,
@@ -1362,35 +1366,55 @@ def composeTheWordBook( BibleObject, BBB:BookCode, BOS, ourGlobals ) -> list[tup
 
     resettheWordMargins( ourGlobals )
     ourGlobals['line'] = theWordHandleIntroduction( BBB, bkData, ourGlobals ) if bkData else '' # Book headings (stuff before chapter 1)
-    bookLines, bookMissingVerses, unusedChapters = [], [], []
+    bookLines, bookMissingVerses = [], []
     heldHeadings = [] # Major headings that belong to the next verse
     lastTextIndex = None # Paragraph indicators get appended to the last line with text
+
+    nativeVerses:dict[int,list[tuple[int,str]]] = {} # C -> list of (first verse number, verse label, e.g., '3-4')
+    if bkData is not None and not isRemapped:
+        for thisC,thisV in bkData._CVIndex:
+            if thisC.isdigit() and (match := re.match( r'\d+', thisV )) and int(match.group()) > 0:
+                nativeVerses.setdefault( int(thisC), [] ).append( (int(match.group()), thisV) )
+    extraChapters = sorted( thisC for thisC in nativeVerses if thisC > numC )
+
+    def getExtraVerses( extraC:int, afterV:int ) -> list:
+        """
+        Return the entries for all verses after the given one in the chapter,
+            with the chapter number added to the verse numbers if the KJV doesn't have that chapter.
+        """
+        entries = []
+        for firstV,label in sorted( nativeVerses.get( extraC, [] ), key=lambda item: item[0] ):
+            if firstV <= afterV: continue
+            ourGlobals['extraVerseCount'] = ourGlobals.get( 'extraVerseCount', 0 ) + 1
+            for entry in getVerseData( extraC, label ) or []:
+                if extraC > numC and entry.getMarker() == 'v':
+                    number = f'{extraC}:{(entry.getCleanText() or label).strip()}'
+                    entry = InternalBibleEntry( 'v', 'v', number, number, None, number )
+                entries.append( entry )
+        return entries
+    # end of composeTheWordBook.getExtraVerses
+
     for C in range( 1, numC+1 ):
         numV = verseList[C-1]
         coveredUpTo = 0 # For verse bridges
         for V in range( 1, numV+1 ):
             composedLine = ''
-            if bkData is not None and V > coveredUpTo:
-                verseData = getVerseData( C, V )
+            isLastSlot = C==numC and V==numV
+            if bkData is not None and (V > coveredUpTo or V==numV):
+                verseData = getVerseData( C, V ) if V > coveredUpTo else []
                 if verseData is None: bookMissingVerses.append( f'{C}:{V}' )
-                else:
-                    if not isRemapped: # Bridges and extra verses (from a different versification) are already handled if remapped
-                        for entry in verseData: # See if it's a verse bridge, e.g., 3-4
-                            if entry.getMarker() == 'v':
-                                match = VERSE_BRIDGE_RE.fullmatch( entry.getCleanText() or '' )
-                                if match: coveredUpTo = max( coveredUpTo, int(match.group(2)) )
-                                break
-                        if V == numV: # Append any extra verses (for a different versification)
-                            extraV = max( V, coveredUpTo ) + 1
-                            while (moreData := getVerseData( C, extraV )) is not None:
-                                verseData.extend( moreData )
-                                ourGlobals['extraVerseCount'] = ourGlobals.get( 'extraVerseCount', 0 ) + 1
-                                for entry in moreData:
-                                    if entry.getMarker() == 'v':
-                                        match = VERSE_BRIDGE_RE.fullmatch( entry.getCleanText() or '' )
-                                        if match: extraV = int(match.group(2))
-                                        break
-                                extraV += 1
+                verseData = list( verseData or [] )
+                if not isRemapped: # Bridges and extra verses (from a different versification) are already handled if remapped
+                    for entry in verseData: # See if it's a verse bridge, e.g., 3-4
+                        if entry.getMarker() == 'v':
+                            match = VERSE_BRIDGE_RE.fullmatch( entry.getCleanText() or '' )
+                            if match: coveredUpTo = max( coveredUpTo, int(match.group(2)) )
+                            break
+                    if V == numV: # Append any extra verses (for a different versification)
+                        verseData.extend( getExtraVerses( C, max( V, coveredUpTo ) ) )
+                    if isLastSlot: # Append any extra chapters, e.g., Joel 4 or Psalm 151
+                        for extraC in extraChapters: verseData.extend( getExtraVerses( extraC, 0 ) )
+                if verseData:
                     verseData, heldHeadings = splitTrailingMajorHeadings( heldHeadings + list( verseData ) )
                     ourGlobals['lastLine'] = bookLines[lastTextIndex][2] if lastTextIndex is not None else None
                     composedLine = theWordComposeVerseLine( BBB, C, V, verseData, ourGlobals )
@@ -1400,14 +1424,11 @@ def composeTheWordBook( BibleObject, BBB:BookCode, BOS, ourGlobals ) -> list[tup
             bookLines.append( (C, V, composedLine) )
             if composedLine: lastTextIndex = len(bookLines) - 1
     if heldHeadings: logging.warning( f"composeTheWordBook: {BBB} major heading(s) with no following verse weren't exported: {[entry.getCleanText() for entry in heldHeadings]}" )
-    if bkData is not None:
-        extraC = numC + 1
-        while getVerseData( extraC, 1 ) is not None: unusedChapters.append( extraC ); extraC += 1
     if bookMissingVerses and len(bookMissingVerses) < sum(verseList):
         ourGlobals['missingVerseCount'] = ourGlobals.get( 'missingVerseCount', 0 ) + len(bookMissingVerses)
         logging.info( f"composeTheWordBook: {BBB} had no text for {len(bookMissingVerses)} verse(s): {bookMissingVerses[:10]}{'…' if len(bookMissingVerses)>10 else ''}" )
-    if unusedChapters:
-        logging.warning( f"composeTheWordBook: {BBB} chapter(s) {unusedChapters} don't fit the KJV versification and weren't exported" )
+    if extraChapters:
+        logging.warning( f"composeTheWordBook: {BBB} chapter(s) {extraChapters} aren't in the KJV versification so they're appended to {numC}:{verseList[-1]}" )
     return bookLines
 # end of composeTheWordBook
 
@@ -1421,7 +1442,8 @@ def createTheWordModule( self, outputFolder, controlDict ) -> bool:
     The module has one line per verse for the 66 books (or 39 or 27) in the KJV versification,
         followed by the module information lines (key=value).
     Text that doesn't fit the KJV versification is kept by appending extra verses
-        (with the verse numbers in parenthesis) to the last verse of the chapter.
+        (with the verse numbers in parenthesis) to the last verse of the chapter,
+        and extra chapters (with numbers like 4:1) to the last verse of the book.
     """
     from datetime import datetime
     import zipfile

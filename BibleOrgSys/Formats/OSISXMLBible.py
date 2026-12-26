@@ -61,10 +61,10 @@ from bible_organisational_system import parseOsis
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.84'
+PROGRAM_VERSION = '0.85'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -4034,7 +4034,9 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                     else:
                         if len(adjToken)>2 and adjToken[-2]==' ' and adjToken[-1]=='a':
                             adjToken = adjToken[:-2] # Remove any suffix (occurs when a cross-reference has multiple (a and b) parts
-                        if adjToken.endswith(':'): adjToken = adjToken[:-1] # Remove any final colon (this is a language dependent hack)
+                        adjToken = adjToken.rstrip( ':.' ) # Remove any final colon or full stop, e.g., 1:2. (this is a language dependent hack)
+                        if (match := re.fullmatch( r'(\d+), ?(\d.*)', adjToken )) and match.group(1) == currentChapterNumberString:
+                            adjToken = f'{match.group(1)}:{match.group(2)}' # A comma is the usual chapter/verse separator in some languages, e.g., German 1,2
                         if marker == 'xo': selfReference = adjToken
                     # The anchor usually has no book name (e.g., 8:0), so tell the parser which book we're in
                     #   (rather than prepending an abbreviation, e.g., AddDan, which the parser might not recognise)
