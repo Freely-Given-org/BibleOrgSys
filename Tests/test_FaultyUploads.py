@@ -19,6 +19,7 @@ from BibleOrgSys.Formats.MyBibleBible import MyBibleBibleFileCheck, balanceWJ, B
 from BibleOrgSys.Formats.MySwordBible import MySwordBible
 from BibleOrgSys.Formats.OSISXMLBible import OSISXMLBible, convertUSFMCharacterMarkersToOSIS
 from BibleOrgSys.Formats.SwordModules import SwordModuleConfiguration
+from BibleOrgSys.Formats.UnboundBible import UnboundBible
 from BibleOrgSys.Formats.USFMBible import USFMBible
 from BibleOrgSys.Formats.USXXMLBible import USXXMLBible, splitNoteCaller
 from BibleOrgSys.Formats.ZefaniaXMLBible import ZefaniaXMLBible
@@ -283,6 +284,89 @@ class FaultyUploadsTestCase(unittest.TestCase):
         reloaded = EasyWorshipBible( outputFolder, filepath.name )
         reloaded.load()
         self.assertIn( 'MRK', reloaded.books )
+
+    def getMarkersAndTexts(self, bible, BBB:str) -> list[tuple[str,str]]:
+        """ Just the paragraph and verse lines, etc., in order. """
+        return [(entry.getMarker(),entry.getCleanText()) for entry in bible.books[BBB]._processedLines
+                    if entry.getMarker() in ('p','m','q1','s1','c','v','v~','NEW')]
+
+    def test_USXUnknownParagraphStyle(self) -> None:
+        # Mission-critical mode (as used by the Bible Drop Box) leaves out paragraphs with unknown styles, but must never lose any verses
+        body = """<chapter number="1" style="c"/>
+<para style="p"><verse number="1" style="v"/>One.</para>
+<para style="NEW" status="unknown">Another draft.</para>
+<para style="NEW" status="unknown">More of one. <verse number="2" style="v"/>Two. <verse number="3" style="v"/>Three.</para>
+<para style="NEW"><verse number="4" style="v"/>Four.</para>
+<para style="p"><verse number="5" style="v"/>Five.</para>"""
+        self.write( 'MRK.usx', makeUSX( 'MRK', body ) )
+        for missionCriticalFlag in (False,True):
+            with self.subTest( missionCriticalFlag=missionCriticalFlag ):
+                savedFlag = BibleOrgSysGlobals.missionCriticalFlag
+                BibleOrgSysGlobals.setMissionCriticalFlag( missionCriticalFlag )
+                try:
+                    bible = USXXMLBible( self.sourceFolder )
+                    bible.load()
+                    for V,text in (('2','Two.'),('3','Three.'),('4','Four.'),('5','Five.')):
+                        self.assertEqual( getText( bible, 'MRK', '1', V ), text )
+                    texts = ' '.join( text for _marker,text in self.getMarkersAndTexts( bible, 'MRK' ) )
+                    self.assertIn( 'More of one.', texts )
+                    self.assertEqual( 'Another draft.' in texts, not missionCriticalFlag )
+                    errors = str( bible.books['MRK'].checkResultsDictionary['Priority Errors'] )
+                    self.assertEqual( 'Left out' in errors, missionCriticalFlag )
+
+                    outputFolder = self.tempFolder.joinpath( f'Exports{missionCriticalFlag}' )
+                    for functionName in ('toUSFM3','toUSXXML','toOSISXML'):
+                        getattr( bible, functionName )( outputFolder.joinpath( functionName ) )
+                        exported = ''.join( filepath.read_text( encoding='utf-8-sig' ) for filepath in outputFolder.joinpath( functionName ).glob( '**/*' )
+                                            if filepath.suffix.lower() in ('.usfm','.sfm','.usx','.xml') )
+                        for text in ('More of one.','Two.','Three.','Four.','Five.'): self.assertIn( text, exported, functionName )
+                finally: BibleOrgSysGlobals.setMissionCriticalFlag( savedFlag )
+
+    # Unbound Bible
+    def test_UnboundBible(self) -> None:
+        header = '#THE UNBOUND BIBLE (www.unboundbible.org)\r\n#name\tEnglish: Test\r\n#filetype\tUnmapped-BCVS\r\n#copyright\tPublic Domain.\r\n#abbreviation\t\r\n#language\teng\r\n#note\t\r\n'
+        verses = '#columns\torig_book_index\torig_chapter\torig_verse\torig_subverse\torder_by\ttext\r\n08O\t1\t1\t\t10\tText of Ruth.\r\n41N\t1\t1\t\t20\tText of Mark.\r\n'
+        for folder in ('','test/'):
+            with self.subTest( folder=folder ):
+                shutil.rmtree( self.sourceFolder )
+                self.write( f'{folder}Readme.txt', 'The file ending in .html gives any known version details' )
+                self.write( f'{folder}test.html', '<html></html>' )
+                self.write( f'{folder}book_names.txt', '08O\tRuth\r\n41N\tMark\r\n' )
+                self.write( f'{folder}test_mapping_to_NRSVA.txt', '#columns\r\n' )
+                self.write( f'{folder}test_utf8_mapped_to_NRSVA.txt', '\r\n' + header )
+                self.write( f'{folder}test_utf8.txt', header + verses )
+                bible = self.loadUnknown()
+                self.assertIsInstance( bible, UnboundBible )
+                self.assertEqual( list(bible.books), ['RUT','MRK'] )
+                self.assertEqual( getText( bible, 'MRK' ), 'Text of Mark.' )
+
+    # OSIS
+    def test_prettyPrintedOSISParagraphs(self) -> None:
+        verses = [f'<verse sID="Mark.1.{v}" osisID="Mark.1.{v}"/>\n   Text {v}.\n   <verse eID="Mark.1.{v}"/>\n' for v in (1,2,3,4)]
+        chapterStart, chapterEnd = '<div type="book" osisID="Mark">\n<chapter osisID="Mark.1">\n', '</chapter>\n</div>'
+        expected = [('c','1'),('p',''),('v','1'),('v~','Text 1.'),('v','2'),('v~','Text 2.'),('p',''),('v','3'),('v~','Text 3.'),('v','4'),('v~','Text 4.')]
+        for name,separator in (('Spaced','\n   '),('Compact','')):
+            with self.subTest( name=name ):
+                filepath = self.write( 'Mark.xml', makeOSIS( f'{chapterStart}<p>{separator}{verses[0]}{verses[1]}</p>\n<p>{separator}{verses[2]}{verses[3]}</p>\n{chapterEnd}' ) )
+                bible = OSISXMLBible( filepath.parent, filepath.name )
+                bible.load()
+                self.assertEqual( self.getMarkersAndTexts( bible, 'MRK' ), expected )
+
+    # USFM
+    def test_unclosedFormattingInNotes(self) -> None:
+        bible = self.loadUSFM( '\\id MRK\n\\c 1\n\\p\n\\v 1 Text\\f + \\fr 1:1 \\it Manase: \\ft it means \\bd this\\f* here.\n\\v 2 End.\n' )
+        noteTexts = [extra.getText() for entry in bible.books['MRK']._processedLines for extra in (entry.getExtras() or ())]
+        self.assertEqual( noteTexts, ['+ \\fr 1:1 \\it Manase:\\it* \\ft it means \\bd this\\bd*'] )
+        for functionName in ('toOSISXML','toZefaniaXML','toHaggaiXML','toUSXXML','toUSFXXML'):
+            with self.subTest( functionName=functionName ):
+                outputFolder = self.tempFolder.joinpath( functionName )
+                getattr( bible, functionName )( outputFolder )
+                filepaths = [filepath for filepath in outputFolder.glob( '**/*' ) if filepath.suffix in ('.usx','.xml')]
+                self.assertTrue( filepaths )
+                for filepath in filepaths:
+                    text = filepath.read_text( encoding='utf-8-sig' )
+                    ElementTree.fromstring( text ) # Checks that it's well-formed
+                    self.assertIn( 'it means', text )
 
 
 OT_BOOKS = ('GEN','EXO','LEV','NUM','DEU','JOS','JDG','RUT','SA1','SA2','KI1','KI2','CH1','CH2','EZR','NEH','EST','JOB','PSA','PRO','ECC','SNG',

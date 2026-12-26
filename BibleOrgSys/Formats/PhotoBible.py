@@ -539,16 +539,17 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
                 #textBuffer += '\n' + ' '*numSpaces + cleanText # Roughly centred
                 if lastMarker not in ('s1','s2','s3','s4',): textBuffer += '\n' # Section headings already have one at the end
                 textBuffer += 'RrR' + ' '*((maxLineCharacters+1-len(cleanText))//2) + cleanText + '\n' # Roughly centred
-            elif marker in ('p', 'pi1','pi2','pi3', 'q1','q2','q3','q4', 'm','mi1','mi2','mi3','im','imi', 'ph1','ph2','ph3','pc',
+            elif marker in ('p', 'pi1','pi2','pi3', 'po','pr','pm','pmo','pmc','pmr','cls',
+                            'q1','q2','q3','q4', 'qr','qc','qd','qm1','qm2','qm3','qm4', 'm','mi1','mi2','mi3','im','imi', 'ph1','ph2','ph3','pc',
                             'li1','li2','li3','li4', 'ip','ipi', 'ili1','ili2', 'iex',):
                 # Just put it on a new line
                 textBuffer += '\n'
-                if marker not in ('m','mi1','mi2','mi3','im','imi','ph1','ph2','ph3',): textBuffer += '  ' # Non-break spaces won't be lost later
+                if marker not in ('m','pmo','pmc','mi1','mi2','mi3','im','imi','ph1','ph2','ph3',): textBuffer += '  ' # Non-break spaces won't be lost later
                 if marker in ('li1','li2','li3','li4', 'ili1','ili2'): textBuffer += '• '
-                if marker in ('ipi','pi1','q1','ph1','mi1','imi','li1','ili1',): textBuffer += '_I1_'
-                elif marker in ('pi2','q2','ph2','mi2','li2','ili2',): textBuffer += '_I2_'
-                elif marker in ('pi3','q3','ph3','mi3','li3'): textBuffer += '_I3_'
-                elif marker in ('q4','li4'): textBuffer += '_I4_'
+                if marker in ('ipi','pi1','pm','pmo','pmc','pmr','q1','qm1','ph1','mi1','imi','li1','ili1',): textBuffer += '_I1_'
+                elif marker in ('pi2','q2','qm2','ph2','mi2','li2','ili2',): textBuffer += '_I2_'
+                elif marker in ('pi3','q3','qm3','ph3','mi3','li3'): textBuffer += '_I3_'
+                elif marker in ('q4','qm4','li4'): textBuffer += '_I4_'
                 #if marker == 'q2': textBuffer += ' '
                 #elif marker == 'q3': textBuffer += '  '
                 if marker in ('ip','ipi','ili1','ili2'): textBuffer += cleanText

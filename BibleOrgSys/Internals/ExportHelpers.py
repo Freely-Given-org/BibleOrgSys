@@ -10,6 +10,9 @@ Helpers for export formats that are more limited than our internal Bibles:
     joinLetteredVerses() is for formats that only allow plain numbers for verses,
         so verses like 50a and 50b (after verse 50) can be included at the end of verse 50.
 
+    getVerseEndIndexes() and splitOffPreviousVerse() are for verses that continue after a section heading
+        (e.g., Song of Songs 1:4), because our internal ¬v end marker comes before that heading.
+
 CHANGELOG:
     2026-12-26 First version
 """
@@ -26,7 +29,7 @@ from bible_organisational_system import InternalBibleEntry
 LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ExportHelpers"
 PROGRAM_NAME = "BOS export helpers"
-PROGRAM_VERSION = '0.01'
+PROGRAM_VERSION = '0.02'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -91,3 +94,43 @@ def joinLetteredVerses( entries:Iterable[InternalBibleEntry] ) -> Iterator[Inter
         yield entry
     if heldEntry is not None: yield heldEntry
 # end of ExportHelpers.joinLetteredVerses
+
+
+def getVerseEndIndexes( processedLines:Iterable[InternalBibleEntry] ) -> set[int]:
+    """
+    Returns the indexes of the lines where each verse really ends.
+    This is usually a ¬v line, but if there's more text (after a section heading in the middle of a verse),
+        it's the verse's last v~ line (and the verse should be closed after writing that text).
+
+    (A blank line or heading inside a verse can give more than one ¬v line for the same verse (e.g., KCV Neh 1:1).)
+    """
+    endIndexes:set[int] = set()
+    haveVerse, endIndex = False, None
+    for lineIndex,entry in enumerate( processedLines ):
+        marker = entry.getMarker()
+        if marker in ('v','c'):
+            if endIndex is not None: endIndexes.add( endIndex )
+            haveVerse, endIndex = marker == 'v', None
+        elif haveVerse and (marker == '¬v' or (marker == 'v~' and endIndex is not None and entry.getAdjustedText())):
+            endIndex = lineIndex
+    if endIndex is not None: endIndexes.add( endIndex )
+    return endIndexes
+# end of ExportHelpers.getVerseEndIndexes
+
+
+def splitOffPreviousVerse( entries:Iterable[InternalBibleEntry] ) -> tuple[list[InternalBibleEntry],list[InternalBibleEntry]]:
+    """
+    Our index ends a verse before any section heading in the middle of it,
+        so that heading and the rest of the verse are at the beginning of the entries for the next verse.
+
+    Returns the entries that belong to the previous verse (usually none), and the entries for this verse.
+    """
+    entries = list( entries )
+    count = 0
+    for j,entry in enumerate( entries ):
+        marker = entry.getMarker()
+        if marker == 'v': break
+        if marker == 'v~' or (count == j and marker[0] == '¬' and count): count = j + 1 # Include the following end markers
+    else: return [], entries # There's no verse number here
+    return entries[:count], entries[count:]
+# end of ExportHelpers.splitOffPreviousVerse

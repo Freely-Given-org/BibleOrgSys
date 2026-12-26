@@ -82,7 +82,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBibleBook"
 PROGRAM_NAME = "Internal Bible book handler"
-PROGRAM_VERSION = '1.0.12'
+PROGRAM_VERSION = '1.0.13'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -801,6 +801,11 @@ class InternalBibleBook:
             but there are already v~ (and a few p~) lines created as the XML was extracted.
         """
         assert self.objectTypeString == 'OSIS'
+
+        # Whitespace at the start of a paragraph (e.g., in pretty-printed XML) is only the layout of the file.
+        #   If it was treated as text below, it would put the new paragraph marker one verse too early, plus an extra blank v~ line.
+        self._rawLines = [(marker, '' if marker in USFM_BIBLE_PARAGRAPH_MARKERS and text and text.isspace() else text)
+                            for marker,text in self._rawLines]
 
         # For OSIS, change lines like:
         #    1/ p = ''

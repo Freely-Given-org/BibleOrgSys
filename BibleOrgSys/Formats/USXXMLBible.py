@@ -37,6 +37,7 @@ from BibleOrgSys.InputOutput.USXFilenames import USXFilenames
 from BibleOrgSys.InputOutput.MLWriter import getXMLSyntaxError, MLWriter
 from BibleOrgSys.Formats.USXXMLBibleBook import USXXMLBibleBook
 from BibleOrgSys.Bible import Bible
+from BibleOrgSys.Internals.ExportHelpers import getVerseEndIndexes
 from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, parseAttributes, convertUSFMCharacterMarkersToXML, \
                             removeMilestonesAndAttributes, advancePrechapterV, \
                             FOOTNOTE_CONTENT_MARKER_OPENERS as USX2_FOOTNOTE_CONTENT_MARKER_OPENERS, FOOTNOTE_CONTENT_MARKER_CLOSERS as USX2_FOOTNOTE_CONTENT_MARKER_CLOSERS # Includes \xt
@@ -1139,14 +1140,8 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 cellEnd = cellMatches[j+1].start() if j+1 < len(cellMatches) else len(textToWrite)
                 _writeCell( *cellMatch.groups(), textToWrite[cellMatch.end():cellEnd].strip() )
 
-        # A blank line inside a verse can give more than one end marker for the same verse (e.g., KCV Neh 1:1), but only the last one is the real end
-        lastVerseEndIndexes, gotVerseEnd = set(), False
-        for lineIndex in range( len(bkData._processedLines)-1, -1, -1 ):
-            lineMarker = bkData._processedLines[lineIndex].getMarker()
-            if lineMarker in ('v','c'): gotVerseEnd = False
-            elif lineMarker == '¬v' and not gotVerseEnd:
-                lastVerseEndIndexes.add( lineIndex )
-                gotVerseEnd = True
+        # Blank lines and headings inside a verse can give extra end markers for the same verse, so find the real ends
+        lastVerseEndIndexes = getVerseEndIndexes( bkData._processedLines )
 
         for lineIndex,processedBibleEntry in enumerate( bkData._processedLines ): # Process internal Bible data lines
             # lastMarker = marker
@@ -1167,7 +1162,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             if marker in USFM_PRECHAPTER_MARKERS:
                 if self.doExtraChecking:
                     assert C=='-1' or marker=='rem' or marker.startswith('mte')
-                if V.isdigit(): V = str( int(V) + 1 ) # Not after a verse range like 12-13 (e.g., an \iex there)
+                if V.isdigit() and not haveOpenVerse: V = str( int(V) + 1 ) # Not after a verse range like 12-13 (e.g., an \iex there), or in the middle of a verse
             markerContentType = usfm_markers_py.get_marker_content_type( marker )
             # if BBB=='RUT': vPrint( 'Quiet', DEBUGGING_THIS_MODULE,
             #     f"{BBB} {C}:{V} {marker}({originalMarker})='{text}'{'+extras' if extras else ''} mCT={getMarkerContentType} hOP={haveOpenPara} pJO={paraJustOpened} hOV={haveOpenVerse} nCV={needToCloseVerse}" )
@@ -1239,6 +1234,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 #     xw.removeFinalNewline( suppressFollowingIndent=True )
                 _writeText( adjText )
                 paraJustOpened = False
+                if haveOpenVerse and lineIndex in lastVerseEndIndexes: _closeVerse() # This text came after a heading in the middle of the verse
             elif marker == 'tr': # Table row, e.g., \\th1 Day \\th2 Tribe \\thr3 Number
                 if haveOpenVerse and lineIndex+1 in lastVerseEndIndexes and not USX_TABLE_CELL_RE.sub( '', adjText or '' ).strip():
                     _closeVerse() # The next verse starts in this new row, so the last one finished before it
