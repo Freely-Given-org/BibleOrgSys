@@ -89,10 +89,10 @@ from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisational
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-27' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MyBibleBible"
 PROGRAM_NAME = "MyBible Bible format handler"
-PROGRAM_VERSION = '0.33'
+PROGRAM_VERSION = '0.34'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -967,6 +967,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
             #line = remove_usfm_character_field( 'str', line, closed_flag=True ) # Remove Strong's numbers
             line = remove_usfm_character_field( 'sem', line, closed_flag=True ) # Remove semantic tagging
             line = re.sub( r'\\(\+?)jmp ([^\\|]*)(?:\|[^\\]*)?\\\1jmp\*', r'\2', line ) # Keep the text of links (but not their targets)
+            line = re.sub( r'\\(\+?)vp ([^\\]*?) *\\\1vp\* *', r'\2 ', line ) # Show published verse numbers as plain text (followed by one space)
             replacements = (
                 ( ('add',), '<i>','</i>' ),
                 ( ('qt',), '','' ),
