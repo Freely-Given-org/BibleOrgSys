@@ -30,6 +30,7 @@ Note: The demo takes about 4 minutes with our Sword code,
 import logging
 import os
 import re
+from collections.abc import Iterable
 from pathlib import Path
 import multiprocessing
 
@@ -45,7 +46,7 @@ from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisational
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "SwordBible"
 PROGRAM_NAME = "Sword Bible format handler"
 PROGRAM_VERSION = '0.44'
@@ -488,6 +489,7 @@ OSIS_TOKEN_RE = re.compile( r'<[^>]*>|[^<]+' )
 OSIS_ATTRIBUTE_RE = re.compile( r'([\w:]+)="([^"]*)"' )
 OSIS_VERSE_START_RE = re.compile( r'<verse\b[^<>]*>' ) # Milestoned or container verse starts (and ends, which have no osisID or sID)
 SWORD_BOOK_REMAPS = { 'DanGr': { 13:('Sus',1), 14:('Bel',1) } } # Chapters that a versification without the whole book might have as separate books
+SWORD_BOOK_SUBSTITUTIONS = { 'DanGr':'Dan', 'EsthGr':'Esth' } # A Greek book can go into the place of the usual book if the text doesn't have that
 SWORD_DISCARD_KEY = (-1,-1) # For text that has no place in the versification (e.g., the rest of Greek Daniel)
 
 
@@ -503,7 +505,12 @@ class SwordVersificationLayout:
     The verse index layout of a Sword versification (as compiled into the Sword library) in the ot and nt files:
         0 = (empty), 1 = testament heading, then for each book: book heading, then for each chapter: chapter heading, verses
     """
-    def __init__( self, versificationName:str ) -> None:
+    def __init__( self, versificationName:str, textChapters:Iterable[tuple[str|None,int]]=() ) -> None:
+        """
+        If the (SwordBookCode,C) chapters of the text are given,
+            then books that the versification doesn't have can use the places of books that the text doesn't have:
+                Greek Daniel can go into Daniel, Greek Esther into Esther, and the Letter of Jeremiah into Baruch 6.
+        """
         from BibleOrgSys.Formats.SwordVersifications import SWORD_VERSIFICATIONS
         self.name = versificationName
         self.books:dict[str,tuple[int,int,list[int],tuple[int,...]]] = {} # SwordBookCode: (testament, bookHeadingIndex, chapterHeadingIndexes, verseCounts)
@@ -520,15 +527,38 @@ class SwordVersificationLayout:
                 self.books[swordBookCode] = (testament, bookIndex, chapterIndexes, verseCounts)
             self.testamentSizes[testament] = index
 
+        textChapters = set( textChapters )
+        textBooks = {swordBookCode for swordBookCode,_C in textChapters}
+        self.substitutions:dict[str,str] = { swordBookCode:targetCode for swordBookCode,targetCode in SWORD_BOOK_SUBSTITUTIONS.items()
+                                if swordBookCode in textBooks and swordBookCode not in self.books
+                                and targetCode in self.books and targetCode not in textBooks }
+        self.EpJerIsBar6 = 'EpJer' in textBooks and 'EpJer' not in self.books \
+                                and 'Bar' in self.books and len(self.books['Bar'][2]) >= 6 and ('Bar',6) not in textChapters
+
+    def getTextReference( self, swordBookCode:str, C:int ) -> list[tuple[str,int]]:
+        """ Returns the (SwordBookCode,C) chapters of the text that would go into the given chapter of this versification. """
+        if self.EpJerIsBar6 and (swordBookCode,C) == ('Bar',6): return [('EpJer',1), ('EpJer',6)]
+        for textBookCode,targetCode in self.substitutions.items():
+            if targetCode == swordBookCode: return [(textBookCode,C)]
+        return [(swordBookCode,C)]
+
     def getBookStatus( self, swordBookCode:str|None ) -> str|None:
         """ Returns 'whole', 'partial' (some chapters as separate books), or None. """
-        if swordBookCode in self.books: return 'whole'
+        if swordBookCode in self.books or swordBookCode in self.substitutions: return 'whole'
+        if swordBookCode == 'EpJer' and self.EpJerIsBar6: return 'whole'
         if any( targetCode in self.books for targetCode,_C in SWORD_BOOK_REMAPS.get( swordBookCode, {} ).values() ): return 'partial'
         return None
 
     def getKey( self, swordBookCode:str|None, C:int, V:int ) -> tuple[int,int]|None:
         """ Returns (testament, index) or None if the reference isn't in the versification. """
-        if swordBookCode not in self.books: # See if this chapter is a separate book in this versification
+        if swordBookCode == 'EpJer' and self.EpJerIsBar6:
+            if C not in (0,1,6): return None # The only chapter can be numbered as either 1 or 6
+            swordBookCode, C = 'Bar', 6
+        elif swordBookCode in self.substitutions:
+            targetCode, targetC = SWORD_BOOK_REMAPS.get( swordBookCode, {} ).get( C, (None,C) )
+            if targetCode in self.books: swordBookCode, C = targetCode, targetC # e.g., Greek Daniel 13 goes into Susanna if there is one
+            else: swordBookCode = self.substitutions[swordBookCode]
+        elif swordBookCode not in self.books: # See if this chapter is a separate book in this versification
             targetCode, C = SWORD_BOOK_REMAPS.get( swordBookCode, {} ).get( C, (None,C) )
             if targetCode not in self.books: return None
             swordBookCode = targetCode
@@ -591,15 +621,18 @@ def chooseSwordVersification( OSISText:str ) -> str:
     bestName, bestScore = SWORD_VERSIFICATION_NAMES[0], None
     results:dict[str,tuple[int,int,int]] = {} # versificationName: (numDropped, numAppended, numEmpty)
     for versificationName in SWORD_VERSIFICATION_NAMES: # In order of preference (so we only change for a better fit)
-        layout = SwordVersificationLayout( versificationName )
+        layout = SwordVersificationLayout( versificationName, chapters )
         numDropped = numAppended = 0
         for swordBookCode,C,V in references:
             if layout.getKey( swordBookCode, C, V ) is None:
                 if layout.getBookStatus( swordBookCode ) == 'whole': numAppended += 1
                 else: numDropped += 1
-        numEmpty = sum( 1 for swordBookCode,(_testament,_bookIndex,_chapterIndexes,verseCounts) in layout.books.items()
-                            for C,numVerses in enumerate( verseCounts, start=1 ) if (swordBookCode,C) in chapters
-                                for V in range( 1, numVerses+1 ) if (swordBookCode,C,V) not in references )
+        numEmpty = 0
+        for swordBookCode,(_testament,_bookIndex,_chapterIndexes,verseCounts) in layout.books.items():
+            for C,numVerses in enumerate( verseCounts, start=1 ):
+                for textBookCode,textC in layout.getTextReference( swordBookCode, C ):
+                    if (textBookCode,textC) in chapters:
+                        numEmpty += sum( 1 for V in range( 1, numVerses+1 ) if (textBookCode,textC,V) not in references )
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  chooseSwordVersification: {versificationName} would drop {numDropped:,} and append {numAppended:,} of {len(references):,} verses and leave {numEmpty:,} empty" )
         results[versificationName] = (numDropped, numAppended, numEmpty)
@@ -622,6 +655,13 @@ def chooseSwordVersification( OSISText:str ) -> str:
     return bestName
 # end of chooseSwordVersification
 
+def getSwordSubstitutions( OSISText:str, versificationName:str ) -> dict[str,str]:
+    """ Returns the Sword books of the text which use the place of a different book in the versification, e.g., {'DanGr':'Dan'}. """
+    layout = SwordVersificationLayout( versificationName, {(swordBookCode,C) for swordBookCode,C,_V in getOSISVerseReferences( OSISText )} )
+    return layout.substitutions
+# end of getSwordSubstitutions
+
+
 def writeSwordRawTextModule( OSISText:str, dataFolderpath:Path, importerName:str, versificationName:str|None=None ) -> tuple[str,str,dict[str,int]]:
     """
     Split a (valid, milestoned verses and chapters) OSIS document into the entries of a Sword RawText module
@@ -637,7 +677,9 @@ def writeSwordRawTextModule( OSISText:str, dataFolderpath:Path, importerName:str
         - verses and chapters not in the versification are appended to the last valid entry,
         - books not in the versification are skipped,
         - but if the versification has some chapters as separate books (e.g., Greek Daniel 13 as Susanna),
-            those chapters go there and the rest of the book is skipped.
+            those chapters go there and the rest of the book is skipped,
+        - but Greek Daniel and Greek Esther go into Daniel and Esther if the text doesn't have those,
+            and the Letter of Jeremiah goes into Baruch 6 (if the versification doesn't have places for them).
 
     Returns the Sword module driver ('RawText', or 'RawText4' if an entry is too long for 16-bit sizes),
         the versification name (for the conf file), and a dictionary of counts (e.g., for verses that had to be appended).
@@ -647,7 +689,9 @@ def writeSwordRawTextModule( OSISText:str, dataFolderpath:Path, importerName:str
     if versificationName not in SWORD_VERSIFICATIONS:
         if versificationName: logging.error( f"writeSwordRawTextModule: We don't have the {versificationName!r} Sword versification so choosing one" )
         versificationName = chooseSwordVersification( OSISText )
-    layout = SwordVersificationLayout( versificationName )
+    layout = SwordVersificationLayout( versificationName, {(swordBookCode,C) for swordBookCode,C,_V in getOSISVerseReferences( OSISText )} )
+    for swordBookCode,targetCode in (*layout.substitutions.items(), *((('EpJer','Bar 6'),) if layout.EpJerIsBar6 else ())):
+        logging.info( f"writeSwordRawTextModule: Putting {swordBookCode} into {targetCode} because it's not in the {versificationName} versification" )
     testamentSizes = layout.testamentSizes
 
     def getKey( swordBookCode:str|None, C:int, V:int ) -> tuple[int,int]|None:
@@ -829,10 +873,20 @@ def getSwordLocaleBookName( BibleObject, BBB:BookCode ) -> str|None:
 # end of SwordBible.getSwordLocaleBookName
 
 
-def writeSwordLocale( BibleObject, name, description, BibleOrganisationalSystem, getBookNameFunction, localeFilepath ) -> None:
+def writeSwordLocale( BibleObject, name, description, BibleOrganisationalSystem, getBookNameFunction, localeFilepath, substitutions:dict[str,str]|None=None ) -> None:
     """
     Writes a UTF-8 Sword locale file containing the book names and abbreviations.
+
+    substitutions can be given if any books use the place of a different book, e.g., {'DanGr':'Dan'}
     """
+    def getOurSwordBookCode( BBB:BookCode ) -> str:
+        swordBookCode = bos_books_codes_py.bos_to_sword_book_code( BBB )
+        return substitutions.get( swordBookCode, swordBookCode ) if substitutions else swordBookCode
+    def getEnglishName( BBB:BookCode ) -> str: # which is the key for the book name
+        swordBookCode = getOurSwordBookCode( BBB )
+        if swordBookCode != bos_books_codes_py.bos_to_sword_book_code( BBB ): BBB = {'Dan':'DAN', 'Esth':'EST'}[swordBookCode]
+        return bos_books_codes_py.get_english_name_nr( BBB )
+
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
         vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Writing Sword locale file {localeFilepath}…" )
 
@@ -849,14 +903,14 @@ def writeSwordLocale( BibleObject, name, description, BibleOrganisationalSystem,
         bookList = []
         for BBB in swordBookList:
             vernacularName = getBookNameFunction(BBB)
-            SwLocFile.write( f'{bos_books_codes_py.get_english_name_nr(BBB)}={vernacularName}\n' ) # Write the first English book name and the language book name
+            SwLocFile.write( f'{getEnglishName(BBB)}={vernacularName}\n' ) # Write the first English book name and the language book name
             bookList.append( vernacularName )
 
         # This second section contains many VERNACULARABBREV=SwordBookAbbrev
         SwLocFile.write( '\n[Book Abbrevs]\n' )
         abbreviationList = []
         for BBB in swordBookList: # First pass writes the full vernacular book names (with and without spaces removed)
-            swordAbbrev = bos_books_codes_py.bos_to_sword_book_code( BBB )
+            swordAbbrev = getOurSwordBookCode( BBB )
             vernacularName = getBookNameFunction(BBB).upper()
             #assert vernacularName not in abbreviationList
             if vernacularName in abbreviationList:
@@ -871,7 +925,7 @@ def writeSwordLocale( BibleObject, name, description, BibleOrganisationalSystem,
                 SwLocFile.write( f'{vernacularAbbrev}={swordAbbrev}\n' ) # Write the UPPER CASE language book name and the Sword abbreviation
                 abbreviationList.append( vernacularAbbrev )
         for BBB in swordBookList: # Second pass writes the shorter vernacular book abbreviations
-            swordAbbrev = bos_books_codes_py.bos_to_sword_book_code( BBB )
+            swordAbbrev = getOurSwordBookCode( BBB )
             vernacularName = getBookNameFunction(BBB).replace( ' ', '' ).upper()
             vernacularAbbrev = vernacularName
             if len(vernacularName)>4  or (len(vernacularName)>3 and not vernacularName[0].isdigit):
@@ -942,13 +996,6 @@ def createSwordModule( BibleObject, outputFolderpath:Path, controlDict:dict, def
     else: # else use our local function from our deduced book names
         getBookNameFunction = lambda BBB: getSwordLocaleBookName( BibleObject, BBB )
 
-    # Let's write a Sword locale while we're at it
-    try: xL = controlDict['xmlLanguage']
-    except KeyError: xL = 'eng'
-    try: lN = controlDict['LanguageName']
-    except KeyError: lN = 'eng'
-    writeSwordLocale( BibleObject, xL, lN, BOS, getBookNameFunction, os.path.join( outputFolderpath, 'SwLocale-utf8.conf' ) )
-
     # The module name is used for the conf file, the conf section, and the data folder (which must all match)
     moduleName = re.sub( r'[^A-Za-z0-9_]+', '_', BibleObject.projectName or '' ).strip( '_' ).lower() or 'bible'
     modsdFolder = os.path.join( outputFolderpath, 'mods.d' )
@@ -975,6 +1022,15 @@ def createSwordModule( BibleObject, outputFolderpath:Path, controlDict:dict, def
 
     moduleDriver, versificationName, counts = writeSwordRawTextModule( OSISText, Path(dataFolder), 'BibleWriter',
                                                 versificationName=versificationMatch.group(1) if versificationMatch else None )
+
+    # Let's write a Sword locale while we're at it (now that we know which books it has)
+    try: xL = controlDict['xmlLanguage']
+    except KeyError: xL = 'eng'
+    try: lN = controlDict['LanguageName']
+    except KeyError: lN = 'eng'
+    writeSwordLocale( BibleObject, xL, lN, BOS, getBookNameFunction, os.path.join( outputFolderpath, 'SwLocale-utf8.conf' ),
+                        getSwordSubstitutions( OSISText, versificationName ) )
+
     if counts['appendedVerses']:
         logger.warning( f"toSwordModule: Appended {counts['appendedVerses']} verses which aren't in the {versificationName} versification to the previous verse" )
     if counts['skippedBooks']:

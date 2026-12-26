@@ -33,7 +33,7 @@ The writer composes the verses as for theWord and then converts the tags to RTF.
     Book introductions, footnotes and cross-references go into a companion commentary module (see ESwordCommentary.py).
 """
 
-LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "e-SwordBible"
 PROGRAM_NAME = "e-Sword Bible format handler"
 PROGRAM_VERSION = '0.44'
@@ -238,7 +238,9 @@ def theWordLineToESwordRTF( line:str, ourGlobals:dict|None=None ) -> str:
             logging.warning( f"theWordLineToESwordRTF: Dropped unexpected {bit!r} tag" )
             if ourGlobals is not None: ourGlobals.setdefault( 'unhandledMarkers', set() ).add( bit )
     RTFLine = re.sub( r'(\\cf0\\b0\\i0\\line )(?:\\line |\\par )+', r'\1', ''.join( result ) ) # A heading already ends the line
-    return RTFLine.strip() # NOTE: Don't collapse double spaces -- a control word swallows one following space
+    # Collapse multiple spaces (e.g., where a footnote was dropped) but NOTE that a control word swallows one following space
+    RTFLine = re.sub( r'(\\[a-z]+-?\d* ?)| {2,}', lambda match: match.group(1) or ' ', RTFLine )
+    return RTFLine.strip()
 # end of theWordLineToESwordRTF
 
 

@@ -1944,6 +1944,15 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
                     uncommonWordCounts[adjWord] = lcCount
             if uncommonWordCounts: errors['ByBook']['All Books']['Words']['Uncommon Word Counts'] = uncommonWordCounts
 
+        # Remove any books (and categories within books) that have nothing to report
+        #   (making new dictionaries because the current ones belong to the book objects)
+        for BBB,bookResults in list( errors['ByBook'].items() ):
+            bookResults = { thisKey:{ anotherKey:something for anotherKey,something in results.items() if something } if isinstance( results, dict ) else results
+                                for thisKey,results in bookResults.items() }
+            bookResults = { thisKey:results for thisKey,results in bookResults.items() if results }
+            if bookResults or BBB == 'All Books': errors['ByBook'][BBB] = bookResults
+            else: del errors['ByBook'][BBB]
+
     	# Remove any unnecessary empty categories
         for category in list( errors['ByCategory'].keys() ):
             if not errors['ByCategory'][category]:
@@ -2023,13 +2032,9 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
                 del errorDictionary['ByBook']['All Books']
             for BBB in errorDictionary['ByBook']: # Create an error page for each book (and for all books if there's more than one book)
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Have errors for", BBB )
-                if not errorDictionary['ByBook'][BBB]: # Then it's blank
-                    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "HEY 0—Should not have had blank entry for", BBB )
                 BBBPart = ""
                 for thisKey in errorDictionary['ByBook'][BBB]:
                     if BibleOrgSysGlobals.debugFlag: assert isinstance( thisKey, str )
-                    if not errorDictionary['ByBook'][BBB][thisKey]: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "HEY 1—Should not have had", BBB, thisKey )
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'ByBook', BBB, thisKey )
                     if errorDictionary['ByBook'][BBB][thisKey]:
                         BBBPart += f"<h1>{thisKey}</h1>"
@@ -2091,7 +2096,6 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
                                 else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "A weird 1" ); assert False, "We want to stop here"
                         else: # Have a category with subcategories
                             for secondKey in errorDictionary['ByBook'][BBB][thisKey]:
-                                if not errorDictionary['ByBook'][BBB][thisKey][secondKey]: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "HEY 3—Should not have had", BBB, thisKey, secondKey )
                                 if errorDictionary['ByBook'][BBB][thisKey][secondKey]:
                                     if secondKey.endswith('Errors'): # it should be a list
                                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "BBB Have ..Errors", BBB, thisKey, secondKey )
@@ -2191,7 +2195,6 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
             BBBIndexPart += '</table>'
             categoryIndexPart += '<table>'
             for category in errorDictionary['ByCategory']: # Create an error page for each book (and for all books)
-                if not errorDictionary['ByCategory'][category]: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "HEY 2—Should not have had", category )
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "ProcessUSFMUploads.makeErrorHTML: Processing category", category, "…" )
                 categoryPart = ""
                 categoryPart += f"<h1>{category}</h1>"

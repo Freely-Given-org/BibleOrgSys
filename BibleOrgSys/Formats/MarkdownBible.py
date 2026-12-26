@@ -41,7 +41,7 @@ import usfm_markers_py
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MarkdownBible"
 PROGRAM_NAME = "Markdown Bible exporter"
 PROGRAM_VERSION = '0.02'
@@ -446,7 +446,7 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
         ourGlobals['nextFootnoteIndex'] = ourGlobals['nextEndnoteIndex'] = ourGlobals['nextXRefIndex'] = 0
         ourGlobals['noteDefinitions'] = [] # GFM footnotes for the end of the book
         C, V = '-1', '-1' # So first/id line starts at -1:0
-        textBuffer = ''
+        textBuffer = heldTitle = '' # heldTitle is from a \d line between verses
         with open( filepath, 'wt', encoding='utf-8' ) as myFile:
             gotVP = None
             inTable = False
@@ -467,17 +467,18 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
                 elif marker in ('mt1','mt2','mt3','mt4', 'imt1','imt2','imt3','imt4',):
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                     level = int( marker[-1] )
-                    myFile.write( f"\n{'#'*level} {adjText}\n" )
+                    myFile.write( f"\n{'#'*level} {__formatMarkdownCharacterMarkers( adjText )}\n" )
                 elif marker in ('mte1','mte2', 'imte1','imte2',):
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                     level = int( marker[-1] )
-                    myFile.write( f"\n{'#'*level} {adjText}\n\n" )
+                    myFile.write( f"\n{'#'*level} {__formatMarkdownCharacterMarkers( adjText )}\n\n" )
                 elif marker in ('s1','s2','s3','s4', 'is1','is2', 'ms1','ms2','ms3', ):
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                     level = int( marker[-1] ) + 2 # so s1 becomes header #3
-                    myFile.write( f"\n{'#'*level} {adjText}\n" )
+                    myFile.write( f"\n{'#'*level} {__formatMarkdownCharacterMarkers( adjText )}\n" )
                 elif marker == 'c':
                     C, V = adjText, '0'
+                    if heldTitle: textBuffer += (' ' if textBuffer else '') + heldTitle; heldTitle = '' # There was no following verse
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                     myFile.write( f"\n\nChapter {adjText}" )
                 elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
@@ -491,6 +492,7 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
                         adjText = gotVP
                         gotVP = None
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
+                    if heldTitle: myFile.write( f"\n\n{heldTitle}\n" ); heldTitle = ''
                     myFile.write( f"\n{adjText} " )
                 elif marker in ('p',): # Drop out these fields
                     ignoredMarkers.add( marker )
@@ -503,7 +505,12 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
                         inTable = True
                 elif adjText:
                     formattedText = __formatMarkdownVerseText( BBB, C, V, adjText, extras ).strip()
-                    if formattedText: textBuffer += (' ' if textBuffer else '') + formattedText
+                    if marker == 'd' and V != '0' and formattedText and not heldTitle: # e.g., the letter headings in some versions of Psalm 119
+                        heldTitle = formattedText # which belong to the next verse (if there is one)
+                        continue
+                    if heldTitle: textBuffer += (' ' if textBuffer else '') + heldTitle; heldTitle = '' # It was in the middle of a verse
+                    if formattedText: textBuffer += (' ' if textBuffer else '\n\n' if V=='0' and C!='-1' else '') + formattedText # Don't run a Psalm title into the chapter number
+            if heldTitle: textBuffer += (' ' if textBuffer else '') + heldTitle # e.g., at the end of Habakkuk
             if textBuffer: myFile.write( f"{textBuffer}\n" ) # Write the last bit
             if ourGlobals['noteDefinitions']: # Write the footnotes, endnotes, and cross-references
                 myFile.write( f"\n{''.join( f'{noteDefinition}{chr(10)}' for noteDefinition in ourGlobals['noteDefinitions'] )}" )

@@ -1,5 +1,5 @@
 % Bible2.cls
-%   Last modified: 2026-12-17 by RJH (also update date in ProvidesClass below)
+%   Last modified: 2026-12-26 by RJH (also update date in ProvidesClass below)
 %
 % XeTeX class for layout of two-column Bibles
 %
@@ -10,7 +10,7 @@
 % file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 \NeedsTeXFormat{LaTeX2e}
-\ProvidesClass{Bible}[2026/12/17 custom Bible class]
+\ProvidesClass{Bible}[2026/12/26 custom Bible class]
 \LoadClass{book}
 \RequirePackage{xltxtra} % Extra customizations for XeLaTeX -- automatically loads fontspec and xunicode
 \RequirePackage{color}
@@ -20,6 +20,28 @@
 
 
 \setmainfont[Ligatures=TeX]{Charis SIL}
+
+% Fonts for any Greek and Hebrew words, because Charis SIL doesn't have all of those characters
+%   (uses the first one that's installed, or else just the main font)
+\newcommand{\BibleGreekFont}{}
+\newcommand{\BibleHebrewFont}{}
+\newif\ifBibleFontFound
+\newcommand{\BibleTryGreekFont}[1]{\ifBibleFontFound\else\IfFontExistsTF{#1}{\BibleFontFoundtrue\renewfontfamily\BibleGreekFont{#1}}{}\fi}
+\newcommand{\BibleTryHebrewFont}[1]{\ifBibleFontFound\else\IfFontExistsTF{#1}{\BibleFontFoundtrue\renewfontfamily\BibleHebrewFont[Script=Hebrew]{#1}}{}\fi}
+\BibleTryGreekFont{Gentium Plus}
+\BibleTryGreekFont{Gentium}
+\BibleTryGreekFont{SBL Greek}
+\BibleTryGreekFont{FreeSerif}
+\BibleTryGreekFont{DejaVu Serif}
+\BibleFontFoundfalse
+\BibleTryHebrewFont{Ezra SIL}
+\BibleTryHebrewFont{SBL Hebrew}
+\BibleTryHebrewFont{Noto Serif Hebrew}
+\BibleTryHebrewFont{FreeSerif}
+\BibleTryHebrewFont{DejaVu Sans}
+\TeXXeTstate=1 % Allow right-to-left text
+\DeclareRobustCommand{\BibleGreekText}[1]{{\BibleGreekFont #1}}
+\DeclareRobustCommand{\BibleHebrewText}[1]{{\BibleHebrewFont\beginR #1\endR}}
 
 
 % Colours

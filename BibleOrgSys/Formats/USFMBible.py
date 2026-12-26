@@ -787,7 +787,7 @@ def createUSFM3Files( BibleObject, outputFolderpath:Path, removeVerseBridges:boo
 
         # Write the bookUSFM output
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "\nUSFM", bookUSFM[:3000] )
-        filename = f"{USFMNumber}{USFMAbbreviation.upper()}BibleWriter.usfm" # This seems to be the undocumented standard filename format even though it's so ugly with digits running into each other, e.g., 102SA…
+        filename = f"{USFMNumber or ''}{USFMAbbreviation.upper()}BibleWriter.usfm" # This seems to be the undocumented standard filename format even though it's so ugly with digits running into each other, e.g., 102SA…
         #if not os.path.exists( USFMOutputFolder ): os.makedirs( USFMOutputFolder )
         filepath = os.path.join( outputFolderpath, BibleOrgSysGlobals.makeSafeFilename( filename ) )
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:

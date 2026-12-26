@@ -63,7 +63,7 @@ from BibleOrgSys.Reference.BibleVersificationSystems import BibleVersificationSy
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "AccordanceBible"
 PROGRAM_NAME = "Accordance Bible exporter"
 PROGRAM_VERSION = '0.01'
@@ -134,6 +134,7 @@ def getAccordanceVerses( BBB:BookCode, bookObject, numVersesList:list[int]|None,
     currentKey = previousKey = None # Where text currently goes, and where the last text went
     label = '' # The original verse number, if it needs to be displayed in the text
     pendingBreak = '' # Either '¶' or '<br>'
+    heldTitle = '' # From a \\d line after a verse (e.g., the letter headings in some versions of Psalm 119), which goes into the next verse if there is one
 
     def getKey( verseNumber:int ) -> tuple[tuple[int,int],bool]:
         """ Returns the key for the verse, and False if it had to be moved into the last allowed verse. """
@@ -157,11 +158,22 @@ def getAccordanceVerses( BBB:BookCode, bookObject, numVersesList:list[int]|None,
         label = pendingBreak = ''
         previousKey = key
 
+    def addHeldTitle() -> None:
+        """ Put any held title into the current verse (before any label). """
+        nonlocal heldTitle, label, pendingBreak
+        if not heldTitle: return
+        savedLabel, label = label, ''
+        pendingBreak = pendingBreak or '<br>'
+        addText( heldTitle, currentKey )
+        pendingBreak = '<br>'
+        heldTitle, label = '', savedLabel
+
     for entry in bookObject._processedLines:
         marker, text = entry.getMarker(), entry.getAdjustedText() or ''
         if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('c#','c~','v=','vp#'): continue
 
         if marker == 'c':
+            addHeldTitle() # There was no following verse
             match = re.match( r'\d+', text.strip() )
             if match and int( match.group() ) > 0:
                 chapterNumber, haveVerse, label = int( match.group() ), False, ''
@@ -181,6 +193,7 @@ def getAccordanceVerses( BBB:BookCode, bookObject, numVersesList:list[int]|None,
             if not inPlace: label = f'({V})' if currentKey[0]==chapterNumber else f'({chapterNumber}:{V})'
             else: label = '' if V==str( currentKey[1] ) else f'({V})' # e.g., for a verse range
             haveVerse = True
+            addHeldTitle()
         elif marker == 'd' and not haveVerse and BBB=='PSA' and chapterNumber in KJV_TITLED_PSALMS:
             if (titleText := convertToAccordanceText( text )):
                 pendingBreak = '¶'
@@ -188,9 +201,9 @@ def getAccordanceVerses( BBB:BookCode, bookObject, numVersesList:list[int]|None,
                 pendingBreak = '¶'
         elif marker == 'd':
             if (titleText := convertToAccordanceText( text )):
-                pendingBreak = pendingBreak or '<br>'
-                addText( f"<i>{re.sub( '</?i>', '', titleText )}</i>", currentKey )
-                pendingBreak = '<br>'
+                addHeldTitle() # if there's already one
+                heldTitle = f"<i>{re.sub( '</?i>', '', titleText )}</i>"
+                if not haveVerse: addHeldTitle() # It already goes into the first verse
         elif HEADING_MARKER_RE.fullmatch( marker ):
             if text: ignoredMarkers.add( marker )
         elif marker == 'nb': pass # No break
@@ -198,7 +211,10 @@ def getAccordanceVerses( BBB:BookCode, bookObject, numVersesList:list[int]|None,
             if LINE_MARKER_RE.fullmatch( marker ): pendingBreak = pendingBreak or '<br>'
             elif marker in USFM_BIBLE_PARAGRAPH_MARKERS or marker in ('b','pb'): pendingBreak = '¶'
             elif marker not in ('v~','p~','XXXp~') and text: unhandledMarkers.add( marker ) # but still keep the text
-            if text: addText( convertToAccordanceText( text ), currentKey )
+            if text:
+                addHeldTitle() # It was in the middle of a verse
+                addText( convertToAccordanceText( text ), currentKey )
+    addHeldTitle() # e.g., at the end of Habakkuk
 
     return { key:' '.join( pieces ).replace( '<br> ', '<br>' ) for key,pieces in verses.items() }
 # end of AccordanceBible.getAccordanceVerses

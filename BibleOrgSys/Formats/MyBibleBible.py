@@ -84,12 +84,12 @@ import bos_books_codes_py
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
-from BibleOrgSys.Internals.InlineMarkup import USFM_TABLE_CELL_RE, removeMilestonesAndAttributes, removeOptionalLineBreaks
+from BibleOrgSys.Internals.InlineMarkup import MULTIPLE_SPACES_RE, USFM_TABLE_CELL_RE, removeMilestonesAndAttributes, removeOptionalLineBreaks
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MyBibleBible"
 PROGRAM_NAME = "MyBible Bible format handler"
 PROGRAM_VERSION = '0.33'
@@ -1227,7 +1227,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toMyBible.composeVerseLine: Doesn't handle formatted line yet: {BBB} {C}:{V} {composedLine!r}" )
             if DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-        return composedLine.replace( '~^~', '\\' ).rstrip()
+        return MULTIPLE_SPACES_RE.sub( ' ', composedLine.replace( '~^~', '\\' ) ).rstrip() # There can be a double space where a cross-reference was
     # end of toMyBible.composeVerseLine
 
 

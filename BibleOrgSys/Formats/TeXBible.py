@@ -37,7 +37,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "TeXBible"
 PROGRAM_NAME = "TeX Bible exporter"
 PROGRAM_VERSION = '0.01'
@@ -139,9 +139,19 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
     # end of createTeXFiles.writeTeXHeader
 
 
+    # Our main font doesn't have all the Greek characters or any Hebrew ones, so those have their own fonts (see Bible1.cls and Bible2.cls)
+    MAIN_FONT_GREEK_CHARACTERS_RE = re.compile( '[\u0387\u0393\u0394\u0398\u039e\u03a0\u03a8\u03a9\u03b1-\u03b4\u03b8\u03bb\u03bc\u03c0\u03c1\u03c3\u03c6\u03c7\u03c9\u03d1\u03f4]+' )
+    GREEK_OR_HEBREW_RE = re.compile( r'(?P<Greek>[\u0370-\u03ff\u1f00-\u1fff][\u0300-\u036f\u0370-\u03ff\u1f00-\u1fff\u2019]*)'
+                                     r'|(?P<Hebrew>[\u0590-\u05ff\ufb1d-\ufb4f][\u0590-\u05ff\ufb1d-\ufb4f\u034f\u200c\u200d]*'
+                                                r'(?:[ \u00a0\u2009]+[\u0590-\u05ff\ufb1d-\ufb4f\u034f\u200c\u200d]+)*)' ) # Hebrew includes spaces so that the word order is right
+    def markScript( match:re.Match ) -> str:
+        if match.group( 'Hebrew' ): return f'\\BibleHebrewText{{{match.group()}}}'
+        return match.group() if MAIN_FONT_GREEK_CHARACTERS_RE.fullmatch( match.group() ) else f'\\BibleGreekText{{{match.group()}}}'
+
     def escapeTeX( plainText:str ) -> str:
-        """ Escape TeX special characters (and convert USFM optional line breaks) """
-        return ''.join( TEX_ESCAPES.get( char, char ) for char in plainText ).replace( '//', '\\allowbreak{}' )
+        """ Escape TeX special characters (and convert USFM optional line breaks), and mark any Greek and Hebrew """
+        escapedText = ''.join( TEX_ESCAPES.get( char, char ) for char in plainText ).replace( '//', '\\allowbreak{}' )
+        return GREEK_OR_HEBREW_RE.sub( markScript, escapedText )
 
     def texText( givenText:str ) -> str:
         """

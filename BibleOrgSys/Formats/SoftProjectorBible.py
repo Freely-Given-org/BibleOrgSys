@@ -30,11 +30,12 @@ import re
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import vPrint
 from BibleOrgSys.Internals.InlineMarkup import VERSE_CHARACTER_MARKER_RE, cleanVerseText, removeOptionalLineBreaks, replaceTableCellMarkers
+from BibleOrgSys.Internals.ExportHelpers import joinLetteredVerses
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "SoftProjectorBible"
 PROGRAM_NAME = "SoftProjector Bible exporter"
 PROGRAM_VERSION = '0.02'
@@ -110,7 +111,7 @@ def createSoftProjectorBible( BibleObject, outputFolderpath:Path ) -> bool:
                               f'{bookNumber}\t{C}\t{V}\t{verseText}\n' )
                 numVerses += 1
 
-            for entry in bookObject._processedLines:
+            for entry in joinLetteredVerses( bookObject._processedLines ): # This format only has plain verse numbers
                 marker = entry.getMarker()
                 if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('c#','v=','vp#'):
                     continue

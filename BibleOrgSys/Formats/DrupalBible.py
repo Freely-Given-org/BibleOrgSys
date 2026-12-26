@@ -73,13 +73,14 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
 import bos_books_codes_py
 from BibleOrgSys.Internals.InlineMarkup import USFM_TABLE_CELL_RE, removeMilestonesAndAttributes, removeOptionalLineBreaks, advancePrechapterV
+from BibleOrgSys.Internals.ExportHelpers import joinLetteredVerses
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BookCode import BookCode
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, USFM_PRECHAPTER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 from BibleOrgSys.Formats.VPLBible import guessBookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "DrupalBible"
 PROGRAM_NAME = "DrupalBible Bible format handler"
 PROGRAM_VERSION = '0.15'
@@ -361,9 +362,7 @@ def createDrupalBible( BibleObject, outputFolderpath:Path ) -> bool:
         for BBB,bookObject in BibleObject.books.items():
             numChapters = None
             try: bookCode = bos_books_codes_py.bos_to_drupal_book_code( BBB ).upper()
-            except AttributeError: # Don't know how to encode this book
-                logger.warning( f"toDrupalBible: ignoring book: {BBB}" )
-                continue
+            except AttributeError: continue # Don't know how to encode this book (which gets logged below)
             for entry in bookObject._processedLines:
                 marker = entry.getMarker()
                 if marker == 'c': numChapters = entry.getCleanText()
@@ -400,13 +399,12 @@ def createDrupalBible( BibleObject, outputFolderpath:Path ) -> bool:
         """
         try: bookCode = bos_books_codes_py.bos_to_drupal_book_code( BBB ).upper()
         except AttributeError:
-            logger.warning( "writeDrupalBibleBook: " + f"don't know how to encode {BBB} — ignored" )
             unhandledBooks.append( BBB )
             return
         started, gotVP, accumulator = False, None, "" # Started flag ignores fields in the book introduction
         linemark = ''
         C, V = '-1', '-1' # So first/id line starts at -1:0
-        for entry in bookObject._processedLines:
+        for entry in joinLetteredVerses( bookObject._processedLines ): # This format only has plain verse numbers
             marker, text = entry.getMarker(), entry.getAdjustedText()
             text, _ = removeMilestonesAndAttributes( text )
             if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=':

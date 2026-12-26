@@ -39,7 +39,7 @@ Books may also appear directly under <bible> without a <testament> wrapper.
 Book numbers follow the standard Zefania/1-based Bible book numbering.
 """
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BebliaBible"
 PROGRAM_NAME = "Beblia XML Bible format handler"
 PROGRAM_VERSION = '0.02'
@@ -418,8 +418,14 @@ def createBebliaXMLFile( BibleObject, outputFolderpath:Path|str|None=None, contr
             outf.write(f'  <book number="{refNum}">\n')
             for C, verses in chapters:
                 outf.write(f'    <chapter number="{C}">\n')
+                joinedVerses:list[tuple[str,str]] = [] # There's only plain verse numbers, so verse ranges just use the first number
                 for V, text in verses:
-                    outf.write(f'      <verse number="{re.match( r"[0-9]+", V ).group()}">{_escText(text)}</verse>\n') # Verse ranges just use the first number
+                    verseNumber = re.match( r'[0-9]+', V ).group()
+                    if joinedVerses and joinedVerses[-1][0] == verseNumber: # e.g., verse 50a after verse 50
+                        if text: joinedVerses[-1] = (verseNumber, f'{joinedVerses[-1][1]} ({V}) {text}'.lstrip())
+                    else: joinedVerses.append( (verseNumber,text) )
+                for verseNumber, text in joinedVerses:
+                    outf.write(f'      <verse number="{verseNumber}">{_escText(text)}</verse>\n')
                 outf.write('    </chapter>\n')
             outf.write('  </book>\n')
 

@@ -843,7 +843,7 @@ def createESFMFiles( BibleObject, outputFolderpath:Path ) -> bool:
                 outputMarker = usfm_markers_py.to_standard_marker( outputMarker ) or outputMarker # ESFM doesn't allow unnumbered markers, e.g., s
                 lines.append( f'\\{outputMarker} {fullText}' if fullText else f'\\{outputMarker}' )
 
-        filepath = os.path.join( outputFolderpath, BibleOrgSysGlobals.makeSafeFilename( f'{USFMNumber}{USFMAbbreviation.upper()}BibleWriter.ESFM' ) )
+        filepath = os.path.join( outputFolderpath, BibleOrgSysGlobals.makeSafeFilename( f'{USFMNumber or ""}{USFMAbbreviation.upper()}BibleWriter.ESFM' ) )
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f'  toESFM: Writing {filepath!r}…' )
         with open( filepath, 'wt', encoding='utf-8' ) as myFile:

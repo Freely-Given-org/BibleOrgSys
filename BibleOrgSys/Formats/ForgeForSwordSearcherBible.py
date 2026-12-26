@@ -53,15 +53,16 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
-from BibleOrgSys.Internals.InlineMarkup import USFM_TABLE_CELL_RE, VERSE_CHARACTER_MARKER_RE, removeMilestonesAndAttributes, \
+from BibleOrgSys.Internals.InlineMarkup import MULTIPLE_SPACES_RE, USFM_TABLE_CELL_RE, VERSE_CHARACTER_MARKER_RE, removeMilestonesAndAttributes, \
                             removeOptionalLineBreaks, replaceTableCellMarkers, advancePrechapterV
+from BibleOrgSys.Internals.ExportHelpers import joinLetteredVerses
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BookCode import BookCode
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, USFM_PRECHAPTER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 from BibleOrgSys.Formats.VPLBible import guessBookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ForgeForSwordSearcherBible"
 PROGRAM_NAME = "Forge for SwordSearcher Bible format handler"
 PROGRAM_VERSION = '0.40'
@@ -495,14 +496,13 @@ def createSwordSearcherFile( BibleObject, outputFolderpath:Path ) -> bool:
         """
         try: bookCode = ssBookAbbrevDict[BBB]
         except KeyError:
-            logger.warning( f"toSwordSearcher: don't know how to encode book: {BBB}" )
             unhandledBooks.append( BBB )
             return
 
         internalBibleBookData = bookObject._processedLines
         started, gotVP, accumulator = False, None, "" # Started flag ignores fields in the book introduction
         C, V = '-1', '-1' # So first/id line starts at -1:0
-        for entry in internalBibleBookData:
+        for entry in joinLetteredVerses( internalBibleBookData ): # This format only has plain verse numbers
             marker, text = entry.getMarker(), entry.getCleanText()
             if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=':
                 continue # Just ignore added markers — not needed here
@@ -526,6 +526,7 @@ def createSwordSearcherFile( BibleObject, outputFolderpath:Path ) -> bool:
                 if gotVP: # this is the verse number to be published
                     text = gotVP
                     gotVP = None
+                if (match := re.fullmatch( r'(\d+)[A-Za-z]+', text.strip() )): text = match.group(1) # e.g., 3a if there's no plain verse 3
                 started = True
                 if accumulator and not beforeFirstVerse: writer.write( f"{accumulator}\n" ); accumulator = ''
                 writer.write( f"$$ {bookCode} {C}:{text}\n" ) # Any table rows before the first verse get included with it
@@ -545,7 +546,7 @@ def createSwordSearcherFile( BibleObject, outputFolderpath:Path ) -> bool:
                     text = replaceTableCellMarkers( removeMilestonesAndAttributes( adjText )[0], startsRow=marker=='tr' )[0]
                     text = ' '.join( VERSE_CHARACTER_MARKER_RE.sub( '', text ).split() )
                 if text and ( started or (marker=='tr' and C!='-1') ): # Tables in the introduction are ignored (like the rest of it)
-                    accumulator += (' ' if accumulator else '') + removeOptionalLineBreaks( text )
+                    accumulator += (' ' if accumulator else '') + MULTIPLE_SPACES_RE.sub( ' ', removeOptionalLineBreaks( text ) ) # There can be a double space where a note was
             else:
                 if text:
                     logger.error( f"toSwordSearcher: {BibleObject.abbreviation} lost text in {marker} field in {BBB} {C}:{V} {text!r}" )
