@@ -123,6 +123,16 @@ class YETBibleTestCase(unittest.TestCase):
             'pericope\t19\t1\t1\tBook One', 'pericope\t19\t1\t1\tSafe', 'pericope\t19\t1\t1\t@9A psalm of King David.@7',
             'footnote\t19\t1\t1\t1\tNote.' ] )
 
+    def test_exportVersesWithOnlyANote(self) -> None:
+        self.assertEqual( self.exportUSFM( '44ACTTEST.SFM', '\\id ACT\n\\h Acts\n\\c 8\n\\p\n\\v 1 One.\n\\v 2 \\f + \\fr 8:2 \\ft Some have verse 2.\\f*\n'
+                    '\\v 3 \\x - \\xo 8:3 \\xt Gen 1:1\\xt*\\x*\n\\v 4 \\f + \\fr 8:4 \\f*\n\\p\n\\v 5 Five.\n' )[8:], [
+            'verse\t44\t8\t1\t@@@^One.', 'verse\t44\t8\t2\t@@@<f1@>@/', 'verse\t44\t8\t3\t@@@<x1@>@/', 'verse\t44\t8\t4\t', 'verse\t44\t8\t5\t@@@^Five.',
+            'footnote\t44\t8\t2\t1\tSome have verse 2.', 'xref\t44\t8\t3\t1\t@<ta:257@>Gen 1:1@/' ] )
+
+    def test_exportNoteOnItsOwnLine(self) -> None: # e.g., ULT EZE 19:7
+        self.assertEqual( self.exportUSFM( '26EZETEST.SFM', '\\id EZK\n\\h Ezekiel\n\\c 1\n\\q1\n\\v 1 One\n\\q1 \\f + \\ft Note.\\f*\n\\v 2 Two\n' )[1:], [
+            'verse\t26\t1\t1\t@@@1One@<f1@>@/', 'verse\t26\t1\t2\t@@@1Two', 'footnote\t26\t1\t1\t1\tNote.' ] )
+
     def test_exportSingleChapterDeuterocanon(self) -> None: # Otherwise there'd need to be 150 blank chapters
         self.assertEqual( self.exportUSFM( '71PS2TEST.SFM', '\\id PS2\n\\h Psalm 151\n\\c 151\n\\p\n\\v 1 I was small.\n' ),
             ['book_name\t87\tPsalm 151', 'verse\t87\t1\t1\t@@@^I was small.'] )

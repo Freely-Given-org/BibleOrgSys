@@ -93,10 +93,10 @@ from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
 SHORT_PROGRAM_NAME = "YETBible"
 PROGRAM_NAME = "YET Bible format handler"
-PROGRAM_VERSION = '0.20'
+PROGRAM_VERSION = '0.21'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -609,16 +609,20 @@ def createYETBible( BibleObject, outputFolderpath:Path ) -> bool:
 
         def addText( entry ) -> None:
             nonlocal pendingCode, pendingBlankLine, label, previousKey
-            adjText = entry.getAdjustedText() or ''
+            adjText = adjText0 = entry.getAdjustedText() or ''
             # Use private characters to mark the places for the notes while the text gets changed
             notes = [extra for extra in entry.getExtras() or () if extra.getType() in ('fn','en','xr')]
             for j,extra in reversed( list( enumerate( notes ) ) ):
                 adjText = f'{adjText[:extra.getIndex()]}{chr( 0xE000+j )}{adjText[extra.getIndex():]}'
             text = getText( adjText, YET_FORMATS )
             if not text: return
-            placeHeadings()
             for j,extra in enumerate( notes ):
                 text = text.replace( chr( 0xE000+j ), addNote( 'x' if extra.getType()=='xr' else 'f', extra.getText() ) )
+            if not text: return # There was only an empty note
+            if not adjText0.strip() and verses.get( currentKey ) and not label:
+                verses[currentKey] += text # A note by itself belongs to the text before it, and any new line belongs to the text after it
+                return
+            placeHeadings()
             if label: text, label = f'{label} {text}', ''
             verseText = verses.get( currentKey, '' )
             if pendingBlankLine and previousKey and previousKey[0]==currentKey[0]:
@@ -681,7 +685,7 @@ def createYETBible( BibleObject, outputFolderpath:Path ) -> bool:
                 elif marker in ('m','mi','mi1','tr','lh','lf','pc'): pendingCode = '@0'
                 elif marker in USFM_BIBLE_PARAGRAPH_MARKERS or marker == 'pb': pendingCode = '@^'
                 elif marker not in ('v~','p~','XXXp~') and text: unhandledMarkers.add( marker ) # but still keep the text
-                if text: addText( entry )
+                if text or entry.getExtras(): addText( entry ) # Some verses only have a footnote, e.g., ACT 8:37
 
         if not verses: return
         for C in range( 1, max( C for C,_V in verses )+1 ): # Every chapter and verse number must be there

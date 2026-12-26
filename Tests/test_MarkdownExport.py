@@ -52,6 +52,18 @@ class MarkdownExportTestCase(unittest.TestCase):
             '[^fn1]: **4:18** A **bold** note 3.', '[^fn2]: **4:20** **Keyword:** or _an alternative_ here.',
             '[^xr1]: **4:20: a** Mat 3:1; b Luk 3:2.', '[^en1]: **4:20** An end note.', '[^fn3]: Plain note'] )
 
+    def test_linesWithOnlyANote(self) -> None:
+        sourceFolder = self.tempFolder.joinpath( 'source2' )
+        sourceFolder.mkdir()
+        sourceFolder.joinpath( '44ACTTEST.SFM' ).write_text( '\\id ACT\n\\c 8\n\\p\n\\v 1 \\f + \\ft Some have verse 1.\\f*\n\\v 2 \\x - \\xo 8:2 \\xt Gen 1:1\\x*\n'
+            '\\q1\n\\v 3 Three\n\\q1 \\f + \\ft Note.\\f*\n\\v 4 Four.\n', encoding='utf-8' )
+        bible = USFMBible( sourceFolder, givenAbbreviation='TEST' )
+        bible.load()
+        self.assertTrue( bible.toMarkdown( self.tempFolder.joinpath( 'out2' ) ) )
+        lines = self.tempFolder.joinpath( 'out2', 'BOS-BibleWriter-ACT.md' ).read_text( encoding='utf-8' ).splitlines()
+        self.assertEqual( [line for line in lines if line], ['Chapter 8', '1 [^fn1]', '2 [^xr1]', '3 Three[^fn2]', '4 Four.',
+            '[^fn1]: Some have verse 1.', '[^xr1]: **8:2** Gen 1:1', '[^fn2]: Note.'] )
+
     def test_notes(self) -> None:
         # GFM footnotes (for footnotes, endnotes, and cross-references) are at the end of the book after a blank line
         firstNoteIndex = self.lines.index( '[^fn1]: **4:18** A **bold** note 3.' )
