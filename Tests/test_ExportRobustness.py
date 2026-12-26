@@ -169,6 +169,25 @@ class ExportRobustnessTestCase(unittest.TestCase):
         self.assertIn( 'EZR|2|1||Parosh 2,172 <Both> columns\n', text.replace( 'Family Total ', '' ) )
         self.assertIn( 'EZR|2|3||Yosefu, wanawe.\n', text )
 
+    def test_DrupalBibleVerticalBars(self) -> None:
+        """ LSV has || between poetry lines, but | separates the fields in this format. """
+        outputFolder = self.tempFolder.joinpath( 'drBars' )
+        self.assertTrue( self.load( '\\id EZR\n\\c 1\n\\p\n\\v 1 First line, || second line.\n\\v 2 \\f + \\fr 1:2 \\ft Note.\\f* After note.\n' ).toDrupalBible( outputFolder ) )
+        text = outputFolder.joinpath( 'Bible.txt' ).read_text( encoding='utf-8' )
+        self.assertIn( 'EZR|1|1||First line, ¦¦ second line.\n', text )
+        self.assertIn( 'EZR|1|2||After note.\n', text )
+
+    def test_MyBiblePublishedVerseNumbers(self) -> None:
+        """ LXX2012 has \\vp fields in the middle of verses. """
+        outputFolder = self.tempFolder.joinpath( 'mbVP' )
+        self.assertTrue( self.load( '\\id EZR\n\\c 1\n\\p\n\\v 1 First.\n\\p \\vp 36) \\vp* And the king. \\vp 37\\vp* And it \\add was\\add*.\n' ).toMyBible( outputFolder ) )
+        database = next( path for path in outputFolder.rglob( '*' ) if path.name.endswith( '.SQLite3' ) )
+        connection = sqlite3.connect( database )
+        self.addCleanup( connection.close )
+        text, = connection.execute( 'SELECT text FROM verses WHERE chapter=1 AND verse=1' ).fetchone()
+        self.assertNotIn( '\\', text )
+        self.assertIn( '36) And the king. 37 And it <i>was</i>.', text )
+
     def test_removeOptionalLineBreaks(self) -> None:
         for text, expected in ( ('Yosefu, //wanawe // na // jamaa//', 'Yosefu, wanawe na jamaa'), ('// Start', 'Start'),
                     ('drought//sword/knife', 'drought//sword/knife'), ('See https://a.b/c', 'See https://a.b/c'), ('None', 'None') ):

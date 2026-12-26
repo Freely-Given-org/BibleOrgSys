@@ -80,10 +80,10 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUC
 from BibleOrgSys.Formats.VPLBible import guessBookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-27' # by Claude for RJH
 SHORT_PROGRAM_NAME = "DrupalBible"
 PROGRAM_NAME = "DrupalBible Bible format handler"
-PROGRAM_VERSION = '0.15'
+PROGRAM_VERSION = '0.16'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -367,7 +367,7 @@ def createDrupalBible( BibleObject, outputFolderpath:Path ) -> bool:
                 marker = entry.getMarker()
                 if marker == 'c': numChapters = entry.getCleanText()
             if numChapters:
-                writer.write( f"{bookCode}|{bookObject.assumedBookName.strip()}|{bookCode}|{numChapters}\n" )
+                writer.write( f"{bookCode}|{bookObject.assumedBookName.strip().replace( '|', '¦' )}|{bookCode}|{numChapters}\n" )
         writer.write( '\n*Context\n#Book,Chapter,Verse,LineMark,Context\n' )
     # end of createDrupalBible.writeDrupalBibleChapters
 
@@ -389,7 +389,7 @@ def createDrupalBible( BibleObject, outputFolderpath:Path ) -> bool:
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toDrupalBible.doDrupalTextFormat: unprocessed code in {textField!r} from {givenTextField!r}" )
             if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-        return textField
+        return textField.replace( '|', '¦' ).strip() # Vertical bars separate the fields, so Drupal would lose any text after one, e.g., LSV has || between poetry lines
     # end of doDrupalTextFormat
 
 
