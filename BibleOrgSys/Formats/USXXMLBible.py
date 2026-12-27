@@ -49,10 +49,10 @@ from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
 from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-27' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleHandler"
 PROGRAM_NAME = "USX XML Bible handler"
-PROGRAM_VERSION = '0.54'
+PROGRAM_VERSION = '0.55'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1203,7 +1203,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 if adjText != text:
                     logger.warning( f"toUSXXML: Lost additional note text on c for {BBB} {C!r}" )
             elif marker == 'c~': # Don't really know what this stuff is!!!
-                if not adjText: logger.warning( "toUSXXML: Missing text for c~" ); continue
+                if not adjText: logger.warning( f"toUSXXML: Missing text for c~ in {BBB} {C}:{V}" ); continue
                 # TODO: We haven't stripped out character fields from within the text — not sure how USX handles them yet
                 xw.removeFinalNewline( suppressFollowingIndent=True )
                 _writeText( adjText )
@@ -1229,7 +1229,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                     xw.removeFinalNewline( suppressFollowingIndent=True )
                 paraJustOpened = False
             elif marker in ('v~','XXXp~',):
-                if not adjText: logger.critical( f"toUSXXML: Missing text for {marker}" ); continue
+                if not adjText: logger.critical( f"toUSXXML: Missing text for {marker} in {BBB} {C}:{V}" ); continue
                 # if not paraJustOpened: # copying Paratext style
                 #     xw.removeFinalNewline( suppressFollowingIndent=True )
                 _writeText( adjText )
@@ -1734,7 +1734,7 @@ def createUSX2XMLFiles( BibleObject, outputFolderpath:Path, controlDict:dict, va
                 if adjText != text:
                     logger.warning( f"toUSX2XML: Lost additional note text on c for {BBB} {C!r}" )
             elif marker == 'c~': # Don't really know what this stuff is!!!
-                if not adjText: logger.warning( "toUSX2XML: Missing text for c~" ); continue
+                if not adjText: logger.warning( f"toUSX2XML: Missing text for c~ in {BBB} {C}:{V}" ); continue
                 # TODO: We haven't stripped out character fields from within the text — not sure how USX handles them yet
                 xw.removeFinalNewline( suppressFollowingIndent=True )
                 xw.writeLineText( handleInternalTextMarkersForUSX2(adjText)+xtra, noTextCheck=True ) # no checks coz might already have embedded XML
@@ -1756,7 +1756,7 @@ def createUSX2XMLFiles( BibleObject, outputFolderpath:Path, controlDict:dict, va
                     xw.writeLineOpenSelfclose( 'verse', [('number',adjText.replace('<','').replace('>','').replace('"','')),('style','v')] )
 
             elif marker in ('v~','XXXp~',):
-                if not adjText: logger.warning( f"toUSX2XML: Missing text for {marker}" ); continue
+                if not adjText: logger.warning( f"toUSX2XML: Missing text for {marker} in {BBB} {C}:{V}" ); continue
                 xw.removeFinalNewline( suppressFollowingIndent=True )
                 xw.writeLineText( handleInternalTextMarkersForUSX2(adjText)+xtra, noTextCheck=True ) # no checks coz might already have embedded XML
             elif getMarkerContentType == 'N' and marker not in USX_OPEN_PARA_MARKERS: # N = never, e.g., b

@@ -22,6 +22,7 @@ If a verse has a section heading in the middle of it (e.g., Song of Songs 1:4),
     the heading and the rest of the verse are kept with that verse (where our index puts them with the next one).
 
 CHANGELOG:
+    2026-12-27 Any headings just before a chapter number go with the first verse of that chapter
     2026-12-26 Keep all of a verse together if it has a section heading in the middle
     2026-12-20 First version (for theWord, MySword, e-Sword, and MyBible)
 """
@@ -34,26 +35,40 @@ from BibleOrgSys.Reference.BookCode import BookCode
 from BibleOrgSys.BibleOrgSysGlobals import vPrint
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-27' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ExportVersificationMapper"
 PROGRAM_NAME = "BOS export versification mapper"
-PROGRAM_VERSION = '0.02'
+PROGRAM_VERSION = '0.03'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
 
 
 MAJOR_HEADING_MARKERS = ('ms1','ms2','ms3','ms4','mr')
+HEADING_MARKERS = (*MAJOR_HEADING_MARKERS, 's1','s2','s3','s4','r','sr')
 
-def splitTrailingMajorHeadings( verseData:list ) -> tuple[list,list]:
+def splitTrailingHeadings( verseData:list ) -> tuple[list,list]:
     """
     Our index puts a major heading (that's followed by another heading) at the end of the previous verse,
         so return the verse entries without any final major headings, plus the headings that belong to the next verse.
+
+    Our index also puts any headings that come just before a chapter number (e.g., OEB Jonah 2) at the end of the previous verse.
+        These follow a v= entry (because they belong to the next verse), unlike headings at the end of a book.
     """
     count = len( verseData )
+    for index in range( count-1, -1, -1 ):
+        marker = verseData[index].getMarker()
+        if marker == 'v=': # Only headings (and end markers) come after this
+            heldHeadings = [entry for entry in verseData[index+1:] if entry.getMarker() in HEADING_MARKERS]
+            if heldHeadings:
+                endMarkers = [entry for entry in verseData[index+1:] if entry.getMarker() not in HEADING_MARKERS]
+                verseEntries, majorHeadings = splitTrailingHeadings( verseData[:index] )
+                return verseEntries + endMarkers, majorHeadings + heldHeadings
+            break
+        if marker not in HEADING_MARKERS and '¬' not in marker: break
     while count and verseData[count-1].getMarker() in MAJOR_HEADING_MARKERS: count -= 1
     return list( verseData[:count] ), list( verseData[count:] )
-# end of splitTrailingMajorHeadings
+# end of splitTrailingHeadings
 
 
 class ExportVersificationMapper:
