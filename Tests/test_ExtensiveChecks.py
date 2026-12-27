@@ -247,6 +247,23 @@ class ExtensiveCheckTests( unittest.TestCase ):
         self.assertEqual( section[5].tables[0][2], [['Genesis','2','2:3 Short (5 characters)','1:4 A very long heading (19 characters)']] )
         self.assertEqual( section[1].problems, [('Genesis 2:3','\\r Gen 1:99: there’s no verse 99 in chapter 1 (the last one is 20)')] )
 
+    def testCrossingSections( self ) -> None:
+        def getCrossing( headings:dict[tuple[int,int],str], verses=None ) -> list[list[str]]:
+            section = self.check( makeBook( 'GEN', 'Genesis', verses or makeChapters( 4 ), headings=headings ) )[5]
+            if len(section.tables) == 1: self.assertEqual( section.notes, ['No sections cross a chapter boundary.'] )
+            return [row for table in section.tables[1:] for row in table[2]]
+        self.assertEqual( getCrossing( { (1,1):'\\s1 A', (1,15):'\\s B', (2,4):'\\s1 C', (3,1):'\\s1 D', (4,1):'\\s1 E' } ), [['Genesis 1:15–2:3','\\s','B']] )
+        self.assertIn( 'Sections that cross a chapter boundary', self.html )
+        self.assertEqual( getCrossing( { (1,1):'\\s1 A', (2,1):'\\s1 B', (3,1):'\\s1 C', (4,1):'\\s1 D' } ), [] )
+        # The last section goes to the end of the book
+        self.assertEqual( getCrossing( { (3,5):'\\s1 A' } ), [['Genesis 3:5–4:20','\\s1','A']] )
+        # Subsections don't end a section, but a higher heading ends a subsection, and a major heading ends everything
+        self.assertEqual( getCrossing( { (1,1):'\\s1 A', (1,9):'\\s2 B', (2,1):'\\s2 C', (2,9):'\\s1 D', (3,1):'\\ms1 M', (4,1):'\\s1 E' } ), [['Genesis 1:1–2:8','\\s1','A']] )
+        # Two levels of headings for the same verses are only listed once
+        self.assertEqual( getCrossing( { (3,5):'\\s1 A\n\\s4 B' } ), [['Genesis 3:5–4:20','\\s1, \\s4','A / B']] )
+        # Only the last of two headings at the same place has any verses
+        self.assertEqual( getCrossing( { (1,1):'\\s1 A', (1,9):'\\s1 B\n\\s1 C', (2,2):'\\s1 D', (3,1):'\\s1 E', (4,1):'\\s1 F' } ), [['Genesis 1:9–2:1','\\s1','C']] )
+
     def testParentheses( self ) -> None:
         genesis = makeChapters( 2 )
         rows = dict( self.check( makeBook( 'GEN', 'Genesis', genesis, headings={ (1,4):'\\s1 One\n\\r (Gen 1:9)', (2,3):'\\s1 Two\n\\r (Gen 1:8)' } ) )[2].tables[0][2] )

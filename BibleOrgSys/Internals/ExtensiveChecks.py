@@ -23,7 +23,8 @@ The extensive checks look at a whole Bible, so they're slower than the regular c
     4/ Related books (e.g., 1&2 Timothy) should have the same header fields, and with the same style
     5/ Names should be spelt consistently (see also ProperNames.py)
         and shouldn't be missing from any verses if it's a literal translation
-    6/ The shortest and longest section headings are listed for each book
+    6/ The shortest and longest section headings are listed for each book,
+        along with all the sections that cross a chapter boundary
     7/ All the major headings and their references are listed
 
 Bibles can be in any language, so the book names used in references are learnt from the Bible itself
@@ -52,7 +53,7 @@ from BibleOrgSys.Reference.BibleVersificationSystems import BibleVersificationSy
 LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ExtensiveChecks"
 PROGRAM_NAME = "Extensive Bible checks"
-PROGRAM_VERSION = '0.23'
+PROGRAM_VERSION = '0.24'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -66,6 +67,7 @@ PLACEHOLDER_SYSTEMS = ( 'BibMaxRef', ) # This has the maximum from many Bibles, 
 ALTERNATIVE_BOOKS = { 'EST':('ESG',), 'DAN':('DNG','DNT'), 'EZR':('EZN',), 'NEH':('EZN',) }
 
 MAJOR_HEADINGS_TITLE = 'Major headings'
+CROSSING_SECTIONS_TITLE = 'Sections that cross a chapter boundary'
 MAX_PLACES_SHOWN = 10 # for each kind of format, etc.
 
 REFERENCE_LINE_MARKERS = ( 'r','mr','sr','ior','rq' ) # These lines only contain references
@@ -179,6 +181,16 @@ def makePlace( BBB:str, C:str, V:str ) -> str:
     name = bos_books_codes_py.get_english_name_nr( BBB ) or BBB
     return f'{name} introduction' if C in ('-1','0') else f'{name} {C}:{V}'
 # end of makePlace
+
+
+def getPosition( C:str, V:str ) -> tuple[int,int,str]|None:
+    """
+    Returns the chapter number, the (first) verse number, and any letter for part of the verse, e.g., (29,14,'b')
+        or None if it’s not in a chapter.
+    """
+    match = re.match( r'(\d+)([a-z]?)', V )
+    return (int(C),int(match[1]),match[2]) if C.isdigit() and C!='0' and match else None
+# end of getPosition
 
 
 def isDeuterocanonicalBook( BBB:str ) -> bool:
@@ -488,7 +500,7 @@ class ExtensiveBibleChecker:
         self.referenceFields:list[ReferenceField] = []
         self.origins:dict[str,list[tuple[str,str,str,str]]] = { 'fr':[], 'xo':[] } # BBB,C,V,origin
         self.missingOrigins:dict[str,list[tuple[str,str,str]]] = { 'fr':[], 'xo':[] } # BBB,C,V
-        self.headings:dict[str,list[tuple[str,str,str,str]]] = defaultdict( list ) # C,V,marker,text
+        self.headings:dict[str,list[tuple[str,str,str,str,int]]] = defaultdict( list ) # C,V,marker,text,level
         self.majorHeadings:dict[str,list[list[str]]] = defaultdict( list ) # C,V,marker,text,references
         self.headers:dict[str,dict[str,str]] = {}
         self.sourceMarkers:dict[tuple[str,str],str] = {}
@@ -542,7 +554,7 @@ class ExtensiveBibleChecker:
                 if marker in HEADER_MARKERS and C=='-1':
                     headers[marker] = f'{headers[marker]} {text}' if marker in headers else text
                     self.sourceMarkers[(BBB,marker)] = sourceMarker
-                elif marker in ('s1','s2','s3','s4'): self.headings[BBB].append( (C,V,sourceMarker,text) )
+                elif marker in ('s1','s2','s3','s4'): self.headings[BBB].append( (C,V,sourceMarker,text,int(marker[1])) )
                 elif marker in REFERENCE_LINE_MARKERS:
                     self.referenceFields.append( ReferenceField( BBB, C, V, sourceMarker, text, True ) )
                 elif marker in ('v~','p~','c~'):
@@ -1026,21 +1038,64 @@ class ExtensiveBibleChecker:
 
 
     def listHeadings( self ) -> CheckSection:
-        """ List the shortest and longest section headings in each book. """
-        section = CheckSection( 'Section headings', 'The shortest and longest section headings in each book, in case any are unusual.' )
+        """ List the shortest and longest section headings in each book, and all the sections that cross a chapter boundary. """
+        section = CheckSection( 'Section headings', 'The shortest and longest section headings in each book, in case any are unusual, and all the sections that start in one chapter and finish in a later one.' )
         rows = []
         for BBB,headings in self.headings.items():
-            for C,V,marker,text in headings:
+            for C,V,marker,text,_level in headings:
                 if not text.strip(): section.addProblem( makePlace( BBB, C, V ), f'\\{marker} heading is empty' )
             headings = [heading for heading in headings if heading[3].strip()]
             if not headings: continue
             longest, shortest = max( headings, key=lambda heading: len(heading[3]) ), min( headings, key=lambda heading: len(heading[3]) )
             rows.append( [makeBookName( BBB ), f'{len(headings):,}', *( f'{C}:{V} {text} ({plural( len(text), "character" )})' if C not in ('-1','0') else f'{text} ({plural( len(text), "character" )})'
-                                                                            for C,V,_marker,text in (shortest,longest) )] )
-        if rows: section.tables.append( ('Shortest and longest', ['Book','Headings','Shortest','Longest'], rows) )
+                                                                            for C,V,_marker,text,_level in (shortest,longest) )] )
+        if rows:
+            section.tables.append( ('Shortest and longest', ['Book','Headings','Shortest','Longest'], rows) )
+            crossingRows = [row for BBB in self.headings for row in self.__findCrossingSections( BBB )]
+            if crossingRows: section.tables.append( (CROSSING_SECTIONS_TITLE, ['Section','Marker','Heading'], crossingRows) )
+            else: section.notes.append( 'No sections cross a chapter boundary.' )
         else: section.notes.append( 'This Bible doesn’t have any section headings.' )
         return section
     # end of ExtensiveBibleChecker.listHeadings
+
+
+    def __findCrossingSections( self, BBB:str ) -> list[list[str]]:
+        """
+        Find the sections which start in one chapter and finish in a later one.
+
+        A section goes up to the next heading of the same level or higher, or the next major heading, or the end of the book.
+
+        Returns a list of [place,marker,heading].
+        """
+        verses = sorted( (C,V) for C,Vs in self.verses[BBB].items() for V in Vs )
+        if not verses: return []
+        headings = [(position,marker,text,level) for C,V,marker,text,level in self.headings[BBB] if (position := getPosition( C, V ))]
+        majorPositions = [position for C,V,marker,_text,_references in self.majorHeadings.get( BBB, [] ) if marker.startswith( 'ms' ) and (position := getPosition( C, V ))]
+
+        rows = []
+        for j,(start,marker,text,level) in enumerate( headings ):
+            ends = [position for position in majorPositions if position > start]
+            for nextPosition,_marker,_text,nextLevel in headings[j+1:]:
+                if nextLevel <= level:
+                    ends.append( nextPosition )
+                    break
+            startC, startV, startPart = start
+            endPart = ''
+            if ends:
+                endC, endV, nextPart = min( ends )
+                if nextPart > 'a': endPart = chr( ord( nextPart ) - 1 ) # The next heading is part way through the verse
+                else:
+                    previousVerses = [CV for CV in verses if CV < (endC,endV)]
+                    if not previousVerses: continue
+                    endC, endV = previousVerses[-1]
+            else: endC, endV = verses[-1]
+            if endC > startC:
+                place = f'{makePlace( BBB, str(startC), f"{startV}{startPart}" )}–{endC}:{endV}{endPart}'
+                if rows and rows[-1][0] == place: # It’s another heading for the same section
+                    rows[-1][1] += f', \\{marker}'; rows[-1][2] += f' / {text}'
+                else: rows.append( [place, f'\\{marker}', text] )
+        return rows
+    # end of ExtensiveBibleChecker.__findCrossingSections
 
 
     def listMajorHeadings( self ) -> CheckSection:
@@ -1110,7 +1165,7 @@ td:first-child {{ min-width:9em; }}
             result += '</table>\n'
             if len(section.problems) > MAX_ITEMS_SHOWN: result += f'<p>Only the first {MAX_ITEMS_SHOWN:,} of {len(section.problems):,} are shown.</p>\n'
         for heading,columnHeadings,rows in section.tables:
-            maxRows = len(rows) if section.title==MAJOR_HEADINGS_TITLE else MAX_ITEMS_SHOWN # We want to see all of those
+            maxRows = len(rows) if section.title==MAJOR_HEADINGS_TITLE or heading==CROSSING_SECTIONS_TITLE else MAX_ITEMS_SHOWN # We want to see all of those
             result += f'<h3>{esc( heading )}</h3>\n<table><tr>{"".join( f"<th>{esc( columnHeading )}</th>" for columnHeading in columnHeadings )}</tr>\n'
             result += ''.join( f'<tr>{"".join( f"<td>{esc( cell )}</td>" for cell in row )}</tr>\n' for row in rows[:maxRows] )
             result += '</table>\n'
