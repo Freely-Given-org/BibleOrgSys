@@ -465,7 +465,7 @@ def runCreateAll( outputFolderpath:Path, submit2BDB:bool=False ) -> None:
                             'Abbreviation': abbreviation,
                             'WorkName': name,
                             'About': 'The Holy Bible, Open English Bible translation, U. S. spelling edition.',
-                            'Source': 'https://eBible.org/find/details.php?id=engoebusw',
+                            'Source': 'https://eBible.org/find/details.php?id=engoebus',
                             'Licence': 'Public Domain',
                             'LanguageName': 'English',
                             'ISOLanguageCode': 'eng',
@@ -479,7 +479,7 @@ def runCreateAll( outputFolderpath:Path, submit2BDB:bool=False ) -> None:
                             'Abbreviation': abbreviation,
                             'WorkName': name,
                             'About': 'The Holy Bible, Open English Bible translation, Commonwealth spelling edition.',
-                            'Source': 'https://eBible.org/find/details.php?id=engoebcww',
+                            'Source': 'https://eBible.org/find/details.php?id=engoebcw',
                             'Licence': 'Public Domain',
                             'LanguageName': 'English',
                             'ISOLanguageCode': 'eng',
@@ -589,16 +589,16 @@ def runCreateAll( outputFolderpath:Path, submit2BDB:bool=False ) -> None:
                             }
             makeIt( abbreviation, thisBible, metadataDict, outputFolderpath, submit2BDB=submit2BDB )
         if (1 or PROCESS_ALL_FLAG or PROCESS_EBIBLE_FLAG) and (not PROCESS_ONE or PROCESS_ONE=='VBL'):
-            abbreviation, name = 'VBL', 'Versión Biblia Libre, Nuevo Testamento (2018)'
+            abbreviation, name = 'VBL', 'Versión Biblia Libre'
             thisBible = USFMBible( HAIOLA_SOURCE_FOLDERPATH.joinpath( 'spavbl_usfm/' ),
                             givenName=name, givenAbbreviation=abbreviation )
             metadataDict = {
                             'Abbreviation': abbreviation,
                             'WorkName': name,
-                            'About': 'The New Testament in Spanish, Free Bible Version.',
+                            'About': 'The Holy Bible in Spanish, Free Bible Version.',
                             'Source': 'https://eBible.org/find/details.php?id=spavbl',
-                            'CopyrightNotice': 'Copyright © 2018 Jonathan Gallagher y Shelly Barrios de Avila',
-                            'Licence': 'Creative Commons Attribution-No Derivatives license 4.0',
+                            'CopyrightNotice': 'Copyright © 2025 Jonathan Gallagher',
+                            'Licence': 'Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)',
                             'LanguageName': 'Español (Spanish)',
                             'ISOLanguageCode': 'spa',
                             }
