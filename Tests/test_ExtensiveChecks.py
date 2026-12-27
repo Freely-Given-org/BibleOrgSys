@@ -32,7 +32,7 @@ class ExtensiveCheckTests( unittest.TestCase ):
     def setUp( self ) -> None: BibleOrgSysGlobals.verbosityLevel = 0
 
     def check( self, *books:str, filledOptions:FilledOptions|None=None ):
-        """ Returns the sections: origins, references, formats, headers, names, headings (but completeness is saved separately) """
+        """ Returns the sections: origins, references, formats, headers, names, headings, major headings (but completeness is saved separately) """
         with tempfile.TemporaryDirectory() as folder:
             for book in books: Path( folder ).joinpath( f'{book[4:7]}.usfm' ).write_text( book, encoding='utf-8' )
             bible = USFMBible( folder, givenAbbreviation='TST' )
@@ -167,7 +167,7 @@ class ExtensiveCheckTests( unittest.TestCase ):
         messages = [message for _place,message in self.sections[2].problems]
         self.assertEqual( len(messages), 2, messages )
         self.assertIn( 'usually 12:13, not 12.13', messages[0] )
-        self.assertIn( 'U+2013', messages[1] )
+        self.assertIn( 'usually 2-3 (U+002D hyphen-minus), not 2–3 (U+2013 en dash)', messages[1] )
         self.assertEqual( [row[0] for row in self.sections[2].tables[1][2]], ['Matthew'] )
 
     def testOrigins( self ) -> None:
@@ -204,8 +204,22 @@ class ExtensiveCheckTests( unittest.TestCase ):
 
     def testHeadings( self ) -> None:
         section = self.check( makeBook( 'GEN', 'Genesis', makeChapters( 2 ), headings={ (1,4):'\\s A very long heading', (2,3):'\\s1 Short\n\\r (Gen 1:99)' } ) )
-        self.assertEqual( section[5].tables[0][2], [['Genesis','2','1:4 A very long heading (19 characters)','2:3 Short (5 characters)']] )
+        self.assertEqual( section[5].tables[0][2], [['Genesis','2','2:3 Short (5 characters)','1:4 A very long heading (19 characters)']] )
         self.assertEqual( section[1].problems, [('Genesis 2:3','\\r Gen 1:99: there’s no verse 99 in chapter 1 (the last one is 20)')] )
+
+    def testParentheses( self ) -> None:
+        genesis = makeChapters( 2 )
+        rows = dict( self.check( makeBook( 'GEN', 'Genesis', genesis, headings={ (1,4):'\\s1 One\n\\r (Gen 1:9)', (2,3):'\\s1 Two\n\\r (Gen 1:8)' } ) )[2].tables[0][2] )
+        self.assertEqual( rows['Parentheses around \\r lines'], 'with × 2, without × 0' )
+        rows = dict( self.check( makeBook( 'GEN', 'Genesis', genesis, headings={ (1,4):'\\s1 One\n\\r Gen 1:9', (2,3):'\\s1 Two\n\\r (Gen 1:8)' } ) )[2].tables[0][2] )
+        self.assertEqual( rows['Parentheses around \\r lines'], 'without × 1, with × 1' )
+
+    def testMajorHeadings( self ) -> None:
+        section = self.check( makeBook( 'GEN', 'Genesis', makeChapters( 2 ), headings={ (1,4):'\\ms1 First part\n\\mr (1:4–2:2)\n\\s1 Heading', (2,3):'\\ms2 Last part\n\\s1 Heading' } ) )[6]
+        self.assertEqual( section.tables[0][2], [['Genesis 1:4','\\ms1','First part','(1:4–2:2)'], ['Genesis 2:3','\\ms2','Last part','']] )
+        self.assertEqual( section.problems, [] )
+        self.assertIn( 'Major headings</a>: list', self.html )
+        self.assertEqual( self.check( makeBook( 'GEN', 'Genesis', makeChapters( 2 ) ) )[6].notes, ['This Bible doesn’t have any major headings.'] )
 
     def testSmallFunctions( self ) -> None:
         self.assertTrue( isOneLetterDifferent( 'Bethel', 'Bethal' ) and isOneLetterDifferent( 'Bethel', 'Bethl' ) and isOneLetterDifferent( 'Bethel', 'Behtel' ) )
