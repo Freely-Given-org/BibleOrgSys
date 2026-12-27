@@ -8,11 +8,14 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.append( str( Path( __file__ ).resolve().parent.parent ) )
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.Formats.USFMBible import USFMBible
 from BibleOrgSys.Internals.ExtensiveChecks import runExtensiveChecks, FilledOptions, isOneLetterDifferent, fromRomanNumeral
+
+from BibleOrgSys.Internals.ProperNames import loadProperNames
 
 
 def makeChapters( numChapters:int, numVerses:int=20 ) -> dict[tuple[int,int],str]:
@@ -29,7 +32,13 @@ def makeBook( code:str, name:str, verses:dict[tuple[int,int],str], shortName:str
 
 class ExtensiveCheckTests( unittest.TestCase ):
 
-    def setUp( self ) -> None: BibleOrgSysGlobals.verbosityLevel = 0
+    def setUp( self ) -> None:
+        BibleOrgSysGlobals.verbosityLevel = 0
+        # Most tests shouldn't depend on whether this computer has the names file
+        self.namesFilepath = None
+        patcher = patch( 'BibleOrgSys.Internals.ExtensiveChecks.findNamesFile', lambda: self.namesFilepath )
+        patcher.start()
+        self.addCleanup( patcher.stop )
 
     def check( self, *books:str, filledOptions:FilledOptions|None=None ):
         """ Returns the sections: origins, references, formats, headers, names, headings, major headings (but completeness is saved separately) """
@@ -201,6 +210,37 @@ class ExtensiveCheckTests( unittest.TestCase ):
         self.assertEqual( len(problems), 2, problems )
         self.assertIn( 'Beth-El (× 1) only differs from Bethel', problems[0][1] )
         self.assertIn( 'Zedekaih (× 1) is only one letter different from Zedekiah', problems[1][1] )
+
+    def checkKnownNames( self, changes:dict[int,str], originalOrLiteral:bool|None=None, text:str='und dann ging {} mit dem Knecht in das Haus', name:str='Zedekia' ):
+        """ The name should be in verses 1-12, but not in the other verses of chapter 1 """
+        def field( chapter:int ) -> str: return ' '.join( f'Gen.{chapter}.{V};' for V in range( 1, 13 ) )
+        with tempfile.TemporaryDirectory() as folder:
+            self.namesFilepath = Path( folder ).joinpath( 'TIPNR test.txt' )
+            self.namesFilepath.write_text( '$========== PERSON(s)\n'
+                f'- Named\tZedekiah@Gen.1.1\tH6667«H6667=צִדְקִיָּה\tZedekiah\thttps://\t{field( 1 )}\n'
+                f'- Named\tBenaiah@Gen.2.1\tH1141«H1141=בְּנָיָה\tBenaiah\thttps://\t{field( 2 )}\n'
+                'Greek\tMoses@Exo.2.10\tG3475«G3475=Μωϋσῆς, Μωσῆς\tMoses\thttps://\tGen.2.20;\n', encoding='utf-8' )
+            verses = { (C,V):text.format( (name if C==1 else 'Benaja') if V <= 12 else 'er' ) for C,number in ((1,31),(2,25)) for V in range( 1, number+1 ) }
+            for V,change in changes.items(): verses[(1,V)] = text.format( change )
+            return self.check( makeBook( 'GEN', 'Genesis', verses ), filledOptions=FilledOptions( originalOrLiteral=originalOrLiteral ) )[4]
+
+    def testKnownNames( self ) -> None:
+        section = self.checkKnownNames( { 3:'Zedekai', 5:'er', 16:'Zedekia' } )
+        self.assertEqual( section.problems, [('Genesis 1:3','Zedekai (× 1) is where we’d expect Zedekia (× 11), i.e., Zedekiah')] ) # Pronouns are ok
+
+        section = self.checkKnownNames( { 3:'Zedekai', 5:'er', 18:'Zedekia' }, originalOrLiteral=True )
+        self.assertEqual( section.problems[1:], [('Genesis 1:5','Zedekia (Zedekiah) seems to be missing from 1 verse'), ('Genesis 1:18','Zedekia (Zedekiah) seems to have been added to 1 verse')] )
+
+    def testKnownNamesWithoutCapitals( self ) -> None:
+        section = self.checkKnownNames( { 3:'यहोशपात', 5:'वह' }, text='तब {} अपने दास के साथ घर में गया', name='यहोशापात' )
+        self.assertEqual( [place for place,_message in section.problems], ['Genesis 1:3'], section.problems )
+
+    def testNamesFile( self ) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            filepath = Path( folder ).joinpath( 'TIPNR.txt' )
+            filepath.write_text( '- Named\tZion@2Sa.5.7\tH6726«H6726=צִיּוֹן\t(Mount )Zion\thttps://\t2Sa.5.7; Joe.2.1;\nGreek\tMoses@Exo.2.10\tG3475G«G3475=Μωϋσῆς\tMoses\thttps://\tMat.8.4;\n- Mentioned\tSon@Mat.8.4\t\tnobody\n', encoding='utf-8' )
+            names = loadProperNames( filepath )
+        self.assertEqual( { key:name.verses for key,name in names.items() }, { ('H6726','Zion'):{('SA2',5,7),('JOL',2,1)}, ('G3475','Moses'):{('MAT',8,4)} } )
 
     def testHeadings( self ) -> None:
         section = self.check( makeBook( 'GEN', 'Genesis', makeChapters( 2 ), headings={ (1,4):'\\s A very long heading', (2,3):'\\s1 Short\n\\r (Gen 1:99)' } ) )
