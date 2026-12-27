@@ -21,8 +21,10 @@ The extensive checks look at a whole Bible, so they're slower than the regular c
     2/ Every reference (in cross-references, section references, footnotes, etc.) should be to a verse in this Bible
     3/ All references should be formatted the same way, e.g., 12:13 or 12.13, but not both
     4/ Related books (e.g., 1&2 Timothy) should have the same header fields, and with the same style
-    5/ Names should be spelt consistently
-    6/ The longest and shortest section headings are listed for each book
+    5/ Names should be spelt consistently (see also ProperNames.py)
+        and shouldn't be missing from any verses if it's a literal translation
+    6/ The shortest and longest section headings are listed for each book
+    7/ All the major headings and their references are listed
 
 Bibles can be in any language, so the book names used in references are learnt from the Bible itself
     (from the h and toc fields). English names and abbreviations are only used if that doesn't help.
@@ -43,13 +45,14 @@ import bos_books_codes_py
 from bible_organisational_system import checkNoteOrigins
 
 from BibleOrgSys.BibleOrgSysGlobals import vPrint
+from BibleOrgSys.Internals.ProperNames import ProperNamesChecker, VerseKey, findNamesFile, isOriginalLanguageText, loadProperNames, removeMarks
 from BibleOrgSys.Reference.BibleVersificationSystems import BibleVersificationSystems
 
 
 LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ExtensiveChecks"
 PROGRAM_NAME = "Extensive Bible checks"
-PROGRAM_VERSION = '0.22'
+PROGRAM_VERSION = '0.23'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -62,6 +65,7 @@ PLACEHOLDER_SYSTEMS = ( 'BibMaxRef', ) # This has the maximum from many Bibles, 
 # Some Bibles have the longer Greek books instead of the Hebrew ones, or join Ezra and Nehemiah
 ALTERNATIVE_BOOKS = { 'EST':('ESG',), 'DAN':('DNG','DNT'), 'EZR':('EZN',), 'NEH':('EZN',) }
 
+MAJOR_HEADINGS_TITLE = 'Major headings'
 MAX_PLACES_SHOWN = 10 # for each kind of format, etc.
 
 REFERENCE_LINE_MARKERS = ( 'r','mr','sr','ior','rq' ) # These lines only contain references
@@ -93,6 +97,9 @@ def normaliseName( name:str ) -> str:
 
 def removeAccents( text:str ) -> str:
     return ''.join( char for char in unicodedata.normalize( 'NFD', text ) if not unicodedata.combining( char ) )
+
+def removeInvisible( text:str ) -> str:
+    return re.sub( '[\u200b-\u200f\u2060\ufeff]', '', unicodedata.normalize( 'NFC', text ) )
 
 def isAbbreviation( shortName:str, longName:str ) -> bool:
     """ Are the letters of the short name all in the long one (in order, and with the same first letter or number), e.g., mt and matthew? """
@@ -135,6 +142,7 @@ class FilledOptions:
     ot: bool|None = None
     dc: bool|None = None
     all: bool|None = None # All the submitted books (but there might be other books still to come)
+    originalOrLiteral: bool|None = None # The text is in the original languages or is a literal translation, so it shouldn't have pronouns instead of names
 
     def isFilled( self, BBB:str ) -> bool:
         return bool( self.all or (self.nt and bos_books_codes_py.is_new_testament_nr( BBB )) or (self.ot and bos_books_codes_py.is_old_testament_nr( BBB ))
@@ -481,13 +489,16 @@ class ExtensiveBibleChecker:
         self.origins:dict[str,list[tuple[str,str,str,str]]] = { 'fr':[], 'xo':[] } # BBB,C,V,origin
         self.missingOrigins:dict[str,list[tuple[str,str,str]]] = { 'fr':[], 'xo':[] } # BBB,C,V
         self.headings:dict[str,list[tuple[str,str,str,str]]] = defaultdict( list ) # C,V,marker,text
+        self.majorHeadings:dict[str,list[list[str]]] = defaultdict( list ) # C,V,marker,text,references
         self.headers:dict[str,dict[str,str]] = {}
         self.sourceMarkers:dict[tuple[str,str],str] = {}
         self.textLines:list[tuple[str,str,str,str]] = [] # BBB,C,V,text
+        self.psalmTitles:list[tuple[str,str,str]] = [] # BBB,C,text
+        self.nameDifferences:list = [] # The ones that we've listed
 
     def run( self ) -> list[CheckSection]:
         self.__collect()
-        return [ self.checkCompleteness(), self.checkOrigins(), *self.checkReferences(), self.checkHeaders(), self.checkNames(), self.listHeadings() ]
+        return [ self.checkCompleteness(), self.checkOrigins(), *self.checkReferences(), self.checkHeaders(), self.checkNames(), self.listHeadings(), self.listMajorHeadings() ]
 
     def __collect( self ) -> None:
         """ Go through the whole Bible once and save everything that we need. """
@@ -498,6 +509,7 @@ class ExtensiveBibleChecker:
             currentVerses:list[tuple[int,int]] = []
             self.verseContents[BBB] = contents
             headers = self.headers[BBB] = {}
+            previousMarker = '' # Used to match major references with their heading
             for entry in bookObject._processedLines:
                 marker = entry.getMarker()
                 if marker == 'c':
@@ -522,6 +534,11 @@ class ExtensiveBibleChecker:
                     else: content = 'note' if any( extra.getType() in ('fn','en') for extra in entry.getExtras() or [] ) else ''
                     for CV in currentVerses:
                         if content=='text' or not contents[CV]: contents[CV] = content
+                if marker[:2] == 'ms': self.majorHeadings[BBB].append( [C,V,sourceMarker,text,''] )
+                elif marker[:2] == 'mr':
+                    if previousMarker[:2] not in ('ms','mr'): self.majorHeadings[BBB].append( [C,V,sourceMarker,'',''] ) # There's no heading with it
+                    self.majorHeadings[BBB][-1][4] = f'{self.majorHeadings[BBB][-1][4]} {text}'.strip()
+                previousMarker = marker
                 if marker in HEADER_MARKERS and C=='-1':
                     headers[marker] = f'{headers[marker]} {text}' if marker in headers else text
                     self.sourceMarkers[(BBB,marker)] = sourceMarker
@@ -530,6 +547,7 @@ class ExtensiveBibleChecker:
                     self.referenceFields.append( ReferenceField( BBB, C, V, sourceMarker, text, True ) )
                 elif marker in ('v~','p~','c~'):
                     self.textLines.append( (BBB,C,V,text) )
+                elif marker == 'd': self.psalmTitles.append( (BBB,C,text) )
                 adjustedText = entry.getAdjustedText()
                 if '\\xt' in adjustedText or '\\rq' in adjustedText or '\\ior' in adjustedText: self.__collectFields( BBB, C, V, adjustedText, None )
                 for extra in entry.getExtras() or []:
@@ -570,11 +588,11 @@ class ExtensiveBibleChecker:
 
     def checkCompleteness( self ) -> CheckSection:
         """ Check that the filled books are complete, and give a summary of the others. """
-        section = CheckSection( 'Completeness', 'Any books that are said to be filled/drafted should have all of their chapters and verses, and they should all have some text.' )
+        section = CheckSection( 'Completeness', 'Any books that are said to be filled/drafted/completed should have all of their chapters and verses, and they should all have some text.' )
         options = self.filledOptions
         filledParts = [description for flag,description in ((options.ot,'the Old Testament'),(options.nt,'the New Testament'),(options.dc,'the deuterocanonical books'),(options.all,'all the submitted books')) if flag]
-        section.notes.append( f'We were told that all planned verses are filled/drafted in: {", ".join( filledParts )}.' if filledParts
-                                else 'We weren’t told that any books have all of their planned verses filled/drafted, so any gaps are only listed as information.' )
+        section.notes.append( f'We were told that all planned verses are filled/drafted/completed in: {", ".join( filledParts )}.' if filledParts
+                                else 'We weren’t told that any books have all of their planned verses filled/drafted/completed, so any gaps are only listed as information.' )
 
         def showVerses( someVerses:list[tuple[int,int]] ) -> str:
             return summariseVerses( someVerses ) if len(someVerses) <= MAX_PLACES_SHOWN else f'{len(someVerses):,} verses'
@@ -771,15 +789,17 @@ class ExtensiveBibleChecker:
             match = re.match( r'\d+[a-e]?(\s*[:.,]\s*)\d', text )
             return match[1] if match else None
         def show( separator:str ) -> str: return f'12{separator}13'
+        def describe( character:str ) -> str: # e.g., U+2013 en dash
+            return f'U+{ord( character ):04X} {unicodedata.name( character, "" ).lower()}'.rstrip()
 
         for referenceField,reference,_problem in checked:
             if not referenceField.strictFlag: continue
             place = (referenceField.place, f'\\{referenceField.marker} {reference.text}')
             if separator := getSeparator( reference.text ): usage['Between the chapter and verse in references'][show( separator )].append( place )
             if match := re.search( rf'(\s*[{DASHES}]\s*)\d+[a-e]?$', reference.text ):
-                if reference.V is not None: usage['Between the verses of a range'][f'2{match[1]}3 (U+{ord( match[1].strip() ):04X})'].append( place )
+                if reference.V is not None: usage['Between the verses of a range'][f'2{match[1]}3 ({describe( match[1].strip() )})'].append( place )
             elif match := re.search( rf'(\s*[{DASHES}]\s*)\d+[:.,]\s?\d+$', reference.text ):
-                usage['In a range that goes into another chapter'][f'1:2{match[1]}3:4 (U+{ord( match[1].strip() ):04X})'].append( place )
+                usage['In a range that goes into another chapter'][f'1:2{match[1]}3:4 ({describe( match[1].strip() )})'].append( place )
         for originMarker,description in (('fr','footnotes'),('xo','cross-references')):
             for BBB,C,V,origin in self.origins[originMarker]:
                 place = (makePlace( BBB, C, V ), f'\\{originMarker} {origin}')
@@ -798,7 +818,9 @@ class ExtensiveBibleChecker:
         rows = []
         for feature,formats in usage.items():
             orderedFormats = sorted( formats.items(), key=lambda item: -len(item[1]) )
-            rows.append( [feature, ', '.join( f'{shownFormat.replace( " ", "␣" ) if "␣" not in shownFormat and "(U" not in shownFormat else shownFormat.replace( " (U", "(U" ).replace( " ", "␣" ).replace( "(U", " (U" )} × {len(places):,}' for shownFormat,places in orderedFormats )] )
+            shownFormats = [f'{showSpaces( shownFormat )} × {len(places):,}' for shownFormat,places in orderedFormats]
+            if feature.startswith( 'Parentheses' ) and len(formats) == 1: shownFormats.append( f'{"without" if "with" in formats else "with"} × 0' )
+            rows.append( [feature, ', '.join( shownFormats )] )
             usual = orderedFormats[0][0]
             for unusual,places in orderedFormats[1:]:
                 self.__addMinority( section, feature, usual, len( orderedFormats[0][1] ), unusual, places )
@@ -823,7 +845,7 @@ class ExtensiveBibleChecker:
 
     def __addMinority( self, section:CheckSection, feature:str, usual:str, usualCount:int, unusual:str, places:list[tuple[str,str]] ) -> None:
         """ Report a format that's not the usual one. """
-        usual, unusual = usual.replace( ' ', '␣' ).replace( '␣(U', ' (U' ), unusual.replace( ' ', '␣' ).replace( '␣(U', ' (U' )
+        usual, unusual = showSpaces( usual ), showSpaces( unusual )
         if len(places) > MAX_PLACES_SHOWN: # Give one message, otherwise there might be thousands
             section.addProblem( 'Many places', f'{feature}: {unusual} is used {plural( len(places), "time" )} but {usual} is used {plural( usualCount, "time" )}, e.g., '
                                                 + '; '.join( f'{place} {text}' for place,text in places[:3] ) )
@@ -869,9 +891,16 @@ class ExtensiveBibleChecker:
         """
         Look for names that might be spelt more than one way.
 
-        We don't have a list of names, so we use words that only occur with a capital letter, even in the middle of a sentence.
+        If we have the list of which names are in which verses, we can do this for any language.
+        Otherwise (and for the deuterocanon), we use words that only occur with a capital letter, even in the middle of a sentence.
         """
-        section = CheckSection( 'Spelling of names', 'These pairs of names are nearly the same, so one of them might be a mistake (but many of them will be quite correct).' )
+        section = CheckSection( 'Spelling of names', 'These names are nearly the same as another one, so they might be mistakes (but many of them will be quite correct).' )
+        isOriginal = isOriginalLanguageText( [text for _BBB,_C,_V,text in self.textLines[:50]] )
+        if isOriginal: section.notes.append( 'The spelling wasn’t checked because names have so many different forms in Hebrew and ancient Greek texts.' )
+        properNamesChecker = self.__checkKnownNames( section, isOriginal )
+        if isOriginal: return section
+        knownMistakes = { frozenset( (difference.usual,difference.other) ) for difference in self.nameDifferences }
+        only = 'Names that are only in the deuterocanon weren’t checked' if properNamesChecker else 'This check wasn’t done'
         counts, lowerWords, midCapitals, places = Counter(), Counter(), Counter(), defaultdict( list )
         midWordCount = 0
         wordRE = re.compile( r"[^\W\d_][\w\u0300-\u036f]*(?:[-‑'’ʼ][^\W\d_][\w\u0300-\u036f]*)*" )
@@ -889,10 +918,10 @@ class ExtensiveBibleChecker:
                     if len(places[word]) < 3: places[word].append( makePlace( BBB, C, V ) )
                 elif word[0].islower(): lowerWords[word] += 1
         if not midWordCount or not lowerWords:
-            section.notes.append( 'This check wasn’t done because this writing system doesn’t have capital letters, so we can’t tell which words are names.' if midWordCount else 'There’s no text to check.' )
+            section.notes.append( f'{only} because this writing system doesn’t have capital letters, so we can’t tell which words are names.' if midWordCount else 'There’s no text to check.' )
             return section
         if sum( midCapitals.values() ) > midWordCount * 0.2: # e.g., German nouns
-            section.notes.append( 'This check wasn’t done because too many words start with a capital letter, so we can’t tell which words are names.' )
+            section.notes.append( f'{only} because too many words start with a capital letter, so we can’t tell which words are names.' )
             return section
         names = { word for word in midCapitals if len(word) > 3 and not word.isupper() and lowerWords[word.lower()]==0 }
 
@@ -908,6 +937,7 @@ class ExtensiveBibleChecker:
                 rows.append( (counts[variants[0]], variants) )
         for _count,variants in sorted( rows, key=lambda row: -row[0] ):
             for name in variants[1:]:
+                if frozenset( (name,variants[0]) ) in knownMistakes: continue
                 section.addProblem( ', '.join( places[name] ) + ('…' if counts[name]>3 else ''), f'{name} (× {counts[name]:,}) only differs from {variants[0]} (× {counts[variants[0]]:,}) in its accents, punctuation, or capitals' )
 
         # Now rare names which are only one letter different from a common one
@@ -926,6 +956,8 @@ class ExtensiveBibleChecker:
                     if rareName[0]!=commonName[0]: continue # A different first letter is usually a different name, e.g., Abijah and Ahijah
                     if rareName[:-1]==commonName or commonName[:-1]==rareName: continue # Probably a grammatical ending, e.g., Israelite and Israelites
                     if not isOneLetterDifferent( rareName, commonName ): continue
+                    if frozenset( (rareName,commonName) ) in knownMistakes: continue # We already have those
+                    if properNamesChecker and properNamesChecker.isDifferentName( rareName, commonName ): continue
                     pairs.add( (commonName,rareName) )
         endingPairs = { (commonName,rareName) for commonName,rareName in pairs if commonName[:-2]==rareName[:len(commonName)-2] }
         if len(endingPairs) > 10 and len(endingPairs) > len(pairs)*0.4: # Then the language must change the endings of names
@@ -937,10 +969,65 @@ class ExtensiveBibleChecker:
         return section
     # end of ExtensiveBibleChecker.checkNames
 
+    def __getRenumberedChapters( self ) -> set[tuple[str,int]]:
+        """ Find the chapters that don't finish at the same verse as in most English Bibles. """
+        renumbered:set[tuple[str,int]] = set()
+        englishChapters = self.versificationFinder.systems['KJV']['CV']
+        for BBB,chapters in self.verses.items():
+            if BBB not in englishChapters: continue
+            for C,Vs in chapters.items():
+                if Vs and str(max( Vs )) != englishChapters[BBB].get( str(C) ): renumbered.add( (BBB,C) )
+        return renumbered
+    # end of ExtensiveBibleChecker.__getRenumberedChapters
+
+    def __checkKnownNames( self, section:CheckSection, isOriginal:bool ) -> ProperNamesChecker|None:
+        """ Use the list of the names that should be in each verse. Returns None if we don't have the list (or none of the names match). """
+        if not (namesFilepath := findNamesFile()): return None
+        verseTexts:dict[VerseKey,str] = {}
+        titleLines = [(BBB,C,'1',text) for BBB,C,text in self.psalmTitles] # The names data has those names in verse 1
+        for BBB,C,V,text in titleLines + self.textLines:
+            if C.isdigit() and (match := re.match( r'\d+', V )):
+                if isOriginal: text = removeMarks( text )
+                verseKey = (BBB,int(C),int(match.group()))
+                verseTexts[verseKey] = f'{verseTexts[verseKey]} {text}' if verseKey in verseTexts else text
+        checker = ProperNamesChecker( loadProperNames( namesFilepath ), verseTexts )
+        if not checker.usual: return None
+
+        def showPlaces( verseKeys:list[VerseKey], maxPlaces:int=3 ) -> str:
+            return ', '.join( makePlace( BBB, str(C), str(V) ) for BBB,C,V in verseKeys[:maxPlaces] ) + ('…' if len(verseKeys) > maxPlaces else '')
+
+        self.nameDifferences = [] if isOriginal else checker.findDifferences()
+        rows = []
+        for difference in self.nameDifferences:
+            if difference.isLikelyMistake:
+                section.addProblem( showPlaces( difference.verses ), f'{difference.other} (× {difference.otherCount:,}) is where we’d expect {difference.usual} (× {difference.usualCount:,}), i.e., {difference.english}' )
+            else:
+                invisible = ' (the difference is only in invisible characters)' if removeInvisible( difference.other )==removeInvisible( difference.usual ) else ''
+                rows.append( [difference.english, f'{difference.usual} × {difference.usualCount:,}', f'{difference.other} × {difference.otherCount:,}{invisible}', showPlaces( difference.verses )] )
+        if rows: section.tables.append( ('Other names that aren’t quite what we’d expect in those verses (but most of these will be ok, e.g., Egyptian instead of Egypt)', ['Name','Usual spelling','Spelling here','Places'], rows) )
+        section.notes.append( f'Worked out how {plural( len(checker.usual), "name" )} of people, places, etc. are usually spelt here, by using the names data from STEPBible.org (CC BY 4.0).' )
+
+        if self.filledOptions.originalOrLiteral:
+            # Pronouns shouldn't have been swapped for names (or vice versa) so these are all worth checking
+            missingNames, addedNames, skippedChapters = checker.findMissingAndAddedNames( self.__getRenumberedChapters() )
+            for movedNames,description in ((missingNames,'seems to be missing from'), (addedNames,'seems to have been added to')):
+                for movedName in movedNames:
+                    shownName = movedName.usual if movedName.usual==movedName.english else f'{movedName.usual} ({movedName.english})'
+                    section.addProblem( showPlaces( movedName.verses, MAX_PLACES_SHOWN ), f'{shownName} {description} {plural( len(movedName.verses), "verse" )}' )
+            section.notes.append( 'This is an original text or a literal translation, so we also checked that names weren’t swapped for pronouns'
+                                    + (' or vice versa' if checker.hasCapitals else '') + '. (Some differences might be because the manuscripts are different, and not because of the translation.)' )
+            if skippedChapters:
+                chapters:dict[str,list[int]] = defaultdict( list )
+                for BBB,C in skippedChapters: chapters[BBB].append( C )
+                section.notes.append( 'Missing names weren’t checked in these chapters because the verses are probably numbered differently (or some are missing): '
+                                        + '; '.join( f'{makeBookName( BBB )} {summariseNumbers( numbers )}' for BBB,numbers in chapters.items() ) + '.' )
+        return checker
+    # end of ExtensiveBibleChecker.__checkKnownNames
+
 
     def listHeadings( self ) -> CheckSection:
-        """ List the longest and shortest section headings in each book. """
-        section = CheckSection( 'Section headings', 'The longest and shortest section headings in each book, in case any are unusual.' )
+        """ List the shortest and longest section headings in each book. """
+        section = CheckSection( 'Section headings', 'The shortest and longest section headings in each book, in case any are unusual.' )
         rows = []
         for BBB,headings in self.headings.items():
             for C,V,marker,text in headings:
@@ -949,12 +1036,34 @@ class ExtensiveBibleChecker:
             if not headings: continue
             longest, shortest = max( headings, key=lambda heading: len(heading[3]) ), min( headings, key=lambda heading: len(heading[3]) )
             rows.append( [makeBookName( BBB ), f'{len(headings):,}', *( f'{C}:{V} {text} ({plural( len(text), "character" )})' if C not in ('-1','0') else f'{text} ({plural( len(text), "character" )})'
-                                                                            for C,V,_marker,text in (longest,shortest) )] )
-        if rows: section.tables.append( ('Longest and shortest', ['Book','Headings','Longest','Shortest'], rows) )
+                                                                            for C,V,_marker,text in (shortest,longest) )] )
+        if rows: section.tables.append( ('Shortest and longest', ['Book','Headings','Shortest','Longest'], rows) )
         else: section.notes.append( 'This Bible doesn’t have any section headings.' )
         return section
     # end of ExtensiveBibleChecker.listHeadings
+
+
+    def listMajorHeadings( self ) -> CheckSection:
+        """ List all the major headings with their references (because there's not usually many of them). """
+        section = CheckSection( MAJOR_HEADINGS_TITLE, 'All the major headings (\\msN) and their references (\\mrN).' )
+        rows = []
+        for BBB,headings in self.majorHeadings.items():
+            for C,V,marker,text,references in headings:
+                if not text.strip():
+                    section.addProblem( makePlace( BBB, C, V ), f'\\{marker} heading is empty' if marker.startswith( 'ms' ) else f'\\{marker} {references} doesn’t follow a major heading' )
+                rows.append( [makePlace( BBB, C, V ), f'\\{marker}', text, references] )
+        if rows: section.tables.append( ('Major headings and references', ['Place','Marker','Heading','References'], rows) )
+        else: section.notes.append( 'This Bible doesn’t have any major headings.' )
+        return section
+    # end of ExtensiveBibleChecker.listMajorHeadings
 # end of class ExtensiveBibleChecker
+
+
+def showSpaces( formatString:str ) -> str:
+    """ Make any spaces visible, but not the ones in the description of the character, e.g., 1:2 – 3:4 (U+2013 en dash) """
+    example, bracket, description = formatString.partition( ' (U+' )
+    return example.replace( ' ', '␣' ) + bracket + description
+# end of showSpaces
 
 
 def makeBookName( BBB:str ) -> str: return bos_books_codes_py.get_english_name_nr( BBB ) or BBB
@@ -990,7 +1099,7 @@ td:first-child {{ min-width:9em; }}
 <ul>
 '''
     for j,section in enumerate( sections, start=1 ):
-        result += f'<li><a href="#s{j}">{esc( section.title )}</a>: {plural( len(section.problems), "thing" )+" to check" if section.problems else "nothing to check" if section.title!="Section headings" else "list"}</li>\n'
+        result += f'<li><a href="#s{j}">{esc( section.title )}</a>: {plural( len(section.problems), "thing" )+" to check" if section.problems else "nothing to check" if section.title not in ("Section headings",MAJOR_HEADINGS_TITLE) else "list"}</li>\n'
     result += '</ul>\n'
     for j,section in enumerate( sections, start=1 ):
         result += f'<h2 id="s{j}">{esc( section.title )}</h2>\n<p>{esc( section.description )}</p>\n'
@@ -1001,10 +1110,11 @@ td:first-child {{ min-width:9em; }}
             result += '</table>\n'
             if len(section.problems) > MAX_ITEMS_SHOWN: result += f'<p>Only the first {MAX_ITEMS_SHOWN:,} of {len(section.problems):,} are shown.</p>\n'
         for heading,columnHeadings,rows in section.tables:
+            maxRows = len(rows) if section.title==MAJOR_HEADINGS_TITLE else MAX_ITEMS_SHOWN # We want to see all of those
             result += f'<h3>{esc( heading )}</h3>\n<table><tr>{"".join( f"<th>{esc( columnHeading )}</th>" for columnHeading in columnHeadings )}</tr>\n'
-            result += ''.join( f'<tr>{"".join( f"<td>{esc( cell )}</td>" for cell in row )}</tr>\n' for row in rows[:MAX_ITEMS_SHOWN] )
+            result += ''.join( f'<tr>{"".join( f"<td>{esc( cell )}</td>" for cell in row )}</tr>\n' for row in rows[:maxRows] )
             result += '</table>\n'
-            if len(rows) > MAX_ITEMS_SHOWN: result += f'<p>Only the first {MAX_ITEMS_SHOWN:,} of {len(rows):,} are shown.</p>\n'
+            if len(rows) > maxRows: result += f'<p>Only the first {MAX_ITEMS_SHOWN:,} of {len(rows):,} are shown.</p>\n'
     return result + '</body></html>\n'
 # end of makeHTML
 

@@ -59,6 +59,16 @@ class ListsExportTestCase(unittest.TestCase):
                 for folder,extension in (('TXT','txt'),('CSV','csv'),('XML','xml'),('HTML','html')):
                     self.assertTrue( self.outputFolder.joinpath( folder, f'{typeString}_sorted_by_{sortName}.{extension}' ).is_file() )
 
+    def test_htmlCharset(self) -> None:
+        # Browsers need to be told that these are UTF-8
+        htmlFilepaths = list( self.outputFolder.joinpath( 'HTML' ).glob( '*.html' ) )
+        self.assertIn( 'Footnotes.html', [filepath.name for filepath in htmlFilepaths] )
+        for filepath in htmlFilepaths:
+            with self.subTest( filename=filepath.name ):
+                html = filepath.read_text( encoding='utf-8' )
+                self.assertTrue( html.startswith( '<!DOCTYPE html>\n<html><head><meta charset="utf-8"><title>' ) )
+                self.assertTrue( html.endswith( '</body></html>' ) )
+
     def test_mainTextCounts(self) -> None:
         counts = { char:count for char,_codePoint,_name,count in readCounts( self.outputFolder.joinpath( 'CSV', 'Main_text_character_counts_sorted_by_character.csv' ) ) }
         # The heading and the verse text (with the markers and word attributes removed),

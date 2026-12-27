@@ -30,13 +30,17 @@ from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 import usfm_markers_py
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleLists"
 PROGRAM_NAME = "Bible lists exporter"
-PROGRAM_VERSION = '0.01'
+PROGRAM_VERSION = '0.02'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
+
+
+# The charset must be declared, otherwise browsers can guess wrongly and show, e.g., ‘ as â€˜
+HTML_START = '<!DOCTYPE html>\n<html><head><meta charset="utf-8"><title>{title}</title></head>\n<body><h1>{title}</h1>\n'
 
 
 logger = logging.getLogger( SHORT_PROGRAM_NAME )
@@ -131,7 +135,7 @@ def createListFiles( BibleObject, outputFolderpath:Path ) -> bool:
                 csvWriter = csv.writer( csvFile )
                 csvWriter.writerow( ('Count','Word') if countFirst else ('Word','Count') )
                 xmlFile.write( '<?xml version="1.0" encoding="utf-8"?>\n<entries>\n' )
-                htmlFile.write( f'<html><header><title>{title}</title></header>\n<body><h1>{title}</h1>\n' )
+                htmlFile.write( HTML_START.format( title=title ) )
                 htmlFile.write( '<table><tr><th>Count</th><th>Word</th></tr>\n' if countFirst else '<table><tr><th>Word</th><th>Count</th></tr>\n' )
                 for word in sortedWords:
                     if BibleObject.doExtraChecking: assert ' ' not in word
@@ -215,7 +219,7 @@ def createListFiles( BibleObject, outputFolderpath:Path ) -> bool:
                 countFirst = sortName == 'count'
                 csvWriter.writerow( ('Count','Character','CodePoint','Name') if countFirst else ('Character','CodePoint','Name','Count') )
                 xmlFile.write( '<?xml version="1.0" encoding="utf-8"?>\n<entries>\n' )
-                htmlFile.write( f'<html><header><title>{title}</title></header>\n<body><h1>{title}</h1>\n' )
+                htmlFile.write( HTML_START.format( title=title ) )
                 htmlFile.write( '<table><tr><th>Count</th><th>Character</th><th>Code point</th><th>Name</th></tr>\n' if countFirst
                                 else '<table><tr><th>Character</th><th>Code point</th><th>Name</th><th>Count</th></tr>\n' )
                 for char in sortedChars:
@@ -272,7 +276,7 @@ def createListFiles( BibleObject, outputFolderpath:Path ) -> bool:
             csvWriter = csv.writer( csvFile )
             csvWriter.writerow( columnNames )
             xmlFile.write( '<?xml version="1.0" encoding="utf-8"?>\n<entries>\n' )
-            htmlFile.write( f'<html><header><title>{title}</title></header>\n<body><h1>{title}</h1>\n' )
+            htmlFile.write( HTML_START.format( title=title ) )
             htmlFile.write( '<table><tr><th>Reference</th>' + ''.join( f'<th>{columnName}</th>' for columnName in columnNames[3:] ) + '</tr>\n' )
             for row in rows:
                 BBB, C, V = row[:3]

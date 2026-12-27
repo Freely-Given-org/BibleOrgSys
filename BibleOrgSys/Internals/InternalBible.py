@@ -55,7 +55,7 @@ CHANGELOG:
     2026-05-09 Upgraded to bos_books_codes_py
     2026-10-12 Add complete native and mapped passage retrieval APIs.
     2026-10-22 Add explicit partial-passage retrieval for reviewed absent counterparts.
-    2026-12-28 Rename the ntFinished, etc. parameters of doExtensiveChecks() to ntFilled, etc.
+    2026-12-28 Rename the ntFinished, etc. parameters of doExtensiveChecks() to ntFilled, etc. and add originalOrLiteral
 """
 from __future__ import annotations # So we can use typing -> ClassName (before Python 3.10)
 import os
@@ -1709,7 +1709,7 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
     # end of InternalBible.check
 
 
-    def doExtensiveChecks( self, givenOutputFolderName=None, ntFilled=None, otFilled=None, dcFilled=None, allFilled=None ) -> dict[str,str]|bool:
+    def doExtensiveChecks( self, givenOutputFolderName=None, ntFilled=None, otFilled=None, dcFilled=None, allFilled=None, originalOrLiteral=None ) -> dict[str,str]|bool:
         """
         Runs the slower, more thorough checks on the entire Bible (see ExtensiveChecks.py),
             and writes the results to Extensive_Checks/index.html in the output folder.
@@ -1721,6 +1721,9 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
             If the NT or OT is filled, then all of its books should be here with all of their verses having some text.
             Otherwise, we don't complain about missing books or verses, because it's probably a translation that's in progress.
             allFilled is only about the books that are here, i.e., other books might still be missing.
+
+        originalOrLiteral says if the text is in the original languages or is a literal translation.
+            If so, names shouldn't have been replaced by pronouns, so we also list any names that are missing.
 
         Returns a dictionary with the relative path of the web page,
             or False if the checks couldn't be done.
@@ -1743,7 +1746,7 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
 
         for bookObject in self.books.values():
             if not bookObject._processedFlag: bookObject.processLines()
-        try: runExtensiveChecks( self, givenOutputFolderName, FilledOptions( nt=ntFilled, ot=otFilled, dc=dcFilled, all=allFilled ) )
+        try: runExtensiveChecks( self, givenOutputFolderName, FilledOptions( nt=ntFilled, ot=otFilled, dc=dcFilled, all=allFilled, originalOrLiteral=originalOrLiteral ) )
         except Exception as err: # These checks aren't essential, so they shouldn't stop anything else
             if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.strictCheckingFlag: raise
             logging.critical( f"InternalBible.doExtensiveChecks failed for {self.name}: {err!r}", exc_info=True )
