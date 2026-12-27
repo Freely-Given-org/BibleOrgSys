@@ -15,8 +15,8 @@
 The extensive checks look at a whole Bible, so they're slower than the regular checks
     (which are only for problems that might affect the loading of the Bible).
 
-    0/ Books that are meant to be finished should be complete, i.e., no missing books, chapters, verses, or text
-        (If they're not finished, we expect to find gaps, so we only give a summary of them.)
+    0/ Books that are meant to be filled/drafted should be complete, i.e., no missing books, chapters, verses, or text
+        (If they're not all filled yet, we expect to find gaps, so we only give a summary of them.)
     1/ Every footnote and cross-reference should have an origin that matches the verse that it's in
     2/ Every reference (in cross-references, section references, footnotes, etc.) should be to a verse in this Bible
     3/ All references should be formatted the same way, e.g., 12:13 or 12.13, but not both
@@ -46,10 +46,10 @@ from BibleOrgSys.BibleOrgSysGlobals import vPrint
 from BibleOrgSys.Reference.BibleVersificationSystems import BibleVersificationSystems
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ExtensiveChecks"
 PROGRAM_NAME = "Extensive Bible checks"
-PROGRAM_VERSION = '0.21'
+PROGRAM_VERSION = '0.22'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -123,11 +123,12 @@ class CheckSection:
 
 
 @dataclass
-class FinishedOptions:
+class FilledOptions:
     """
-    What the translators say is finished (None means that we don't know, which is the same as not finished).
+    Which parts the translators say have all of their planned verses filled/drafted/completed (None means that we don't know, which is the same as not filled).
+        (This is only about whether the verses have some text, not about whether the translation has been checked or published.)
 
-    If the NT or OT is finished, we expect all the books to be there.
+    If the NT or OT is filled, we expect all the books to be there.
     The deuterocanon has different books in different traditions, so we can't tell if any of those are missing.
     """
     nt: bool|None = None
@@ -135,7 +136,7 @@ class FinishedOptions:
     dc: bool|None = None
     all: bool|None = None # All the submitted books (but there might be other books still to come)
 
-    def isFinished( self, BBB:str ) -> bool:
+    def isFilled( self, BBB:str ) -> bool:
         return bool( self.all or (self.nt and bos_books_codes_py.is_new_testament_nr( BBB )) or (self.ot and bos_books_codes_py.is_old_testament_nr( BBB ))
                     or (self.dc and isDeuterocanonicalBook( BBB )) )
 
@@ -469,13 +470,13 @@ class ExtensiveBibleChecker:
     """
     Call run() to do all the checks.
     """
-    def __init__( self, bible, finishedOptions:FinishedOptions|None=None ) -> None:
+    def __init__( self, bible, filledOptions:FilledOptions|None=None ) -> None:
         self.bible = bible
-        self.finishedOptions = finishedOptions or FinishedOptions()
+        self.filledOptions = filledOptions or FilledOptions()
         self.versificationFinder = VersificationFinder()
         self.verseContents:dict[str,dict[tuple[int,int],str]] = {} # 'text', 'note' (if there's only a footnote), or '' for each verse
         self.verses:dict[str,dict[int,set[int]]] = {} # The verses that are in each chapter of each book
-        self.unfinishedBooks:set[str] = set() # Have missing chapters or verses because it's a translation that's in progress
+        self.incompleteBooks:set[str] = set() # Have missing chapters or verses because it's a translation that's in progress
         self.referenceFields:list[ReferenceField] = []
         self.origins:dict[str,list[tuple[str,str,str,str]]] = { 'fr':[], 'xo':[] } # BBB,C,V,origin
         self.missingOrigins:dict[str,list[tuple[str,str,str]]] = { 'fr':[], 'xo':[] } # BBB,C,V
@@ -568,12 +569,12 @@ class ExtensiveBibleChecker:
 
 
     def checkCompleteness( self ) -> CheckSection:
-        """ Check that the finished books are complete, and give a summary of the others. """
-        section = CheckSection( 'Completeness', 'Any books that are said to be finished should have all of their chapters and verses, and they should all have some text.' )
-        options = self.finishedOptions
-        finishedParts = [description for flag,description in ((options.ot,'the Old Testament'),(options.nt,'the New Testament'),(options.dc,'the deuterocanonical books'),(options.all,'all the submitted books')) if flag]
-        section.notes.append( f'We were told that these are finished: {", ".join( finishedParts )}.' if finishedParts
-                                else 'We weren’t told that any books are finished, so any gaps are only listed as information.' )
+        """ Check that the filled books are complete, and give a summary of the others. """
+        section = CheckSection( 'Completeness', 'Any books that are said to be filled/drafted should have all of their chapters and verses, and they should all have some text.' )
+        options = self.filledOptions
+        filledParts = [description for flag,description in ((options.ot,'the Old Testament'),(options.nt,'the New Testament'),(options.dc,'the deuterocanonical books'),(options.all,'all the submitted books')) if flag]
+        section.notes.append( f'We were told that all planned verses are filled/drafted in: {", ".join( filledParts )}.' if filledParts
+                                else 'We weren’t told that any books have all of their planned verses filled/drafted, so any gaps are only listed as information.' )
 
         def showVerses( someVerses:list[tuple[int,int]] ) -> str:
             return summariseVerses( someVerses ) if len(someVerses) <= MAX_PLACES_SHOWN else f'{len(someVerses):,} verses'
@@ -591,7 +592,7 @@ class ExtensiveBibleChecker:
         rows, omittedPlaces, renumberedPlaces = [], [], []
         for BBB,verses in self.verses.items():
             if not isTestamentBook( BBB ) and not isDeuterocanonicalBook( BBB ): continue # e.g., front matter
-            isFinished = options.isFinished( BBB )
+            isFilled = options.isFilled( BBB )
             result = self.versificationFinder.findMissingVerses( BBB, verses )
             missingChapters, missingVerses, expectedCount = result if result else ([],[],0)
             if BBB == 'ESG' and 'EST' in self.verses and verses and min( verses ) >= 10: # Only has the Greek additions to Esther
@@ -603,15 +604,15 @@ class ExtensiveBibleChecker:
             omittedVerses = [CV for CV in missingVerses if CV in mayBeOmitted] + [CV for CV,content in contents.items() if content!='text' and CV in mayBeOmitted]
             missingVerses = [CV for CV in missingVerses if CV not in mayBeOmitted]
             # Many traditions have their chapter breaks in slightly different places, and some Bibles have a mixture of them
-            #   (but it's only ever a few verses, so if there's more, the chapter is probably just unfinished)
+            #   (but it's only ever a few verses, so if there's more, the chapter is probably just not filled yet)
             missingCounts = Counter( C for C,_V in missingVerses )
             renumberedVerses = [(C,V) for C,V in missingVerses if missingCounts[C] <= 4 and V > max( verses[C] ) and self.versificationFinder.isPossibleChapterEnd( BBB, C, max( verses[C] ) )]
             missingVerses = [CV for CV in missingVerses if CV not in renumberedVerses]
             isIncomplete = bool( not verses or missingChapters or missingVerses or emptyVerses )
-            if isIncomplete and not isFinished: omittedVerses, renumberedVerses = [], [] # Those details don't matter yet
+            if isIncomplete and not isFilled: omittedVerses, renumberedVerses = [], [] # Those details don't matter yet
             if renumberedVerses: renumberedPlaces.append( f'{makeBookName( BBB )} {summariseVerses( renumberedVerses )}' )
             if omittedVerses: omittedPlaces.append( f'{makeBookName( BBB )} {summariseVerses( omittedVerses )}' )
-            if isFinished:
+            if isFilled:
                 name = makeBookName( BBB )
                 if not verses: section.addProblem( name, 'This book doesn’t have any chapters' ); continue
                 for C in missingChapters: section.addProblem( f'{name} {C}', 'This chapter is missing or doesn’t have any verses' )
@@ -628,12 +629,12 @@ class ExtensiveBibleChecker:
                     section.addProblem( f'{name} {summariseVerses( inChapter )}', f'{"This verse doesn’t" if len(inChapter)==1 else "These verses don’t"} have any text' )
                 for CV in noteOnlyVerses: section.addProblem( f'{name} {summariseVerses( [CV] )}', 'This verse only has a footnote' )
             elif isIncomplete:
-                self.unfinishedBooks.add( BBB )
+                self.incompleteBooks.add( BBB )
                 numDone = sum( 1 for content in contents.values() if content=='text' )
                 rows.append( [makeBookName( BBB ), f'{min( 99, numDone*100//expectedCount )}%' if expectedCount else '', summariseNumbers( missingChapters ), showVerses( missingVerses ), showVerses( emptyVerses )] )
         if omittedPlaces: section.notes.append( 'These verses are missing or don’t have any text, but many Bibles leave them out because they’re not in the oldest manuscripts, so that’s probably intentional: ' + '; '.join( omittedPlaces ) + '.' )
         if renumberedPlaces: section.notes.append( 'These verses would be at the end of a chapter, but some other Bibles don’t have them either because they number the verses differently, so please just check that no text is missing: ' + '; '.join( renumberedPlaces ) + '.' )
-        if rows: section.tables.append( ('Books that seem to be unfinished', ['Book','Verses with text','Missing chapters','Other missing verses','Verses without text'], rows) )
+        if rows: section.tables.append( ('Books that seem to be incomplete', ['Book','Verses with text','Missing chapters','Other missing verses','Verses without text'], rows) )
         return section
     # end of ExtensiveBibleChecker.checkCompleteness
 
@@ -716,10 +717,10 @@ class ExtensiveBibleChecker:
             if reference.BBB[0] == '?': unknownNames[reference.name].append( referenceField )
             else: checked.append( (referenceField,reference,self.__findProblem( reference )) )
 
-        missingBooks, unfinishedCount, okCount = Counter(), 0, 0
+        missingBooks, incompleteCount, okCount = Counter(), 0, 0
         for referenceField,reference,problem in checked:
             if problem == 'noBook': missingBooks[reference.BBB] += 1
-            elif problem == 'unfinished': unfinishedCount += 1
+            elif problem == 'incomplete': incompleteCount += 1
             elif problem:
                 text = reference.text
                 if reference.V is not None and not re.match( r'\d+[a-e]?\s*[:.,]\s*\d', text ) and reference.C: text = f'{reference.C}:{text}' # e.g., for the 9 in 3:5,9
@@ -729,7 +730,7 @@ class ExtensiveBibleChecker:
         if missingBooks:
             section.notes.append( f'{plural( sum(missingBooks.values()), "reference" )} couldn’t be checked because the books aren’t in this Bible: '
                                   + ', '.join( f'{bos_books_codes_py.get_english_name_nr( BBB ) or BBB} ({count:,})' for BBB,count in missingBooks.most_common() ) + '.' )
-        if unfinishedCount: section.notes.append( f'{plural( unfinishedCount, "reference" )} couldn’t be checked because those chapters or verses aren’t in this Bible (yet).' )
+        if incompleteCount: section.notes.append( f'{plural( incompleteCount, "reference" )} couldn’t be checked because those chapters or verses aren’t in this Bible (yet).' )
         if unknownNames:
             section.tables.append( ('Book names that weren’t recognised (so these references weren’t checked)', ['Name','Count','First places'],
                 [ [name, f'{len(places):,}', ', '.join( dict.fromkeys( place.place for place in places[:3] ) )]
@@ -742,9 +743,9 @@ class ExtensiveBibleChecker:
         if not self.verses.get( reference.BBB ): return 'noBook'
         chapters = self.verses[reference.BBB]
         problem = self.__findChapterProblem( chapters, reference )
-        if problem and problem!='the range is backwards' and reference.BBB in self.unfinishedBooks \
+        if problem and problem!='the range is backwards' and reference.BBB in self.incompleteBooks \
         and self.versificationFinder.mightExist( reference.BBB, reference.C, reference.V ) and self.versificationFinder.mightExist( reference.BBB, reference.endC, reference.endV ):
-            return 'unfinished' # It's probably just not translated yet
+            return 'incomplete' # It's probably just not translated yet
         return problem
     # end of ExtensiveBibleChecker.__findProblem
 
@@ -1008,13 +1009,13 @@ td:first-child {{ min-width:9em; }}
 # end of makeHTML
 
 
-def runExtensiveChecks( bible, outputFolderpath:Path|str|None=None, finishedOptions:FinishedOptions|None=None ) -> list[CheckSection]:
+def runExtensiveChecks( bible, outputFolderpath:Path|str|None=None, filledOptions:FilledOptions|None=None ) -> list[CheckSection]:
     """
     Do all the extensive checks on a loaded Bible.
 
     If there's an output folder, also writes the results to Extensive_Checks/index.html in it.
     """
-    sections = ExtensiveBibleChecker( bible, finishedOptions ).run()
+    sections = ExtensiveBibleChecker( bible, filledOptions ).run()
     if outputFolderpath is not None:
         folderpath = Path( outputFolderpath ).joinpath( OUTPUT_FOLDER_NAME )
         folderpath.mkdir( exist_ok=True )

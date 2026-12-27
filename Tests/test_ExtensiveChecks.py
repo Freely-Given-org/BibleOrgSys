@@ -12,7 +12,7 @@ import unittest
 sys.path.append( str( Path( __file__ ).resolve().parent.parent ) )
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.Formats.USFMBible import USFMBible
-from BibleOrgSys.Internals.ExtensiveChecks import runExtensiveChecks, FinishedOptions, isOneLetterDifferent, fromRomanNumeral
+from BibleOrgSys.Internals.ExtensiveChecks import runExtensiveChecks, FilledOptions, isOneLetterDifferent, fromRomanNumeral
 
 
 def makeChapters( numChapters:int, numVerses:int=20 ) -> dict[tuple[int,int],str]:
@@ -31,7 +31,7 @@ class ExtensiveCheckTests( unittest.TestCase ):
 
     def setUp( self ) -> None: BibleOrgSysGlobals.verbosityLevel = 0
 
-    def check( self, *books:str, finishedOptions:FinishedOptions|None=None ):
+    def check( self, *books:str, filledOptions:FilledOptions|None=None ):
         """ Returns the sections: origins, references, formats, headers, names, headings (but completeness is saved separately) """
         with tempfile.TemporaryDirectory() as folder:
             for book in books: Path( folder ).joinpath( f'{book[4:7]}.usfm' ).write_text( book, encoding='utf-8' )
@@ -42,7 +42,7 @@ class ExtensiveCheckTests( unittest.TestCase ):
             with tempfile.TemporaryDirectory() as outputFolder:
                 self.assertEqual( bible.doExtensiveChecks( outputFolder ), {'extensiveChecks':'Extensive_Checks/index.html'} )
                 self.html = Path( outputFolder ).joinpath( 'Extensive_Checks/index.html' ).read_text( encoding='utf-8' )
-            self.completeness, *otherSections = runExtensiveChecks( bible, finishedOptions=finishedOptions )
+            self.completeness, *otherSections = runExtensiveChecks( bible, filledOptions=filledOptions )
             return otherSections
 
     def checkReferences( self, *references:str, marker:str='xt', numChapters:int=20 ) -> list[str]:
@@ -50,7 +50,7 @@ class ExtensiveCheckTests( unittest.TestCase ):
         genesis, matthew, marc, micah = makeChapters( numChapters ), makeChapters( 12 ), makeChapters( 16 ), makeChapters( 7 )
         for V,reference in enumerate( references, start=1 ): genesis[(1,V)] += f'\\x + \\xo 1:{V} \\{marker} {reference}\\x*'
         self.sections = self.check( makeBook( 'GEN', 'Genesis', genesis, 'Gen' ), makeBook( 'MAT', 'Matthieu', matthew, 'Matt' ),
-                                    makeBook( 'MRK', 'Marc', marc ), makeBook( 'MIC', 'Michée', micah ), makeBook( '1JN', '1 Jean', makeChapters( 5 ) ), finishedOptions=FinishedOptions( all=True ) )
+                                    makeBook( 'MRK', 'Marc', marc ), makeBook( 'MIC', 'Michée', micah ), makeBook( '1JN', '1 Jean', makeChapters( 5 ) ), filledOptions=FilledOptions( all=True ) )
         return [message for _place,message in self.sections[1].problems]
 
     def getFoundCount( self ) -> int: return int( self.sections[1].notes[0].split()[1] )
@@ -100,7 +100,7 @@ class ExtensiveCheckTests( unittest.TestCase ):
         genesis = makeChapters( 7 )
         for V,note in enumerate( ('Vergl. Kap. 3,19.25; 7,5', 'S. die Anm. zu Kap. 6,30', 'Matt., Kap. 12,3', 'S. Kap. 9,4', 'wie Xyzzy. 4,5', 'ungefähr 3,5 Ellen', 'Etwa 20,000 Mann'), start=1 ):
             genesis[(1,V)] += f'\\f + \\fr 1,{V} \\ft {note}\\f*'
-        section = self.check( makeBook( 'GEN', 'Genesis', genesis ), makeBook( 'MAT', 'Matthäus', makeChapters( 12 ), 'Matt' ), finishedOptions=FinishedOptions( all=True ) )[1]
+        section = self.check( makeBook( 'GEN', 'Genesis', genesis ), makeBook( 'MAT', 'Matthäus', makeChapters( 12 ), 'Matt' ), filledOptions=FilledOptions( all=True ) )[1]
         self.assertEqual( [place for place,_message in section.problems], ['Genesis 1:1','Genesis 1:2','Genesis 1:4'], section.problems )
         self.assertIn( '3:25: there’s no verse 25 in chapter 3', section.problems[0][1] )
         self.assertIn( 'Found 3 references', section.notes[0] ) # 3,19 and 7,5 and Matt 12,3
@@ -122,19 +122,19 @@ class ExtensiveCheckTests( unittest.TestCase ):
         del jude[(1,9)], jude[(1,10)]
         book = makeBook( 'JUD', 'Jude', jude )
 
-        self.check( book ) # Not finished
+        self.check( book ) # Not filled
         self.assertEqual( self.completeness.problems, [] )
         self.assertEqual( self.completeness.tables[0][2], [['Jude','80%','','1:9-10','1:3-4']] )
         self.assertIn( '26 New Testament books aren’t here (yet)', ' '.join( self.completeness.notes ) )
 
-        self.check( book, finishedOptions=FinishedOptions( ot=True ) )
+        self.check( book, filledOptions=FilledOptions( ot=True ) )
         self.assertEqual( len(self.completeness.problems), 39 ) # All the OT books are missing
 
         expected = [('Jude 1:9-10','These verses are missing (or might be joined to another verse)'), ('Jude 1:3-4','These verses don’t have any text'), ('Jude 1:5','This verse only has a footnote')]
-        self.check( book, finishedOptions=FinishedOptions( all=True ) ) # But there might be more books to come
+        self.check( book, filledOptions=FilledOptions( all=True ) ) # But there might be more books to come
         self.assertEqual( self.completeness.problems, expected )
 
-        self.check( book, finishedOptions=FinishedOptions( nt=True ) )
+        self.check( book, filledOptions=FilledOptions( nt=True ) )
         self.assertEqual( self.completeness.problems[26:], expected )
         self.assertEqual( self.completeness.problems[0], ('Matthew','This book is missing') )
 
@@ -142,16 +142,16 @@ class ExtensiveCheckTests( unittest.TestCase ):
         # Some Bibles have 2 Cor 13:14 as part of verse 13, but none of them finish at verse 10
         verses = { (C,V):f'Verse {C} {V}' for C,number in enumerate( (24,17,18,18,21,18,16,24,15,18,33,21,14), start=1 ) for V in range( 1, number+1 ) }
         del verses[(13,14)]
-        self.check( makeBook( '2CO', '2 Corinthians', verses ), finishedOptions=FinishedOptions( all=True ) )
+        self.check( makeBook( '2CO', '2 Corinthians', verses ), filledOptions=FilledOptions( all=True ) )
         self.assertEqual( self.completeness.problems, [] )
 
         del verses[(13,13)], verses[(13,12)], verses[(13,11)]
-        self.check( makeBook( '2CO', '2 Corinthians', verses ), finishedOptions=FinishedOptions( all=True ) )
+        self.check( makeBook( '2CO', '2 Corinthians', verses ), filledOptions=FilledOptions( all=True ) )
         self.assertEqual( len(self.completeness.problems), 1 )
         self.assertIn( 'This chapter ends at verse 10', self.completeness.problems[0][1] )
 
         del verses[(13,5)] # This one isn't at the end
-        self.check( makeBook( '2CO', '2 Corinthians', verses ), finishedOptions=FinishedOptions( all=True ) )
+        self.check( makeBook( '2CO', '2 Corinthians', verses ), filledOptions=FilledOptions( all=True ) )
         self.assertEqual( len(self.completeness.problems), 2 )
         self.assertEqual( self.completeness.problems[1], ('2 Corinthians 13:5','This verse is missing (or might be joined to another verse)') )
 

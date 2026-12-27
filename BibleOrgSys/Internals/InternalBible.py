@@ -55,6 +55,7 @@ CHANGELOG:
     2026-05-09 Upgraded to bos_books_codes_py
     2026-10-12 Add complete native and mapped passage retrieval APIs.
     2026-10-22 Add explicit partial-passage retrieval for reviewed absent counterparts.
+    2026-12-28 Rename the ntFinished, etc. parameters of doExtensiveChecks() to ntFilled, etc.
 """
 from __future__ import annotations # So we can use typing -> ClassName (before Python 3.10)
 import os
@@ -77,7 +78,7 @@ import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBible"
 PROGRAM_NAME = "Internal Bible handler"
 PROGRAM_VERSION = '1.00'
@@ -1708,7 +1709,7 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
     # end of InternalBible.check
 
 
-    def doExtensiveChecks( self, givenOutputFolderName=None, ntFinished=None, otFinished=None, dcFinished=None, allFinished=None ) -> dict[str,str]|bool:
+    def doExtensiveChecks( self, givenOutputFolderName=None, ntFilled=None, otFilled=None, dcFilled=None, allFilled=None ) -> dict[str,str]|bool:
         """
         Runs the slower, more thorough checks on the entire Bible (see ExtensiveChecks.py),
             and writes the results to Extensive_Checks/index.html in the output folder.
@@ -1716,15 +1717,15 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
         If the output folder is specified, it is expected that it's already created.
         Otherwise a new subfolder is created in the current folder.
 
-        The optional flags (None means 'unknown') give indications if books should actually be finished.
-            If the NT or OT is finished, then all of its books should be here with all of their verses having some text.
+        The optional flags (None means 'unknown') say if all the planned verses should already be filled/drafted/completed.
+            If the NT or OT is filled, then all of its books should be here with all of their verses having some text.
             Otherwise, we don't complain about missing books or verses, because it's probably a translation that's in progress.
-            allFinished is only about the books that are here, i.e., other books might still be missing.
+            allFilled is only about the books that are here, i.e., other books might still be missing.
 
         Returns a dictionary with the relative path of the web page,
             or False if the checks couldn't be done.
         """
-        from BibleOrgSys.Internals.ExtensiveChecks import runExtensiveChecks, FinishedOptions, OUTPUT_FOLDER_NAME
+        from BibleOrgSys.Internals.ExtensiveChecks import runExtensiveChecks, FilledOptions, OUTPUT_FOLDER_NAME
 
         if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 5: fnPrint( DEBUGGING_THIS_MODULE, f"InternalBible-V{PROGRAM_VERSION}.doExtensiveChecks: " + f"Doing extensive checks on {self.name} ({self.objectTypeString})" )
 
@@ -1742,7 +1743,7 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
 
         for bookObject in self.books.values():
             if not bookObject._processedFlag: bookObject.processLines()
-        try: runExtensiveChecks( self, givenOutputFolderName, FinishedOptions( nt=ntFinished, ot=otFinished, dc=dcFinished, all=allFinished ) )
+        try: runExtensiveChecks( self, givenOutputFolderName, FilledOptions( nt=ntFilled, ot=otFilled, dc=dcFilled, all=allFilled ) )
         except Exception as err: # These checks aren't essential, so they shouldn't stop anything else
             if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.strictCheckingFlag: raise
             logging.critical( f"InternalBible.doExtensiveChecks failed for {self.name}: {err!r}", exc_info=True )
