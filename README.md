@@ -110,7 +110,7 @@ Eventually the BibleOrgSys became the basis for the Freely-Given.org [Bible Drop
 1. A way to define a Bible along with metadata (such as name, abbreviation, publication year, translators, copyright, licence, etc., etc.)
 1. Must be able to handle original language (Hebrew, Greek) Bibles as well as translations in any world language (including RTL languages)
 2. A way to iterate through works, ‘books’, chapters, and verses (W/B/C/V)
-2. A way to communicate this W/B/C/V information between windows and even between apps -- see [here](https://GitHub.com/Freely-Given-org/biblesync)
+2. A way to communicate this W/B/C/V information between windows and even between apps -- see [here](https://GitHub.com/karlkleinpaste/biblesync)
 3. A way to map between different versifications, i.e., the numbering of chapters and verses can differ but we still want to find the same content. (NOTE: Although versification mapping is allowed for in most parts of the system, this vital part has never been completed -- see [here](https://github.com/Copenhagen-Alliance/versification-specification) for more information on what is expected.)
 1. A standard, internal Bible representation
 4. Parsers to read various different Bible formats into the internal representation -- these might be individual files or folders of files (which can be loaded by multiple threads)
