@@ -92,7 +92,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-27' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MyBibleBible"
 PROGRAM_NAME = "MyBible Bible format handler"
-PROGRAM_VERSION = '0.34'
+PROGRAM_VERSION = '0.35'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1269,8 +1269,8 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                     if verseData is None: # Just ignore missing verses
                         (logging.info if isRemapped else logging.warning)( f"BibleWriter.toMyBible: no source verse for {BBB} {C}:{V}{' (after mapping the versification)' if isRemapped else ''}" )
                     composedLine = ''
-                    if verseData: # Major headings at the end of a verse belong to the next one
-                        verseData, heldHeadings = splitTrailingMajorHeadings( heldHeadings + list( verseData ) )
+                    if verseData: # Major headings (and any headings before a chapter number) at the end of a verse belong to the next one
+                        verseData, heldHeadings = splitTrailingHeadings( heldHeadings + list( verseData ) )
                         composedLine = composeVerseLine( BBB, C, V, verseData, ourGlobals )
                         #if composedLine: # don't bother writing blank (unfinished?) verses
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toMyBible: Writing", BBB, nBBB, C, V, marker, repr(line) )
@@ -1299,6 +1299,10 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                         V = 1
             #assert not ourGlobals['line'] and not ourGlobals['lastLine'] #  We should have written everything
 
+            if heldHeadings: # There's no following verse, so leave them at the end of the last one
+                headingsLine = composeVerseLine( BBB, C, V, heldHeadings, ourGlobals )
+                ourGlobals['lastLine'] = (ourGlobals['lastLine'] or '') + headingsLine
+
         # Write the last line of the file
         if ourGlobals['lastLine']: # don't bother writing blank (unfinished?) verses
             sqlObject.execute( 'INSERT INTO verses VALUES(?,?,?,?)', \
@@ -1310,7 +1314,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
 
     # Set-up their Bible reference system
     BOS = BibleOrganisationalSystem( 'GENERIC-KJB-80-ENG' )
-    from BibleOrgSys.Internals.ExportVersificationMapper import ExportVersificationMapper, splitTrailingMajorHeadings
+    from BibleOrgSys.Internals.ExportVersificationMapper import ExportVersificationMapper, splitTrailingHeadings
     versificationMapper = ExportVersificationMapper( self, 'KJV', 'createMyBibleModule' ) # Puts verses into their KJV slots (if the versification is declared)
     extension = '.SQLite3'
     #BRL = BibleReferenceList( BOS, BibleObject=None )

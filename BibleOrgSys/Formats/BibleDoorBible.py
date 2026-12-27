@@ -43,10 +43,10 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_M
                             USFM_ALL_SECTION_HEADING_MARKERS, USFM_ALL_TITLE_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-27' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleDoorBible"
 PROGRAM_NAME = "BibleDoor Bible exporter"
-PROGRAM_VERSION = '0.01'
+PROGRAM_VERSION = '0.02'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -204,7 +204,7 @@ def createBibleDoorTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
                     or (BBB=='PRO' and cleanText in ('11','12','13','14','15','16','17','18','19','20','21','22','26','27','28','29')))
                 ):
                 headingOnly = currentText and all( line.split( paragraphDelimiter, 1 )[0] in keepWithNextMarkers for line in currentText.split( '\n' ) )
-                if pseudoMarker=='s1' and headingOnly: # e.g., \ms1 and \mr before the first \s1 of a chapter, or two \s1 lines together
+                if headingOnly and (pseudoMarker=='s1' or C not in ('I','0')): # e.g., \ms1 and \mr before the first \s1 of a chapter, two \s1 lines together, or \s1 before \c
                     pass # Keep the earlier heading with this section (rather than making it a section on its own)
                 elif currentText: # start a new section
                     if pseudoMarker=='s1':
@@ -235,6 +235,10 @@ def createBibleDoorTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
                     if currentText: # e.g., verses before the first chapter marker because of a mistake in the file
                         logger.error( f"_toBibleDoorText {BibleObject.abbreviation} has unexpected text before {BBB} chapter {C}" )
                         savePreviousSection()
+                    savedC, savedV = C, V
+                    sectionCV = f'{C}v{V}'
+                elif currentText and all( line.split( paragraphDelimiter, 1 )[0] in keepWithNextMarkers for line in currentText.split( '\n' ) ):
+                    # The heading came before the chapter number (e.g., OEB Jonah 2) so the section starts here
                     savedC, savedV = C, V
                     sectionCV = f'{C}v{V}'
             elif pseudoMarker == 'c#':

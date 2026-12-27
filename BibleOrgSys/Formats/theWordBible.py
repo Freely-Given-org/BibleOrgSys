@@ -71,10 +71,10 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-27' # by Claude for RJH
 SHORT_PROGRAM_NAME = "theWordBible"
 PROGRAM_NAME = "theWord Bible format handler"
-PROGRAM_VERSION = '0.64'
+PROGRAM_VERSION = '0.65'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1353,7 +1353,7 @@ def composeTheWordBook( BibleObject, BBB:BookCode, BOS, ourGlobals ) -> list[tup
         and 'missingVerseCount' and 'extraVerseCount' are added up in it,
         and the 'versificationMapper' is kept there.
     """
-    from BibleOrgSys.Internals.ExportVersificationMapper import ExportVersificationMapper, splitTrailingMajorHeadings
+    from BibleOrgSys.Internals.ExportVersificationMapper import ExportVersificationMapper, splitTrailingHeadings
     bkData = BibleObject.books[BBB] if BBB in BibleObject.books else None
     verseList = BOS.getNumVersesList( BBB )
     numC = len(verseList)
@@ -1367,7 +1367,7 @@ def composeTheWordBook( BibleObject, BBB:BookCode, BOS, ourGlobals ) -> list[tup
     resettheWordMargins( ourGlobals )
     ourGlobals['line'] = theWordHandleIntroduction( BBB, bkData, ourGlobals ) if bkData else '' # Book headings (stuff before chapter 1)
     bookLines, bookMissingVerses = [], []
-    heldHeadings = [] # Major headings that belong to the next verse
+    heldHeadings = [] # Headings that belong to the next verse
     lastTextIndex = None # Paragraph indicators get appended to the last line with text
 
     nativeVerses:dict[int,list[tuple[int,str]]] = {} # C -> list of (first verse number, verse label, e.g., '3-4')
@@ -1415,7 +1415,7 @@ def composeTheWordBook( BibleObject, BBB:BookCode, BOS, ourGlobals ) -> list[tup
                     if isLastSlot: # Append any extra chapters, e.g., Joel 4 or Psalm 151
                         for extraC in extraChapters: verseData.extend( getExtraVerses( extraC, 0 ) )
                 if verseData:
-                    verseData, heldHeadings = splitTrailingMajorHeadings( heldHeadings + list( verseData ) )
+                    verseData, heldHeadings = splitTrailingHeadings( heldHeadings + list( verseData ) )
                     ourGlobals['lastLine'] = bookLines[lastTextIndex][2] if lastTextIndex is not None else None
                     composedLine = theWordComposeVerseLine( BBB, C, V, verseData, ourGlobals )
                     if lastTextIndex is not None: # It might have had a paragraph indicator appended
@@ -1423,7 +1423,11 @@ def composeTheWordBook( BibleObject, BBB:BookCode, BOS, ourGlobals ) -> list[tup
             assert '\n' not in composedLine # This would mess everything up
             bookLines.append( (C, V, composedLine) )
             if composedLine: lastTextIndex = len(bookLines) - 1
-    if heldHeadings: logging.warning( f"composeTheWordBook: {BBB} major heading(s) with no following verse weren't exported: {[entry.getCleanText() for entry in heldHeadings]}" )
+    if heldHeadings and lastTextIndex is not None: # There's no following verse, so leave them at the end of the last one
+        ourGlobals['lastLine'] = bookLines[lastTextIndex][2]
+        headingsLine = theWordComposeVerseLine( BBB, *bookLines[lastTextIndex][:2], heldHeadings, ourGlobals )
+        bookLines[lastTextIndex] = (*bookLines[lastTextIndex][:2], ourGlobals['lastLine'] + headingsLine)
+    elif heldHeadings: logging.warning( f"composeTheWordBook: {BBB} heading(s) with no following verse weren't exported: {[entry.getCleanText() for entry in heldHeadings]}" )
     if bookMissingVerses and len(bookMissingVerses) < sum(verseList):
         ourGlobals['missingVerseCount'] = ourGlobals.get( 'missingVerseCount', 0 ) + len(bookMissingVerses)
         logging.info( f"composeTheWordBook: {BBB} had no text for {len(bookMissingVerses)} verse(s): {bookMissingVerses[:10]}{'…' if len(bookMissingVerses)>10 else ''}" )
