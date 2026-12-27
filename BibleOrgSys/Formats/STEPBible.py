@@ -434,7 +434,7 @@ def briefDemo() -> None:
     from BibleOrgSys.Reference import VerseReferences
     BibleOrgSysGlobals.introduceProgram( __name__, PROGRAM_NAME_VERSION, LAST_MODIFIED_DATE )
 
-    testFolder = Path( '/srv/FreelyGiven/Forked/STEPBible-Data/Translators Amalgamated OT+NT/' )
+    testFolder = Path( '/mnt/SSDs/Programming/ExternalPrograms/STEPBible-Data/Translators Amalgamated OT+NT/' )
     if not testFolder.is_dir():
         vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Sorry, test folder '{testFolder}' is not readable on this computer." )
         return

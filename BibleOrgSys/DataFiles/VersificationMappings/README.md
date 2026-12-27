@@ -39,11 +39,11 @@ in [Documentation/VersificationMappings.md](../../../Documentation/Versification
 ## Attribution and licences
 
 The source work is the
-[Copenhagen Alliance Versification Working Group's versification specification](https://github.com/Copenhagen-Alliance/versification-specification).
-This snapshot was copied from the
-[Freely-Given-org fork](https://github.com/Freely-Given-org/versification-specification)
-at commit `519af776ab65d89a51e37f750779250f940459ef`, on 2026-10-12. The fork is
-identified explicitly: its commit need not exist in the original repository.
+[Copenhagen Alliance Versification Working Group's versification specification](https://github.com/nida-institute/versification)
+(formerly at Copenhagen-Alliance/versification-specification).
+This snapshot was copied from a Freely-Given-org fork at commit
+`519af776ab65d89a51e37f750779250f940459ef`, on 2026-10-12. That commit is also in
+the original repository, so the fork is no longer needed.
 
 The Working Group documentation names Mark Howe, David Instone-Brewer, Chris
 Vaughn, Andi Wu, Tim Steenwyk, and Jonathan Robie. The copied
