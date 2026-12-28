@@ -32,6 +32,7 @@ CHANGELOG:
                 Recognise book files named with English book names (e.g., James.xml, 1Kings.xml, Philemon.xml)
                     and don't assert if a book file isn't recognised
     2026-12-25 Load books inside testament divs, accept files without an XML declaration, and only leave out the malformed books from malformed files
+    2026-12-28 Export the Strong's numbers and lemmas of words (as <w> elements), which also puts them in the Sword modules
     2026-12-20 Export \\add (and \\wj) inside \\sig as segments, because OSIS doesn't allow transChange (or q) inside signed
 """
 import logging
@@ -61,10 +62,10 @@ from bible_organisational_system import parseOsis
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.85'
+PROGRAM_VERSION = '0.86'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -3746,6 +3747,8 @@ OSIS_CHARACTER_MARKERS:dict[str,tuple[str,str]] = {
     'k':('<seg type="keyword">','</seg>'), 'qt':('<seg type="otPassage">','</seg>'), 'qs':('<seg type="x-selah">','</seg>'),
     }
 OSIS_WORD_MARKERS = ('w','wg','wh','wa',) # These become <w> elements (keeping lemma/strong/gloss attributes)
+OSIS_STRONGS_NUMBER_RE = re.compile( r'\b[HGA]?\d+[a-z]?\b' )
+OSIS_WORD_ATTRIBUTE_RE = re.compile( r'(?:^|\s)(?:strong|lemma|gloss)="[^"]' ) # Ones that we can use
 # OSIS elements that the schema doesn't allow inside the given (containing) OSIS element
 OSIS_DISALLOWED_CHILDREN:dict[str,tuple[str,...]] = {
     'note':('transChange','signed'), 'hi':('transChange','q','signed'), 'reference':('transChange','q','reference','signed'),
@@ -3814,8 +3817,9 @@ def convertUSFMCharacterMarkersToOSIS( text:str, context:str='p', location:str='
             if marker in OSIS_WORD_MARKERS:
                 attribDict = dict( re.findall( r'([a-z-]+)="([^"]*)"', attributes ) )
                 if not attribDict and attributes.strip(): attribDict['lemma'] = attributes.strip() # Default attribute
-                lemmas = [f'strong:{attribDict["strong"]}'] if 'strong' in attribDict else []
-                if 'lemma' in attribDict: lemmas.append( f'lemma:{attribDict["lemma"]}' )
+                # There might be several numbers (e.g., G3756,G3361) or prefixes (e.g., b:H7225 in the UHB), but each value in the list can only have one colon
+                lemmas = [f'strong:{number}' for number in OSIS_STRONGS_NUMBER_RE.findall( attribDict.get( 'strong', '' ) )]
+                if 'lemma' in attribDict and (lemma := re.sub( r'[\s:]+', '_', attribDict['lemma'].strip() )): lemmas.append( f'lemma:{lemma}' )
                 OSISAttributes = (f' lemma="{" ".join(lemmas)}"' if lemmas else '') \
                                 + (f' gloss="{attribDict["gloss"]}"' if 'gloss' in attribDict else '')
                 output[openIndex] = f'<w{OSISAttributes}>'
@@ -4151,8 +4155,14 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                         extra = '' # temp
                     elif extraType == 'vp':
                         extra = f"\\vp {extraText}\\vp*" # Will be handled later
-                    elif extraType == 'ww':
-                        extra = '' # temp
+                    elif extraType == 'ww': # The attributes of the word that finishes here, e.g., light|strong="G5457"
+                        extra = ''
+                        word, _bar, attributes = escapeOSISText( extraText ).partition( '|' )
+                        if word and OSIS_WORD_ATTRIBUTE_RE.search( attributes ) and verse[:adjIndex].endswith( word ):
+                            wordField = f'\\+w {word}|{attributes}\\+w*' # Will become a <w> element in checkOSISText
+                            verse = verse[:adjIndex-len(word)] + wordField + verse[adjIndex:]
+                            offset -= len( wordField ) - len( word )
+                            continue
                     else:
                         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
                             dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"createOSISXMLFile.handleNotes: Unexpected {extraType=}" )
