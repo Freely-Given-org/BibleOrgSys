@@ -37,6 +37,7 @@ from BibleOrgSys.BibleOrgSysGlobals import vPrint, dPrint
 from BibleOrgSys.Internals.InlineMarkup import USFM_OPTIONAL_LINE_BREAK_RE, removeMilestonesAndAttributes, advancePrechapterV
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BookCode import BookCode
+from bible_organisational_system import withPublishedVerseNumbers
 import usfm_markers_py
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
 
@@ -44,7 +45,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_M
 LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MarkdownBible"
 PROGRAM_NAME = "Markdown Bible exporter"
-PROGRAM_VERSION = '0.04'
+PROGRAM_VERSION = '0.05'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -253,7 +254,7 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
             adjText = text
             if extras:
                 offset = 0
-                for extra in extras: # do any footnotes and cross-references
+                for extra in extras or (): # do any footnotes and cross-references
                     extraType, extraIndex, extraText, cleanExtraText = extra
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{BBB} {C}:{V} Text={extraIndex!r} eT={text}, eI={extraType}, eText={extraText!r}" )
                     adjIndex = extraIndex - offset
@@ -288,7 +289,7 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
                     elif extraType == 'sem':
                         extra = ''
                     elif extraType == 'vp':
-                        extra = '' # The published verse number is handled by the vp# line
+                        extra = '' # Already handled by withPublishedVerseNumbers
                     elif extraType == 'ww':
                         extra = '' # temp
                     else:
@@ -309,7 +310,7 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
         if '//' in text: text = USFM_OPTIONAL_LINE_BREAK_RE.sub( ' ', text )
 
         text = __formatMarkdownCharacterMarkers( text )
-        text = MD_TABLE_CELL_RE.sub( lambda match: MD_TABLE_CELL_SEPARATOR + (match.group(1) or 'l'), text ) # Split up by the tr line code
+        text = MD_TABLE_CELL_RE.sub( lambda match: MD_TABLE_CELL_SEPARATOR + (match.group(1) or 'l'), text ) # Split up by __formatTableRow
 
         checkText = text.replace( '<sup>', '' ).replace( '</sup>', '' )
         if '\\' in checkText or '<' in checkText or '>' in checkText:
@@ -319,6 +320,57 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
             if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
         return text
     # end of __formatMarkdownVerseText
+
+
+    def __formatTableRow( BBB:BookCode, C:str, V:str, entries, entryIndex:int, isHeader:bool, protectText:bool=False ) -> tuple[str,str,int]:
+        """
+        Make a GFM table row from the tr entry at the index, including any verses that start inside the row, e.g., \\tr \\tc1 \\v 7 One \\tc2 Two.
+
+        A verse after the last row (without a paragraph marker) isn't part of the table,
+            so we only include verses if there's an empty cell for them, or if there's another cell or row after them.
+
+        Returns the row (plus the line under it if it's the header), the last verse number, and the index of the entry after the row.
+        """
+        def getText( entry ) -> str:
+            adjText, extras = removeMilestonesAndAttributes( entry.getAdjustedText() or '', entry.getExtras() )
+            return __formatMarkdownVerseText( BBB, C, V, protectSpecialCharacters( adjText ) if protectText else adjText, extras )
+        # end of __formatTableRow.getText
+
+        verseEntries = []
+        rowText = entries[entryIndex].getAdjustedText() or ''
+        includeVerses = re.search( MD_TABLE_CELL_RE.pattern + r'\s*$', rowText ) is not None
+        nextIndex = entryIndex + 1
+        for laterIndex in range( entryIndex+1, len(entries) ):
+            entry = entries[laterIndex]
+            marker = entry.getMarker()
+            if marker.startswith( '¬' ) or marker == 'v=': continue
+            if marker == 'tr': includeVerses = True
+            if marker not in ('vp#','v','v~'): break
+            if marker == 'v~' and MD_TABLE_CELL_RE.search( entry.getAdjustedText() or '' ): includeVerses = True
+            verseEntries.append( entry )
+            nextIndex = laterIndex + 1
+
+        formattedText = getText( entries[entryIndex] )
+        if includeVerses:
+            publishedNumber = None
+            for entry in verseEntries:
+                marker = entry.getMarker()
+                if marker == 'vp#': publishedNumber = entry.getAdjustedText()
+                elif marker == 'v':
+                    V = entry.getAdjustedText().strip()
+                    formattedText += f' {publishedNumber or V} '
+                    publishedNumber = None
+                else: formattedText += getText( entry )
+        else: nextIndex = entryIndex + 1
+
+        firstText, *cells = formattedText.split( MD_TABLE_CELL_SEPARATOR ) # Each cell starts with its alignment letter
+        if firstText.strip(): # e.g., from \\tr \\v 7 \\tc1 One
+            if cells: cells[0] = f'{cells[0][:1]}{firstText} {cells[0][1:]}'
+            else: cells = [f'l{firstText}']
+        row = f"| {' | '.join( re.sub( ' {2,}', ' ', cell[1:] ).strip().replace( '|', '\\|' ) for cell in cells )} |"
+        if isHeader: row += f"\n|{'|'.join( {'r':' ---: ','c':' :---: '}.get( cell[:1], ' --- ' ) for cell in cells )}|"
+        return row, V, nextIndex
+    # end of __formatTableRow
 
 
     def writeObsidianBook( BBB:BookCode, bookObject, bookName:str, bookFolderpath:Path ) -> list[str]:
@@ -347,7 +399,9 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
             resetGlobals()
         # end of finishNote
 
-        for entryIndex,entry in enumerate( bookObject._processedLines ):
+        entries, nextIndex = withPublishedVerseNumbers( bookObject._processedLines ), 0
+        for entryIndex,entry in enumerate( entries ):
+            if entryIndex < nextIndex: continue # It's already been included in a table row
             marker, adjText, extras = entry.getMarker(), entry.getAdjustedText() or '', entry.getExtras()
             if marker.startswith( '¬' ) or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('c#','c~','v=','cl¤'): continue
             adjText, extras = removeMilestonesAndAttributes( adjText, extras )
@@ -361,20 +415,15 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
             elif marker == 'vp#': gotVP = adjText # This precedes a v field and has the verse number to be printed
             elif marker == 'v':
                 V = adjText.strip()
-                if not gotVP and entryIndex+1 < len(bookObject._processedLines): # Look for \\vp at the start of the verse text
-                    for extra in bookObject._processedLines[entryIndex+1].getExtras() or ():
-                        if extra.getType() == 'vp': gotVP = extra.getText(); break
                 text = f'{text.rstrip()}\n\n###### {gotVP or V}\n'
                 gotVP = None
+            elif marker == 'tr': # Make a table (using the first row as the header)
+                row, V, nextIndex = __formatTableRow( BBB, C, V, entries, entryIndex, isHeader=not inTable, protectText=True )
+                text = f"{text.rstrip()}{'' if inTable else chr(10)}\n{row}"
+                inTable = True
             else:
-                formattedText = __formatMarkdownVerseText( BBB, C, V, protectSpecialCharacters( adjText ), extras ).strip( ' \n' ) if adjText or extras else '' # Don't lose any table cell separator
-                if marker == 'tr': # Make a table (using the first row as the header)
-                    cells = formattedText.split( MD_TABLE_CELL_SEPARATOR )[1:]
-                    text = f"{text.rstrip()}{'' if inTable else chr(10)}\n| {' | '.join( cell[1:].strip().replace( '|', '\\|' ) for cell in cells )} |"
-                    if not inTable:
-                        text += f"\n|{'|'.join( {'r':' ---: ','c':' :---: '}.get( cell[:1], ' --- ' ) for cell in cells )}|"
-                        inTable = True
-                elif re.fullmatch( r'(?:ms|s|is|imt|imte|mte)\d?', marker ):
+                formattedText = __formatMarkdownVerseText( BBB, C, V, protectSpecialCharacters( adjText ), extras ).strip() if adjText or extras else ''
+                if re.fullmatch( r'(?:ms|s|is|imt|imte|mte)\d?', marker ):
                     if formattedText: # Verses are level six
                         level = min( 5, int( marker[-1] if marker[-1].isdigit() else 1 ) + (1 if marker.startswith( ('ms','im','mt') ) else 2) )
                         text = f"{text.rstrip()}\n\n{'#'*level} {formattedText}\n\n"
@@ -437,7 +486,7 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
     ourGlobals = {}
     if forObsidian: writeObsidianNotes()
     for BBB,bookObject in ({} if forObsidian else BibleObject.books).items():
-        internalBibleBookData = bookObject._processedLines
+        internalBibleBookData = withPublishedVerseNumbers( bookObject._processedLines )
 
         filename = f"BOS-BibleWriter-{BBB}.md"
         filepath = os.path.join( outputFolderpath, BibleOrgSysGlobals.makeSafeFilename( filename ) )
@@ -450,8 +499,9 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
         textBuffer = heldTitle = '' # heldTitle is from a \d line between verses
         with open( filepath, 'wt', encoding='utf-8' ) as myFile:
             gotVP = None
-            inTable = False
+            inTable, nextIndex = False, 0
             for entryIndex,entry in enumerate( internalBibleBookData ):
+                if entryIndex < nextIndex: continue # It's already been included in a table row
                 marker, adjText, extras = entry.getMarker(), entry.getAdjustedText(), entry.getExtras()
                 adjText, extras = removeMilestonesAndAttributes( adjText, extras )
                 if marker.startswith( '¬' ) or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('c#','v='):
@@ -486,9 +536,6 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
                     gotVP = adjText # Just remember it for now
                 elif marker == 'v':
                     V = adjText
-                    if not gotVP and entryIndex+1 < len(internalBibleBookData): # Look for \\vp at the start of the verse text
-                        for extra in internalBibleBookData[entryIndex+1].getExtras() or ():
-                            if extra.getType() == 'vp': gotVP = extra.getText(); break
                     if gotVP: # this is the verse number to be published
                         adjText = gotVP
                         gotVP = None
@@ -499,11 +546,9 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
                     ignoredMarkers.add( marker )
                 elif marker == 'tr': # Make a GFM table (using the first row as the header)
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
-                    cells = __formatMarkdownVerseText( BBB, C, V, adjText, extras ).split( MD_TABLE_CELL_SEPARATOR )[1:]
-                    myFile.write( f"{'' if inTable else chr(10)}\n| {' | '.join( cell[1:].strip().replace( '|', '\\|' ) for cell in cells )} |" )
-                    if not inTable:
-                        myFile.write( f"\n|{'|'.join( {'r':' ---: ','c':' :---: '}.get( cell[:1], ' --- ' ) for cell in cells )}|" )
-                        inTable = True
+                    row, V, nextIndex = __formatTableRow( BBB, C, V, internalBibleBookData, entryIndex, isHeader=not inTable )
+                    myFile.write( f"{'' if inTable else chr(10)}\n{row}" )
+                    inTable = True
                 elif adjText or extras: # Some verses only have a footnote, e.g., ACT 8:37
                     formattedText = __formatMarkdownVerseText( BBB, C, V, adjText, extras ).strip()
                     if marker == 'd' and V != '0' and formattedText and not heldTitle: # e.g., the letter headings in some versions of Psalm 119

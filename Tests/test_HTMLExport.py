@@ -50,7 +50,8 @@ class HTMLExportTestCase(unittest.TestCase):
                           '<span class="normal">one</span>', '<span class="properName">Eve</span>',
                           '<span class="geographicName">Eden</span>', '<span class="ordinal">1st</span>', 'Custom end.' ):
             self.assertIn( expected, html )
-        self.assertNotIn( '16a', html ) # The published verse number isn't repeated in the text
+        self.assertIn( '<span class="verseNumber">16a</span>', html ) # The published verse number is shown instead of the verse number
+        self.assertEqual( html.count( '16a' ), 1 ) # and isn't repeated in the text
         # Table rows
         compactHTML = ''.join( line.strip() for line in html.split('\n') )
         self.assertIn( '<table><tr><th>Day</th><th class="tableCellRight">Count</th></tr>'

@@ -98,6 +98,7 @@ pub mod note_origins;
 pub mod osis;
 pub mod parsing;
 pub mod processing;
+pub mod published_numbers;
 pub mod rkyv_with;
 pub mod serialization;
 pub mod xml_file;

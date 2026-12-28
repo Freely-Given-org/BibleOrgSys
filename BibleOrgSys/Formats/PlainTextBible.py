@@ -29,13 +29,14 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import vPrint
 from BibleOrgSys.Internals.InlineMarkup import MULTIPLE_SPACES_RE, removeMilestonesAndAttributes, removeOptionalLineBreaks
 from BibleOrgSys.Reference.BookCode import BookCode
+from bible_organisational_system import withPublishedVerseNumbers
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS
 
 
 LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "PlainTextBible"
 PROGRAM_NAME = "Plain text Bible exporter"
-PROGRAM_VERSION = '0.02'
+PROGRAM_VERSION = '0.03'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -92,7 +93,7 @@ def createPlainTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
         pass
 
     ALTERNATE_NUMBER_RE = re.compile( r'\\\+?(?:ca|va) ([^\\]*)\\\+?(?:ca|va)\*' )
-    MARKER_RE = re.compile( r'\\\+?[a-z0-9]+(?:\*| )?' ) # The same as when making the clean text in the Rust processing code
+    MARKER_RE = re.compile( r'\\(?:t[hc][rc]?[0-9]+-[0-9]+|\+?[a-z0-9]+)(?:\*| )?' ) # The same as when making the clean text in the Rust processing code
 
     def plainTextWithAlternateNumbers( entry ) -> str:
         """
@@ -179,8 +180,8 @@ def createPlainTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
     # Write the plain text files
     for BBB,bookObject in BibleObject.books.items():
         # NOTE: We currently write ALL books, even though some books (e.g., FRT,GLS,XXA,… may end up blank)
-        writeTextFile( BBB, bookObject._processedLines, columnWidth, outputFolderpath, withBOMFlag=True )
-        writeTextFile( BBB, bookObject._processedLines, columnWidth, outputFolderpath2, withBOMFlag=False )
+        writeTextFile( BBB, withPublishedVerseNumbers( bookObject._processedLines ), columnWidth, outputFolderpath, withBOMFlag=True )
+        writeTextFile( BBB, withPublishedVerseNumbers( bookObject._processedLines ), columnWidth, outputFolderpath2, withBOMFlag=False )
 
     if ignoredMarkers:
         logger.info( f"toText: Ignored markers were {ignoredMarkers}" )

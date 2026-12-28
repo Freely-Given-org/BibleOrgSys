@@ -8,6 +8,8 @@ use crate::cv_index_bindings::PyInternalBibleEntryList;
 use crate::extras_bindings::PyInternalBibleExtraList;
 use bos_internals::inline_markup::{remove_milestones_and_attributes, remove_milestones_and_attributes_with_extras};
 use bos_internals::export::{export_to_text, export_to_html5};
+use bos_internals::published_numbers::with_published_verse_numbers;
+use std::borrow::Cow;
 
 /// Python-accessible wrapper for `export_to_text`.
 #[pyfunction]
@@ -138,4 +140,23 @@ pub fn py_remove_milestones_and_attributes<'py>(
         None => extras,
     };
     Ok((new_text.into_owned(), Some(new_extras)))
+}
+
+/// Get the entries with the published verse numbers ready for exports that people read, i.e.,
+///     in a vp# entry before the v entry if the number is at the start of a verse, or else in the text as a \va field.
+/// (Returns the same list if there aren't any published verse numbers.)
+#[pyfunction]
+#[pyo3(name = "withPublishedVerseNumbers")]
+pub fn py_with_published_verse_numbers<'py>(
+    py: Python<'py>,
+    entries: Bound<'py, PyInternalBibleEntryList>,
+) -> PyResult<Bound<'py, PyInternalBibleEntryList>> {
+    let new_entries = match with_published_verse_numbers(&entries.borrow().inner) {
+        Cow::Borrowed(_) => None,
+        Cow::Owned(inner) => Some(inner),
+    };
+    match new_entries {
+        Some(inner) => Bound::new(py, PyInternalBibleEntryList { inner }),
+        None => Ok(entries),
+    }
 }

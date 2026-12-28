@@ -37,14 +37,15 @@ from BibleOrgSys.BibleOrgSysGlobals import vPrint, dPrint
 from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, replaceTableCellMarkers, advancePrechapterV
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, InternalBibleExtraList
 from BibleOrgSys.Reference.BookCode import BookCode
+from bible_organisational_system import withPublishedVerseNumbers
 import usfm_markers_py
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ODFBible"
 PROGRAM_NAME = "ODF Bible exporter"
-PROGRAM_VERSION = '0.01'
+PROGRAM_VERSION = '0.02'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1203,7 +1204,7 @@ def createODFFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
                     elif extraType == 'fig': processFigure( extraText, document, textCursor )
                     elif extraType == 'str': pass # don't know how to encode this yet
                     elif extraType == 'sem': pass # don't know how to encode this yet
-                    elif extraType == 'vp': pass # it's already been converted to a newline field
+                    elif extraType == 'vp': pass # already handled by withPublishedVerseNumbers
                     elif extraType == 'ww': pass # don't know how to encode this yet
                     else:
                         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
@@ -1287,7 +1288,7 @@ def createODFFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Creating ODF file for {BBB}…" )
         if BibleOrgSysGlobals.verbosityLevel > 1: # Very basic progress bar
             vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{BBB}-{datetime.now().strftime('%H:%M')}…", end='', flush=True )
-        internalBibleBookData = bookObject._processedLines
+        internalBibleBookData = withPublishedVerseNumbers( bookObject._processedLines )
 
         # Create the blank document
         filename = f"{bookNum:02}-{BBB}_BOS-BibleWriter.odt"

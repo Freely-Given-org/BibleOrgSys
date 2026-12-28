@@ -39,14 +39,15 @@ from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, ad
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BookCode import BookCode
 import bos_books_codes_py
+from bible_organisational_system import withPublishedVerseNumbers
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS, USFM_ALL_BIBLE_PARAGRAPH_MARKERS, \
                             USFM_ALL_SECTION_HEADING_MARKERS, USFM_ALL_TITLE_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-27' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleDoorBible"
 PROGRAM_NAME = "BibleDoor Bible exporter"
-PROGRAM_VERSION = '0.02'
+PROGRAM_VERSION = '0.03'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1209,7 +1210,7 @@ def createBibleDoorCHTMLFiles( BibleObject, outputFolderpath:Path ) -> bool:
     for BBB,bookObject in BibleObject.books.items():
         internalBibleBookData = bookObject._processedLines
         writeBDBookAsJSON( BBB, internalBibleBookData )
-        numSections = writeBDBookAsHTML( BBB, internalBibleBookData, uncompressedHTMLIndex, compressedHTMLIndex )
+        numSections = writeBDBookAsHTML( BBB, withPublishedVerseNumbers( internalBibleBookData ), uncompressedHTMLIndex, compressedHTMLIndex )
         numSectionsDict[BBB] = numSections
 
     writeBDBookNames()
