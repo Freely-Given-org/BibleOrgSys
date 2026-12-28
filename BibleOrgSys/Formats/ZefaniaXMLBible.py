@@ -76,7 +76,7 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Formats.OSISXMLBible import OSIS_NOTE_ELEMENTS, OSIS_NOTE_WRAPPERS, OSIS_WORD_MARKERS, OSIS_NOTE_MARKER_RE, \
                                     USFM_CHARACTER_MARKER_RE, USFM_TABLE_CELL_RE
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
-from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, removeMilestonesAndAttributes
+from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, getStrongsNumbers, removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, InternalBibleExtraList
 from BibleOrgSys.Internals.MalformedXML import keepWellFormedBooks
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
@@ -84,10 +84,10 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGR
 import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
-LAST_MODIFIED_DATE = '2026-12-19' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ZefaniaBible"
 PROGRAM_NAME = "Zefania XML Bible format handler"
-PROGRAM_VERSION = '0.52'
+PROGRAM_VERSION = '0.53'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -896,8 +896,7 @@ def convertUSFMCharacterMarkersToZefania( text:str, context:str='VERS', markup:d
             content, attributes = content.rsplit( '|', 1 )
             del output[openIndex+1:]
             output.append( content )
-            strongMatch = re.search( r'strong="[HGA]?(\d+)', attributes )
-            if strongMatch: strongsNumber = str( int( strongMatch.group(1) ) )
+            if (strongsNumbers := getStrongsNumbers( attributes )): strongsNumber = str( strongsNumbers[0][1] )
         if tag == wordTag and marker in OSIS_WORD_MARKERS and output[openIndex] == f'<{wordTag}>': # Not reopened after a note
             if strongsNumber: output[openIndex] = f'<{wordTag} str="{strongsNumber}">'
             else: output[openIndex], closeString = '', '' # No point in an empty gr element
@@ -1102,11 +1101,11 @@ def createZefaniaXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, 
             elif extraType == 'fig': lostCounts['figure'] += 1; continue # Zefania has nowhere to put figures
             elif extraType == 'ww': # The attributes of a \\w word (which is just before the index)
                 word, _bar, attributes = extraText.partition( '|' )
-                strongMatch = re.search( r'strong="[HGA]?(\d+)', attributes )
+                strongsNumbers = getStrongsNumbers( attributes )
                 wordStart = extraIndex - len(word)
-                if strongMatch and word and wordStart >= ix and text[wordStart:extraIndex] == word:
+                if strongsNumbers and word and wordStart >= ix and text[wordStart:extraIndex] == word:
                     pieces.append( escapeXMLText( text[ix:wordStart] ) )
-                    pieces.append( f'<gr str="{int(strongMatch.group(1))}">{escapeXMLText(word)}</gr>' )
+                    pieces.append( f'<gr str="{strongsNumbers[0][1]}">{escapeXMLText(word)}</gr>' )
                     ix = extraIndex
                 continue
             elif extraType in ('vp','str','sem'): continue # Nothing extra needed

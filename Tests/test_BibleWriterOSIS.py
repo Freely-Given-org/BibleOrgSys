@@ -52,6 +52,8 @@ class OSISHelpersTestCase(unittest.TestCase):
         self.assertEqual( convertUSFMCharacterMarkersToOSIS( '\\w word|grace\\w*' ), '<w lemma="lemma:grace">word</w>' )
         self.assertEqual( convertUSFMCharacterMarkersToOSIS( '\\w not|strong="G3756,G3361"\\w*' ), '<w lemma="strong:G3756 strong:G3361">not</w>' )
         self.assertEqual( convertUSFMCharacterMarkersToOSIS( '\\w x|lemma="a b" strong="b:H7225"\\w*' ), '<w lemma="strong:H7225 lemma:a_b">x</w>' ) # From unfoldingWord
+        self.assertEqual( convertUSFMCharacterMarkersToOSIS( '\\w x|strong="G09760"\\w* \\w y|lemma="b" strong="G41775"\\w* \\w z|strong="l"\\w*' ),
+                          '<w lemma="strong:G976">x</w> <w lemma="lemma:b">y</w> <w>z</w>' ) # ditto
         self.assertEqual( convertUSFMCharacterMarkersToOSIS( 'Quote \\qt-s |who="Pilate"\\*text\\qt-e\\*' ), 'Quote text' )
 
     def test_makeOSISWorkName(self) -> None:

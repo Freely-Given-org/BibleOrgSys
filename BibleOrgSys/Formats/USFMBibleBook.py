@@ -32,6 +32,7 @@ CHANGELOG:
     2026-12-18 Only log note markers at the start of a line in strict mode (common in uW files), but still record them as load errors
     2026-12-24 Handle character markers immediately followed by an alignment milestone or word, e.g., \\it\\zaln-s … (e.g., HI-IRV PRO 1:2)
                 and guess where to close unclosed character fields (only if mission critical, otherwise they're just reported)
+    2026-12-28 Handle text straight after \\ts\\* (e.g., ULT 2CH 6:13) instead of crashing
     2026-12-24 Keep \\qs* when it's on a line by itself (e.g., ULT Psa 3:2) so that the \\qs field gets closed
 """
 from typing import Any
@@ -48,10 +49,10 @@ import usfm_markers_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFMBibleBook"
 PROGRAM_NAME = "USFM Bible book handler"
-PROGRAM_VERSION = '0.77'
+PROGRAM_VERSION = '0.78'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -705,6 +706,7 @@ class USFMBibleBook( BibleBook ):
         self.sourceFilename = filename
         self.sourceFolder = folder
         self.sourceFilepath = os.path.join( folder, filename ) if folder else filename
+        if not BibleOrgSysGlobals.USFMParagraphMarkers: BibleOrgSysGlobals.preloadCommonData() # Otherwise we'd lose the text of unfoldingWord files
         originalBook = USFMFile()
         if encoding is None: encoding = 'utf-8'
         originalBook.read( self.sourceFilepath, encoding=encoding )
@@ -818,29 +820,7 @@ class USFMBibleBook( BibleBook ):
                 loadErrors.append( f"{self.BBB} {C}:{V} Found mismatched w fields in \\{marker}='{text}'" )
                 logging.critical( f"Found mismatched w fields in \\{marker}='{text}' after {self.workName} {self.BBB} {C}:{V}" )
 
-            if marker == 's5': # it's a Door43 translatable section, i.e., not a section heading at all but an obsolete chunking marker
-                # We remove these
-                # TODO: Shouldn't we be converting these to the correct \\ts\\* ???
-                if text:
-                    if text.strip():
-                        loadErrors.append( f"{self.BBB} {C}:{V} Removed '\\{marker}' Door43 custom marker at beginning of line (WITH text)" )
-                        logging.error( f"Removed '\\{marker}' Door43 custom marker after {self.workName} {self.BBB} {C}:{V} at beginning of line (WITH text)" )
-                        text = text.lstrip() # Can be an extra space in here!!! (eg., ULT MAT 12:17)
-                        if text.startswith( '\\v ' ):
-                            marker, text = 'v', text[3:] # Drop s5 and adjust marker
-                        else:
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"USFMBibleBook.load() {self.workName} {self.BBB} s5 {text=}" )
-                            if self.doExtraChecking: assert False, "We want to stop here"
-                    else: # was just whitespace
-                        repeatedProblems.setdefault( f"Removed '\\{marker}' Door43 chunking marker", [] ).append( f'{C}:{V}' )
-                        logging.warning( f"Removed '\\{marker}' Door43 custom marker after {self.BBB} {C}:{V} at beginning of line (with following whitespace)" )
-                        continue # so it just gets ignored, effectively deleted
-                else: # have s5 field without text!
-                    repeatedProblems.setdefault( f"Removed '\\{marker}' Door43 chunking marker", [] ).append( f'{C}:{V}' )
-                    logging.warning( f"Removed '\\{marker}' Door43 custom marker after {self.BBB} {C}:{V} at beginning of line (with no text)" )
-                    continue # so it just gets ignored, effectively deleted
-            elif marker == 'ts\\*': # it's a Door43 translatable section, i.e., self-closed chunking milestone
+            if marker in ('s5','ts\\*'): # it's a Door43 translatable section, i.e., an obsolete chunking marker (not a section heading at all) or a self-closed chunking milestone
                 # We remove these
                 # TODO: Shouldn't we be keeping these?
                 if text:
@@ -849,15 +829,18 @@ class USFMBibleBook( BibleBook ):
                         logging.error( f"Removed '\\{marker}' Door43 chunking marker after {self.workName} {self.BBB} {C}:{V} at beginning of line (WITH text)" )
                         text = text.lstrip() # Can be an extra space in here!!! (eg., ULT MAT 12:17)
                         if text.startswith( '\\v ' ):
-                            marker, text = 'v', text[3:] # Drop \ts\\* and adjust marker
+                            marker, text = 'v', text[3:] # Drop the chunking marker and adjust marker
                         elif text.startswith( '\\w ' ):
-                            marker, text = 'w', text[3:] # Drop \ts\\* and adjust marker
+                            marker, text = 'w', text[3:] # Drop the chunking marker and adjust marker
                         elif text.startswith( '{\\w ' ): # uW UST Exo 17:10 (probably bad USFM???)
                             marker = 'v~' # 'XXXp~' # Drop \ts\\* -- try a continuation paragraph???
-                        else:
-                            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
-                                dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"USFMBibleBook.load() {self.workName} {self.BBB} {C}:{V} ts\\* {text=}" )
-                            if self.doExtraChecking: assert False, "We want to stop here"
+                        elif (markerMatch := re.match( r'\\([a-z][a-z0-9-]*)(?: |$)', text )): # Some other marker
+                            marker, text = markerMatch.group(1), text[markerMatch.end():]
+                        else: # It's just text, e.g., the stray full stop after ULT 2CH 6:13, so it belongs to the previous line
+                            if lastMarker == 'c': marker = 'p' # Can't go on the end of a chapter number
+                            elif lastMarker: lastText = f"{lastText.rstrip()}{'' if text[0] in BibleOrgSysGlobals.TRAILING_WORD_PUNCT_CHARS else ' '}{text}".lstrip()
+                            else: marker = 'p'
+                            if marker != 'p': continue
                     else: # was just whitespace
                         repeatedProblems.setdefault( f"Removed '\\{marker}' Door43 chunking marker", [] ).append( f'{C}:{V}' )
                         logging.warning( f"Removed '\\{marker}' Door43 chunking marker after {self.BBB} {C}:{V} at beginning of line (with following whitespace)" )

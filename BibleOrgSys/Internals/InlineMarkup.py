@@ -30,15 +30,44 @@ from BibleOrgSys import BibleOrgSysGlobals
 import usfm_markers_py
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InlineMarkup"
 PROGRAM_NAME = "USFM inline markup functions"
-PROGRAM_VERSION = '0.14'
+PROGRAM_VERSION = '0.15'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 
 # Any self-closed milestone, including unfoldingWord \\ts\\* and custom \\z…\\* ones. The groups are the marker and any attributes.
 USFM_MILESTONE_RE = re.compile( r'\\([a-z][a-z0-9-]*)\s*(?:\|([^\\]*))?\\\*' )
+
+STRONGS_ATTRIBUTE_RE = re.compile( r'(?<![\w-])strong="([^"]*)"' ) # But not x-strong
+STRONGS_NUMBER_RE = re.compile( r'(?<![A-Za-z0-9])([HGA]?)([0-9]+)[a-z]?(?![A-Za-z0-9])', re.IGNORECASE )
+
+def getStrongsNumbers( attributes:str ) -> list[tuple[str,int]]:
+    """
+    Get the Strong's numbers from the attributes of a word, e.g., lemma="grace" strong="H1234"
+
+    There might be more than one, e.g., strong="G3756,G3361"
+
+    Letter suffixes are dropped, e.g., H1254a
+        as are the letters for Hebrew prefixes in unfoldingWord texts, e.g., c:b:H3605
+
+    unfoldingWord Greek numbers always have five digits, but the last one is an extension, e.g., G09760 is G976.
+        If it's not zero, e.g., G41775, then it's a word that doesn't have a real Strong's number.
+
+    Returns a list of 2-tuples with the prefix (H, G, or A, or empty if there wasn't one) and the number.
+    """
+    if not (match := STRONGS_ATTRIBUTE_RE.search( attributes )): return []
+    results = []
+    for prefix,digits in STRONGS_NUMBER_RE.findall( match.group(1) ):
+        prefix = prefix.upper()
+        if prefix == 'G' and len(digits) == 5:
+            if digits[-1] != '0': continue
+            digits = digits[:-1]
+        if int(digits): results.append( (prefix, int(digits)) )
+    return results
+# end of getStrongsNumbers
+
 
 # The name of the attribute if only a value is given, e.g., \\vid|MRK 4:26\\*
 DEFAULT_ATTRIBUTE_NAMES = {

@@ -65,15 +65,15 @@ from BibleOrgSys.Formats.OSISXMLBible import OSIS_NOTE_ELEMENTS, OSIS_NOTE_WRAPP
 from BibleOrgSys.Formats.ZefaniaXMLBible import escapeXMLText, convertUSFMCharacterMarkersToZefania, \
                                     ZEFANIA_NOTE_PLACEHOLDER, ZEFANIA_SUPERSCRIPT_MARKERS, getZefaniaStyleMarker, cleanZefaniaText
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
-from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes
+from BibleOrgSys.Internals.InlineMarkup import getStrongsNumbers, removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, InternalBibleExtraList
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
 SHORT_PROGRAM_NAME = "HaggaiBible"
 PROGRAM_NAME = "Haggai XML Bible format handler"
-PROGRAM_VERSION = '0.41'
+PROGRAM_VERSION = '0.42'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -872,11 +872,11 @@ def createHaggaiXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, v
             elif extraType == 'fig': lostCounts['figure'] += 1; continue # Haggai has nowhere to put figures
             elif extraType == 'ww': # The attributes of a \\w word (which is just before the index)
                 word, _bar, attributes = extraText.partition( '|' )
-                strongMatch = re.search( r'strong="[HGA]?(\d+)', attributes )
+                strongsNumbers = getStrongsNumbers( attributes )
                 wordStart = extraIndex - len(word)
-                if strongMatch and word and wordStart >= ix and text[wordStart:extraIndex] == word and 'GRAM' in HAGGAI_MARKUP['allowed'][context]:
+                if strongsNumbers and word and wordStart >= ix and text[wordStart:extraIndex] == word and 'GRAM' in HAGGAI_MARKUP['allowed'][context]:
                     pieces.append( escapeXMLText( text[ix:wordStart] ) )
-                    pieces.append( f'<GRAM str="{int(strongMatch.group(1))}">{escapeXMLText(word)}</GRAM>' )
+                    pieces.append( f'<GRAM str="{strongsNumbers[0][1]}">{escapeXMLText(word)}</GRAM>' )
                     ix = extraIndex
                 continue
             elif extraType in ('vp','str','sem'): continue # Nothing extra needed

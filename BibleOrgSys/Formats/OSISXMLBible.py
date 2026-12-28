@@ -33,6 +33,7 @@ CHANGELOG:
                     and don't assert if a book file isn't recognised
     2026-12-25 Load books inside testament divs, accept files without an XML declaration, and only leave out the malformed books from malformed files
     2026-12-28 Export the Strong's numbers and lemmas of words (as <w> elements), which also puts them in the Sword modules
+                Write unfoldingWord Greek numbers as real Strong's numbers, e.g., G09760 as G976
     2026-12-20 Export \\add (and \\wj) inside \\sig as segments, because OSIS doesn't allow transChange (or q) inside signed
 """
 import logging
@@ -52,7 +53,7 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKERS, OFTEN_IGNORED_USFM_HEADER_MARKERS
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
 from BibleOrgSys.Internals.ExportHelpers import getVerseEndIndexes
-from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, removeMilestonesAndAttributes
+from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, getStrongsNumbers, removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBibleBook import InternalBibleExtraList
 from BibleOrgSys.Internals.MalformedXML import keepWellFormedBooks
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
@@ -65,7 +66,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.86'
+PROGRAM_VERSION = '0.87'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -3747,7 +3748,6 @@ OSIS_CHARACTER_MARKERS:dict[str,tuple[str,str]] = {
     'k':('<seg type="keyword">','</seg>'), 'qt':('<seg type="otPassage">','</seg>'), 'qs':('<seg type="x-selah">','</seg>'),
     }
 OSIS_WORD_MARKERS = ('w','wg','wh','wa',) # These become <w> elements (keeping lemma/strong/gloss attributes)
-OSIS_STRONGS_NUMBER_RE = re.compile( r'\b[HGA]?\d+[a-z]?\b' )
 OSIS_WORD_ATTRIBUTE_RE = re.compile( r'(?:^|\s)(?:strong|lemma|gloss)="[^"]' ) # Ones that we can use
 # OSIS elements that the schema doesn't allow inside the given (containing) OSIS element
 OSIS_DISALLOWED_CHILDREN:dict[str,tuple[str,...]] = {
@@ -3817,8 +3817,7 @@ def convertUSFMCharacterMarkersToOSIS( text:str, context:str='p', location:str='
             if marker in OSIS_WORD_MARKERS:
                 attribDict = dict( re.findall( r'([a-z-]+)="([^"]*)"', attributes ) )
                 if not attribDict and attributes.strip(): attribDict['lemma'] = attributes.strip() # Default attribute
-                # There might be several numbers (e.g., G3756,G3361) or prefixes (e.g., b:H7225 in the UHB), but each value in the list can only have one colon
-                lemmas = [f'strong:{number}' for number in OSIS_STRONGS_NUMBER_RE.findall( attribDict.get( 'strong', '' ) )]
+                lemmas = [f'strong:{prefix}{number}' for prefix,number in getStrongsNumbers( attributes )]
                 if 'lemma' in attribDict and (lemma := re.sub( r'[\s:]+', '_', attribDict['lemma'].strip() )): lemmas.append( f'lemma:{lemma}' )
                 OSISAttributes = (f' lemma="{" ".join(lemmas)}"' if lemmas else '') \
                                 + (f' gloss="{attribDict["gloss"]}"' if 'gloss' in attribDict else '')

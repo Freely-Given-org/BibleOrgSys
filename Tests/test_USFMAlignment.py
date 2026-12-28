@@ -93,6 +93,19 @@ class AlignmentTestCase(unittest.TestCase):
         self.checkBoth( f'\\v 1 \\zaln-s |x-strong="a"{w("One")}{END} {w("two")}\\zaln-e\n\\v 2 {start("b")}{w("three")}{END}', 'One two three',
             [('2',['b'],['three'])], [('2',['b'],['three'])], 3 )
 
+    def test_textAfterChunkMarker(self) -> None:
+        """ e.g., the stray full stop after ULT 2CH 6:13 -- mustn't lose it or leave the chunking marker there """
+        for chunkMarker in ('\\ts\\*','\\s5'):
+            for verses,expected in ( (f'\\v 1 {w("One")}\n{chunkMarker}\n.\n\\v 2 {w("two")}', r'One\|[^\\]*\\w\*\. \\v 2 '),
+                                     (f'\\v 1 {w("One")}\n{chunkMarker} more\n\\v 2 {w("two")}', r'One\|[^\\]*\\w\* more \\v 2 '),
+                                     (f'\\v 1 {w("One")}\n\\c 3\n{chunkMarker} Text\n\\v 1 {w("two")}', r'\\c 3 \\p Text \\v 1 '),
+                                     (f'\\v 1 {w("One")}\n{chunkMarker} \\q1\n\\v 2 {w("two")}', r'\\w\* \\q1 +\\v 2 ') ):
+                with self.subTest( verses ):
+                    text, _alignments, errors = self.load( verses )
+                    self.assertRegex( text, expected )
+                    self.assertNotIn( chunkMarker[1:], text )
+                    self.assertTrue( any( 'WITH text' in error for error in errors ), errors )
+
     def test_strict(self) -> None:
         """ Strict mode should stop and say where the problem is. """
         BibleOrgSysGlobals.setStrictCheckingFlag( True )
