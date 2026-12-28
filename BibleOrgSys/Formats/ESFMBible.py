@@ -70,10 +70,10 @@ import bos_books_codes_py
 import usfm_markers_py
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ESFMBible"
 PROGRAM_NAME = "ESFM Bible handler"
-PROGRAM_VERSION = '0.82'
+PROGRAM_VERSION = '0.83'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -684,7 +684,10 @@ class ESFMBible( Bible ):
                     except TypeError: filepath = None
                     if filepath is None or not os.path.isfile( filepath ):
                         logging.critical( f"ESFMBible.lookForAuxiliaryFilenames didn't find a WORD TABLE file at {filepath}")
-                        if '_OT_' in bookObject.ESFMWordTableFilename:
+                        if '_DC_' in bookObject.ESFMWordTableFilename:
+                            if self._findDCTableFolder( bookObject.ESFMWordTableFilename ) is None:
+                                logging.critical( f"ESFMBible.lookForAuxiliaryFilenames didn't find a DC WORD TABLE file: {bookObject.ESFMWordTableFilename}")
+                        elif '_OT_' in bookObject.ESFMWordTableFilename:
                             try: filepath = os.path.join( self.OTsourceFolder, bookObject.ESFMWordTableFilename )
                             except AttributeError: filepath = bookObject.ESFMWordTableFilename
                             if not os.path.isfile( filepath ):
@@ -704,6 +707,16 @@ class ESFMBible( Bible ):
     # end of ESFMBible.lookForAuxiliaryFilenames
 
 
+    def _findDCTableFolder( self, filename:str ) -> str|None:
+        """
+        If the OT and NT come from different folders, the word table for the deuterocanonical (DC) books could be in either.
+        """
+        for folder in ( getattr( self, 'OTsourceFolder', None ), getattr( self, 'NTsourceFolder', None ) ):
+            if folder and os.path.isfile( os.path.join( folder, filename ) ): return folder
+        return None
+    # end of ESFMBible._findDCTableFolder
+
+
     def loadESFMWordFile( self, filename ) -> None:
         """
         Loads the given filename (in the same folder as the .ESFM files)
@@ -720,6 +733,7 @@ class ESFMBible( Bible ):
         tableSourceFolder = self.sourceFolder if self.sourceFolder \
                 else self.OTsourceFolder if '_OT_' in filename \
                 else self.NTsourceFolder if '_NT_' in filename \
+                else self._findDCTableFolder( filename ) if '_DC_' in filename \
                 else None
         with open( os.path.join( tableSourceFolder, filename ), 'rt', encoding='UTF-8' ) as wordFile:
             wordFileText = wordFile.read()

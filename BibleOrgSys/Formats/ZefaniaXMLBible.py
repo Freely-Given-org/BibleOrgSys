@@ -76,7 +76,7 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Formats.OSISXMLBible import OSIS_NOTE_ELEMENTS, OSIS_NOTE_WRAPPERS, OSIS_WORD_MARKERS, OSIS_NOTE_MARKER_RE, \
                                     USFM_CHARACTER_MARKER_RE, USFM_TABLE_CELL_RE
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
-from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, getStrongsNumbers, removeMilestonesAndAttributes
+from BibleOrgSys.Internals.InlineMarkup import ALTERNATE_NUMBER_RE, USFM_MILESTONE_RE, USFM_OPTIONAL_LINE_BREAK_RE, getStrongsNumbers, removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, InternalBibleExtraList
 from BibleOrgSys.Internals.MalformedXML import keepWellFormedBooks
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
@@ -84,10 +84,10 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGR
 import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
-LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ZefaniaBible"
 PROGRAM_NAME = "Zefania XML Bible format handler"
-PROGRAM_VERSION = '0.53'
+PROGRAM_VERSION = '0.54'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -727,10 +727,12 @@ class ZefaniaXMLBible( Bible ):
         if element.tag in (GR_TAG, GRAM_TAG):
             wordText = self.__convertMixedContent( BBB, element, location, allowBreaks=False, nested=True )
             strongsNumbers = (element.get('str') or '').split()
-            if not strongsNumbers or not wordText.strip(): return wordText
+            morphology = (element.get('rmac') or '').strip().replace( '"', '' ) # Robinson's morphological analysis code, e.g., N-NSF
+            if not (strongsNumbers or morphology) or not wordText.strip(): return wordText
             prefix = 'H' if bos_books_codes_py.is_old_testament_nr( BBB ) else 'G'
             strongs = ','.join( number if number[0] in 'HG' else prefix+number for number in strongsNumbers )
-            return f'\\{plus}w {wordText}|strong="{strongs}"\\{plus}w*'
+            attributes = ( [f'strong="{strongs}"'] if strongs else [] ) + ( [f'x-morph="robinson:{morphology}"'] if morphology else [] )
+            return f"\\{plus}w {wordText}|{' '.join( attributes )}\\{plus}w*"
         if element.tag in (NOTE_TAG, XREF_TAG, REMARK_TAG):
             return self.__convertNote( BBB, element, f"{element.tag} in {location}" )
         if element.tag == DIV_TAG: # Seems to contain notes
@@ -1118,7 +1120,9 @@ def createZefaniaXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, 
             notes.append( note )
             ix = extraIndex
         pieces.append( escapeXMLText( text[ix:] ) )
-        zefText = convertUSFMCharacterMarkersToZefania( ''.join( pieces ), context )
+        zefText = USFM_OPTIONAL_LINE_BREAK_RE.sub( ' ', ALTERNATE_NUMBER_RE.sub( r'(\3)', ''.join( pieces ) ) )
+        zefText = USFM_TABLE_CELL_RE.sub( ' ', zefText ) # e.g., after a verse number that's in the middle of a table row
+        zefText = convertUSFMCharacterMarkersToZefania( zefText, context )
         if '\\' in zefText:
             logging.error( f"toZefania: Removed leftover backslashes from {toZefGlobals['verseRef']} {context} {text!r}" )
             zefText = zefText.replace( '\\', '' )

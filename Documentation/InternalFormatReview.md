@@ -1,0 +1,287 @@
+# What the BOS internal format loses, and how to extend it
+
+Review done 29-12-2026 against BOS 0.16.5 and the 55 public Bible Drop Box (BDB) demos.
+The sections below describe BOS 0.16.5 as reviewed. Most of [section A](#a-fix-now-no-redesign) has been fixed since then (see [Progress](#progress)). The redesign (B to F) hasn't been started.
+
+## Progress
+
+### Fixed 29-12-2026
+
+| Item | Now |
+|---|---|
+| A1 | USX `<periph>` contents, `\ef`, `\efe` and `\ex` notes, and theWord web links are loaded |
+| A2 | `\va`, `\ca`, `\cat`, `\ref` targets, spanned-cell suffixes and `//` no longer get into the clean text. Text exports that show alternate verse numbers put them in brackets |
+| A3 | OSIS metadata comes from the work named in `osisIDWork`. The other works are in `suppliedMetadata['OSISOtherWorks']` |
+| A4 | WLC word IDs are kept as `x-id`, and words in readings keep their attributes |
+| A5 | `pubnumber`, `altnumber`, `<ref loc>`, `osisRef` (in the text), `tgt`, note `category`, figure attributes, `rmac` and Robinson morphology are converted to USFM 3 markers and attributes |
+| A6 | Sword words are `\w` with attributes. Strong's numbers with no text of their own are still `\str` |
+| A7 | USFM3, ESFM and USX exports log a warning that alignments were left out |
+| D | `toEPUB` removes all of `¦25551+25552`, and DC word tables are found |
+
+The regression tests are in [test_PreservedInformation.py](../Tests/test_PreservedInformation.py).
+
+### Still to do from A and D
+
+- `\vp` published verse numbers are missing from the HTML5, BibleDoor and plain text exports. They look for `vp#` entries, which are no longer created.
+- `osisRef` targets inside OSIS notes are still dropped.
+- Exports other than USFM, ESFM and USX3 drop the reference targets, and the OSIS export doesn't write `x-morph`.
+- The alignment warning is only in the log. The BDB results page is outside this repository.
+- `livenESFMWordLinks` still links only to the first of several word numbers, since one HTML link can only have one target. It needs link groups (B).
+- `\va` and `\ca` stay in the text, rather than becoming extras.
+
+### Decisions made
+
+1. `getCleanText()` will lose `¦N`, after the OET scripts have moved to a new accessor.
+2. The word is the basic unit, with optional morpheme parts.
+3. Word tables are loaded only when something asks for a linked word.
+
+## Summary
+
+1. **BOS keeps text and USFM formatting well. It keeps information *about words* poorly.** There's no way to say "these characters are word 17, and it links to these source words". So at least five separate stores have grown up, none of which knows about the others.
+2. **The biggest loss in the demos is alignment.** The unfoldingWord-style demos contain 1,524,535 `\zaln-s` alignments. BOS reads them into a side list, and none appear in the USFM3, ESFM or USX exports.
+3. **Yes, much more of ESFM can be internalised.** Word numbers, word tables and typed `\add` spans all map onto structures that other formats need too. The OET is the best test case, but the design shouldn't be ESFM-specific.
+4. **Main recommendation:** add a *stand-off annotation layer* beside the existing entries, i.e., typed spans, words with IDs, and link groups. Leave `InternalBibleEntry` as it is.
+5. Some of the losses are ordinary bugs that can be fixed now, without any redesign (see [Fix now](#a-fix-now-no-redesign)).
+
+How to read the evidence:
+
+- **Confirmed**: I loaded a demo or a small test file, or looked in the published demo exports.
+- **Code**: read in the importer, but not run.
+
+## How BOS stores things now
+
+Each line is an `InternalBibleEntry` ([entry.rs](../Rust/bos-internals/src/entry.rs)) with a marker, the original text, the adjusted text (notes removed), the clean text, and *extras*. An `InternalBibleExtra` is a type, one character index, and two strings.
+
+That gives four structural limits:
+
+| Limit | Effect |
+|---|---|
+| An extra has a position but no length | A Strong's number or a semantic tag can't say which words it covers |
+| Attributes are an unparsed string, e.g., `word\|lemma="…" strong="…"` | Every user has to parse it again |
+| There are only eight extra types: `fn en xr fig str sem ww vp` | Links, alignments, variants, media and speakers have nowhere to go |
+| Words have no identity | Nothing outside the line can point to a word |
+
+It's also expensive. In UHB Genesis the adjusted text is 0.39 MB, but the `ww` strings are 1.49 MB, stored twice (`note_text` and `clean_note_text`), and are in `original_text` as well. Only 10,850 of the 20,612 strings are distinct.
+
+### The five word stores
+
+| Store | Used for | Problem |
+|---|---|---|
+| `ww` extras | USFM/USX/USFX `\w`, OSIS, STEP, theWord, Zefania | Strings only |
+| `str` extras | Sword modules, MyBible | A point, not a word |
+| `book.uWalignments` | `\zaln-s` | List of (C, V, string, string). Not connected to the text, and never exported |
+| Inline `¦N` plus raw TSV rows | ESFM | Left in all three text levels, including clean text |
+| `book.enhancedWordGroups` | Enhanced USX | Its docstring says text offsets are deliberately not inferred |
+
+### One Strong's number, many spellings
+
+| Source | How it's stored |
+|---|---|
+| WLC (OSIS) | `c/1961`, `1121 a`, `m/1035+` |
+| UHB | `c:H7925`, `H3837a` |
+| OET word table | `c,1254 a` |
+| STEP | `H7225` plus `x-dstrong="H9003/H7225G"` |
+| OET-RV (USFM) | `G2532` |
+
+These don't compare as equal. `getStrongsNumbers` returns an empty prefix for the WLC ones, and drops the letter suffixes (`H3837a` → H3837).
+
+## What gets lost
+
+### Seen in the demos
+
+| Demo | Lost or wrong | Status |
+|---|---|---|
+| ULT, UST, HI-IRV, TA-IRV | All 1,524,535 alignments (`x-strong`, `x-lemma`, `x-morph`, `x-content`). The leftover `x-occurrence` attributes are exported 2.7 million times, though they mean little without the alignments | Confirmed |
+| UHB | 2,039 `\va` numbers leak into the clean text. The verse-per-line export has `GEN 32:1 ¶ 2 וְיַעֲקֹב…`, where the `2` is the Hebrew verse number | Confirmed |
+| WLC | All 306,785 OSHB word IDs (`id="01xeN"`). They're the same IDs as `OSHBid` in the OET morpheme table, so this drops a ready-made link between the two | Confirmed |
+| WLC | Lemma and morphology of qere words (1,260 variant notes). Ketiv/qere becomes an ordinary footnote | Confirmed |
+| WLC | Segment types: the characters are kept, but not that 1,981 samekhs and 1,181 pes are paragraph divisions | Confirmed |
+| WLC | Metadata is wrong, not just missing. The header describes five works, and `parse_header` in [osis.rs](../Rust/bos-internals/src/osis.rs) merges them with the last one winning. So the publisher becomes "Hunt & Eaton" (from the Strong's dictionary) and one contributor remains out of dozens | Confirmed |
+| OET-RV, OET-LV | They're submitted as USFM that was exported "with some loss of features". They still name a word table that isn't in the zip | Confirmed |
+| DBY, GLW, UHB | Words inside footnotes lose their Strong's numbers and lemmas (2,870 words in DBY and GLW alone). They're only left in `original_text` | Confirmed |
+
+### USFM and USX
+
+Some of these are already in [USFM3Compliance.md](USFM3Compliance.md).
+
+| Feature | What happens | Status |
+|---|---|---|
+| `\ef`, `\ex` study notes | Not extracted, so the whole note appears in the verse text | Confirmed |
+| `\cat` | The category appears as clean text | Confirmed |
+| `\tc1-2`, `\thc2-3` | Leaves `-2` or `-3` in the clean text | Confirmed |
+| `//` | Stays in the clean text | Confirmed |
+| Note text | Clean note text still contains `\fr`, `\fq`, `\xo` | Confirmed |
+| USX `<ref loc>` | The text is kept, but the target is dropped | Confirmed |
+| USX `pubnumber`, `altnumber` | Dropped | Confirmed |
+| USX note `category`, figure `alt` and `link-href`, table `vid`, `x-…` attributes | Dropped | Confirmed |
+| USX `<periph>` | The whole division is dropped, *including its text* | Confirmed |
+| USX table cell `align`; formatting inside a cell | Dropped, but `align` only repeats what `\tcr` says; may be put in the wrong place | Code |
+| USFX `<ref tgt>` | Dropped | Code |
+
+### Other formats
+
+| Format | Lost | Status |
+|---|---|---|
+| Sword modules | The word that a Strong's number belongs to; Robinson morphology; Greek lemma; gloss, source position and ketiv/qere type. All titles become `\s1` | Code |
+| OSIS | `<reference osisRef>` targets, `<q who>` for everyone but Jesus, note IDs, `<abbr expansion>`. `hi super` becomes `\ord` | Code |
+| theWord, MySword, e-Sword Bibles | Second variants (`<V2…>`), alternatives (`<AF>`, `<AU>`), lemmas (`<l=…>`), media links, and web links *including their text* | Code |
+| Zefania, Haggai | `rmac` (Greek morphology) in `<gr>`. Zefania exports only the first of several Strong's numbers | Code |
+| STEP | Kept well as `\w` attributes, but edition differences in spelling and word order aren't | Code |
+| Commentaries (e-Sword, Tyndale notes) | A comment on a range that crosses chapters is kept only at its first verse | Code |
+| LEB | `<cite title>` reference targets | Code |
+| Scripture Burrito | Metadata is kept in full, but audio, alignment and versification files aren't loaded | Code |
+| ESFM | See [below](#esfm-in-particular) | Confirmed |
+
+I only skimmed the LEB, STEP, Tyndale, e-Sword commentary and Scripture Burrito importers, and didn't check the metadata handling of DBL and Paratext 8, or the uW notes, OBS, YET, Online Bible, Accordance, EasyWorship and VerseView importers.
+
+## Recommendations
+
+### A. Fix now (no redesign)
+
+In priority order:
+
+1. **Stop dropping or misplacing text.** Load USX `<periph>` contents, extract `\ef` and `\ex` like `\f` and `\x`, and keep theWord's link text.
+2. **Clean the clean text.** Remove `\va…\va*`, `\ca`, `\cat…\cat*`, spanned-cell suffixes and `//`. The line to change is `MARKER_RE` in [processing.rs](../Rust/bos-internals/src/processing.rs). `\va` and `\ca` should become extras like `vp`.
+3. **Fix OSIS metadata.** Choose the work that the `osisText` names in `osisIDWork`, and keep the others separately.
+4. **Keep the WLC word IDs** as `x-id` on `\w`, in both the Rust and Python parsers. Give words in readings their attributes too.
+5. **Convert, rather than drop, what USFM 3 can already hold:**
+   - `pubnumber` → `\vp`, `altnumber` → `\ca` or `\va`
+   - `<ref loc>`, `osisRef`, `tgt` → `\ref text|loc\ref*`
+   - note `category` → `\cat`
+   - figures in USFM 3 style, with `alt`
+   - `rmac` and Robinson morphology → `x-morph`
+6. **Write Sword words as `\w` with attributes**, not as a bare `\str`. The word boundaries are in the module already.
+7. **Export the alignments.** Until B is done, at least say in the BDB results that they were left out.
+
+### B. Add an annotation layer
+
+Put a new object on each book, beside the entry list. Existing entries, extras and exporters keep working, so formats can move across one at a time.
+
+```text
+BookAnnotations
+  words : [Word]      id, entry number, start, end, attributes#
+  spans : [Span]      kind, entry number, start, end, attributes#
+  ranges: [Range]     kind, first word or verse, last word or verse, attributes#
+  links : [LinkGroup] target word ids, source word keys, type, status, confidence, origin
+
+Bible
+  wordResources       word tables and lexicons, shared by all books
+  attributes          each distinct attribute set stored once; # above is an index to it
+```
+
+Design choices I'd make:
+
+- **Offsets are characters in the clean text.** Adjusted text still has markers in it, so its offsets move when the formatting changes.
+- **Link groups join word IDs, not text.** That handles many-to-many, discontiguous (`is_sending_ him _forth`) and cross-verse links in one structure. The current `uWalignments` has to join separated words with ` & `.
+- **A source word key is (resource, ID)**, e.g., (`OSHB`, `01xeN`), (`OET-LV_NT_word_table.tsv`, 21767), or for unfoldingWord (`UHB RUT 1:1`, word, occurrence). Resolve it only when asked, since the source text may not be loaded.
+- **Link groups carry status and origin** (human, automatic, imported). Automatic links shouldn't look the same as checked ones.
+- **Word attributes are typed fields** for lemma, Strong's, morphology (with its scheme, e.g., OSHM, Robinson, uW), gloss and source position, plus a map for anything unknown, so nothing is dropped silently.
+- **Strong's is a structure**: language, number, suffix, prefixes, extended form, and the raw original. So `c/1961` becomes prefix `c` + H1961, and `1121 a` becomes H1121a. Compare the first three and export the raw form where round-tripping matters.
+- **Version the saved format.** Pickled and rkyv files need a version number before the first new field goes in.
+
+It should save memory too. For UHB Genesis, 20,612 words at about 20 bytes each plus 0.83 MB of distinct strings is roughly 1.2 MB, against 3 MB of `ww` strings now. That's an estimate from string sizes only.
+
+Then derive the old views from it: `ww` extras for current exporters, `\w`, `\zaln-s`, OSIS `<w>` and Zefania `<gr>` for exports. The other four stores can then go.
+
+### C. Formatting, notes and references
+
+These all become `spans` or `ranges` with a `kind`:
+
+| Kind | Fed by | Notes |
+|---|---|---|
+| `reference` | `\ref`, `\xt`, `\jmp`, `<ref loc>`, `osisRef`, commentary links | Store a parsed target as well as the visible text |
+| `added` | `\add`, `<i>`, `transChange` | With a subtype and an *unsure* flag (see D) |
+| `speaker` | `\qt-s who`, OSIS `<q who>`, `\sp`, `\wj` | `\wj` is just one speaker |
+| `reading` | Ketiv/qere, theWord `<V2>`, OSIS `<rdg>`, STEP editions | Text, witnesses, type, and its own words |
+| `division` | Samekh, pe, `\ts`, `\s5` | Don't leave these as text only |
+| `comment` | Commentary and study notes | A range, so it can cross chapters |
+| `media` | `\fig`, `<sync>`, Scripture Burrito audio | Source, alt text, copyright, timing |
+
+Give notes structured parts as well: caller, category, origin reference, and a list of (marker, text). That replaces "clean" note text with markers still in it.
+
+Keep paragraph styles as they are. The USFM line model works well for them.
+
+### D. ESFM in particular
+
+ESFM's features are more general than they look: each has a counterpart in another format. So parse them on loading, and write them back on export.
+
+| ESFM | Now | Internalise as |
+|---|---|---|
+| `word¦123`, `word¦123+124` | Left in every text level | `words` plus a link group to the word table |
+| `\rem WORDTABLE` files | Raw TSV rows, split again on each use | A `wordResource` with typed columns |
+| `Strongs`, `Morphology`, lemma, `MorphemeRowList` columns | Read by each OET script separately | The same typed attributes as `\w` |
+| `Role`, `Nesting`, `Tags` columns, e.g., people and events | Not used by BOS | `semantic` spans |
+| `\add` prefix characters | Left in the clean text, e.g., `Yisrael !(Israel)` | `added` spans with a subtype |
+| `_ = ÷ /` joiners in the OET-LV | Left in the text | Structure inside the link group's gloss |
+| Line-start `≈ ^ → ⇔` | Left in the text | Line-level parallelism or reordering flags |
+| `\rem WORKDATA`, `FILEDATA` | Names recorded, contents never loaded | Load them, or drop them from the spec |
+| `=P…` and `=SH…` semantic and Strong's tags | Disabled since March 2023, so `sem` extras are never made | Retire them in favour of word links and spans |
+
+The `\add` subtypes (names from OpenBibleData's `html_customisations.rs`, counts from the OET-RV ESFM files):
+
+| Char | Meaning | Count | Char | Meaning | Count |
+|---|---|---:|---|---|---:|
+| `≈` | reworded | 30,410 | `≡` | elided info | 544 |
+| `!` | traditional name | 8,854 | `?` | less certain (can combine, e.g., `?≈`) | 340 |
+| `#` | changed number | 2,844 | `%` | changed person | 264 |
+| `@` | referent for pronoun | 2,524 | `$` | updated measure | 245 |
+| `*` | pronoun for referent | 1,304 | `^` | negated | 192 |
+| `>` | implied info | 1,198 | `<` | direct object | 176 |
+| `&` | 'owner' | 1,073 | `+` `=` | article, copula | mainly OET-LV |
+
+These record *why* the translators changed something. I know of no other format in BDB that does that. The OET demos have already lost it before BOS sees them.
+
+**One caution:** don't just strip `¦N` from the clean text. OET scripts read the numbers from `getCleanText()`, including `createOETInterlinearPages.py` and `check_OET-RV_vocab_use.py`, and 58 Python files mention `¦`. Do it in this order:
+
+1. Add the parsed words and a `getWords()` accessor, leaving the text alone.
+2. Move the OET scripts over to it.
+3. Then remove `¦N` and the `\add` characters from the clean text, but keep them in the original text.
+
+Small ESFM faults to fix along the way:
+
+- `livenESFMWordLinks` uses only the first number of `¦25551+25552`.
+- `EpubBible.py` removes `¦\d+`, which leaves `+25552` behind.
+- `toESFM` writes "v0.5" and no word links, while the spec is at v0.7. (I've since found that the "v0.5" is deliberate.)
+- `loadESFMWordFile` relies on `_OT_` or `_NT_` in the filename if there's no single source folder, so a DC table wouldn't be found.
+
+### E. Metadata
+
+`settingsDict`, `suppliedMetadata[type]` and one-off attributes such as Zefania's `self.creator` overlap. `getSetting()` returns the first match from any of them, so you can't tell where a value came from.
+
+Use one typed record: names, abbreviation, language, script direction, versification, rights and licence, a list of contributors with roles, dates, identifiers, and a list of *source works*. Each value notes its origin. Keep the raw supplied metadata unchanged beside it, as the Scripture Burrito importer already does. That importer's structure is a good model for the whole thing.
+
+### F. Report what wasn't kept
+
+Many importers already log "Unprocessed…", but WLC's error log alone is 25 MB, so users won't find them there. Have each importer count what it drops, by feature, and show it on the BDB results page, e.g.:
+
+> Not kept: 306,785 word IDs, 1,260 variant readings' word details.
+
+Do the same for exporters. It's cheap, and it will show which gaps matter most.
+
+## Suggested order
+
+| Step | Work | Size | Why then |
+|---|---|---|---|
+| 1 | A1–A5 | Small | Wrong output today |
+| 2 | F, and a version number in saved files | Small | Measures the rest, and makes later changes safe |
+| 3 | B: words, attributes and Strong's, fed by `\w` | Large | Everything else depends on it |
+| 4 | B: link groups, fed by `\zaln-s` and exported again | Medium | Biggest measured loss, and easy to check by round trip |
+| 5 | D: ESFM words, tables, then `\add` subtypes | Medium | Second source for the same structures |
+| 6 | A6, WLC, STEP, Enhanced USX moved to the new layer | Medium | Removes the old stores |
+| 7 | C and E | Medium | Independent of each other |
+
+Useful tests for steps 3 to 5:
+
+- ULT Ruth: load, export to USFM3, and get the same 1,248 alignments.
+- OET-RV Ruth and Mark: ESFM → BOS → ESFM with no differences.
+- WLC Ruth joined to the OET OT word table through the OSHB IDs.
+
+After step 5, submit the real ESFM files *and* their word tables for the OET demos. The current demos can't show any of this.
+
+## Decisions for you
+
+All three were agreed on 29-12-2026.
+
+1. **Enriched clean text:** is it all right for `getCleanText()` to lose `¦N` eventually? I'd say yes, after the scripts have moved.
+2. **Morphemes or words:** Hebrew sources link at morpheme level (`c/1961`), Greek at word level. I'd make the word the unit, with optional morpheme parts inside it.
+3. **Loading word tables:** the OET tables total about 110 MB. I'd load them only when something asks for a linked word.

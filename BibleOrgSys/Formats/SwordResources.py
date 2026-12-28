@@ -34,10 +34,10 @@ from bible_organisational_system import InternalBibleEntryList, InternalBibleEnt
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "SwordResources"
 PROGRAM_NAME = "Sword resource handler"
-PROGRAM_VERSION = '0.31'
+PROGRAM_VERSION = '0.32'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -157,94 +157,48 @@ def filterOSISVerseLine( osisVerseString, moduleName, BBB:BookCode, C:str, V ):
     haveFootnoteFlag = False
 
 
-    def handleOSISWordAttributes( attributeString ) -> str:
+    def getOSISWordFields( attributeString:str ) -> tuple[list[str],list[str]]:
         """
-        Handle OSIS XML attributes from the <w …> field.
+        Handle OSIS XML attributes from the <w …> field, e.g., savlm="strong:G3588 lemma.TR:ο" morph="robinson:T-NSM"
 
-        Returns the string to replace the attributes.
+        Returns a list of the Strong's numbers, and a list of the USFM attributes for a \\w field,
+            e.g., ['G3588'], ['strong="G3588"', 'lemma="ο"', 'x-morph="robinson:T-NSM"'].
         """
-        originalAttributeString = attributeString
+        attributeDict = {}
+        for name,value in re.findall( r'([A-Za-z]+)="([^"]*)"', attributeString ): attributeDict.setdefault( name, value.replace( '\\', '' ).replace( '|', '' ) )
+        if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
+            # type is x-ketiv, x-qere, x-invertednun, x-split, or x-split-1, etc. in the wlc module (but it can also have an incrementing value on the end)
+            for name in attributeDict:
+                if name not in ('savlm','lemma','morph','type','subType','src','gloss','wn'):
+                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'Unhandled {moduleName} word attribute: {name!r} from {attributeString!r}' )
 
-        attributeReplacementResult = ''
-        attributeCount = attributeString.count( '="' )
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'Attributes={attributeCount} {attributeString!r}' )
-        for j in range( attributeCount ):
-            match2 = re.search( 'savlm="(.+?)"', attributeString )
-            if match2:
-                savlm = match2.group(1)
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'savlm', repr(savlm) )
-                while True:
-                    match3 = re.search( 'strong:([GH]\\d{1,5})', savlm )
-                    if not match3: break
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'string', repr(match3.group(1) ) )
-                    attributeReplacementResult += f'\\str {match3.group(1)}\\str*'
-                    savlm = savlm[:match3.start()] + savlm[match3.end():] # Remove this Strongs' number
-                attributeString = attributeString[:match2.start()] + attributeString[match2.end():] # Remove this attribute entry
+        strongsNumbers, lemmas = [], []
+        for bit in f"{attributeDict.get( 'savlm', '' )} {attributeDict.get( 'lemma', '' )}".split():
+            prefix, _colon, value = bit.rpartition( ':' )
+            if prefix.lower() == 'strong' and re.match( r'[GH]?\d', value ):
+                if value not in strongsNumbers: strongsNumbers.append( value )
+            elif value and value not in lemmas: lemmas.append( value )
+        attributes = [f'strong="{",".join( strongsNumbers )}"'] if strongsNumbers else []
+        if lemmas: attributes.append( f'lemma="{" ".join( lemmas )}"' )
+        for name,USFMName in ( ('morph','x-morph'), ('type','x-wType'), ('src','x-src'), ('gloss','x-gloss') ):
+            if attributeDict.get( name ) and not ( name=='type' and attributeDict[name].startswith( 'x-split' ) ):
+                attributes.append( f'{USFMName}="{attributeDict[name]}"' )
+        return strongsNumbers, attributes
+    # end of getOSISWordFields
 
-            match2 = re.search( 'lemma="(.+?)"', attributeString )
-            if match2:
-                lemma = match2.group(1)
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'lemma', repr(lemma) )
-                while True:
-                    match3 = re.search( 'strong:([GH]\\d{1,5})', lemma )
-                    if not match3: break
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'string', repr(match3.group(1) ) )
-                    attributeReplacementResult += f'\\str {match3.group(1)}\\str*'
-                    lemma = lemma[:match3.start()] + lemma[match3.end():] # Remove this Strongs' number
-                attributeString = attributeString[:match2.start()] + attributeString[match2.end():] # Remove this attribute entry
 
-            match2 = re.search( 'morph="(.+?)"', attributeString )
-            if match2:
-                morph = match2.group(1)
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'morph', repr(morph) )
-                while True:
-                    match3 = re.search( 'strongMorph:(TH\\d{1,4})', morph )
-                    if not match3: break
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'string', repr(match3.group(1) ) )
-                    attributeReplacementResult += f'\\morph {match3.group(1)}\\morph*'
-                    morph = morph[:match3.start()] + morph[match3.end():] # Remove this Strongs' number
-                attributeString = attributeString[:match2.start()] + attributeString[match2.end():] # Remove this attribute entry
+    def makeWordField( attributeString:str, words:str ) -> str:
+        """
+        Convert an OSIS word, e.g., <w savlm="strong:G2316">God</w> to \\w God|strong="G2316"\\w*
 
-            match2 = re.search( 'type="(.+?)"', attributeString )
-            if match2:
-                typeValue = match2.group(1)
-                if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'handleOSISWordAttributes CH424 {moduleName} {BBB} {C}:{V} typeValue {typeValue!r} \n  from {originalAttributeString!r}' ) # Seems to have an incrementing value on the end for some reason
-                # In wlc module it's x-ketiv or x-qere
-                assert typeValue in ('x-ketiv','x-qere','x-invertednun',) \
-                or typeValue.startswith( 'x-split' ) # e.g., x-split or x-split-1 -- what do these mean?
-                attributeString = attributeString[:match2.start()] + attributeString[match2.end():] # Remove this attribute entry
-            match2 = re.search( 'subType="(.+?)"', attributeString )
-            if match2:
-                subType = match2.group(1)
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'subType', repr(subType) ) # e.g., x-28 -- what does this mean?
-                attributeString = attributeString[:match2.start()] + attributeString[match2.end():] # Remove this attribute entry
-
-            match2 = re.search( 'src="(.+?)"', attributeString ) # Can be two numbers separated by a space!
-            if match2:
-                src = match2.group(1)
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'src', repr(src) ) # What does this mean?
-                attributeString = attributeString[:match2.start()] + attributeString[match2.end():] # Remove this attribute entry
-
-            match2 = re.search( 'gloss="(.+?)"', attributeString )
-            if match2:
-                gloss = match2.group(1)
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'gloss', repr(gloss) ) # What does this mean?
-                attributeString = attributeString[:match2.start()] + attributeString[match2.end():] # Remove this attribute entry
-
-            match2 = re.search( 'wn="(\\d+?)"', attributeString )
-            if match2:
-                wn = match2.group(1)
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'wn', repr(wn) ) # What does this mean?
-                attributeString = attributeString[:match2.start()] + attributeString[match2.end():] # Remove this attribute entry
-
-        if attributeString.strip():
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'Unhandled {moduleName} word attributes: {attributeString!r} from {originalAttributeString!r}' )
-            if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'attributeReplacementResult', repr(attributeReplacementResult) )
-        return attributeReplacementResult
-    # end of handleOSISWordAttributes
+        If there's no words (or there's a note or a new line inside them), any Strong's numbers go into separate \\str fields.
+        """
+        strongsNumbers, attributes = getOSISWordFields( attributeString )
+        if attributes and words.strip() and not re.search( r'<note|<w |\\(?:f|x|w|str) |\\NL\*\*|\|', words ):
+            startSpace, endSpace = words[:len(words)-len(words.lstrip())], words[len(words.rstrip()):]
+            return f"{startSpace}\\w {words.strip()}|{' '.join( attributes )}\\w*{endSpace}"
+        return words + ''.join( f'\\str {number}\\str*' for number in strongsNumbers )
+    # end of makeWordField
 
 
     # Start of main code for filterOSISVerseLine
@@ -442,18 +396,17 @@ def filterOSISVerseLine( osisVerseString, moduleName, BBB:BookCode, C:str, V ):
     verseLine = verseLine.replace( '</title>', '\\NL**' )
     verseLine = verseLine.replace( '<title>', '\\NL**\\s1 ' )
     while True:
-        match = re.search( '<w ([^/>]+?)/>', verseLine )
+        match = re.search( '<w ([^>]*?)/>', verseLine ) # (Morphology codes can contain a forward slash)
         if not match: break
-        replacement = handleOSISWordAttributes( match.group(1) )
+        replacement = makeWordField( match.group(1), '' )
         verseLine = verseLine[:match.start()] + replacement + verseLine[match.end():]
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "verseLineB", repr(verseLine) )
     while True:
-        match = re.search( '<w ([^/>]+?)>(.*?)</w>', verseLine ) # Can have no words inside
+        match = re.search( '<w ([^>]*?)>(.*?)</w>', verseLine ) # Can have no words inside
         if not match: break
         attributes, words = match.group(1), match.group(2)
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'AttributesC={attributes!r} Words={words!r}' )
-        replacement = words
-        replacement += handleOSISWordAttributes( attributes )
+        replacement = makeWordField( attributes, words )
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'replacement', repr(replacement) )
         verseLine = verseLine[:match.start()] + replacement + verseLine[match.end():]
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "\nverseLineW", repr(verseLine) )

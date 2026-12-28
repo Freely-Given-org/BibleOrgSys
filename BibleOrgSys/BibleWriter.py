@@ -114,7 +114,7 @@ from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisational
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
 PROGRAM_VERSION = '1.1.1'
@@ -363,6 +363,17 @@ class BibleWriter( InternalBible ):
 
 
 
+    def __warnAboutAlignments( self, exportName:str ) -> None:
+        """
+        We don't have any way to export unfoldingWord word alignments yet, so at least tell the user that they're missing
+            (for exports to formats that are able to store them).
+        """
+        alignedBooks = [BBB for BBB,bookObject in self.books.items() if getattr( bookObject, 'uWalignments', None )]
+        if alignedBooks:
+            logging.warning( f"{exportName}: The original language word alignments in {len(alignedBooks)} book(s) ({', '.join( map( str, alignedBooks ) )}) aren't included in this export" )
+    # end of BibleWriter.__warnAboutAlignments
+
+
     def toPseudoUSFM( self, outputFolderpath:Path|None=None ) -> bool:
         """
         Write the pseudo USFM out directly (for debugging, etc.).
@@ -435,6 +446,7 @@ class BibleWriter( InternalBible ):
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Running BibleWriter:toUSFM3…" )
         if self.doExtraChecking: assert self.books
+        self.__warnAboutAlignments( 'toUSFM3' )
 
         if not self.doneSetupGeneric: self.__setupWriter()
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_USFM3_' + ('Reexport/' if self.objectTypeString=='USFM3' else 'Export/') )
@@ -456,6 +468,7 @@ class BibleWriter( InternalBible ):
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Running BibleWriter:toESFM…" )
         if self.doExtraChecking: assert self.books
+        self.__warnAboutAlignments( 'toESFM' )
 
         if not self.doneSetupGeneric: self.__setupWriter()
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_ESFM_' + ('Reexport/' if self.objectTypeString=="ESFM" else 'Export/') )
@@ -733,6 +746,7 @@ class BibleWriter( InternalBible ):
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Running BibleWriter:toUSXXML…" )
         if self.doExtraChecking: assert self.books
+        self.__warnAboutAlignments( 'toUSXXML' )
 
         if not self.doneSetupGeneric: self.__setupWriter()
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_USX3_Export/' )

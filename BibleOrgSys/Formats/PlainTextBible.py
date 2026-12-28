@@ -27,15 +27,15 @@ import zipfile
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import vPrint
-from BibleOrgSys.Internals.InlineMarkup import MULTIPLE_SPACES_RE, removeMilestonesAndAttributes
+from BibleOrgSys.Internals.InlineMarkup import MULTIPLE_SPACES_RE, removeMilestonesAndAttributes, removeOptionalLineBreaks
 from BibleOrgSys.Reference.BookCode import BookCode
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "PlainTextBible"
 PROGRAM_NAME = "Plain text Bible exporter"
-PROGRAM_VERSION = '0.01'
+PROGRAM_VERSION = '0.02'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -103,7 +103,7 @@ def createPlainTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
         adjustedText = entry.getAdjustedText()
         if not adjustedText or ('\\ca ' not in adjustedText and '\\va ' not in adjustedText): return entry.getCleanText()
         bracketedText, _ = removeMilestonesAndAttributes( ALTERNATE_NUMBER_RE.sub( r'(\1)', adjustedText ) )
-        return MARKER_RE.sub( '', bracketedText.lstrip() )
+        return MARKER_RE.sub( '', removeOptionalLineBreaks( bracketedText.lstrip() ) )
     # end of createPlainTextFiles.plainTextWithAlternateNumbers
 
     def writeTextFile( BBB:BookCode, internalBibleBookData, columnWidth, wtfOutputFolder, withBOMFlag ) -> None:

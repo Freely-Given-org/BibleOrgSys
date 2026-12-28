@@ -30,10 +30,10 @@ from BibleOrgSys import BibleOrgSysGlobals
 import usfm_markers_py
 
 
-LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InlineMarkup"
 PROGRAM_NAME = "USFM inline markup functions"
-PROGRAM_VERSION = '0.15'
+PROGRAM_VERSION = '0.16'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 
@@ -106,6 +106,27 @@ def removeOptionalLineBreaks( text:str ) -> str:
 
 
 USFM_TABLE_CELL_RE = re.compile( r'\s*\\t[hc][rc]?\d*(?:-\d+)?(?![a-z\d*-])\s*' ) # e.g., \\th1, \\tcr2, \\tc1-2 (spans two columns), including any spaces around it
+
+STUDY_NOTE_MARKER_RE = re.compile( r'\\e(fe|f|x)(?= |\*)' )
+NOTE_CATEGORY_RE = re.compile( r'\\\+?cat [^\\]*\\\+?cat\*' )
+
+REFERENCE_FIELD_RE = re.compile( r'\\(\+?)ref ([^\\|]*)(?:\|[^\\]*)?\\\1ref\*' )
+
+def simplifyStudyNotes( fullText:str ) -> str:
+    """
+    Convert any extended study notes, e.g., \\ef - \\cat People\\cat*\\fr 1.1 \\ft Text\\ef*
+        into ordinary footnotes, endnotes, and cross-references (without the category)
+        and just keep the text of any references, e.g., \\ref 6:8|MIC 6:8\\ref* becomes 6:8,
+        for exports that can't use them.
+
+    Can also be used for just the contents of a note.
+    """
+    if 'ref ' in fullText: fullText = REFERENCE_FIELD_RE.sub( r'\2', fullText )
+    if '\\e' in fullText:
+        fullText = STUDY_NOTE_MARKER_RE.sub( lambda match: '\\fe' if match.group(1)=='fe' else f'\\{match.group(1)}', fullText )
+    return NOTE_CATEGORY_RE.sub( '', fullText ) if '\\cat ' in fullText or '\\+cat ' in fullText else fullText
+# end of InlineMarkup.simplifyStudyNotes
+
 
 def replaceTableCellMarkers( text:str, extras=None, separator:str=' ', startsRow:bool=True ) -> tuple[str,list[tuple[int,...]]]:
     """
@@ -227,11 +248,31 @@ def replaceCharacterMarkers( text:str, formats:dict[str,tuple[tuple[str,str],...
 
 VERSE_ATTRIBUTES_RE = re.compile( r'\|[^\\|]*(?=\\\+?w[gha]?\*)' )
 
+USFM2_FIGURE_ATTRIBUTE_NAMES = ('alt','src','size','loc','copy',None,'ref') # \\fig DESC|FILE|SIZE|LOC|COPY|CAP|REF\\fig*
+
+def getFigureFields( figureText:str ) -> list[str]:
+    """
+    Get the seven USFM2 figure fields (DESC,FILE,SIZE,LOC,COPY,CAP,REF) from the text of either a USFM2 or USFM3 figure,
+        e.g., Caption|src="a.jpg" size="col" ref="1:9" gives ['','a.jpg','col','','','Caption','1:9'].
+    """
+    fields = figureText.split( '|' )
+    if '="' not in figureText: return ( fields + ['']*7 )[:7] # It's already USFM2
+    values = dict( re.findall( r'([a-z]+)="([^"]*)"', figureText ) )
+    return [fields[0] if name is None else values.get( name, '' ) for name in USFM2_FIGURE_ATTRIBUTE_NAMES]
+# end of InlineMarkup.getFigureFields
+
+
+ALTERNATE_NUMBER_RE = re.compile( r'\\(\+?)(va|ca) ([^\\]*?)\s*\\\1\2\*' )
+
 def cleanVerseText( adjText:str ) -> str:
     """
     Remove milestones and word attributes while leaving character markers intact.
+
+    Alternate chapter and verse numbers are put into parentheses, e.g., \\va 2\\va* becomes (2),
+        so that they can be distinguished from the text.
     """
     adjText, _ = removeMilestonesAndAttributes( adjText )
+    if '\\' in adjText: adjText = ALTERNATE_NUMBER_RE.sub( r'(\3)', adjText )
     return VERSE_ATTRIBUTES_RE.sub( '', adjText )
 # end of InlineMarkup.cleanVerseText
 

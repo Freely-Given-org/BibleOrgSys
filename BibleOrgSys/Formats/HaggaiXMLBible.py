@@ -65,15 +65,15 @@ from BibleOrgSys.Formats.OSISXMLBible import OSIS_NOTE_ELEMENTS, OSIS_NOTE_WRAPP
 from BibleOrgSys.Formats.ZefaniaXMLBible import escapeXMLText, convertUSFMCharacterMarkersToZefania, \
                                     ZEFANIA_NOTE_PLACEHOLDER, ZEFANIA_SUPERSCRIPT_MARKERS, getZefaniaStyleMarker, cleanZefaniaText
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
-from BibleOrgSys.Internals.InlineMarkup import getStrongsNumbers, removeMilestonesAndAttributes
+from BibleOrgSys.Internals.InlineMarkup import ALTERNATE_NUMBER_RE, USFM_OPTIONAL_LINE_BREAK_RE, getStrongsNumbers, removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, InternalBibleExtraList
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "HaggaiBible"
 PROGRAM_NAME = "Haggai XML Bible format handler"
-PROGRAM_VERSION = '0.42'
+PROGRAM_VERSION = '0.43'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -691,10 +691,12 @@ class HaggaiXMLBible( Bible ):
         if tag == HAGGAI_GRAM_TAG:
             wordText = self.__convertMixedContent( BBB, element, location, allowBreaks=False, nested=True, inNote=inNote )
             strongsNumbers = (element.get('str') or '').split()
-            if not strongsNumbers or not wordText.strip(): return wordText
+            morphology = (element.get('rmac') or '').strip().replace( '"', '' ) # Robinson's morphological analysis code, e.g., N-NSF
+            if not (strongsNumbers or morphology) or not wordText.strip(): return wordText
             prefix = 'H' if bos_books_codes_py.is_old_testament_nr( BBB ) else 'G'
             strongs = ','.join( number if number[0] in 'HG' else prefix+number for number in strongsNumbers )
-            return f'\\{plus}w {wordText}|strong="{strongs}"\\{plus}w*'
+            attributes = ( [f'strong="{strongs}"'] if strongs else [] ) + ( [f'x-morph="robinson:{morphology}"'] if morphology else [] )
+            return f"\\{plus}w {wordText}|{' '.join( attributes )}\\{plus}w*"
         if tag in (HaggaiXMLBible.noteTag, HAGGAI_XREF_TAG, HAGGAI_REMARK_TAG):
             if inNote: return cleanZefaniaText( ''.join( element.itertext() ) ) # Notes in notes just keep their text
             return self.__convertNote( BBB, element, f"{element.tag} in {location}" )
@@ -889,7 +891,9 @@ def createHaggaiXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, v
             notes.append( note )
             ix = extraIndex
         pieces.append( escapeXMLText( text[ix:] ) )
-        hagText = convertUSFMCharacterMarkersToZefania( ''.join( pieces ), context, HAGGAI_MARKUP )
+        hagText = USFM_OPTIONAL_LINE_BREAK_RE.sub( ' ', ALTERNATE_NUMBER_RE.sub( r'(\3)', ''.join( pieces ) ) )
+        hagText = USFM_TABLE_CELL_RE.sub( ' ', hagText ) # e.g., after a verse number that's in the middle of a table row
+        hagText = convertUSFMCharacterMarkersToZefania( hagText, context, HAGGAI_MARKUP )
         if '\\' in hagText:
             logging.error( f"toHaggai: Removed leftover backslashes from {toHagGlobals['verseRef']} {context} {text!r}" )
             hagText = hagText.replace( '\\', '' )

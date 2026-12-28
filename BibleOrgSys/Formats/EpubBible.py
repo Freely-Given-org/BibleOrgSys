@@ -46,10 +46,10 @@ import usfm_markers_py
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "EpubBible"
 PROGRAM_NAME = "EPub Bible format handler"
-PROGRAM_VERSION = '0.20'
+PROGRAM_VERSION = '0.21'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -338,7 +338,7 @@ def createEpubBible( BibleObject, outputFolderpath:Path, controlDict:dict ) -> b
 
     def tidy( html:str ) -> str:
         """ Remove anything left over from the USFM or ESFM. """
-        html = re.sub( r'¦\d+', '', html ) # ESFM word numbers
+        html = re.sub( r'¦\d+(?:\+\d+)*', '', html ) # ESFM word numbers, e.g., ¦21754 or ¦187547+187549
         html = re.sub( r'\s*(?<!:)//\s*', ' ', html ) # USFM optional line breaks (but not in a URL)
         return html.replace( '\\', '' ).strip()
     # end of createEpubBible.tidy

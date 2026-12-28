@@ -1030,7 +1030,7 @@ mod tests {
             ("vplbcv", "Test.txt", "Ge 1:1 In the beginning\nGe 1:2-3 And\n", BibleFormat::VPL),
             ("vpldigits", "Test.txt", "# language_name: Test\n41001001\tThe beginning\n", BibleFormat::VPL),
         ] {
-            let dir = make_folder(name, &[(filename, contents)]);
+            let dir = make_folder(&format!("own_{name}"), &[(filename, contents)]); // (Other tests running in parallel also have an esfm folder)
             assert_eq!(formats(&dir), vec![format], "{name}");
             let _ = fs::remove_dir_all(&dir);
         }

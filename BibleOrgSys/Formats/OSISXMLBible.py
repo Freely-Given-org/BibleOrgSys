@@ -32,6 +32,7 @@ CHANGELOG:
                 Recognise book files named with English book names (e.g., James.xml, 1Kings.xml, Philemon.xml)
                     and don't assert if a book file isn't recognised
     2026-12-25 Load books inside testament divs, accept files without an XML declaration, and only leave out the malformed books from malformed files
+    2026-12-29 Keep the information about the Bible separate from the other works in the header, and keep word IDs, reference targets, and the attributes of words in readings
     2026-12-28 Export the Strong's numbers and lemmas of words (as <w> elements), which also puts them in the Sword modules
                 Write unfoldingWord Greek numbers as real Strong's numbers, e.g., G09760 as G976
     2026-12-20 Export \\add (and \\wj) inside \\sig as segments, because OSIS doesn't allow transChange (or q) inside signed
@@ -53,7 +54,7 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKERS, OFTEN_IGNORED_USFM_HEADER_MARKERS
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
 from BibleOrgSys.Internals.ExportHelpers import getVerseEndIndexes
-from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, getStrongsNumbers, removeMilestonesAndAttributes
+from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, USFM_OPTIONAL_LINE_BREAK_RE, getStrongsNumbers, removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBibleBook import InternalBibleExtraList
 from BibleOrgSys.Internals.MalformedXML import keepWellFormedBooks
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
@@ -63,10 +64,10 @@ from bible_organisational_system import parseOsis
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.87'
+PROGRAM_VERSION = '0.88'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -605,6 +606,7 @@ class OSISXMLBible( Bible ):
             for errorMsg in bookLoadErrors: logging.error( f"OSISXMLBible {BBB}: {errorMsg}" )
             bookList.append( (thisBook,bookLoadErrors) )
         if 'metadata' in results: self.suppliedMetadata['OSIS'].update( results['metadata'] )
+        if results.get( 'otherWorks' ): self.suppliedMetadata.setdefault( 'OSISOtherWorks', {} ).update( results['otherWorks'] )
         return bookList
     # end of OSISXMLBible.__loadFileQuickly
 
@@ -924,6 +926,7 @@ class OSISXMLBible( Bible ):
         if src: attributeDict['x-src'] = src
         if gloss: attributeDict['x-gloss'] = gloss
         if n: attributeDict['x-cantillationLevel'] = n
+        if ID: attributeDict['x-id'] = ID # e.g., the permanent word IDs in the WLC
         #if lemma or morph or wType or src or gloss:
             #logging.warning( f"Losing lemma or morph or wType or src or gloss here at {verseMilestone} from {BibleOrgSysGlobals.elementStr(element)}" )
             #loadErrors.append( f"Losing lemma or morph or wType or src or gloss here at {verseMilestone}" )
@@ -942,6 +945,22 @@ class OSISXMLBible( Bible ):
         #combinedWord = word + trailingPunctuation
         #return combinedWord
     # end of validateAndLoadWord
+
+
+    def getWordAttributeString( self, element ) -> str:
+        """
+        Return the USFM attributes for a 'w' element inside a reading, e.g., strong="4129 b" x-morph="HNcmsa" x-id="08QyS"
+            (see validateAndLoadWord for ordinary words).
+        """
+        attributes = []
+        for attrib,name in ( ('lemma','lemma'),('morph','x-morph'),('type','x-wType'),('src','x-src'),('gloss','x-gloss'),('n','x-cantillationLevel'),('ID','x-id'),('id','x-id') ):
+            value = element.get( attrib )
+            if not value: continue
+            if f'w/@{attrib}' in self.workPrefixes: value = f"{self.workPrefixes[f'w/@{attrib}']}:{value}"
+            if attrib == 'lemma' and len(value) > 7 and value.startswith( ('strong:','Strong:') ): name, value = 'strong', value[7:]
+            attributes.append( f'{name}="{value}"' )
+        return ' '.join( attributes )
+    # end of getWordAttributeString
 
 
     def validateHighlight( self, thisBook, element, locationDescription, verseMilestone, loadErrors ) -> None:
@@ -1029,13 +1048,12 @@ class OSISXMLBible( Bible ):
         if element.text and element.text.strip(): thisBook.appendToLastLine( clean(element.text).lstrip() ) # Skip any XML formatting whitespace
         for subelement in element:
             if subelement.tag == OSISXMLBible.OSISNameSpace+'w':
-                # Inside a note, load only the word itself:
-                #   attributes (lemma, morph) can't be attached to a word in a note,
-                #   and a \\w word|attributes\\w* field in a note gets displayed twice
+                # e.g., \\+w word|strong="4129 b" x-morph="HNcmsa"\\+w* (exports and displays just use the word)
                 sublocation = "validateRDG: w of rdg of " + locationDescription
                 rdgWord = clean( ''.join( subelement.itertext() ), loadErrors, sublocation, verseMilestone )
                 if rdgWord:
-                    if thisBook._rawLines[-1][1].endswith( '׀' ): rdgWord = f' {rdgWord}' # Paseq is spaced as in the verse text
+                    if thisBook._rawLines[-1][1].endswith( '׀' ): thisBook.appendToLastLine( ' ' ) # Paseq is spaced as in the verse text
+                    if attributeString := self.getWordAttributeString( subelement ): rdgWord = f'\\+w {rdgWord}|{attributeString}\\+w*'
                     thisBook.appendToLastLine( rdgWord )
                 rdgWordTail = clean( subelement.tail, loadErrors, sublocation, verseMilestone )
                 if rdgWordTail: thisBook.appendToLastLine( rdgWordTail )
@@ -1871,6 +1889,10 @@ class OSISXMLBible( Bible ):
         BibleOrgSysGlobals.checkXMLNoAttributes( header, headerlocation, '4f6h', loadErrors )
         BibleOrgSysGlobals.checkXMLNoTail( header, headerlocation, '0k6l', loadErrors )
 
+        # The header can also describe other works, e.g., lexicons, so the Bible is the one with the name given in the osisIDWork attribute (or else the first one)
+        headerWorkNames = [element.get( 'osisWork' ) for element in header if element.tag == OSISXMLBible.OSISNameSpace+'work']
+        BibleWorkName = self.osisIDWork if self.osisIDWork in headerWorkNames else headerWorkNames[0] if headerWorkNames else None
+
         for element in header:
             if element.tag == OSISXMLBible.OSISNameSpace+'revisionDesc':
                 location = "revisionDesc of " + headerlocation
@@ -1927,6 +1949,9 @@ class OSISXMLBible( Bible ):
                         loadErrors.append( f"Unprocessed {attrib} attribute ({value}) in work element (2k5s)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 assert osisWorkName
+                BibleMetadata = self.suppliedMetadata['OSIS']
+                if osisWorkName != BibleWorkName: # Keep the information about other works separate
+                    self.suppliedMetadata['OSIS'] = self.suppliedMetadata.setdefault( 'OSISOtherWorks', {} ).setdefault( osisWorkName, {} )
                 # Now process the subelements
                 for subelement in element:
                     if len(subelement):
@@ -1939,6 +1964,7 @@ class OSISXMLBible( Bible ):
                         else:
                             BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation, '0k5f', loadErrors )
                             BibleOrgSysGlobals.checkXMLNoTail( subelement, sublocation, '8k0k', loadErrors )
+                            if subelement.text: self.suppliedMetadata['OSIS']['Title'] = subelement.text
                             if not self.title: self.title = subelement.text # Take the first title
                             titleType = None
                             for attrib,value in subelement.items():
@@ -2186,6 +2212,7 @@ class OSISXMLBible( Bible ):
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 #if element.find('date') is not None: self.date = element.find('date').text
                 #if element.find('title') is not None: self.title = element.find('title').text
+                self.suppliedMetadata['OSIS'] = BibleMetadata
                 self.workNames.append( osisWorkName )
             elif element.tag == OSISXMLBible.OSISNameSpace+'workPrefix':
                 location = "workPrefix of " + headerlocation
@@ -3989,6 +4016,8 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                     if BibleObject.doExtraChecking: assert ix2 > ix1
                     adjText = adjText[:ix1] + adjText[ix2+5:] # Remove the \\fig..\\fig* field
                     logging.warning( f"toOSIS: Figure reference removed for OSIS generation in {toOSISGlobals['verseRef']}: {marker!r} field" )
+            if '\\t' in adjText: adjText = USFM_TABLE_CELL_RE.sub( ' ', adjText ) # e.g., after a verse number that's in the middle of a table row
+            if '//' in adjText: adjText = USFM_OPTIONAL_LINE_BREAK_RE.sub( ' ', adjText )
             adjText = convertUSFMCharacterMarkersToOSIS( adjText, context, toOSISGlobals['verseRef'] )
             if context != 'note' and '\\' in adjText:
                 logging.error( f"toOSIS: We still have some unprocessed backslashes for OSIS in {toOSISGlobals['verseRef']}: {marker!r} field is {textToCheck!r}" )

@@ -36,17 +36,17 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Formats.USFMBible import USFMBible, checkUSFMFolders
 from BibleOrgSys.Formats.USFM2BibleBook import USFM2BibleBook
 from BibleOrgSys.BibleWriter import PROGRAM_VERSION as BW_PROGRAM_VERSION
-from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, getSourceMarker
+from BibleOrgSys.Internals.InlineMarkup import getFigureFields, removeMilestonesAndAttributes, getSourceMarker
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Misc.NoisyReplaceFunctions import noisyRegExDeleteAll
 import bos_books_codes_py
 import usfm_markers_py
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFM2Bible"
 PROGRAM_NAME = "USFM2 Bible handler"
-PROGRAM_VERSION = '0.92'
+PROGRAM_VERSION = '0.93'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -99,6 +99,7 @@ class USFM2Bible( USFMBible ):
 
 
 USFM3_CHARACTER_MARKER_RE = re.compile( r'\\(\+?)(wl|pl|ta|rb|jmp|ref)( |\*)' ) # Not in USFM2
+USFM_FIGURE_RE = re.compile( r'\\fig (.*?)\\fig\*' )
 
 
 def createUSFM2Files( BibleObject, outputFolderpath:Path, removeVerseBridges:bool=False ) -> bool:
@@ -154,6 +155,7 @@ def createUSFM2Files( BibleObject, outputFolderpath:Path, removeVerseBridges:boo
         for processedBibleEntry in internalBibleBookData:
             pseudoMarker, fullText = processedBibleEntry.getMarker(), processedBibleEntry.getFullText()
             fullText, _ = removeMilestonesAndAttributes( fullText ) # USFM2 doesn't have them
+            if '\\fig ' in fullText: fullText = USFM_FIGURE_RE.sub( lambda match: f"\\fig {'|'.join( getFigureFields( match.group(1) ) )}\\fig*", fullText )
             fullText = USFM3_CHARACTER_MARKER_RE.sub( lambda match: f'\\{match.group(1)}tl{match.group(3)}' if match.group(2)=='wl' else '', fullText ) # or these either
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, pseudoMarker, repr(fullText) )
             #if (not bookUSFM) and pseudoMarker!='id': # We need to create an initial id line

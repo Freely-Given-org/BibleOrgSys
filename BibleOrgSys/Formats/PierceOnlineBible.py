@@ -91,17 +91,17 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Formats.theWordBible import makeTheWordBookNameMap
 from BibleOrgSys.Formats.YETBible import HEADING_MARKER_RE as SECTION_HEADING_MARKER_RE, IGNORED_MARKER_RE, NOTE_FIELD_RE, REFERENCE_MARKER_RE, findYETTargets
-from BibleOrgSys.Internals.InlineMarkup import cleanVerseText, removeOptionalLineBreaks, replaceCharacterMarkers, replaceTableCellMarkers
+from BibleOrgSys.Internals.InlineMarkup import cleanVerseText, removeOptionalLineBreaks, simplifyStudyNotes, replaceCharacterMarkers, replaceTableCellMarkers
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BibleVersificationSystems import BibleVersificationSystem
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "PierceOnlineBible"
 PROGRAM_NAME = "Pierce Online Bible format handler"
-PROGRAM_VERSION = '0.41'
+PROGRAM_VERSION = '0.42'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -696,7 +696,7 @@ def createOnlineBibleNote( noteText:str, BBB:BookCode, bookNameMap:dict[str,int]
     Convert the text of a USFM footnote or cross-reference, e.g., '+ \\fr 1:3 \\fq light \\ft Or, \\fqa lamp',
         to the contents of an Online Bible note, e.g., '[light:] Or, [lamp]'.
     """
-    noteText = re.sub( r'^\s*\S+\s+(?=\\)', '', noteText ) # Remove the caller
+    noteText = re.sub( r'^\s*\S+\s+(?=\\)', '', simplifyStudyNotes( noteText ) ) # Remove the caller
     fields = NOTE_FIELD_RE.split( noteText ) # Text, then marker, ending, text, marker, ending, text…
     result = ''
     for marker,ending,text in zip( ['']+fields[1::3], ['']+fields[2::3], fields[0::3] ):
