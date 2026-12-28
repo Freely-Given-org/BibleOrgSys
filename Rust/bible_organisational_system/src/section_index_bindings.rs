@@ -357,7 +357,7 @@ impl PyInternalBibleBookSectionIndex {
     }
 
     fn __setstate__(&mut self, state: &Bound<'_, PyAny>) -> PyResult<()> {
-        let bytes = state.extract::<&[u8]>()?;
+        let bytes = crate::pickle_state::rkyv_bytes_from_state(state.extract::<&[u8]>()?)?;
         self.inner = rkyv::from_bytes::<InternalBibleBookSectionIndex, rkyv::rancor::Error>(bytes)
             .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
         self.inner.share_contexts();

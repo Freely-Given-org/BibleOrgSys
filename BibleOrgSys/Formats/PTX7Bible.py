@@ -41,12 +41,13 @@ import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKeptAttribute, countNotKeptElement
 from BibleOrgSys.Bible import Bible
 from BibleOrgSys.InputOutput.USFMFilenames import USFMFilenames
 from BibleOrgSys.Formats.USFM2BibleBook import USFM2BibleBook
 
 
-LAST_MODIFIED_DATE = '2026-12-14' # by RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "Paratext7Bible"
 PROGRAM_NAME = "Paratext-7 Bible handler"
 PROGRAM_VERSION = '0.40'
@@ -718,7 +719,7 @@ class PTX7Bible( Bible ):
                         elif attrib=='abbr': bnAbbr = value
                         elif attrib=='short': bnShort = value
                         elif attrib=='long': bnLong = value
-                        else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {treeLocation}" )
+                        else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {treeLocation}" ); countNotKeptAttribute( element, attrib )
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, bnCode, booksNamesDict[bnCode] )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert len(bnCode)==3
                     try: BBB = bos_books_codes_py.usfm_abbrev_to_bos_book_code( bnCode )
@@ -729,6 +730,7 @@ class PTX7Bible( Bible ):
                     booksNamesDict[BBB] = (bnCode,bnAbbr,bnShort,bnLong,)
                 else:
                     logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                    countNotKeptElement( element )
         else:
             logging.critical( f"Unprocessed {self.XMLTree.tag} tree in {thisFilename}" )
 
@@ -765,7 +767,7 @@ class PTX7Bible( Bible ):
             peerSharingFlag = None
             for attrib,value in self.XMLTree.items():
                 if attrib=='PeerSharing': peerSharingFlag = value
-                else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {treeLocation}" )
+                else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {treeLocation}" ); countNotKeptAttribute( self.XMLTree, attrib )
             projectUsersDict['PeerSharingFlag'] = peerSharingFlag
 
             # Now process the actual entries
@@ -782,7 +784,7 @@ class PTX7Bible( Bible ):
                     for attrib,value in element.items():
                         if attrib=='UserName': userName = value
                         elif attrib=='FirstUser': firstUserFlag = value
-                        else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {treeLocation}" )
+                        else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {treeLocation}" ); countNotKeptAttribute( element, attrib )
                     if 'Users' not in projectUsersDict: projectUsersDict['Users'] = {}
                     assert userName not in projectUsersDict['Users'] # no duplicates allowed presumably
                     projectUsersDict['Users'][userName] = {}
@@ -798,9 +800,10 @@ class PTX7Bible( Bible ):
                             #if BibleOrgSysGlobals.debugFlag: assert subelement.text # These can be blank!
                             assert subelement.tag not in projectUsersDict['Users'][userName]
                             projectUsersDict['Users'][userName][subelement.tag] = subelement.text
-                        else: logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                        else: logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" ); countNotKeptElement( subelement )
                 else:
                     logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                    countNotKeptElement( element )
         else:
             logging.critical( f"Unprocessed {self.XMLTree.tag} tree in {thisFilename}" )
 
@@ -837,7 +840,7 @@ class PTX7Bible( Bible ):
             peerSharing = None
             for attrib,value in self.XMLTree.items():
                 if attrib=='PeerSharing': peerSharing = value
-                else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {treeLocation}" )
+                else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {treeLocation}" ); countNotKeptAttribute( self.XMLTree, attrib )
             projectUsersDict['PeerSharing'] = peerSharing
 
             # Now process the actual entries
@@ -854,7 +857,7 @@ class PTX7Bible( Bible ):
                     for attrib,value in element.items():
                         if attrib=='UserName': userName = value
                         elif attrib=='FirstUser': firstUserFlag = value
-                        else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {treeLocation}" )
+                        else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {treeLocation}" ); countNotKeptAttribute( element, attrib )
                     if 'Users' not in projectUsersDict: projectUsersDict['Users'] = {}
                     assert userName not in projectUsersDict['Users'] # no duplicates allowed presumably
                     projectUsersDict['Users'][userName] = {}
@@ -870,9 +873,10 @@ class PTX7Bible( Bible ):
                             #if BibleOrgSysGlobals.debugFlag: assert subelement.text # These can be blank!
                             assert subelement.tag not in projectUsersDict['Users'][userName]
                             projectUsersDict['Users'][userName][subelement.tag] = subelement.text
-                        else: logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                        else: logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" ); countNotKeptElement( subelement )
                 else:
                     logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                    countNotKeptElement( element )
         else:
             logging.critical( f"Unprocessed {self.XMLTree.tag} tree in {thisFilename}" )
 
@@ -920,7 +924,7 @@ class PTX7Bible( Bible ):
                         if attrib=='Type': lexemeType = value
                         elif attrib=='Form': lexemeForm = value
                         elif attrib=='Homograph': lexemeHomograph = value
-                        else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {elementLocation}" )
+                        else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {elementLocation}" ); countNotKeptAttribute( subelement, attrib )
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Lexeme {lexemeType} form={lexemeHomograph!r} homograph={lexemeForm}" )
                     assert lexemeType in ( 'Word', 'Phrase', )
                     if lexemeType not in lexiconDict['Entries']: lexiconDict['Entries'][lexemeType] = {}
@@ -940,7 +944,7 @@ class PTX7Bible( Bible ):
                             senseID = None
                             for attrib,value in sub2element.items():
                                 if attrib=='Id': senseID = value
-                                else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {sublocation}" )
+                                else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {sublocation}" ); countNotKeptAttribute( sub2element, attrib )
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'senseID={senseID!r}' )
                             assert senseID and senseID not in lexiconDict['Entries'][lexemeType][lexemeForm]['senseIDs']
                             for sub3element in sub2element:
@@ -953,13 +957,14 @@ class PTX7Bible( Bible ):
                                     glossLanguage = None
                                     for attrib,value in sub3element.items():
                                         if attrib=='Language': glossLanguage = value
-                                        else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {sub2location}" )
-                                else: logging.error( f"Unprocessed {sub3element.tag} sub3element '{sub3element.text}' in {sub2location}" )
+                                        else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {sub2location}" ); countNotKeptAttribute( sub3element, attrib )
+                                else: logging.error( f"Unprocessed {sub3element.tag} sub3element '{sub3element.text}' in {sub2location}" ); countNotKeptElement( sub3element )
                                 assert senseID not in lexiconDict['Entries'][lexemeType][lexemeForm]['senseIDs']
                                 lexiconDict['Entries'][lexemeType][lexemeForm]['senseIDs'][senseID] = (sub3element.text, glossLanguage)
-                        else: logging.error( f"Unprocessed {sub2element.tag} sub2element '{sub2element.text}' in {sublocation}" )
+                        else: logging.error( f"Unprocessed {sub2element.tag} sub2element '{sub2element.text}' in {sublocation}" ); countNotKeptElement( sub2element )
                 else:
                     logging.error( f"Unprocessed {subelement.tag} subelement in {elementLocation}" )
+                    countNotKeptElement( subelement )
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  returning", lexiconDict['Entries'][lexemeType][lexemeForm] )
         # end of processLexiconItem
 
@@ -1006,9 +1011,10 @@ class PTX7Bible( Bible ):
                             BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sublocation )
                             BibleOrgSysGlobals.checkXMLNoTail( subelement, sublocation )
                             processLexiconItem( subelement, sublocation )
-                        else: logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                        else: logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" ); countNotKeptElement( subelement )
                 else:
                     logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                    countNotKeptElement( element )
         else:
             logging.critical( f"Unprocessed {self.XMLTree.tag} tree in {thisFilename}" )
 
@@ -1063,7 +1069,7 @@ class PTX7Bible( Bible ):
                     for attrib,value in element.items():
                         if attrib=='Word': word = value
                         elif attrib=='State': state = value; assert state in 'RW' # right/wrong
-                        else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {treeLocation}" )
+                        else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {treeLocation}" ); countNotKeptAttribute( element, attrib )
                     if 'SpellingWords' not in spellingStatusDict: spellingStatusDict['SpellingWords'] = {}
                     assert word not in spellingStatusDict['SpellingWords'] # no duplicates allowed presumably
                     spellingStatusDict['SpellingWords'][word] = {}
@@ -1079,9 +1085,10 @@ class PTX7Bible( Bible ):
                             #if BibleOrgSysGlobals.debugFlag: assert subelement.text # These can be blank!
                             assert subelement.tag not in spellingStatusDict['SpellingWords'][word]
                             spellingStatusDict['SpellingWords'][word][subelement.tag] = subelement.text
-                        else: logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                        else: logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" ); countNotKeptElement( subelement )
                 else:
                     logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                    countNotKeptElement( element )
         else:
             logging.critical( f"Unprocessed {self.XMLTree.tag} tree in {thisFilename}" )
 
@@ -1177,9 +1184,10 @@ class PTX7Bible( Bible ):
                                     else: contentsText += f'<{sub2element.tag}/>'
                                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'contentsText', repr(contentsText) )
                                 commentDict[subelement.tag] = contentsText
-                            else: logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                            else: logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" ); countNotKeptElement( subelement )
                     else:
                         logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                        countNotKeptElement( element )
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "commentDict", commentDict )
                     commentsList[commenterName].append( commentDict )
             else:
@@ -1279,12 +1287,12 @@ class PTX7Bible( Bible ):
                                                 versification = None
                                                 for attrib,value in sub3element.items():
                                                     if attrib=='Versification': versification = value
-                                                    else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {sub3location}" )
+                                                    else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {sub3location}" ); countNotKeptAttribute( sub3element, attrib )
                                                 termRenderingDict[sub2element.tag].append( (sub3element.text,versification) )
-                                            else: logging.error( f"Unprocessed {sub3element.tag} sub3element '{sub3element.text}' in {sub3location}" )
+                                            else: logging.error( f"Unprocessed {sub3element.tag} sub3element '{sub3element.text}' in {sub3location}" ); countNotKeptElement( sub3element )
                                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "termRenderingDict", termRenderingDict ); halt
-                                    else: logging.error( f"Unprocessed {sub2element.tag} sub2element '{sub2element.text}' in {sub2location}" )
-                            else: logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                                    else: logging.error( f"Unprocessed {sub2element.tag} sub2element '{sub2element.text}' in {sub2location}" ); countNotKeptElement( sub2element )
+                            else: logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" ); countNotKeptElement( subelement )
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "termRenderingDict", termRenderingDict )
                             Id = termRenderingDict['Id']
                             del termRenderingDict['Id']
@@ -1292,6 +1300,7 @@ class PTX7Bible( Bible ):
                             BiblicalTermsDict[versionName][Id] = termRenderingDict
                     else:
                         logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                        countNotKeptElement( element )
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "termRenderingDict", termRenderingDict )
                     #BiblicalTermsDict[versionName].append( termRenderingDict )
             else:
@@ -1367,7 +1376,7 @@ class PTX7Bible( Bible ):
                                 BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation )
                                 BibleOrgSysGlobals.checkXMLNoTail( subelement, sublocation )
                                 progressDict[versionName][element.tag].append( subelement.text )
-                            else: logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                            else: logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" ); countNotKeptElement( subelement )
                     elif element.tag == 'PlannedBooks':
                         BibleOrgSysGlobals.checkXMLNoAttributes( element, elementLocation )
                         BibleOrgSysGlobals.checkXMLNoText( element, elementLocation )
@@ -1381,7 +1390,7 @@ class PTX7Bible( Bible ):
                                 BibleOrgSysGlobals.checkXMLNoTail( subelement, sublocation )
                                 assert element.tag not in progressDict[versionName] # Detect duplicates
                                 progressDict[versionName][element.tag] = subelement.text
-                            else: logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                            else: logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" ); countNotKeptElement( subelement )
                     elif element.tag == 'BookStatusList':
                         BibleOrgSysGlobals.checkXMLNoAttributes( element, elementLocation )
                         BibleOrgSysGlobals.checkXMLNoText( element, elementLocation )
@@ -1399,7 +1408,7 @@ class PTX7Bible( Bible ):
                                 bookNumber = None
                                 for attrib,value in subelement.items():
                                     if attrib=='BookNum': bookNumber = value
-                                    else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {sublocation}" )
+                                    else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {sublocation}" ); countNotKeptAttribute( subelement, attrib )
                                 assert 'BookNumber' not in bookStatusDict
                                 bookStatusDict['BookNumber'] = bookNumber
                                 for sub2element in subelement:
@@ -1423,9 +1432,9 @@ class PTX7Bible( Bible ):
                                                 references = None
                                                 for attrib,value in sub3element.items():
                                                     if attrib=='References': references = value
-                                                    else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {sub3location}" )
+                                                    else: logging.error( f"Unprocessed {attrib} attribute ({value}) in {sub3location}" ); countNotKeptAttribute( sub3element, attrib )
                                                 bookStatusDict[sub2element.tag].append( (references,sub3element.text) )
-                                            else: logging.error( f"Unprocessed {sub3element.tag} sub3element '{sub3element.text}' in {sub3location}" )
+                                            else: logging.error( f"Unprocessed {sub3element.tag} sub3element '{sub3element.text}' in {sub3location}" ); countNotKeptElement( sub3element )
                                     elif sub2element.tag == 'VersesPerDay':
                                         BibleOrgSysGlobals.checkXMLNoAttributes( sub2element, sub2location )
                                         BibleOrgSysGlobals.checkXMLNoText( sub2element, sub2location )
@@ -1439,7 +1448,7 @@ class PTX7Bible( Bible ):
                                                 BibleOrgSysGlobals.checkXMLNoSubelements( sub3element, sub3location )
                                                 BibleOrgSysGlobals.checkXMLNoTail( sub3element, sub3location )
                                                 bookStatusDict[sub2element.tag].append( sub3element.text )
-                                            else: logging.error( f"Unprocessed {sub3element.tag} sub3element '{sub3element.text}' in {sub3location}" )
+                                            else: logging.error( f"Unprocessed {sub3element.tag} sub3element '{sub3element.text}' in {sub3location}" ); countNotKeptElement( sub3element )
                                     elif sub2element.tag == 'StageContents':
                                         BibleOrgSysGlobals.checkXMLNoAttributes( sub2element, sub2location )
                                         BibleOrgSysGlobals.checkXMLNoText( sub2element, sub2location )
@@ -1467,19 +1476,20 @@ class PTX7Bible( Bible ):
                                                                 BibleOrgSysGlobals.checkXMLNoTail( sub5element, sub5location )
                                                                 BibleOrgSysGlobals.checkXMLNoSubelements( sub5element, sub5location )
                                                                 chapterHeadList.append( sub5element.text )
-                                                            else: logging.error( f"Unprocessed {sub5element.tag} sub5element '{sub5element.text}' in {sub5location}" )
+                                                            else: logging.error( f"Unprocessed {sub5element.tag} sub5element '{sub5element.text}' in {sub5location}" ); countNotKeptElement( sub5element )
                                                         bookStageContentsList.append( chapterHeadList )
-                                                    else: logging.error( f"Unprocessed {sub4element.tag} sub4element '{sub4element.text}' in {sub4location}" )
+                                                    else: logging.error( f"Unprocessed {sub4element.tag} sub4element '{sub4element.text}' in {sub4location}" ); countNotKeptElement( sub4element )
                                                 bookStatusDict[sub2element.tag].append( bookStageContentsList )
-                                            else: logging.error( f"Unprocessed {sub3element.tag} sub3element '{sub3element.text}' in {sub3location}" )
-                                    else: logging.error( f"Unprocessed {sub2element.tag} sub2element '{sub2element.text}' in {sub2location}" )
-                            else: logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                                            else: logging.error( f"Unprocessed {sub3element.tag} sub3element '{sub3element.text}' in {sub3location}" ); countNotKeptElement( sub3element )
+                                    else: logging.error( f"Unprocessed {sub2element.tag} sub2element '{sub2element.text}' in {sub2location}" ); countNotKeptElement( sub2element )
+                            else: logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" ); countNotKeptElement( subelement )
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "bookStatusDict", bookStatusDict )
                             bookNumber = bookStatusDict['BookNumber']
                             del bookStatusDict['BookNumber']
                             progressDict[versionName]['BookStatusDict'][bookNumber] = bookStatusDict
                     else:
                         logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                        countNotKeptElement( element )
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "bookStatusDict", bookStatusDict )
                     #progressDict[versionName].append( bookStatusDict )
             else:
@@ -1564,9 +1574,10 @@ class PTX7Bible( Bible ):
                                 BibleOrgSysGlobals.checkXMLNoTail( subelement, sublocation )
                                 assert element.tag not in printConfigDict[printConfigType] # Detect duplicates
                                 printConfigDict[printConfigType][element.tag] = subelement.text
-                            else: logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                            else: logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" ); countNotKeptElement( subelement )
                     else:
                         logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                        countNotKeptElement( element )
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "bookStatusDict", bookStatusDict )
                     #printConfigDict[printConfigType].append( bookStatusDict )
             else:

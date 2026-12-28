@@ -64,6 +64,7 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, LARGE_DUMMY_
 from bible_organisational_system import InternalBibleEntryList, InternalBibleEntry, InternalBibleExtra, InternalBibleExtraList, \
                                             getSmallLeadingInt
 from bible_organisational_system import InternalBibleBookCVIndex, InternalBibleBookSectionIndex
+from BibleOrgSys.Internals.NotKept import takeNotKeptCounts, tidyDescription
 from BibleOrgSys.Reference.BibleReferences import BibleAnchorReference
 from BibleOrgSys.Reference.VerseReferences import SimpleVerseKey
 
@@ -79,7 +80,7 @@ from usfm_markers_py import get_character_markers_list, to_standard_marker, get_
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBibleBook"
 PROGRAM_NAME = "Internal Bible book handler"
 PROGRAM_VERSION = '1.0.13'
@@ -391,6 +392,8 @@ class InternalBibleBook:
             self.containerBibleObject = parameter1
             #dPrint( 'Info', DEBUGGING_THIS_MODULE, f"set {BBB} cBO to {id(parameter1)} for {id(self)}" )
             self.workName = self.containerBibleObject.getAName( abbrevFirst=True )
+            self.containerBibleObject.collectNotKeptCounts() # Whatever was counted before this book started, e.g., in the file header
+        self.notKeptCounts = {} # Information in the source file that we couldn't store, e.g., {'word IDs':306785} -- see countNotKept below
         assert isinstance( BBB, str ), f"InternalBibleBook.__init__ {type(BBB)=} {BBB=}"
         self.BBB = BBB
         if self.doExtraChecking: assert bos_books_codes_py.is_valid_bos_book_code( self.BBB )
@@ -501,6 +504,30 @@ class InternalBibleBook:
         if options: logString = f'{logString} with {options}'
         loggingFunction( logString )
     # end of InternalBibleBook.addNotice
+
+
+    def countNotKept( self, description:str, count:int=1 ) -> None:
+        """
+        Count some information in the source file that we couldn't store.
+
+        The description is shown to users, so should be plural and in words that they'd recognise, e.g., 'word IDs'.
+        """
+        if count:
+            description = tidyDescription( description )
+            self.notKeptCounts[description] = self.notKeptCounts.get( description, 0 ) + count
+    # end of InternalBibleBook.countNotKept
+
+
+    def collectNotKeptCounts( self ) -> None:
+        """
+        Add in anything that was counted by the functions in NotKept.py (while this book was being loaded).
+
+        Any loader that might be run by another process must call this before it finishes loading the book.
+            (Otherwise it gets called when the book is stashed.)
+        """
+        for description,count in takeNotKeptCounts().items():
+            self.countNotKept( description, count )
+    # end of InternalBibleBook.collectNotKeptCounts
 
 
     def addPriorityError( self, priority:int, C:str, V:str, errorString:str ) -> None:

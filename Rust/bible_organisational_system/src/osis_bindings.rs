@@ -38,5 +38,9 @@ pub fn py_parse_osis<'py>(
     }
     dict.set_item("loadErrors", load_errors_dict)?;
 
+    // Information that we couldn't store (a list because a BBB can occur more than once)
+    dict.set_item("notKeptInBooks", results.not_kept_in_books)?;
+    dict.set_item("notKeptOutsideBooks", results.not_kept_outside_books)?;
+
     Ok(dict)
 }

@@ -33,7 +33,7 @@ The writer composes the verses as for theWord and then converts the tags to RTF.
     Book introductions, footnotes and cross-references go into a companion commentary module (see ESwordCommentary.py).
 """
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "e-SwordBible"
 PROGRAM_NAME = "e-Sword Bible format handler"
 PROGRAM_VERSION = '0.44'
@@ -54,6 +54,7 @@ import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKept, removeAndCount
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BookCode import BookCode
@@ -263,7 +264,7 @@ def eSwordRTFToTheWord( line:str ) -> str:
     Non-ASCII characters (\\'xx in Windows-1252, and \\uN) are converted,
         and other RTF control words (page layout, fonts, languages, etc.) are ignored.
     """
-    line = re.sub( r'\{\\cf2\\super [^{}]*\}', '', line ) # Notes like '[2]' (with nothing to link to)
+    line = removeAndCount( r'\{\\cf2\\super [^{}]*\}', line, 'note numbers with nothing to link to' ) # Notes like '[2]' (with nothing to link to)
     result, openTags = [], []
     state = { 'b':False, 'i':False, 'cf':0, 'super':False, 'scaps':False }
     groupStack = []
@@ -314,7 +315,9 @@ def eSwordRTFToTheWord( line:str ) -> str:
             if word == 'u' and n is not None: unicodeChars.append( n % 65536 ); skipFallback = 1
             elif word == 'b': state['b'] = n != 0
             elif word == 'i': state['i'] = n != 0
-            elif word == 'cf': state['cf'] = n or 0
+            elif word == 'cf':
+                state['cf'] = n or 0
+                if state['cf'] not in (0,10,14,15): countNotKept( 'text colours' )
             elif word == 'super': state['super'] = True
             elif word in ('nosupersub','sub'): state['super'] = False
             elif word == 'scaps': state['scaps'] = n != 0
@@ -667,6 +670,7 @@ class ESwordBible( Bible ):
             try: C, V = int(C), int(V)
             except (TypeError, ValueError):
                 logging.error( f"ESwordBible: Ignored {BBB} {C}:{V} with a bad chapter or verse number" )
+                countNotKept( 'verses with a bad chapter or verse number' )
                 continue
             if '<span ' in line or '<p ' in line or '<p>' in line: # It seems to be HTML which the theWord reader mostly handles
                 line = line.replace( '\r', '' ).replace( '\n', '<br>' )
@@ -702,7 +706,7 @@ class ESwordBible( Bible ):
             try: bookNumber = int(bookNumber)
             except (TypeError, ValueError): bookNumber = None
             BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( bookNumber ) if bookNumber and 1 <= bookNumber <= 66 else None
-            if BBB is None: ignoredBooks.add( bookNumber ); continue
+            if BBB is None: ignoredBooks.add( bookNumber ); countNotKept( 'verses in books with unknown numbers' ); continue
             bookRows.setdefault( BBB, [] ).append( (C, V, line) )
         if ignoredBooks: # e.g., the Apocrypha in some modules (with numbers above 66)
             logging.warning( f"ESwordBible.load: Ignored {self.sourceFilename} books numbered {sorted( ignoredBooks, key=str )}" )

@@ -58,6 +58,7 @@ import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKeptAttribute
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
@@ -294,7 +295,7 @@ class HaggaiXMLBible( Bible ):
                     revision = value
                 elif attrib == 'version':
                     version = value
-                else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in main element" )
+                else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in main element" ); countNotKeptAttribute( self.XMLTree, attrib )
             if name: self.name = name
             if status: self.status = status
             if revision: self.revision = revision
@@ -473,7 +474,7 @@ class HaggaiXMLBible( Bible ):
                 bookName = value
             elif attrib=="bsname":
                 bookShortName = value
-            else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in book element" )
+            else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in book element" ); countNotKeptAttribute( book, attrib )
         if bookNumber and bookNumber.strip().isdigit():
             try: BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( int(bookNumber) )
             except Exception: BBB = None
@@ -528,7 +529,7 @@ class HaggaiXMLBible( Bible ):
         for attrib,value in chapter.items():
             if attrib=="cnumber":
                 chapterNumber = value
-            else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in chapter element" )
+            else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in chapter element" ); countNotKeptAttribute( chapter, attrib )
         if chapterNumber: thisBook.addLine( 'c', chapterNumber )
         else: logging.error( f"Missing 'cnumber' attribute in chapter element for {BBB}" )
         location = f"{BBB} {chapterNumber}"
@@ -636,7 +637,7 @@ class HaggaiXMLBible( Bible ):
         for attrib,value in verse.items():
             if attrib=="vnumber":
                 verseNumber = value
-            else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in verse element" )
+            else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in verse element" ); countNotKeptAttribute( verse, attrib )
         location = f"{location}:{verseNumber}" # Get a better location description
 
         for n,lineText in enumerate( self.__splitAtBreaks( BBB, verse, location ) ):

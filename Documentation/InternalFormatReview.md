@@ -1,7 +1,7 @@
 # What the BOS internal format loses, and how to extend it
 
 Review done 29-12-2026 against BOS 0.16.5 and the 55 public Bible Drop Box (BDB) demos.
-The sections below describe BOS 0.16.5 as reviewed. Most of [section A](#a-fix-now-no-redesign) has been fixed since then (see [Progress](#progress)). The redesign (B to F) hasn't been started.
+The sections below describe BOS 0.16.5 as reviewed. Most of [section A](#a-fix-now-no-redesign) has been fixed since then (see [Progress](#progress)). So has F, along with version numbers in saved files. The rest of the redesign (B to E) hasn't been started.
 
 ## Progress
 
@@ -21,12 +21,24 @@ The sections below describe BOS 0.16.5 as reviewed. Most of [section A](#a-fix-n
 
 The regression tests are in [test_PreservedInformation.py](../Tests/test_PreservedInformation.py) and [test_PublishedVerseNumbers.py](../Tests/test_PublishedVerseNumbers.py).
 
+### Step 2: what isn't kept (29-12-2026)
+
+- **Importers.** They count what they can't store, for each book and for the file header. The counts are in the check results under `Loading`, which the BDB results page already knows how to show. `getNotKeptSummary()` gives one line, e.g., *Not kept: 418,537 lemmas, 2,032 targets of references*. See [NotKept.py](../BibleOrgSys/Internals/NotKept.py).
+- **Exporters.** The check results also have a line for each export that can't keep everything, under `Exporting`, e.g., *USFM2: 12 glosses, 3 links*. `getExportNotKeptSummary('toUSFM2')` gives one of them. See [ExportNotKept.py](../BibleOrgSys/Internals/ExportNotKept.py), which has a table of 59 kinds of information and the exports that lose them. The table was measured from real exports, and [test_ExportNotKept.py](../Tests/test_ExportNotKept.py) measures it again, so it fails if an exporter changes. ODF and PhotoBible aren't in the table, because they need other programs.
+- **Saved files.** Pickled Bibles now have a version number, and so can their Rust parts. Older files still load, and files from a later format give a clear error.
+
+Measuring the exports also found these faults, which haven't been fixed:
+
+- `\cp` published chapter numbers are lost by most exports, including USFM3, ESFM and USX.
+- Text from `\esb` sidebars is joined to the verse before it in the plain text, VPL, Drupal and SwordSearcher exports.
+- `\ts\*` translation section markers are removed when USFM is loaded.
+- If `\ts\*` is in the middle of a verse, VPL and Drupal lose the rest of that verse, and plain text shows `\*`.
+
 ### Still to do from A and D
 
 - Exports that need the ordinary verse number for references (e.g., VPL, Accordance, Zefania and Drupal) leave out `\vp` published verse numbers.
 - `osisRef` targets inside OSIS notes are still dropped.
 - Exports other than USFM, ESFM and USX3 drop the reference targets, and the OSIS export doesn't write `x-morph`.
-- The alignment warning is only in the log. The BDB results page is outside this repository.
 - `livenESFMWordLinks` still links only to the first of several word numbers, since one HTML link can only have one target. It needs link groups (B).
 - `\va` and `\ca` stay in the text, rather than becoming extras.
 
@@ -178,7 +190,7 @@ Design choices I'd make:
 - **Link groups carry status and origin** (human, automatic, imported). Automatic links shouldn't look the same as checked ones.
 - **Word attributes are typed fields** for lemma, Strong's, morphology (with its scheme, e.g., OSHM, Robinson, uW), gloss and source position, plus a map for anything unknown, so nothing is dropped silently.
 - **Strong's is a structure**: language, number, suffix, prefixes, extended form, and the raw original. So `c/1961` becomes prefix `c` + H1961, and `1121 a` becomes H1121a. Compare the first three and export the raw form where round-tripping matters.
-- **Version the saved format.** Pickled and rkyv files need a version number before the first new field goes in.
+- **Version the saved format.** Pickled Bibles need a version number before the first new field goes in. (`createPickledBible` and `.bin` files already had one.)
 
 It should save memory too. For UHB Genesis, 20,612 words at about 20 bytes each plus 0.83 MB of distinct strings is roughly 1.2 MB, against 3 MB of `ww` strings now. That's an estimate from string sizes only.
 

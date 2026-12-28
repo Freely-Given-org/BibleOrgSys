@@ -39,7 +39,7 @@ e.g.,
     And God calleth to the expanse `Heavens;' and there is an evening, and there is a morning--day second.<CM>
 """
 
-LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MySwordBible"
 PROGRAM_NAME = "MySword Bible format handler"
 PROGRAM_VERSION = '0.38'
@@ -58,6 +58,7 @@ import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Formats.theWordBible import handleRTFLine
@@ -275,10 +276,12 @@ class MySwordBible( Bible ):
                 try: line = line.decode( 'utf-8' )
                 except (AttributeError, UnicodeDecodeError):
                     logging.critical( f"MySwordBible: Unable to decode verse line at {BBB} {C}:{V} {line!r}" )
+                    countNotKept( 'verses that couldn’t be decoded' )
                     continue
             try: C, V = int(C), int(V)
             except (TypeError, ValueError):
                 logging.error( f"MySwordBible: Ignored {BBB} {C}:{V} with a bad chapter or verse number" )
+                countNotKept( 'verses with a bad chapter or verse number' )
                 continue
             line = line.strip( '\r\n' )
             if '\r' in line or '\n' in line: # (in the middle)
@@ -306,6 +309,7 @@ class MySwordBible( Bible ):
             BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( bookNumber ) if bookNumber and 1 <= bookNumber <= 66 else None
             if BBB is None:
                 logging.warning( f"MySwordBible.load: Ignored {self.sourceFilename} verse with unknown book number {bookNumber!r}" )
+                countNotKept( 'verses in books with unknown numbers' )
                 continue
             bookRows.setdefault( BBB, [] ).append( (C, V, line) )
         for BBB, theseRows in bookRows.items():

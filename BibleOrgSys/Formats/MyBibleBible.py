@@ -83,6 +83,7 @@ from pathlib import Path
 import bos_books_codes_py
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Internals.InlineMarkup import MULTIPLE_SPACES_RE, USFM_TABLE_CELL_RE, removeMilestonesAndAttributes, removeOptionalLineBreaks, simplifyStudyNotes
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
@@ -474,6 +475,7 @@ class MyBibleBible( Bible ):
                 if BBB is None and bookNumber in BOOKNUMBER_TABLE: BBB = BOOKNUMBER_TABLE[bookNumber][0]
                 if BBB is None or BBB in self.suppliedMetadata['MyBible']['BookInfo']:
                     logging.critical( f"MyBibleBible.preload: Skipped {bookNumber} {longName!r} because can't determine the book code" )
+                    countNotKept( 'books with an unknown name or number' )
                     continue
                 self.suppliedMetadata['MyBible']['BookInfo'][BBB] = \
                     { 'bookNumber':bookNumber, 'longName':longName, 'shortName':shortName, 'title':title, 'bookColor':bookColor, 'isPresent':isPresent } \
@@ -815,6 +817,7 @@ class MyBibleBible( Bible ):
         for row in self.cursor.fetchall():
             if self.suppliedMetadata['MyBible']['is_footnotes']:
                 C, V, C2, V2, footnoteMarker, line = row
+                if footnoteMarker: countNotKept( 'footnote markers' )
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'{C!r}:{V!r}-{C2!r}:{V2!r} {footnoteMarker!r}:{line!r}' )
             else: # not footnotes
                 C, V, C2, V2, line = row

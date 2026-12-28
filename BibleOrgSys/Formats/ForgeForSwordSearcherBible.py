@@ -57,12 +57,13 @@ from BibleOrgSys.Internals.InlineMarkup import MULTIPLE_SPACES_RE, USFM_TABLE_CE
                             removeOptionalLineBreaks, replaceTableCellMarkers, advancePrechapterV
 from BibleOrgSys.Internals.ExportHelpers import joinLetteredVerses
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
+from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Reference.BookCode import BookCode
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, USFM_PRECHAPTER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 from BibleOrgSys.Formats.VPLBible import guessBookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ForgeForSwordSearcherBible"
 PROGRAM_NAME = "Forge for SwordSearcher Bible format handler"
 PROGRAM_VERSION = '0.40'
@@ -316,6 +317,7 @@ class ForgeForSwordSearcherBible( Bible ):
                     continue
                 elif line[0]==';':
                     logging.warning( f"ForgeForSwordSearcherBible.load is skipping unknown header/comment line: {line}" )
+                    countNotKept( 'header or comment lines' )
                     continue # Just discard comment lines
 
                 # Process the main segment
@@ -422,6 +424,7 @@ class ForgeForSwordSearcherBible( Bible ):
                         # Handle the verse info
                         if verseNumber==lastVerseNumber and vText==lastVText:
                             logging.warning( f"Ignored duplicate verse line in {self.givenName} {BBB} {bookCode} {chapterNumberString}:{verseNumberString}" )
+                            countNotKept( 'duplicate verses' )
                             continue
                         if verseNumber < lastVerseNumber:
                             logging.warning( f"Ignored receding verse number (from {lastVerseNumber} to {verseNumber}) in {self.givenName} {BBB} {bookCode} {chapterNumberString}:{verseNumberString}" )
@@ -443,6 +446,7 @@ class ForgeForSwordSearcherBible( Bible ):
 
                 else: # No bookCode yet
                     logging.warning( f"ForgeForSwordSearcherBible.load is skipping unknown pre-book line: {line}" )
+                    countNotKept( 'lines before the first book' )
 
         # Save the final book
         if thisBook is not None: self.stashBook( thisBook )

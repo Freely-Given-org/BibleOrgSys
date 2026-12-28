@@ -50,11 +50,12 @@ import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "STEPBible"
 PROGRAM_NAME = "STEPBible tagged text format handler"
 PROGRAM_VERSION = '0.10'
@@ -265,6 +266,22 @@ def convertGreekWord( fields:list[str], edition:str, problems:list[str] ) -> tup
 
 
 
+HEBREW_COLUMNS_NOT_KEPT = { 2:'transliterations', 7:'spelling variants', 9:'alternative Strong’s numbers', 10:'links between words' }
+GREEK_COLUMNS_NOT_KEPT = { 7:'spelling variants', 8:'Spanish glosses', 9:'sub-meanings', 10:'links between words', 12:'alternative Strong’s numbers' }
+
+def countColumnsNotKept( fields:list[str], isGreek:bool ) -> None:
+    """
+    Count the information that we don't load from one line.
+    """
+    for columnNumber,description in (GREEK_COLUMNS_NOT_KEPT if isGreek else HEBREW_COLUMNS_NOT_KEPT).items():
+        if len(fields) > columnNumber and fields[columnNumber].strip(): countNotKept( description )
+    if isGreek:
+        if re.search( r'\([^()]*\)$', fields[1].strip() ): countNotKept( 'transliterations' )
+        countNotKept( 'editions with a different spelling or word order', len( re.findall( '[»«]', fields[5] ) ) )
+# end of countColumnsNotKept
+
+
+
 class STEPBible( Bible ):
     """
     Class for reading, validating, and converting STEPBible files.
@@ -346,6 +363,7 @@ class STEPBible( Bible ):
                     logError( f"{filename}: ignored second copy of {BBB}" )
                     continue
                 loadedBooks[BBB] = self._makeBook( BBB, verses, otherNumbers, bookAbbreviation, isGreek, logError )
+                loadedBooks[BBB].collectNotKeptCounts()
 
         # The files aren't in the right order
         for BBB in sorted( loadedBooks, key=bos_books_codes_py.get_reference_number ): self.stashBook( loadedBooks[BBB] )
@@ -390,6 +408,7 @@ class STEPBible( Bible ):
                     text = f"{text.rstrip()}{makeNote( [f'{editions} add: {' '.join( word for _editions,word,_gloss in run )} “{' '.join( gloss for _editions,_word,gloss in run )}”'] )} "
 
             for wordType,fields in wordLines:
+                countColumnsNotKept( fields, isGreek )
                 if isGreek:
                     wordText, note, missing = convertGreekWord( fields, self.GreekEdition, problems )
                     if missing:

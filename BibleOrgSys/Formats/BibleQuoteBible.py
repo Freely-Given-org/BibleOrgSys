@@ -32,7 +32,7 @@ Book HTML is typically fragment HTML, e.g.
 See sample modules at https://github.com/BibleQuote/BibleQuote-Modules
 """
 
-LAST_MODIFIED_DATE = '2026-12-22' # by RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleQuoteBible"
 PROGRAM_NAME = "BibleQuote Bible format handler"
 PROGRAM_VERSION = '0.02'
@@ -50,6 +50,7 @@ from html import unescape
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
+from BibleOrgSys.Internals.NotKept import countNotKept
 import bos_books_codes_py
 from BibleOrgSys.Formats.BebliaXMLBible import getPlainVerses
 
@@ -362,6 +363,7 @@ class BibleQuoteBible( Bible ):
                         BBB = None
         if not BBB:
             logging.warning( f"BibleQuoteBible: Unable to map book {fullName!r} ({pathname}) to a BOS book code; skipping" )
+            countNotKept( 'unknown books' )
             return
 
         # Read file

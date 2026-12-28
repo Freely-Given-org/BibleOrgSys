@@ -104,6 +104,7 @@ CHANGELOG:
                 are no longer built when the message cannot print
     2026-11-18 pickleObject writes via a temporary file, so a failed or interrupted pickle
                 can't leave a truncated .pickle file behind (which would look newer than its sources)
+    2026-12-29 The CheckXML.. functions also count what isn't kept when a file is loaded
 """
 import sys
 import logging
@@ -121,6 +122,8 @@ try: import pwd
 except ImportError:
     pwd = None
     import getpass
+
+from BibleOrgSys.Internals.NotKept import countNotKept, countNotKeptAttribute, countNotKeptElement, plainXMLName
 
 # Rust implementations for better memory usage and speed (drop-in replacements with camelCase API)
 from bible_organisational_system import set_rust_verbosity, set_rust_debug, set_rust_strict_checking, set_rust_mission_critical
@@ -166,7 +169,7 @@ BOOKLIST_88 = BOOKLIST_OT39 + BOOKLIST_DC22 + BOOKLIST_NT27
 assert len( BOOKLIST_88 ) == 88
 
 
-LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleOrgSysGlobals"
 PROGRAM_NAME = "BibleOrgSys (BOS) Globals"
 PROGRAM_VERSION = '0.99'
@@ -185,6 +188,8 @@ SUPPORT_SITE_URL = f'https://{SUPPORT_SITE_NAME}/'
 DISTRIBUTABLE_RESOURCES_URL = f'{SUPPORT_SITE_URL}Software/BibleOrganisationalSystem/DistributableResources/'
 
 PICKLED_BIBLE_VERSION = '1' # Must be incremented if Bible internals get changed
+SAVED_BIBLE_VERSION = 1 # For Bibles saved with InternalBible.pickle() and pickleFast() -- also must be incremented if Bible internals get changed
+    # (Any files without a version number were saved before December 2026, and are the same as version 1)
 
 
 programStartTime = datetime.now()
@@ -1194,7 +1199,10 @@ def elementStr( element, level:int=0 ) -> str:
 def checkXMLNoAttributes( element, locationString, idString=None, loadErrorsDict=None ) -> bool:
     """
     Give a warning if the element contains any attributes.
+
+    Also counts them as information that isn't kept.
     """
+    for attrib in element.keys(): countNotKeptAttribute( element, attrib ) # All of them (but we only warn about the first one)
     for attrib,value in element.items():
         warningString = f"{(idString+' ') if idString else ''}Unexpected {attrib!r} XML attribute ({value}) in {locationString}"
         logging.warning( warningString )
@@ -1209,8 +1217,11 @@ def checkXMLNoAttributes( element, locationString, idString=None, loadErrorsDict
 def checkXMLNoText( element, locationString, idString=None, loadErrorsDict=None ) -> bool:
     """
     Give an error if the element text contains anything other than whitespace.
+
+    Also counts it as information that isn't kept.
     """
     if element.text and element.text.strip():
+        countNotKept( f"pieces of text in ‘{plainXMLName( element.tag )}’ elements" )
         errorString = f"{(idString+' ') if idString else ''}Unexpected {element.text!r} XML element text in {locationString}"
         logging.error( errorString )
         if loadErrorsDict is not None: loadErrorsDict.append( errorString )
@@ -1223,8 +1234,11 @@ def checkXMLNoText( element, locationString, idString=None, loadErrorsDict=None 
 def checkXMLNoTail( element, locationString, idString=None, loadErrorsDict=None ) -> bool:
     """
     Give a warning if the element tail contains anything other than whitespace.
+
+    Also counts it as information that isn't kept.
     """
     if element.tail and element.tail.strip():
+        countNotKept( f"pieces of text after ‘{plainXMLName( element.tag )}’ elements" )
         warningString = f"{(idString+' ') if idString else ''}Unexpected {element.tail!r} XML element tail in {locationString}"
         logging.warning( warningString )
         if loadErrorsDict is not None: loadErrorsDict.append( warningString )
@@ -1238,7 +1252,10 @@ def checkXMLNoTail( element, locationString, idString=None, loadErrorsDict=None 
 def checkXMLNoSubelements( element, locationString, idString=None, loadErrorsDict=None ) -> bool:
     """
     Give an error if the element contains any sub-elements.
+
+    Also counts them as information that isn't kept.
     """
+    for subelement in element: countNotKeptElement( subelement ) # All of them (but we only report the first one)
     for subelement in element:
         errorString = f"{(idString+' ') if idString else ''}Unexpected {subelement.tag!r} XML sub-element ({subelement.text}) in {locationString}"
         (logging.critical if subelement.text else logging.error)( errorString )

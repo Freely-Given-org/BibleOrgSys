@@ -96,6 +96,7 @@ pub mod ml_writer;
 pub mod nesting;
 pub mod note_origins;
 pub mod osis;
+pub mod osis_not_kept;
 pub mod parsing;
 pub mod processing;
 pub mod published_numbers;

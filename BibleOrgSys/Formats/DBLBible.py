@@ -34,13 +34,14 @@ import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKeptAttribute, countNotKeptElement
 from BibleOrgSys.Bible import Bible
 from BibleOrgSys.Formats.USXXMLBibleBook import USXXMLBibleBook
 # from BibleOrgSys.Formats.PTX7Bible import loadPTX7Languages, loadPTXVersifications
 from BibleOrgSys.Formats.PTX8Bible import getFlagFromAttribute, loadPTX8Languages, loadPTX8Versifications
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "DigitalBibleLibrary"
 PROGRAM_NAME = "Digital Bible Library (DBL) XML Bible handler"
 PROGRAM_VERSION = '0.31'
@@ -335,6 +336,7 @@ class DBLBible( Bible ):
                 if attrib=='id': licenseID = value
                 else:
                     logging.warning( f"Unprocessed {attrib} attribute ({value}) in {location}" )
+                    countNotKeptAttribute( self.XMLTree, attrib )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             DBLLicense['Id'] = licenseID # This is a long hex number (16 chars)
 
@@ -362,9 +364,11 @@ class DBLBible( Bible ):
                             DBLLicense[element.tag][subelement.tag] = subelement.text
                         else:
                             logging.warning( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sub2location}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 else:
                     logging.warning( f"Unprocessed {element.tag} element in {sublocation}" )
+                    countNotKeptElement( element )
                     #self.addPriorityError( 1, c, v, f"Unprocessed {element.tag} element" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
@@ -410,6 +414,7 @@ class DBLBible( Bible ):
                     elif attrib=='default': bookListIsDefault = value
                     else:
                         logging.warning( f"Unprocessed {attrib} attribute ({value}) in {sublocation}" )
+                        countNotKeptAttribute( subelement, attrib )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"bookListID={bookListIsDefault!r} bookListIsDefault={bookListID}" )
                 bookListTag = f"{subelement.tag}-{bookListID}{' (default)' if bookListIsDefault=='true' else ''}"
@@ -445,6 +450,7 @@ class DBLBible( Bible ):
                             ourDict[bookListTag]['books'].append( bookCode )
                     else:
                         logging.warning( f"Unprocessed {sub2element.tag} sub2element '{sub2element.text}' in {sub2location}" )
+                        countNotKeptElement( sub2element )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     #if 0:
                         #items = sub2element.items()
@@ -490,6 +496,7 @@ class DBLBible( Bible ):
                 elif attrib=='revision': mdRevision = value
                 else:
                     logging.warning( f"Unprocessed {attrib} attribute ({value}) in {location}" )
+                    countNotKeptAttribute( self.XMLTree, attrib )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             if BibleOrgSysGlobals.debugFlag:
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"mdType={mdType!r} mdTypeVersion={mdTypeVersion!r} mdVersion={mdVersion!r} mdID={mdID!r} mdRevision={mdRevision!r}" )
@@ -529,6 +536,7 @@ class DBLBible( Bible ):
                                     elif attrib=='name': systemId['Name'] = value
                                     else:
                                         logging.warning( f"Unprocessed {attrib} attribute ({value}) in {sub2location}" )
+                                        countNotKeptAttribute( subelement, attrib )
                                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                 for sub2element in subelement:
                                     sub3location = sub2element.tag + ' ' + sub2location
@@ -544,6 +552,7 @@ class DBLBible( Bible ):
                             self.suppliedMetadata['DBL']['identification'][thisTag] = subelement.text
                         else:
                             logging.warning( f"KW42 Unprocessed {subelement.tag} subelement {sub2location!r} in {subelement.text}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 elif element.tag == 'confidential':
                     BibleOrgSysGlobals.checkXMLNoAttributes( element, sublocation )
@@ -565,6 +574,7 @@ class DBLBible( Bible ):
                             if attrib=='url': url = value
                             else:
                                 logging.warning( f"Unprocessed {attrib} attribute ({value}) in {sub2location}" )
+                                countNotKeptAttribute( subelement, attrib )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         pass # url isn't saved XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXx
                         if subelement.tag == 'rightsHolder':
@@ -624,6 +634,7 @@ class DBLBible( Bible ):
                             else: agencies[subelement.tag] = [ subelement.text ]
                         else:
                             logging.warning( f"KJ76 Unprocessed {subelement.tag} subelement '{subelement.text}' in {sub2location}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     if rightsHolders: agencies['RightsHolders'] = rightsHolders
                     if contributors: agencies['Contributors'] = contributors
@@ -646,6 +657,7 @@ class DBLBible( Bible ):
                             self.suppliedMetadata['DBL']['language'][subelement.tag] = subelement.text
                         else:
                             logging.warning( f"NH34 Unprocessed {subelement.tag} subelement '{subelement.text}' in {sub2location}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 elif element.tag == 'country':
                     BibleOrgSysGlobals.checkXMLNoAttributes( element, sublocation )
@@ -663,6 +675,7 @@ class DBLBible( Bible ):
                             self.suppliedMetadata['DBL'][element.tag][subelement.tag] = subelement.text
                         else:
                             logging.warning( f"QT45 Unprocessed {subelement.tag} subelement '{subelement.text}' in {sub2location}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 elif element.tag == 'countries':
                     BibleOrgSysGlobals.checkXMLNoAttributes( element, sublocation )
@@ -689,6 +702,7 @@ class DBLBible( Bible ):
                             countries[country['iso']] = country
                         else:
                             logging.warning( f"KJ79 Unprocessed {subelement.tag} subelement '{subelement.text}' in {sub2location}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "countries", countries )
                     assert 'countries' not in self.suppliedMetadata['DBL']
@@ -709,6 +723,7 @@ class DBLBible( Bible ):
                             self.suppliedMetadata['DBL'][element.tag][subelement.tag] = subelement.text
                         else:
                             logging.warning( f"TR45 Unprocessed {subelement.tag} subelement '{subelement.text}' in {sub2location}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 elif element.tag == 'relationships':
                     BibleOrgSysGlobals.checkXMLNoAttributes( element, sublocation )
@@ -743,6 +758,7 @@ class DBLBible( Bible ):
                                 self.suppliedMetadata['DBL'][element.tag][bookCode][sub2element.tag] = sub2element.text
                             else:
                                 logging.warning( f"Unprocessed {sub2element.tag} sub2element '{sub2element.text}' in {sub3location}" )
+                                countNotKeptElement( sub2element )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 elif element.tag == 'contents':
                     getContents( element, sublocation )
@@ -763,6 +779,7 @@ class DBLBible( Bible ):
                             elif attrib=='stage': stage = value
                             else:
                                 logging.warning( f"Unprocessed {attrib} attribute ({value}) in {sub2location}" )
+                                countNotKeptAttribute( subelement, attrib )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, bookCode, stage )
                         assert len(bookCode) == 3
@@ -793,6 +810,7 @@ class DBLBible( Bible ):
                             self.suppliedMetadata['DBL'][element.tag][subelement.tag] = subelement.text
                         else:
                             logging.warning( f"KP96 Unprocessed {subelement.tag} subelement '{subelement.text}' in {sub2location}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 elif element.tag == 'copyright':
                     BibleOrgSysGlobals.checkXMLNoAttributes( element, sublocation )
@@ -827,9 +845,11 @@ class DBLBible( Bible ):
                                         copyright[subelement.tag+'-'+contentType] = BibleOrgSysGlobals.getFlattenedXML( sub2element, sub3location )
                                 else:
                                     logging.warning( f"Unprocessed {sub2element.tag} sub2element '{sub2element.text}' in {sub3location}" )
+                                    countNotKeptElement( sub2element )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         else:
                             logging.warning( f"ZX23 Unprocessed {subelement.tag} subelement '{subelement.text}' in {sub2location}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "copyright", copyright )
                     assert 'copyright' not in self.suppliedMetadata['DBL']
@@ -854,6 +874,7 @@ class DBLBible( Bible ):
                                 self.suppliedMetadata['DBL'][element.tag][subelement.tag+'-'+contentType] = BibleOrgSysGlobals.getFlattenedXML( subelement, sub2location )
                         else:
                             logging.warning( f"KY88 Unprocessed {subelement.tag} subelement '{subelement.text}' in {sub2location}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 elif element.tag == 'archiveStatus':
                     BibleOrgSysGlobals.checkXMLNoAttributes( element, sublocation )
@@ -871,6 +892,7 @@ class DBLBible( Bible ):
                             self.suppliedMetadata['DBL'][element.tag][subelement.tag] = subelement.text
                         else:
                             logging.warning( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sub2location}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 elif element.tag == 'format' and BibleOrgSysGlobals.isBlank( element.text ):
                     BibleOrgSysGlobals.checkXMLNoAttributes( element, sublocation )
@@ -887,6 +909,7 @@ class DBLBible( Bible ):
                             formatDict[subelement.tag] = subelement.text
                         else:
                             logging.warning( f"WS23 Unprocessed {subelement.tag} subelement '{subelement.text}' in {sub2location}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "formatDict", formatDict )
                     assert 'format' not in self.suppliedMetadata['DBL']
@@ -916,6 +939,7 @@ class DBLBible( Bible ):
                                 if attrib=='uri': uri1 = value
                                 else:
                                     logging.warning( f"Unprocessed {attrib} attribute ({value}) in {sub2location}" )
+                                    countNotKeptAttribute( subelement, attrib )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             for sub2element in subelement:
                                 sub3location = sub2element.tag + ' ' + sub2location
@@ -928,6 +952,7 @@ class DBLBible( Bible ):
                                         if attrib=='uri': uri2 = value
                                         else:
                                             logging.warning( f"Unprocessed {attrib} attribute ({value}) in {sub3location}" )
+                                            countNotKeptAttribute( sub2element, attrib )
                                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                     #if uri2.startswith( 'USX_' ):
                                         #if 'USXFolderName' in self.suppliedMetadata['DBL']:
@@ -964,6 +989,7 @@ class DBLBible( Bible ):
                                     container1[resource['uri']] = resource
                                 else:
                                     logging.warning( f"Unprocessed {sub2element.tag} sub2element '{sub2element.text}' in {sub3location}" )
+                                    countNotKeptElement( sub2element )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             containers[uri1] = container1
                         elif subelement.tag == 'resource':
@@ -978,11 +1004,13 @@ class DBLBible( Bible ):
                                 elif attrib=='uri': uri = value
                                 else:
                                     logging.warning( f"Unprocessed {attrib} attribute ({value}) in {sub2location}" )
+                                    countNotKeptAttribute( subelement, attrib )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             if 'Resources' not in manifest: manifest['Resources'] = {}
                             manifest['Resources'][uri] = (checksum,mimeType,size,uri)
                         else:
                             logging.warning( f"YT76 Unprocessed {subelement.tag} subelement '{subelement.text}' in {sub2location}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     manifest['containers'] = containers
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "manifest", manifest )
@@ -1005,6 +1033,7 @@ class DBLBible( Bible ):
                                 if attrib=='id': nameID = value
                                 else:
                                     logging.warning( f"Unprocessed {attrib} attribute ({value}) in {sub2location}" )
+                                    countNotKeptAttribute( subelement, attrib )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             assert nameID not in names
                             names[nameID] = {}
@@ -1017,9 +1046,11 @@ class DBLBible( Bible ):
                                     names[nameID][sub2element.tag] = sub2element.text
                                 else:
                                     logging.warning( f"Unprocessed {sub2element.tag} sub2element '{sub2element.text}' in {sub3location}" )
+                                    countNotKeptElement( sub2element )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         else:
                             logging.warning( f"CD32 Unprocessed {subelement.tag} subelement '{subelement.text}' in {sub2location}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     # TODO: Need to pivot these as well ???
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "names", names )
@@ -1051,10 +1082,12 @@ class DBLBible( Bible ):
                                         if attrib=='code': bookCode = value
                                         else:
                                             logging.warning( f"Unprocessed {attrib} attribute ({value}) in {sub3location}" )
+                                            countNotKeptAttribute( sub2element, attrib )
                                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                     if bookCode: bookList.append( bookCode )
                                 else:
                                     logging.warning( f"JD46 Unprocessed {sub2element.tag} sub2element '{sub2element.text}' in {sub3location}" )
+                                    countNotKeptElement( sub2element )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             assert bookList
                             assert 'books' not in canonicalContent
@@ -1077,15 +1110,18 @@ class DBLBible( Bible ):
                                         elif attrib=='role': assert 'role' not in content; content['role'] = value
                                         else:
                                             logging.warning( f"Unprocessed {attrib} attribute ({value}) in {sub3location}" )
+                                            countNotKeptAttribute( sub2element, attrib )
                                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                 else:
                                     logging.warning( f"BD42 Unprocessed {sub2element.tag} sub2element '{sub2element.text}' in {sub3location}" )
+                                    countNotKeptElement( sub2element )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             assert content
                             assert 'content' not in structure
                             structure['content'] = content
                         else:
                             logging.warning( f"BS53 Unprocessed {subelement.tag} subelement '{subelement.text}' in {sub2location}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         if canonicalContent:
                             assert 'canonicalContent' not in source
@@ -1114,6 +1150,7 @@ class DBLBible( Bible ):
                                 elif attrib=='default': defaultFlag = getFlagFromAttribute( attrib, value )
                                 else:
                                     logging.warning( f"Unprocessed {attrib} attribute ({value}) in {sub2location}" )
+                                    countNotKeptAttribute( subelement, attrib )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             publication['ID'] = publicationID
                             publication['DefaultFlag'] = defaultFlag
@@ -1139,6 +1176,7 @@ class DBLBible( Bible ):
                                             if attrib=='code': bookCode = value
                                             else:
                                                 logging.warning( f"Unprocessed {attrib} attribute ({value}) in {sub4location}" )
+                                                countNotKeptAttribute( sub3element, attrib )
                                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                         assert bookCode not in canonicalContent
                                         canonicalContent.append( bookCode )
@@ -1160,6 +1198,7 @@ class DBLBible( Bible ):
                                             elif attrib=='src': source = value
                                             else:
                                                 logging.warning( f"Unprocessed {attrib} attribute ({value}) in {sub4location}" )
+                                                countNotKeptAttribute( sub3element, attrib )
                                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                         if name is None: name = role or source # Newer bundles don't have a name attribute here
                                         assert name not in structure
@@ -1170,6 +1209,7 @@ class DBLBible( Bible ):
                                     publication['Structure'] = structure
                                 else:
                                     logging.warning( f"VF56 Unprocessed {sub2element.tag} sub2element '{sub2element.text}' in {sub3location}" )
+                                    countNotKeptElement( sub2element )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             #assert publicationID not in publications # Fails on Kwere NT
                             if publicationID in publications: # already
@@ -1178,12 +1218,14 @@ class DBLBible( Bible ):
                             publications[publicationID] = publication
                         else:
                             logging.warning( f"PZ95 Unprocessed {subelement.tag} subelement '{subelement.text}' in {sub2location}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "publications", publications )
                     assert 'publications' not in self.suppliedMetadata['DBL']
                     self.suppliedMetadata['DBL']['publications']  = publications
                 else:
                     logging.warning( f"QT26 Unprocessed {element.tag} element in {sublocation}" )
+                    countNotKeptElement( element )
                     #self.addPriorityError( 1, c, v, f"Unprocessed {element.tag} element" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, '\n', self.suppliedMetadata['DBL'] )
@@ -1335,6 +1377,7 @@ class DBLBible( Bible ):
                 elif attrib=='versetext': versetext = value
                 else:
                     logging.warning( f"Unprocessed style {attrib} attribute ({value}) in {location}" )
+                    countNotKeptAttribute( element, attrib )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "StyleID", styleID )
             assert styleID not in ourDict
@@ -1364,6 +1407,7 @@ class DBLBible( Bible ):
                         ourDict[styleID]['properties'][name] = ( element.text, attribDict )
                 else:
                     logging.warning( f"Unprocessed style {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                    countNotKeptElement( subelement )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Styles:", DBLStyles['styles'] )
         # end of getStyle
@@ -1399,6 +1443,7 @@ class DBLBible( Bible ):
                     getStyle( element, sublocation )
                 else:
                     logging.warning( f"Unprocessed {element.tag} element in {sublocation}" )
+                    countNotKeptElement( element )
                     #self.addPriorityError( 1, c, v, f"Unprocessed {element.tag} element" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, '\n', self.suppliedMetadata['DBL'] )

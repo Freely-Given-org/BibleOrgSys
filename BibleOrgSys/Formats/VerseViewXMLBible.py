@@ -54,12 +54,13 @@ import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKeptAttribute
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "VerseViewBible"
 PROGRAM_NAME = "VerseView XML Bible format handler"
 PROGRAM_VERSION = '0.17'
@@ -343,7 +344,7 @@ class VerseViewXMLBible( Bible ):
         for attrib,value in book.items():
             if attrib=="n":
                 bookName = value
-            else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in book element" )
+            else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in book element" ); countNotKeptAttribute( book, attrib )
 
         if bookName:
             BBB = self.genericBOS.getBBBFromText( bookName )
@@ -393,7 +394,7 @@ class VerseViewXMLBible( Bible ):
         for attrib,value in chapter.items():
             if attrib=="n":
                 chapterNumber = value
-            else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in chapter element" )
+            else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in chapter element" ); countNotKeptAttribute( chapter, attrib )
         if chapterNumber:
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, 'c', chapterNumber )
             thisBook.addLine( 'c', chapterNumber )
@@ -425,7 +426,7 @@ class VerseViewXMLBible( Bible ):
         for attrib,value in verse.items():
             if attrib=="n":
                 verseNumber = value
-            else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in verse element" )
+            else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in verse element" ); countNotKeptAttribute( verse, attrib )
         if BibleOrgSysGlobals.debugFlag: assert verseNumber
         location = f"{location}:{verseNumber}" # Get a better location description
         #thisBook.addLine( 'v', verseNumber )

@@ -70,6 +70,7 @@ import zipfile
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Bible import Bible, BibleBook
 import bos_books_codes_py
 from BibleOrgSys.Internals.InlineMarkup import USFM_TABLE_CELL_RE, removeMilestonesAndAttributes, removeOptionalLineBreaks, advancePrechapterV
@@ -80,7 +81,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUC
 from BibleOrgSys.Formats.VPLBible import guessBookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-27' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "DrupalBible"
 PROGRAM_NAME = "DrupalBible Bible format handler"
 PROGRAM_VERSION = '0.16'
@@ -296,7 +297,7 @@ class DrupalBible( Bible ):
                     bits = line.split( '|', 4 )
                     bookCode, chapterNumberString, verseNumberString, lineMark, verseText = bits
                     #chapterNumber, verseNumber = int( chapterNumberString ), int( verseNumberString )
-                    if lineMark: logging.warning( f"DrupalBible.load: Ignored {lineMark!r} line mark at {bookCode} {chapterNumberString}:{verseNumberString}" )
+                    if lineMark: logging.warning( f"DrupalBible.load: Ignored {lineMark!r} line mark at {bookCode} {chapterNumberString}:{verseNumberString}" ); countNotKept( 'line marks' )
                     BBB = getBBB( bookCode )
                     if not BBB: continue # We already reported this above
                     if BBB != lastBBB:

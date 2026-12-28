@@ -53,6 +53,7 @@ import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.VerseReferences import SimpleVerseKey
 from BibleOrgSys.Online.SwordInstallManager import processConfLines, ALL_SWORD_CONF_FIELD_NAMES, \
@@ -61,7 +62,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "SwordModules"
 PROGRAM_NAME = "Sword module handler"
 PROGRAM_VERSION = '0.50'
@@ -1897,6 +1898,7 @@ class OSISVerseImporter:
         attributeType, subType = attributes.get( 'type', '' ), attributes.get( 'subType', '' )
         isEnd = 'eID' in attributes
         action = '' # What we need to do when it closes
+        if not isEnd: self.__countNotKept( tag, attributes )
 
         if tag == 'note':
             if isEmpty or (attributeType!='crossReference' and attributeType.startswith( 'x-strongs' )):
@@ -1988,6 +1990,39 @@ class OSISVerseImporter:
 
         if not isEmpty: self.elements.append( (tag, action, len(self.pieces)) )
     # end of OSISVerseImporter.__openElement
+
+
+    def __countNotKept( self, tag:str, attributes:dict[str,str] ) -> None:
+        """
+        Count the information from an opening tag that __openElement above isn't able to store.
+        """
+        attributeType = attributes.get( 'type', '' )
+        if tag == 'w':
+            if any( bit and not bit.lower().startswith( 'strong:' ) for bit in f"{attributes.get( 'lemma', '' )} {attributes.get( 'savlm', '' )}".split() ): countNotKept( 'lemmas' )
+            if attributes.get( 'morph' ): countNotKept( 'morphology codes' )
+            for name in attributes:
+                if name not in ('lemma','savlm','morph'): countNotKept( f'‘{name}’ attributes of ‘w’ elements' )
+        elif tag == 'reference':
+            if attributes.get( 'osisRef' ) and attributeType != 'source': countNotKept( 'targets of references' )
+        elif tag == 'q':
+            if attributes.get( 'who' ) not in (None,'','Jesus'): countNotKept( 'speakers of quotations' )
+        elif tag == 'note':
+            if attributeType.startswith( 'x-strongs' ): countNotKept( 'Strong’s markup notes' )
+            elif attributeType not in ('','crossReference','footnote','explanation'): countNotKept( f'types of notes (‘{attributeType}’)' )
+            if attributes.get( 'n' ): countNotKept( 'note callers' )
+        elif tag == 'transChange':
+            if attributeType not in ('','added'): countNotKept( f'types of translators’ changes (‘{attributeType}’)' )
+        elif tag == 'hi':
+            if attributeType not in OSIS_HI_MARKERS: countNotKept( f'types of highlighting (‘{attributeType}’)' )
+        elif tag == 'seg':
+            if attributeType not in OSIS_SEG_MARKERS and not (self.inNote and attributeType=='x-label'): countNotKept( f'types of segments (‘{attributeType}’)' )
+        elif tag == 'abbr':
+            if attributes.get( 'expansion' ): countNotKept( 'expansions of abbreviations' )
+        elif tag == 'a':
+            if attributes.get( 'href' ): countNotKept( 'web links' )
+        elif tag == 'name': countNotKept( 'proper names (except for their text)' )
+        elif tag == 'figure': countNotKept( 'pictures' )
+    # end of OSISVerseImporter.__countNotKept
 
 
     def __closeThrough( self, marker:str ) -> None:
@@ -2109,6 +2144,7 @@ class SwordBibleModule( SwordModule, Bible ):
                         addedC = True
                     self.__addVerse( rawVerse.replace( '\r', ' ' ).replace( '\n', ' ' ), osisImporter, BBB, C, V )
                     if intV > 0: gotText = True
+            thisBook.collectNotKeptCounts()
             if gotText: self.books[BBB] = thisBook # Otherwise the module doesn't have this book
         del self.store # The original module information is no longer required
         self.cache = {}

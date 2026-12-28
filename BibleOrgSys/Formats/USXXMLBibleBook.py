@@ -33,6 +33,7 @@ from xml.etree.ElementTree import Element, ElementTree, ParseError
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKeptAttribute, countNotKeptElement
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Formats.EnhancedUSX import normaliseEnhancedUSX
 import bos_books_codes_py
@@ -127,6 +128,7 @@ class USXXMLBibleBook( BibleBook ):
                         checkMilestoneId( 'eid', chapterEndId, C, chapterNumberLocation )
                     else:
                         logging.error( f"MG53 Unprocessed {attrib} attribute ({value}) in {chapterNumberLocation}" )
+                        countNotKeptAttribute( chapterNumberElement, attrib )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
 
             else: # it's a chapter start marker
@@ -144,6 +146,7 @@ class USXXMLBibleBook( BibleBook ):
                         checkMilestoneId( 'sid', chapterStartId, C, chapterNumberLocation )
                     else:
                         logging.error( f"MG52 Unprocessed {attrib} attribute ({value}) in {chapterNumberLocation}" )
+                        countNotKeptAttribute( chapterNumberElement, attrib )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 if chapterStyle != 'c':
                     logging.warning( f"Unexpected style attribute ({chapterStyle}) in {chapterNumberLocation}" )
@@ -182,6 +185,7 @@ class USXXMLBibleBook( BibleBook ):
                         checkMilestoneId( 'eid', verseEndId, f'{C}:{V}', verseNumberLocation )
                     else:
                         logging.error( f"KR61 Unprocessed {attrib} attribute ({value}) in {verseNumberLocation}" )
+                        countNotKeptAttribute( verseNumberElement, attrib )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
 
             else: # it's a verse start marker
@@ -207,6 +211,7 @@ class USXXMLBibleBook( BibleBook ):
                                 if BibleOrgSysGlobals.strictCheckingFlag: assert False, f"sid {value} doesn't match {C}:{V}"
                     else:
                         logging.error( f"KR60 Unprocessed {attrib} attribute ({value}) in {verseNumberLocation}" )
+                        countNotKeptAttribute( verseNumberElement, attrib )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 if verseStyle != 'v':
                     vLogger = logging.error if verseStyle else logging.critical
@@ -240,6 +245,7 @@ class USXXMLBibleBook( BibleBook ):
                 if attrib=='loc': refLoc = value
                 elif attrib!='gen': # gen="true" just means that the element was generated from the text
                     logging.error( f"KF24 Unprocessed {attrib} attribute ({value}) in {refLocation}" )
+                    countNotKeptAttribute( refElement, attrib )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             refText = re.sub( r'\s*\n\s*', ' ', refElement.text or '' )
             return f'\\ref {refText}|{refLoc}\\ref*' if refLoc and refText.strip() else refText
@@ -262,6 +268,7 @@ class USXXMLBibleBook( BibleBook ):
                 elif attrib=='target': linkTarget = value # e.g., some reference
                 else:
                     logging.error( f"KW54 Unprocessed {attrib} attribute ({value}) in {linkLocation}" )
+                    countNotKeptAttribute( linkElement, attrib )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             return f'\\jmp {linkDisplay}|link-href="{linkTarget}"\\jmp*' if linkDisplay and linkTarget else linkDisplay
         # end of load.getLinkText
@@ -306,6 +313,7 @@ class USXXMLBibleBook( BibleBook ):
                     charAttributes.append( f'{attrib}="{value}"' )
                 else:
                     logging.error( f"QU52 Unprocessed {attrib} attribute ({value}) in {location}" )
+                    countNotKeptAttribute( charElement, attrib )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             charText = '' if BibleOrgSysGlobals.isBlank( charElement.text) else charElement.text
             if '\n' in charText: charText = re.sub( r'\s*\n\s*', ' ', charText ) # e.g., pretty-printed USX
@@ -337,6 +345,7 @@ class USXXMLBibleBook( BibleBook ):
                     if not BibleOrgSysGlobals.isBlank( subelement.tail ): charLine += subelement.tail
                 else:
                     logging.error( f"BD23 Unprocessed {subelement.tag} subelement ({subelement.text.strip() if subelement.text else subelement.text}) after {self.BBB} {C}:{V} in {sublocation}" )
+                    countNotKeptElement( subelement )
                     self.addPriorityError( 1, C, V, f"Unprocessed {subelement.tag} subelement" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 if BibleOrgSysGlobals.strictCheckingFlag:
@@ -393,6 +402,7 @@ class USXXMLBibleBook( BibleBook ):
                     noteCategory = value # For the extended notes in study Bibles
                 else:
                     logging.error( f"CY38 Unprocessed {attrib} attribute ({value}) in {noteLocation}" )
+                    countNotKeptAttribute( noteElement, attrib )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             #if noteCaller=='' and self.BBB=='NUM' and C=='10' and V=='36': noteCaller = '+' # Hack
             if BibleOrgSysGlobals.strictCheckingFlag: assert noteStyle and noteCaller # both compulsory
@@ -424,6 +434,7 @@ class USXXMLBibleBook( BibleBook ):
                             unmmatchedMarker = value
                         else:
                             logging.error( f"NV21 Unprocessed {attrib} attribute ({value}) in {sublocation}" )
+                            countNotKeptAttribute( subelement, attrib )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     self.addPriorityError( 2, C, V, f"Unmatched subelement for {repr(unmmatchedMarker)} in {sublocation}" if unmmatchedMarker else f"Unmatched subelement in {sublocation}" )
                     if not BibleOrgSysGlobals.isBlank( subelement.tail ): noteField += subelement.tail
@@ -435,6 +446,7 @@ class USXXMLBibleBook( BibleBook ):
                     noteField += getOptionalBreakText( subelement, sublocation )
                 else:
                     logging.error( f"Unprocessed {subelement.tag} subelement after {self.BBB} {C}:{V} in {sublocation}" )
+                    countNotKeptElement( subelement )
                     self.addPriorityError( 1, C, V, f"Unprocessed {subelement.tag} subelement" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     if not BibleOrgSysGlobals.isBlank( subelement.tail ): noteField += subelement.tail
@@ -508,6 +520,7 @@ class USXXMLBibleBook( BibleBook ):
                 elif attrib=='status' and value=='unknown': pass # The USX exporter already knew it was an unknown marker
                 else:
                     logging.error( f"CH46 Unprocessed {attrib} attribute ({value}) in {paragraphlocation}" )
+                    countNotKeptAttribute( paragraphXML, attrib )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
 
             # Now process the paragraph text (or write a paragraph marker anyway)
@@ -583,6 +596,7 @@ class USXXMLBibleBook( BibleBook ):
                             if value.strip(): figAttributes.append( f'{USX_FIGURE_ATTRIBUTES.get(attrib,attrib)}="{value.strip()}"' )
                         else:
                             logging.error( f"KW84 Unprocessed {attrib} attribute ({value}) in {location}" )
+                            countNotKeptAttribute( element, attrib )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     figCaption = re.sub( r'\s*\n\s*', ' ', element.text or '' ).strip()
                     figLine = f"\\fig {figCaption}|{' '.join( figAttributes )}\\fig*"
@@ -591,6 +605,7 @@ class USXXMLBibleBook( BibleBook ):
                     if not BibleOrgSysGlobals.isBlank( element.tail ): self.appendToLastLine( element.tail )
                 else:
                     logging.error( f"SW22 Unprocessed {element.tag} element after {self.BBB} {C}:{V} in {location}" )
+                    countNotKeptElement( element )
                     self.addPriorityError( 1, C, V, f"Unprocessed {element.tag} element" )
                     for x in range(max(0,len(self)-10),len(self)): vPrint( 'Quiet', DEBUGGING_THIS_MODULE, x, self._rawLines[x] )
                     if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.strictCheckingFlag: assert False, "We want to stop here"
@@ -630,6 +645,7 @@ class USXXMLBibleBook( BibleBook ):
                 if attrib=='version': version = value
                 else:
                     logging.error( f"DG84 Unprocessed {attrib} attribute ({value}) in {treeLocation}" )
+                    countNotKeptAttribute( self.XMLTree, attrib )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             if version not in ( None, '2.0','2.5','2.6','3.0', '3.1','3.1.1','3.1.2','3.2' ):
                 logging.critical( f"Not sure if we can handle v{version} USX files" )
@@ -661,6 +677,7 @@ class USXXMLBibleBook( BibleBook ):
                             bookStyle = value
                         else:
                             logging.error( f"MD12 Unprocessed {attrib} attribute ({value}) in {location}" )
+                            countNotKeptAttribute( element, attrib )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     if bookStyle != 'id':
                         logging.warning( f"Unexpected style attribute ({bookStyle}) in {location}" )
@@ -741,6 +758,7 @@ class USXXMLBibleBook( BibleBook ):
                     for attrib,value in element.items():
                         if attrib not in ('alt','id'):
                             logging.error( f"PR51 Unprocessed {attrib} attribute ({value}) in {location}" )
+                            countNotKeptAttribute( element, attrib )
                     periphText = element.get( 'alt', '' )
                     if element.get( 'id' ): periphText += f'|id="{element.get( "id" )}"'
                     self.addLine( 'periph', periphText )
@@ -749,6 +767,7 @@ class USXXMLBibleBook( BibleBook ):
                     for attrib,value in element.items():
                         if attrib != 'vid': # vid is just the verse that the table continues
                             logging.error( f"TT33 Unprocessed {attrib} attribute ({value}) in {location}" )
+                            countNotKeptAttribute( element, attrib )
                     BibleOrgSysGlobals.checkXMLNoText( element, location, 'TT42' )
                     BibleOrgSysGlobals.checkXMLNoTail( element, location, 'TT88' )
                     for subelement in element:
@@ -763,6 +782,7 @@ class USXXMLBibleBook( BibleBook ):
                             if attrib=='style': rowStyle = value
                             else:
                                 logging.error( f"LK46 Unprocessed {attrib} attribute ({value}) in {sublocation}" )
+                                countNotKeptAttribute( subelement, attrib )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         assert rowStyle == 'tr'
                         self.addLine( 'tr', '' ) # If a verse starts inside this row, then the rest of the row goes after the verse number (as for USFM)
@@ -782,6 +802,7 @@ class USXXMLBibleBook( BibleBook ):
                                     elif attrib=='colspan': columnSpan = int( value )
                                     else:
                                         logging.error( f"LP16 Unprocessed {attrib} attribute ({value}) in {sub2location}" )
+                                        countNotKeptAttribute( sub2element, attrib )
                                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "cS", cellStyle, "aM", alignMode )
                                 if BibleOrgSysGlobals.strictCheckingFlag:
@@ -821,12 +842,14 @@ class USXXMLBibleBook( BibleBook ):
                                         self.appendToLastLine( getReferenceText( sub3element, sub3location ) + (sub3element.tail or '') )
                                     else:
                                         logging.error( f"KA29 Unprocessed {sub3element.tag} sub3element after {self.BBB} {C}:{V} in {sub3location}" )
+                                        countNotKeptElement( sub3element )
                                         self.addPriorityError( 1, C, V, f"Unprocessed {sub3element.tag} sub3element" )
                                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             elif sub2element.tag == 'verse':
                                 loadVerseNumberField( sub2element, sub2location )
                             else:
                                 logging.error( f"VA81 Unprocessed {sub2element.tag} sub2element after {self.BBB} {C}:{V} in {sub2location}" )
+                                countNotKeptElement( sub2element )
                                 self.addPriorityError( 1, C, V, f"Unprocessed {sub2element.tag} sub2element" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 elif element.tag == 'note':
@@ -848,6 +871,7 @@ class USXXMLBibleBook( BibleBook ):
                     for attrib,value in element.items():
                         if attrib not in ('style','category'):
                             logging.error( f"SB12 Unprocessed {attrib} attribute ({value}) in {location}" )
+                            countNotKeptAttribute( element, attrib )
                     self.addLine( 'esb', '' )
                     if element.get( 'category' ): self.appendToLastLine( f"\\cat {element.get( 'category' )}\\cat*" )
                     for subelement in element:
@@ -858,14 +882,17 @@ class USXXMLBibleBook( BibleBook ):
                             self.appendToLastLine( loadNoteField( subelement, sublocation ) )
                         else:
                             logging.error( f"SB14 Unprocessed {subelement.tag} element in {sublocation}" )
+                            countNotKeptElement( subelement )
                             self.addPriorityError( 1, C, V, f"Unprocessed {subelement.tag} element in sidebar" )
                     self.addLine( 'esbe', '' )
                 else:
                     logging.error( f"DV60 Unprocessed {element.tag} element after {self.BBB} {C}:{V} in {location}" )
+                    countNotKeptElement( element )
                     self.addPriorityError( 1, C, V, f"Unprocessed {element.tag} element" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
 
         if loadErrors: self.checkResultsDictionary['Load Errors'] = loadErrors
+        self.collectNotKeptCounts() # In case we're being run by another process
     # end of USXXMLBibleBook.load
 # end of class USXXMLBibleBook
 

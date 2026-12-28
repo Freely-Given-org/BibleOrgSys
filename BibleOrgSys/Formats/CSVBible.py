@@ -58,12 +58,13 @@ from difflib import SequenceMatcher
 # BibleOrgSys imports
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.OriginalLanguages import Hebrew, Greek
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-11-30' # by RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "CSVBible"
 PROGRAM_NAME = "CSV Bible format handler"
 PROGRAM_VERSION = '0.62'
@@ -603,17 +604,21 @@ class CSVBible( Bible ):
                 # Handle the verse info
                 if verseNumber==lastVerseNumber and vText==lastVText:
                     logging.warning( f"Ignored duplicate verse line in {self.givenName} {BBB} {bookNumber} {chapterNumberString}:{verseNumberString}" )
+                    countNotKept( 'duplicate verses' )
                     continue
                 if BBB=='PSA' and verseNumberString=='1' and vText.startswith('&lt;') and self.givenName=='basic_english':
                     # Move Psalm titles to verse zero
                     verseNumber = 0
                 if verseNumber < lastVerseNumber:
                     logging.warning( f"Ignored receding verse number (from {lastVerseNumber} to {verseNumber}) in {self.givenName} {BBB} {bookNumber} {chapterNumberString}:{verseNumberString}" )
+                    countNotKept( 'verses that were out of order' )
                 elif verseNumber == lastVerseNumber:
                     if vText == lastVText:
                         logging.warning( f"Ignored duplicated {verseNumber} verse in {self.givenName} {BBB} {bookNumber} {chapterNumberString}:{verseNumberString}" )
+                        countNotKept( 'duplicate verses' )
                     else:
                         logging.warning( f"Ignored duplicated {verseNumber} verse number in {self.givenName} {BBB} {bookNumber} {chapterNumberString}:{verseNumberString}" )
+                        countNotKept( 'verses with a duplicate number' )
                 thisBook.addLine( 'v', verseNumberString + ' ' + vText )
                 lastVText = vText
                 lastVerseNumber = verseNumber

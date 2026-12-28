@@ -47,6 +47,7 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.InputOutput.USFMFile import USFMFile
 from BibleOrgSys.Bible import Bible, BibleBook
 import usfm_markers_py
+from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
@@ -824,6 +825,7 @@ class USFMBibleBook( BibleBook ):
             if marker in ('s5','ts\\*'): # it's a Door43 translatable section, i.e., an obsolete chunking marker (not a section heading at all) or a self-closed chunking milestone
                 # We remove these
                 # TODO: Shouldn't we be keeping these?
+                countNotKept( 'translation section markers' )
                 if text:
                     if text.strip():
                         loadErrors.append( f"{self.BBB} {C}:{V} Removed '\\{marker}' Door43 chunking marker at beginning of line (WITH text)" )
@@ -869,7 +871,9 @@ class USFMBibleBook( BibleBook ):
                 V = newV
                 if C == '-1': C = '1' # Some single chapter books don't have an explicit chapter 1 marker
             elif C == '-1' and marker not in ('headers','intro'): V = str( int(V) + 1 )
-            elif marker=='restore': continue # Ignore these lines completely
+            elif marker=='restore': # Ignore these lines completely
+                countNotKept( '‘restore’ lines' )
+                continue
             elif text and (vMatch := LEADING_VERSE_NUMBER_RE.match( text )): V = vMatch.group(1) # e.g., \\q1 \\v 2 …
 
             # Now load the actual Bible book data
@@ -1070,6 +1074,7 @@ class USFMBibleBook( BibleBook ):
             #if self.BBB == 'GEN': assert False, "We want to stop here"
         if loadErrors: self.checkResultsDictionary['Load Errors'] = loadErrors
         #if debugging: dPrint( 'Quiet', DEBUGGING_THIS_MODULE, self._rawLines ); assert False, "We want to stop here"
+        self.collectNotKeptCounts() # In case we're being run by another process
     # end of USFMBibleBook.load
 # end of class USFMBibleBook
 

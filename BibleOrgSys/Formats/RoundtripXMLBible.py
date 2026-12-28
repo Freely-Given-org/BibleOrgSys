@@ -36,7 +36,7 @@ extracts plain text from formatted verse content. Export writes a valid
 RoundtripXML file with plain text verse content.
 """
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "RoundtripXMLBible"
 PROGRAM_NAME = "Roundtrip XML Bible format handler"
 PROGRAM_VERSION = '0.02'
@@ -55,6 +55,7 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Formats.BebliaXMLBible import getPlainVerses
+from BibleOrgSys.Internals.NotKept import countNotKept
 import bos_books_codes_py
 
 
@@ -291,6 +292,7 @@ class RoundtripXMLBible( Bible ):
                 BBB = None
         if not BBB:
             logging.warning( f"RoundtripXML: Skipping book with unmapped id={bookID!r} abbr={abbr!r}" )
+            countNotKept( 'unknown books' )
             return
 
         thisBook = BibleBook( self, BBB )

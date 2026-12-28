@@ -49,6 +49,7 @@ import tempfile
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKeptAttribute, countNotKeptElement
 from BibleOrgSys.Reference.ISO_639_3_Languages import ISO_639_3_Languages
 from BibleOrgSys.Bible import Bible, BibleBook
 from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKERS, OFTEN_IGNORED_USFM_HEADER_MARKERS
@@ -557,6 +558,7 @@ class OSISXMLBible( Bible ):
         result = self.__loadFileQuickly( pathname )
         assert len(result) == 1 # only one book
         assert len(result[0]) == 2 # book and errors
+        if result[0][0] is not None: result[0][0].collectNotKeptCounts() # because we're being run by another process
         return result[0]
     # end of OSISXMLBible._loadBookFileMP function
 
@@ -604,7 +606,16 @@ class OSISXMLBible( Bible ):
             thisBook._rawLines = rawLines
             bookLoadErrors = results['loadErrors'].get( BBB, [] )
             for errorMsg in bookLoadErrors: logging.error( f"OSISXMLBible {BBB}: {errorMsg}" )
+            for notKeptBBB,notKeptCounts in results['notKeptInBooks']:
+                if notKeptBBB == BBB:
+                    for description,count in notKeptCounts.items(): thisBook.countNotKept( description, count )
             bookList.append( (thisBook,bookLoadErrors) )
+        # Any other information that isn't kept, e.g., from the header, usually belongs to the whole Bible,
+        #   but if each book has its own file, it has to go with the book (because other processes only return the book)
+        severalFiles = self.possibleFilenames and len(self.possibleFilenames) > 1
+        loadedBooks = [book for book,_errors in bookList if book is not None]
+        for description,count in results['notKeptOutsideBooks'].items():
+            (loadedBooks[0] if severalFiles and loadedBooks else self).countNotKept( description, count )
         if 'metadata' in results: self.suppliedMetadata['OSIS'].update( results['metadata'] )
         if results.get( 'otherWorks' ): self.suppliedMetadata.setdefault( 'OSISOtherWorks', {} ).update( results['otherWorks'] )
         return bookList
@@ -643,6 +654,7 @@ class OSISXMLBible( Bible ):
                     self.schemaLocation = value
                 else:
                     logging.warning( f"fv6g Unprocessed {attrib} attribute ({value}) in {location}" )
+                    countNotKeptAttribute( self.XMLTree, attrib )
                     loadErrors.append( f"Unprocessed {attrib} attribute ({value}) in {location} (fv6g)" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
 
@@ -665,6 +677,7 @@ class OSISXMLBible( Bible ):
                     elif attrib==OSISXMLBible.XMLNameSpace+'lang': self.lang = value
                     else:
                         logging.warning( f"gb2d Unprocessed {attrib} attribute ({value}) in {sublocation}" )
+                        countNotKeptAttribute( textElement, attrib )
                         loadErrors.append( f"Unprocessed {attrib} attribute ({value}) in {sublocation} (gb2d)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 if self.osisRefWork:
@@ -705,6 +718,7 @@ class OSISXMLBible( Bible ):
                             assert canonical in ('true','false')
                         else:
                             logging.warning( f"7j4d Unprocessed {attrib} attribute ({value}) in {sub2location}" )
+                            countNotKeptAttribute( textElement, attrib )
                             loadErrors.append( f"Unprocessed {attrib} attribute ({value}) in {sub2location} (7j4d)" )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     if div0Type == 'front':
@@ -775,6 +789,7 @@ class OSISXMLBible( Bible ):
                 self.validateAndLoadWord( thisBook, subelement, sublocation, verseMilestone, loadErrors )
             else:
                 logging.error( f"v4g7 Unprocessed {verseMilestone!r} subelement ({subelement.tag}) in {subelement.text} at {location}" )
+                countNotKeptElement( subelement )
                 loadErrors.append( f"Unprocessed {verseMilestone!r} subelement ({subelement.tag}) in {subelement.text} at {location} (v4g7)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         thisBook.appendToLastLine( '\\nd*' )
@@ -804,6 +819,7 @@ class OSISXMLBible( Bible ):
             elif attrib=='subType': theSubType = value
             else:
                 logging.warning( f"lj06 Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} -element of {element.tag} at {location}" )
+                countNotKeptAttribute( element, attrib )
                 loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} -element of {element.tag} at {location} (lj06)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
 
@@ -844,6 +860,7 @@ class OSISXMLBible( Bible ):
                 self.validateDivineName( thisBook, subelement, sublocation, verseMilestone, loadErrors )
             else:
                 logging.error( f"8k1w Unprocessed {verseMilestone!r} sub-element ({subelement.tag}) in {subelement.text} at {sublocation}" )
+                countNotKeptElement( subelement )
                 loadErrors.append( f"Unprocessed {verseMilestone!r} sub-element ({subelement.tag}) in {subelement.text} at {sublocation} (8k3s)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         if markerOpen: thisBook.appendToLastLine( f'\\{marker}*' )
@@ -881,6 +898,7 @@ class OSISXMLBible( Bible ):
                 self.validateAndLoadSEG( thisBook, subelement, sublocation, verseMilestone, loadErrors, insideWord=True )
             else:
                 logging.error( f"8k3s Unprocessed {verseMilestone!r} sub-element ({subelement.tag}) in {subelement.text} at {sublocation}" )
+                countNotKeptElement( subelement )
                 loadErrors.append( f"Unprocessed {verseMilestone!r} sub-element ({subelement.tag}) in {subelement.text} at {sublocation} (8k3s)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
 
@@ -899,6 +917,7 @@ class OSISXMLBible( Bible ):
             elif attrib=='n': n = value # Might be something like 1.1.1 (in morphhb/wlc)
             else:
                 logging.warning( f"2h6k Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sublocation}" )
+                countNotKeptAttribute( element, attrib )
                 loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sublocation} (2h6k)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         if wType and (BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.strictCheckingFlag or DEBUGGING_THIS_MODULE):
@@ -983,6 +1002,7 @@ class OSISXMLBible( Bible ):
                 highlightType = value
             else:
                 logging.warning( f"7kj3 Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} element of {element.tag} at {location}" )
+                countNotKeptAttribute( element, attrib )
                 loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} element of {element.tag} at {location} (7kj3)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         if highlightType == 'italic': marker = 'it'
@@ -1004,6 +1024,7 @@ class OSISXMLBible( Bible ):
                 self.validateCrossReferenceOrFootnote( thisBook, subelement, sublocation, verseMilestone, loadErrors )
             else:
                 logging.error( f"bdhj Unprocessed {verseMilestone!r} sub-element ({subelement.tag}) in {subelement.text} at {location}" )
+                countNotKeptElement( subelement )
                 loadErrors.append( f"Unprocessed {verseMilestone!r} sub-element ({subelement.tag}) in {subelement.text} at {location} (bdhj)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         if highlightedTail and highlightedTail.strip(): thisBook.appendToLastLine( clean(highlightedTail) )
@@ -1036,6 +1057,7 @@ class OSISXMLBible( Bible ):
                     assert readingType in ('x-qere','x-accent')
             else:
                 logging.warning( f"2s3d Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub2-element of {element.tag} at {location}" )
+                countNotKeptAttribute( element, attrib )
                 loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub2-element of {element.tag} at {location} (2s3d)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
 
@@ -1067,6 +1089,7 @@ class OSISXMLBible( Bible ):
                 self.validateHighlight( thisBook, subelement, sublocation, verseMilestone, loadErrors )
             else:
                 logging.error( f"3dxm Unprocessed {verseMilestone!r} subelement ({subelement.tag}) in {subelement.text} at {location}" )
+                countNotKeptElement( subelement )
                 loadErrors.append( f"Unprocessed {verseMilestone!r} subelement ({subelement.tag}) in {subelement.text} at {location} (3dxm)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         if hasReading:
@@ -1108,6 +1131,7 @@ class OSISXMLBible( Bible ):
             elif attrib=='resp': noteResp = value
             else:
                 logging.warning( f"2s4d Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub-element of {element.tag} at {location}" )
+                countNotKeptAttribute( element, attrib )
                 loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub-element of {element.tag} at {location} (2s4d)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, notePlacement )
@@ -1249,6 +1273,7 @@ class OSISXMLBible( Bible ):
                     elif attrib=='type': referenceType = value
                     else:
                         logging.warning( f"1sc5 Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub-element of {subelement.tag} at {sublocation}" )
+                        countNotKeptAttribute( subelement, attrib )
                         loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub-element of {subelement.tag} at {sublocation} (1sc5)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
@@ -1343,6 +1368,7 @@ class OSISXMLBible( Bible ):
                         self.validateAndLoadSEG( thisBook, sub2element, sub2location, verseMilestone, loadErrors )
                     else:
                         logging.error( f"7h45 Unprocessed {verseMilestone!r} sub2element ({sub2element.tag}) in {sub2element.text} at {sublocation}" )
+                        countNotKeptElement( sub2element )
                         loadErrors.append( f"Unprocessed {verseMilestone!r} sub2element ({sub2element.tag}) in {sub2element.text} at {sublocation} (7h45)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
                             vPrint( 'Quiet', DEBUGGING_THIS_MODULE, self.abbreviation, sub2element.tag ); assert False, "We want to stop here"
@@ -1358,6 +1384,7 @@ class OSISXMLBible( Bible ):
                     elif attrib=='marker': qMarker = value # usually a quote character
                     else:
                         logging.warning( f"3d4r Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub-element of {subelement.tag} at {sublocation}" )
+                        countNotKeptAttribute( subelement, attrib )
                         loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub-element of {subelement.tag} at {sublocation} (3d4r)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     if qReferenceType: assert qReferenceType in ('x-footnote',)
@@ -1379,6 +1406,7 @@ class OSISXMLBible( Bible ):
                         self.validateTransChange( thisBook, sub2element, sublocation, verseMilestone, loadErrors ) # Also handles the tail
                     else:
                         logging.error( f"gk23 Unprocessed {verseMilestone!r} sub-element ({sub2element.tag}) in {sub2element.text} at {sublocation}" )
+                        countNotKeptElement( sub2element )
                         loadErrors.append( f"Unprocessed {verseMilestone!r} sub-element ({sub2element.tag}) in {sub2element.text} at {sublocation} (gk23)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 if qTail and qTail.strip():
@@ -1402,6 +1430,7 @@ class OSISXMLBible( Bible ):
                             thisBook.appendToLastLine( f'\\fq {subCatchWordText}' )
                         else:
                             logging.error( f"8j6g Unprocessed {verseMilestone!r} sub2element ({sub2element.tag}) in {sub2element.text} at {sublocation}" )
+                            countNotKeptElement( sub2element )
                             loadErrors.append( f"Unprocessed {verseMilestone!r} sub2element ({sub2element.tag}) in {sub2element.text} at {sublocation} (8j6g)" )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 elif noteType == 'translation':
@@ -1450,6 +1479,7 @@ class OSISXMLBible( Bible ):
                     elif attrib=='osisID': noteOsisID = value
                     else:
                         logging.warning( f"f5j3 Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub-element of {subelement.tag} at {sublocation}" )
+                        countNotKeptAttribute( subelement, attrib )
                         loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub-element of {subelement.tag} at {sublocation} (f5j3)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 logging.error( f"odf3 Unprocessed note: {repr(noteText)} {repr(noteType)} {repr(notePlacement)} {repr(noteOsisRef)} {repr(noteOsisID)}" )
@@ -1469,6 +1499,7 @@ class OSISXMLBible( Bible ):
                     if attrib=='n': fN = value
                     else:
                         logging.warning( f"h0j3 Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub-element of {subelement.tag} at {sublocation}" )
+                        countNotKeptAttribute( subelement, attrib )
                         loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub-element of {subelement.tag} at {sublocation} (h0j3)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 logging.error( f'Unused {fText!r} foreign field at {sublocation+" at "+verseMilestone}' )
@@ -1476,6 +1507,7 @@ class OSISXMLBible( Bible ):
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             else:
                 logging.error( f"1d54 Unprocessed {verseMilestone!r} sub-element ({subelement.tag}) in {subelement.text} at {location}" )
+                countNotKeptElement( subelement )
                 loadErrors.append( f"Unprocessed {verseMilestone!r} sub-element ({subelement.tag}) in {subelement.text} at {location} (1d54)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         if openFieldname: thisBook.appendToLastLine( f'\\{openFieldname}*' )
@@ -1497,6 +1529,7 @@ class OSISXMLBible( Bible ):
             if attrib=='type': transchangeType = value
             else:
                 logging.warning( f"8q1k Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sublocation}" )
+                countNotKeptAttribute( element, attrib )
                 loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sublocation} (8q1k)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         if BibleOrgSysGlobals.debugFlag: assert transchangeType in ('added',)
@@ -1521,6 +1554,7 @@ class OSISXMLBible( Bible ):
                 self.validateAndLoadSEG( thisBook, subelement, sublocation, verseMilestone, loadErrors )
             else:
                 logging.error( f"dfv3 Unprocessed {verseMilestone!r} sub-element ({subelement.tag}) in {subelement.text} at {sublocation}" )
+                countNotKeptElement( subelement )
                 loadErrors.append( f"Unprocessed {verseMilestone!r} sub-element ({subelement.tag}) in {subelement.text} at {sublocation} (dfv3)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         tcTail = clean(element.tail) if element.tail else ''
@@ -1558,6 +1592,7 @@ class OSISXMLBible( Bible ):
             else:
                 displayTag = element.tag[len(self.OSISNameSpace):] if element.tag.startswith(self.OSISNameSpace) else element.tag
                 logging.warning( f"8jh6 Unprocessed {location!r} attribute ({attrib}) in {value} subelement of {displayTag}" )
+                countNotKeptAttribute( element, attrib )
                 loadErrors.append( f"Unprocessed {location!r} attribute ({attrib}) in {value} subelement of {displayTag} (8jh6)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
@@ -1693,6 +1728,7 @@ class OSISXMLBible( Bible ):
                 assert titleCanonicalFlag in ('true','false')
             else:
                 logging.warning( f"4b8e Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {location}" )
+                countNotKeptAttribute( element, attrib )
                 loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {location} (4b8e)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'vdq2', repr(titleType), repr(titleSubType), repr(titleText), titleLevel, titleCanonicalFlag )
@@ -1742,6 +1778,7 @@ class OSISXMLBible( Bible ):
                     elif attrib== 'level': titleLevel = value
                     else:
                         logging.warning( f"56v3 Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub2element of {subelement.tag} at {sublocation}" )
+                        countNotKeptAttribute( subelement, attrib )
                         loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub2element of {subelement.tag} at {sublocation} (56v3)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 if titleText:
@@ -1761,6 +1798,7 @@ class OSISXMLBible( Bible ):
                                 referenceOsisRef = value
                             else:
                                 logging.warning( f"89n5 Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub3element of {sub2element.tag} at {sublocation}" )
+                                countNotKeptAttribute( sub2element, attrib )
                                 loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub3element of {sub2element.tag} at {sublocation} (89n5)" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         if BibleOrgSysGlobals.debugFlag:
@@ -1768,6 +1806,7 @@ class OSISXMLBible( Bible ):
                         thisBook.addLine( 'r', referenceText+referenceTail )
                     else:
                         logging.error( f"2d6h Unprocessed {verseMilestone!r} sub2element ({sub2element.tag}) in {sub2element.text} at {sublocation}" )
+                        countNotKeptElement( sub2element )
                         loadErrors.append( f"Unprocessed {verseMilestone!r} sub2element ({sub2element.tag}) in {sub2element.text} at {sublocation} (2d6h)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             elif subelement.tag == OSISXMLBible.OSISNameSpace+'hi':
@@ -1822,6 +1861,7 @@ class OSISXMLBible( Bible ):
                     if attrib== 'expansion': abbrExpansion = value
                     else:
                         logging.warning( f"vsy3 Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub2element of {subelement.tag} at {sublocation}" )
+                        countNotKeptAttribute( subelement, attrib )
                         loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub2element of {subelement.tag} at {sublocation} (vsy3)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 #thisBook.appendToLastLine( f'{abbrText}\\abbr {abbrExpansion}\\abbr*{abbrTail}' )
@@ -1846,6 +1886,7 @@ class OSISXMLBible( Bible ):
                     if attrib=='n': foreignN = value # This can be a Hebrew letter/number in OS KJV
                     else:
                         logging.warning( f"h0j3 Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub-element of {subelement.tag} at {sublocation}" )
+                        countNotKeptAttribute( subelement, attrib )
                         loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub-element of {subelement.tag} at {sublocation} (h0j3)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 if 'Ps' in verseMilestone: # or 'Lam' in verseMilestone:
@@ -1872,6 +1913,7 @@ class OSISXMLBible( Bible ):
                 self.validateAndLoadSEG( thisBook, subelement, sublocation, verseMilestone, loadErrors )
             else:
                 logging.error( f"jkd7 Unprocessed {verseMilestone!r} subelement ({subelement.tag}) in {subelement.text} at {locationDescription}" )
+                countNotKeptElement( subelement )
                 loadErrors.append( f"Unprocessed {verseMilestone!r} subelement ({subelement.tag}) in {subelement.text} at {locationDescription} (jkd7)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
         #titleTail = clean( element.tail, loadErrors, location, verseMilestone )
@@ -1905,6 +1947,7 @@ class OSISXMLBible( Bible ):
                     if attrib=='resp': resp = value
                     else:
                         logging.warning( f"4j6a Unprocessed {attrib} attribute ({value}) in {location}" )
+                        countNotKeptAttribute( element, attrib )
                         loadErrors.append( f"Unprocessed {attrib} attribute ({value}) in {location} (4j6a)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
 
@@ -1929,6 +1972,7 @@ class OSISXMLBible( Bible ):
                         p = element.text
                     else:
                         logging.error( f"6g4g Unprocessed {subelement.text!r} sub-element ({subelement.tag}) in revisionDesc element" )
+                        countNotKeptElement( subelement )
                         loadErrors.append( f"Unprocessed {subelement.text!r} sub-element ({subelement.tag}) in revisionDesc element (6g4g)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
             elif element.tag == OSISXMLBible.OSISNameSpace+'work':
@@ -1946,6 +1990,7 @@ class OSISXMLBible( Bible ):
                     elif attrib==OSISXMLBible.XMLNameSpace+"lang": lang = value
                     else:
                         logging.warning( f"2k5s Unprocessed {attrib} attribute ({value}) in work element" )
+                        countNotKeptAttribute( element, attrib )
                         loadErrors.append( f"Unprocessed {attrib} attribute ({value}) in work element (2k5s)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 assert osisWorkName
@@ -1971,6 +2016,7 @@ class OSISXMLBible( Bible ):
                                 if attrib=='type': titleType = value
                                 else:
                                     logging.warning( f"8f83 Unprocessed {sublocation!r} attribute ({attrib}) in {value}" )
+                                    countNotKeptAttribute( subelement, attrib )
                                     loadErrors.append( f"Unprocessed {sublocation!r} attribute ({attrib}) in {value} (8f83)" )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     elif subelement.tag == OSISXMLBible.OSISNameSpace+'version':
@@ -1982,6 +2028,7 @@ class OSISXMLBible( Bible ):
                         self.suppliedMetadata['OSIS']['Version'] = subelement.text
                         for attrib,value in subelement.items():
                             logging.warning( f"93d2 Unprocessed {sublocation!r} attribute ({attrib}) in {value}" )
+                            countNotKeptAttribute( subelement, attrib )
                             loadErrors.append( f"Unprocessed {sublocation!r} attribute ({attrib}) in {value} (93d2)" )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     elif subelement.tag == OSISXMLBible.OSISNameSpace+'date':
@@ -1995,6 +2042,7 @@ class OSISXMLBible( Bible ):
                             elif attrib=='event': dateEvent = value
                             else:
                                 logging.warning( f"2k4d Unprocessed {sublocation!r} attribute ({attrib}) in {value}" )
+                                countNotKeptAttribute( subelement, attrib )
                                 loadErrors.append( f"Unprocessed {sublocation!r} attribute ({attrib}) in {value} (2k4d)" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         if BibleOrgSysGlobals.debugFlag: assert dateType in (None,'Gregorian')
@@ -2010,6 +2058,7 @@ class OSISXMLBible( Bible ):
                             elif attrib=='type': creatorType = value
                             else:
                                 logging.warning( f"9f2d Unprocessed {sublocation!r} attribute ({attrib}) in {value}" )
+                                countNotKeptAttribute( subelement, attrib )
                                 loadErrors.append( f"Unprocessed {sublocation!r} attribute ({attrib}) in {value} (9f2d)" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
@@ -2024,6 +2073,7 @@ class OSISXMLBible( Bible ):
                             if attrib=='role': contributorRole = value
                             else:
                                 logging.warning( f"1s5g Unprocessed {sublocation!r} attribute ({attrib}) in {value}" )
+                                countNotKeptAttribute( subelement, attrib )
                                 loadErrors.append( f"Unprocessed {sublocation!r} attribute ({attrib}) in {value} (1s5g)" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
@@ -2048,6 +2098,7 @@ class OSISXMLBible( Bible ):
                             elif attrib=='resp': resp = value
                             else:
                                 logging.warning( f"6f3d Unprocessed {sublocation!r} attribute ({attrib}) in {value}" )
+                                countNotKeptAttribute( subelement, attrib )
                                 loadErrors.append( f"Unprocessed {sublocation!r} attribute ({attrib}) in {value} (6f3d)" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         if descriptionType: assert descriptionType in ('usfm','x-english','x-lwc')
@@ -2063,6 +2114,7 @@ class OSISXMLBible( Bible ):
                             if attrib=='type': formatType = value
                             else:
                                 logging.warning( f"2f5s Unprocessed {sublocation!r} attribute ({attrib}) in {value}" )
+                                countNotKeptAttribute( subelement, attrib )
                                 loadErrors.append( f"Unprocessed {sublocation!r} attribute ({attrib}) in {value} (2f5s)" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         if BibleOrgSysGlobals.debugFlag: assert formatType == 'x-MIME'
@@ -2078,6 +2130,7 @@ class OSISXMLBible( Bible ):
                             if attrib=='type': typeType = value
                             else:
                                 logging.warning( f"7j3f Unprocessed {sublocation!r} attribute ({attrib}) in {value}" )
+                                countNotKeptAttribute( subelement, attrib )
                                 loadErrors.append( f"Unprocessed {sublocation!r} attribute ({attrib}) in {value} (7j3f)" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         if BibleOrgSysGlobals.debugFlag: assert typeType == 'OSIS'
@@ -2093,6 +2146,7 @@ class OSISXMLBible( Bible ):
                             if attrib=='type': identifierType = value
                             else:
                                 logging.warning( f"2d5g Unprocessed {sublocation!r} attribute ({attrib}) in {value}" )
+                                countNotKeptAttribute( subelement, attrib )
                                 loadErrors.append( f"Unprocessed {sublocation!r} attribute ({attrib}) in {value} (2d5g)" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "id", repr(identifierType) )
@@ -2117,6 +2171,7 @@ class OSISXMLBible( Bible ):
                             if attrib=='role': sourceRole = value
                             else:
                                 logging.warning( f"6h7h Unprocessed {sublocation!r} attribute ({attrib}) in {value}" )
+                                countNotKeptAttribute( subelement, attrib )
                                 loadErrors.append( f"Unprocessed {sublocation!r} attribute ({attrib}) in {value} (6h7h)" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
@@ -2131,6 +2186,7 @@ class OSISXMLBible( Bible ):
                             if attrib=='type': publisherType = value
                             else:
                                 logging.warning( f"7g5g Unprocessed {sublocation!r} attribute ({attrib}) in {value}" )
+                                countNotKeptAttribute( subelement, attrib )
                                 loadErrors.append( f"Unprocessed {sublocation!r} attribute ({attrib}) in {value} (7g5g)" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
@@ -2174,6 +2230,7 @@ class OSISXMLBible( Bible ):
                             if attrib=='type': languageType = value
                             else:
                                 logging.warning( f"6g4f Unprocessed {sublocation!r} attribute ({attrib}) in {value}" )
+                                countNotKeptAttribute( subelement, attrib )
                                 loadErrors.append( f"Unprocessed {sublocation!r} attribute ({attrib}) in {value} (6g4f)" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         if languageType in ('SIL','IETF','x-ethnologue','x-in-english','x-vernacular'):
@@ -2191,6 +2248,7 @@ class OSISXMLBible( Bible ):
                             if attrib=='type': copyrightType = value
                             else:
                                 logging.warning( f"1s3d Unprocessed {sublocation!r} attribute ({attrib}) in {value}" )
+                                countNotKeptAttribute( subelement, attrib )
                                 loadErrors.append( f"Unprocessed {sublocation!r} attribute ({attrib}) in {value} (1s3d)" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
@@ -2208,6 +2266,7 @@ class OSISXMLBible( Bible ):
                         BibleOrgSysGlobals.checkXMLNoTail( subelement, sublocation, 'gh53', loadErrors )
                     else:
                         logging.error( f"7h5g Unprocessed {location!r} sub-element ({subelement.tag}) in {subelement.text}" )
+                        countNotKeptElement( subelement )
                         loadErrors.append( f"Unprocessed {location!r} sub-element ({subelement.tag}) in {subelement.text} (7h5g)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 #if element.find('date') is not None: self.date = element.find('date').text
@@ -2233,6 +2292,7 @@ class OSISXMLBible( Bible ):
                         assert workPrefixWork in self.workNames
                     else:
                         logging.warning( f"7yh4 Unprocessed {attrib} attribute ({value}) in workPrefix element" )
+                        countNotKeptAttribute( element, attrib )
                         loadErrors.append( f"Unprocessed {attrib} attribute ({value}) in workPrefix element (7yh4)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 assert workPrefixPath and workPrefixWork
@@ -2247,10 +2307,12 @@ class OSISXMLBible( Bible ):
                         #self.something = subelement.text
                         for attrib,value in subelement.items():
                             logging.warning( f"3h6r Unprocessed {subelement.tag!r} attribute ({attrib}) in {value} subelement of workPrefix element" )
+                            countNotKeptAttribute( subelement, attrib )
                             loadErrors.append( f"Unprocessed {subelement.tag!r} attribute ({attrib}) in {value} subelement of workPrefix element (3h6r)" )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     else:
                         logging.error( f"8h4g Unprocessed {subelement.text!r} sub-element ({subelement.tag}) in workPrefix element" )
+                        countNotKeptElement( subelement )
                         loadErrors.append( f"Unprocessed {subelement.text!r} sub-element ({subelement.tag}) in workPrefix element (8h4g)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 # NOTE: These subelements are not currently saved
@@ -2287,6 +2349,7 @@ class OSISXMLBible( Bible ):
                 pass # We've already processed this
             else:
                 logging.warning( f"98h4 Unprocessed {attrib} attribute ({value}) in {frontMatterLocation}" )
+                countNotKeptAttribute( frontMatter, attrib )
                 loadErrors.append( f"Unprocessed {attrib} attribute ({value}) in {frontMatterLocation} (98h4)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
 
@@ -2315,6 +2378,7 @@ class OSISXMLBible( Bible ):
                         if BibleOrgSysGlobals.debugFlag: assert value == 'front' # We've already processed this in the calling routine
                     else:
                         logging.warning( f"3f5d Unprocessed {attrib} attribute ({value}) in {location}" )
+                        countNotKeptAttribute( element, attrib )
                         loadErrors.append( f"Unprocessed {attrib} attribute ({value}) in {location} (3f5d)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
 
@@ -2329,6 +2393,7 @@ class OSISXMLBible( Bible ):
                         p = element.text
                     else:
                         logging.error( f"1dc5 Unprocessed {location!r} sub-element ({subelement.tag}) in {subelement.text}" )
+                        countNotKeptElement( subelement )
                         loadErrors.append( f"Unprocessed {location!r} sub-element ({subelement.tag}) in {subelement.text} (1dc5)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             elif element.tag == OSISXMLBible.OSISNameSpace+'div':
@@ -2341,6 +2406,7 @@ class OSISXMLBible( Bible ):
                     if attrib=='type': divType = value
                     else:
                         logging.warning( f"7h4g Unprocessed {attrib} attribute ({value}) in {location}" )
+                        countNotKeptAttribute( element, attrib )
                         loadErrors.append( f"Unprocessed {attrib} attribute ({value}) in {location} (7h4g)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 if BibleOrgSysGlobals.debugFlag: assert divType == 'x-license'
@@ -2375,18 +2441,22 @@ class OSISXMLBible( Bible ):
                                     if attrib=='href': href = value
                                     else:
                                         logging.warning( f"7g4a Unprocessed {attrib} attribute ({value}) in {sub2location}" )
+                                        countNotKeptAttribute( sub2element, attrib )
                                         loadErrors.append( f"Unprocessed {attrib} attribute ({value}) in {sub2location} (7g4a)" )
                                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             else:
                                 logging.error( f"3d45 Unprocessed {sublocation!r} sub2-element ({sub2element.tag}) in {sub2element.text}" )
+                                countNotKeptElement( sub2element )
                                 loadErrors.append( f"Unprocessed {sublocation!r} sub2-element ({sub2element.tag}) in {sub2element.text} (3d45)" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     else:
                         logging.error( f"034f Unprocessed {location!r} sub-element ({subelement.tag}) in {subelement.text}" )
+                        countNotKeptElement( subelement )
                         loadErrors.append( f"Unprocessed {location!r} sub-element ({subelement.tag}) in {subelement.text} (034f)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
             else:
                 logging.error( f"2sd4 Unprocessed {frontMatterLocation!r} sub-element ({element.tag}) in {element.text}" )
+                countNotKeptElement( element )
                 loadErrors.append( f"Unprocessed {frontMatterLocation!r} sub-element ({element.tag}) in {element.text} (2sd4)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
             if element.tail is not None and element.tail.strip():
@@ -2433,6 +2503,7 @@ class OSISXMLBible( Bible ):
                     #titleLevel = value # Not used anywhere yet :(
                 else:
                     logging.warning( f"vdv3 Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {location}" )
+                    countNotKeptAttribute( element, attrib )
                     loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {location} (vdv3)" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             #if titleSubType: assert titleSubType == 'x-preverse'
@@ -2459,6 +2530,7 @@ class OSISXMLBible( Bible ):
                 mainDivCanonical = value
             else:
                 logging.warning( f"93f5 Unprocessed {value!r} attribute ({attrib}) in main div element" )
+                countNotKeptAttribute( div, attrib )
                 loadErrors.append( f"Unprocessed {value!r} attribute ({attrib}) in main div element (93f5)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         if not mainDivType or not (mainDivOsisID or mainDivCanonical):
@@ -2485,6 +2557,7 @@ class OSISXMLBible( Bible ):
                     self.validateAndExtractBookDiv( bookList, element, loadErrors )
                 else:
                     logging.error( f"hfs6 Unprocessed {mainDivType!r} sub-element ({element.tag}) in {element.text} div" )
+                    countNotKeptElement( element )
                     loadErrors.append( f"Unprocessed {mainDivType!r} sub-element ({element.tag}) in {element.text} div (hfs6)" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         elif mainDivType == 'book': # this is a single book (not in a group)
@@ -2531,6 +2604,7 @@ class OSISXMLBible( Bible ):
                 else:
                     displayTag = element.tag[len(self.OSISNameSpace):] if element.tag.startswith(self.OSISNameSpace) else element.tag
                     logging.warning( f"5f3d Unprocessed {location!r} attribute ({attrib}) in {value} subelement of {displayTag}" )
+                    countNotKeptAttribute( element, attrib )
                     loadErrors.append( f"Unprocessed {location!r} attribute ({attrib}) in {value} subelement of {displayTag} (5f3d)" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             if sID and not OSISChapterID:
@@ -2673,6 +2747,7 @@ class OSISXMLBible( Bible ):
                             lgLevel = value
                         else:
                             logging.warning( f"2xc4 Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub-element of {subelement.tag} at {sublocation}" )
+                            countNotKeptAttribute( subelement, attrib )
                             loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub-element of {subelement.tag} at {sublocation} (2xc4)" )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     if not lgLevel: # This is probably an OSIS formatting error
@@ -2703,6 +2778,7 @@ class OSISXMLBible( Bible ):
                             #if wordStuff: thisBook.appendToLastLine( wordStuff )
                         else:
                             logging.error( f"4j12 Unprocessed {verseMilestone!r} sub2element ({sub2element.tag}) in {sub2element.text} at {sublocation}" )
+                            countNotKeptElement( sub2element )
                             loadErrors.append( f"Unprocessed {verseMilestone!r} sub2element ({sub2element.tag}) in {sub2element.text} at {sublocation} (4j12)" )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 elif subelement.tag == OSISXMLBible.OSISNameSpace+'divineName':
@@ -2713,6 +2789,7 @@ class OSISXMLBible( Bible ):
                     verseMilestone = self.validateVerseElement( thisBook, subelement, verseMilestone, chapterMilestone, sublocation, loadErrors )
                 else:
                     logging.error( f"q2b6 Unprocessed {verseMilestone!r} sub-element ({subelement.tag}) in {subelement.text} at {location}" )
+                    countNotKeptElement( subelement )
                     loadErrors.append( f"Unprocessed {verseMilestone!r} sub-element ({subelement.tag}) in {subelement.text} at {location} (q2b6)" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
             if element.tail: # and lgTail!='\n': # This is the main text of the verse (outside of the quotation indents)
@@ -2740,6 +2817,7 @@ class OSISXMLBible( Bible ):
                     assert canonical == 'false'
                 else:
                     logging.warning( f"h2f5 Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} element of {element.tag} at {location}" )
+                    countNotKeptAttribute( element, attrib )
                     loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} element of {element.tag} at {location} (h2f5)" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             for subelement in element:
@@ -2786,10 +2864,12 @@ class OSISXMLBible( Bible ):
                             verseMilestone = validateList( thisBook, sub2element, sub2location, verseMilestone, level+1 )
                         else:
                             logging.error( f"f153 Unprocessed {verseMilestone!r} sub3element ({sub2element.tag}) in {sub2element.text} at {sublocation}" )
+                            countNotKeptElement( sub2element )
                             loadErrors.append( f"Unprocessed {verseMilestone!r} sub3element ({sub2element.tag}) in {sub2element.text} at {sublocation} (f153)" )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 else:
                     logging.error( f"s154 Unprocessed {verseMilestone!r} subelement ({subelement.tag}) in {subelement.text} at {location}" )
+                    countNotKeptElement( subelement )
                     loadErrors.append( f"Unprocessed {verseMilestone!r} subelement ({subelement.tag}) in {subelement.text} at {location} (s154)" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             return verseMilestone
@@ -2853,6 +2933,7 @@ class OSISXMLBible( Bible ):
                 elif attrib=='resp': milestoneResp = value
                 else:
                     logging.warning( f"8h6k Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sublocation}" )
+                    countNotKeptAttribute( subelement, attrib )
                     loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sublocation} (8h6k)" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "here bd63", repr(milestoneType) )
@@ -2885,6 +2966,7 @@ class OSISXMLBible( Bible ):
                     assert canonical in ('true','false')
                 else:
                     logging.warning( f"6g3f Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} element of {element.tag} at {location}" )
+                    countNotKeptAttribute( element, attrib )
                     loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} element of {element.tag} at {location} (6g3f)" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             paragraphCode = None
@@ -2991,6 +3073,7 @@ class OSISXMLBible( Bible ):
                             theType = value
                         else:
                             logging.warning( f"4f5f Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub2-element of {subelement.tag} at {sublocation}" )
+                            countNotKeptAttribute( subelement, attrib )
                             loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} sub2-element of {subelement.tag} at {sublocation} (4f5f)" )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     if theType:
@@ -3044,6 +3127,7 @@ class OSISXMLBible( Bible ):
                     thisBook.appendToLastLine( f'\\tl {clean(subreferenceText)}\\tl*' )
                 else:
                     logging.error( f"3kj6 Unprocessed {verseMilestone!r} sub-element ({subelement.tag}) in {subelement.text} at {location}" )
+                    countNotKeptElement( subelement )
                     loadErrors.append( f"Unprocessed {verseMilestone!r} sub-element ({subelement.tag}) in {subelement.text} at {location} (3kj6)" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             if element.tail and not element.tail.isspace(): # Just ignore XML spacing characters
@@ -3092,6 +3176,7 @@ class OSISXMLBible( Bible ):
                 mainDivCanonical = value
             else:
                 logging.warning( f"93f5 Unprocessed {value!r} attribute ({attrib}) in main div element" )
+                countNotKeptAttribute( div, attrib )
                 loadErrors.append( f"Unprocessed {value!r} attribute ({attrib}) in main div element (93f5)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         if not mainDivType or not (mainDivOsisID or mainDivCanonical):
@@ -3172,6 +3257,7 @@ class OSISXMLBible( Bible ):
                     elif attrib=='osisID': osisID = value # Unused, e.g., "Rom.c" colophon div in OS KJV
                     else:
                         logging.warning( f"2h56 Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {location}" )
+                        countNotKeptAttribute( element, attrib )
                         loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {location} (2h56)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning:
                             vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {location} (2h56)" )
@@ -3273,6 +3359,7 @@ class OSISXMLBible( Bible ):
                                 if BibleOrgSysGlobals.debugFlag: assert subDivSpace == 'preserve'
                             else:
                                 logging.warning( f"84kf Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sublocation}" )
+                                countNotKeptAttribute( subelement, attrib )
                                 loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sublocation} (84kf)" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "self.subDivType", self.subDivType )
@@ -3362,6 +3449,7 @@ class OSISXMLBible( Bible ):
                                 validateLB( thisBook, sub2element, sub2location, verseMilestone )
                             else:
                                 logging.error( f"14k5 Unprocessed {verseMilestone!r} sub2element ({sub2element.tag}) in {sub2element.text} at {sublocation}" )
+                                countNotKeptElement( sub2element )
                                 loadErrors.append( f"Unprocessed {verseMilestone!r} sub2element ({sub2element.tag}) in {sub2element.text} at {sublocation} (14k5)" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
 ###                 ### lb in div
@@ -3381,6 +3469,7 @@ class OSISXMLBible( Bible ):
                                 verseMilestone = validateParagraph( thisBook, sub2element, sub2location, verseMilestone )
                             else:
                                 logging.error( f"dc63 Unprocessed {verseMilestone!r} sub2element ({sub2element.tag}) in {sub2element.text} at {sublocation}" )
+                                countNotKeptElement( sub2element )
                                 loadErrors.append( f"Unprocessed {verseMilestone!r} sub2element ({sub2element.tag}) in {sub2element.text} at {sublocation} (dc63)" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         thisBook.appendToLastLine( f'\\cls*{clsTail if clsTail else ""}' )
@@ -3400,6 +3489,7 @@ class OSISXMLBible( Bible ):
                         validateMilestone( thisBook, subelement, sublocation, verseMilestone )
                     else:
                         logging.error( f"3f67 Unprocessed {verseMilestone!r} sub-element ({subelement.tag}) in {subelement.text} at {location}" )
+                        countNotKeptElement( subelement )
                         loadErrors.append( f"Unprocessed {verseMilestone!r} sub-element ({subelement.tag}) in {subelement.text} at {location} (3f67)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
 ########### P
@@ -3422,6 +3512,7 @@ class OSISXMLBible( Bible ):
                         if BibleOrgSysGlobals.debugFlag: assert len(marker) == 1
                     else:
                         logging.warning( f"6j33 Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {location}" )
+                        countNotKeptAttribute( element, attrib )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 # Now process the subelements
                 for subelement in element:
@@ -3454,6 +3545,7 @@ class OSISXMLBible( Bible ):
                             thisBook.addLine( 'p', p )
                     else:
                         logging.error( f"95k3 Unprocessed {verseMilestone!r} sub-element ({subelement.tag}) in {subelement.text} at {location}" )
+                        countNotKeptElement( subelement )
                         loadErrors.append( f"Unprocessed {verseMilestone!r} sub-element ({subelement.tag}) in {subelement.text} at {location} (95k3)" )
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, subelement.tag )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
@@ -3500,6 +3592,7 @@ class OSISXMLBible( Bible ):
                                 elif attrib=='marker': qMarker = value
                                 else:
                                     logging.warning( f"zq1k Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sublocation}" )
+                                    countNotKeptAttribute( subelement, attrib )
                                     loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sublocation} (zq1k)" )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'who', repr(qWho), 'marker', repr(qMarker) )
@@ -3526,6 +3619,7 @@ class OSISXMLBible( Bible ):
                                     self.validateCrossReferenceOrFootnote( thisBook, sub2element, sub2location, verseMilestone, loadErrors )
                                 else:
                                     logging.error( f"d33s Unprocessed {verseMilestone!r} sub-element ({sub2element.tag}) in {sub2element.text} at {sublocation}" )
+                                    countNotKeptElement( sub2element )
                                     loadErrors.append( f"Unprocessed {verseMilestone!r} sub-element ({sub2element.tag}) in {sub2element.text} at {sublocation} (d33s)" )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
                             if 0 and qWho=="Jesus": sentence += f"\\wj {words}\\wj*{trailingPunctuation}"
@@ -3548,6 +3642,7 @@ class OSISXMLBible( Bible ):
                                     self.validateAndLoadWord( thisBook, sub2element, sublocation, verseMilestone, loadErrors )
                                 else:
                                     logging.error( f"4k3s Unprocessed {verseMilestone!r} sub-element ({sub2element.tag}) in {sub2element.text} at {sublocation}" )
+                                    countNotKeptElement( sub2element )
                                     loadErrors.append( f"Unprocessed {verseMilestone!r} sub-element ({sub2element.tag}) in {sub2element.text} at {sublocation} (4k3s)" )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
                             thisBook.appendToLastLine( f"\\sc*{clean(subelement.tail)}" )
@@ -3676,6 +3771,7 @@ class OSISXMLBible( Bible ):
                                                     #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
                                     else:
                                         logging.error( f"05kq Unprocessed {sub2element.tag!r} sub-element {repr(sub2element.text)} in {sublocation} at {verseMilestone}" )
+                                        countNotKeptElement( sub2element )
                                         loadErrors.append( f"Unprocessed {sub2element.tag!r} sub-element {repr(sub2element.text)} in {sublocation} at {verseMilestone} (05kq)" )
                                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
                             elif verseMilestone and verseMilestone.startswith('verseContents#'): # it must have been a container -- process the string
@@ -3693,6 +3789,7 @@ class OSISXMLBible( Bible ):
                                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'CHOCOLATE', thisBook._rawLines[-4:] )
                         else:
                             logging.error( f"4s9j Unprocessed {subelement.tag!r} sub-element {repr(subelement.text)} in {location} at {verseMilestone}" )
+                            countNotKeptElement( subelement )
                             loadErrors.append( f"Unprocessed {subelement.tag!r} sub-element {repr(subelement.text)} in {location} at {verseMilestone} (4s9j)" )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
 ########### Verse
@@ -3730,6 +3827,7 @@ class OSISXMLBible( Bible ):
 ########### Left-overs!
             else:
                 logging.critical( f"5ks1 Unprocessed {verseMilestone!r} sub-element ({element.tag}) in {element.text} div at {mainDivType}" )
+                countNotKeptElement( element )
                 loadErrors.append( f"Unprocessed {verseMilestone!r} sub-element ({element.tag}) in {element.text} div at {mainDivType} (5ks1)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             #if element.tail is not None and element.tail.strip(): logging.error( f"Unexpected left-over {verseMilestone!r} tail data after {element.tail} element in {element.tag} div at {mainDivType}" )
