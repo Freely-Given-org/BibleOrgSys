@@ -5,6 +5,7 @@ import re
 import unittest
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.Formats.USFMBible import USFMBible
@@ -105,6 +106,19 @@ class AlignmentTestCase(unittest.TestCase):
                     self.assertRegex( text, expected )
                     self.assertNotIn( chunkMarker[1:], text )
                     self.assertTrue( any( 'WITH text' in error for error in errors ), errors )
+
+    def test_loadWithoutPreload(self) -> None:
+        """ With each word on its own line (like the UHB and UGNT), nearly all the words got lost if preloadCommonData() hadn't been called first. """
+        expected = ['H7225','H1254','H0430']
+        lines = '\n'.join( f'\\w word{n}|lemma="x" strong="{number}"\\w*' for n,number in enumerate( expected ) )
+        with tempfile.TemporaryDirectory() as folder, \
+          mock.patch.multiple( BibleOrgSysGlobals, USFMParagraphMarkers=[], USFMCharacterMarkers=[], USFMAllExpandedCharacterMarkers=[], internal_SFMs_to_remove=[] ):
+            Path( folder ).joinpath( '01-GEN.usfm' ).write_text( f'\\id GEN\n\\c 1\n\\p\n\\v 1\n{lines}\n', encoding='utf-8' )
+            book = USFMBibleBook( USFMBible( folder, givenAbbreviation='UHB' ), 'GEN' )
+            book.load( '01-GEN.usfm', folder )
+        text = ' '.join( text for _marker,text in book._rawLines )
+        self.assertEqual( re.findall( r'\\w (\w+)\|', text ), ['word0','word1','word2'] )
+        self.assertEqual( re.findall( r'strong="(\w+)"', text ), expected )
 
     def test_strict(self) -> None:
         """ Strict mode should stop and say where the problem is. """
