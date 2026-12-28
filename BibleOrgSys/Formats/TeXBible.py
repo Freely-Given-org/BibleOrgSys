@@ -34,13 +34,14 @@ from BibleOrgSys.BibleOrgSysGlobals import vPrint, dPrint
 from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, advancePrechapterV
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BookCode import BookCode
+from bible_organisational_system import withPublishedVerseNumbers
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "TeXBible"
 PROGRAM_NAME = "TeX Bible exporter"
-PROGRAM_VERSION = '0.01'
+PROGRAM_VERSION = '0.02'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -189,7 +190,7 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
                 caption = figureFields[5] if len(figureFields) >= 6 else figureFields[0] # USFM2 or USFM3
                 if caption.strip(): output.append( f'\\BibleFigure{{{escapeTeX(caption.strip())}}}' )
                 pos = ixEnd + 5
-            elif marker in ('vp','cat'): # Not displayed here (the published verse number is handled by the v field)
+            elif marker in ('vp','cat'): # Not displayed here (withPublishedVerseNumbers handles the published verse numbers)
                 ixEnd = text.find( f'\\{marker}*', pos )
                 pos = len(text) if ixEnd == -1 else ixEnd + len(marker) + 2
                 while text[pos:pos+1] == ' ': pos += 1 # Don't leave a leading space
@@ -290,11 +291,11 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
                 inTitlePage = haveIntro = inText = False
                 pendingChapterNumber = None # Written at the start of the first verse text (not before any Psalm title, etc.)
                 C, V = '-1', '-1' # So first/id line starts at -1:0
-                processedLines = bookObject._processedLines
-                for n,entry in enumerate( processedLines ):
+                gotVP = None
+                for entry in withPublishedVerseNumbers( bookObject._processedLines ):
                     marker, text = entry.getMarker(), entry.getFullText()
                     text, _ = removeMilestonesAndAttributes( text )
-                    if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('v=','vp#'):
+                    if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker == 'v=':
                         continue # Just ignore added markers — not needed here
                     if marker in USFM_PRECHAPTER_MARKERS:
                         if BibleObject.doExtraChecking:
@@ -327,16 +328,16 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
                             inText = True
                     elif marker=='c#':
                         pendingChapterNumber = f"\\chapterNumber{{{texText(text)}}}"
+                    elif marker=='vp#': gotVP = text # The verse number to show for the next verse
                     elif marker=='v':
                         V = text
-                        if n+1 < len(processedLines): # See if there's a published verse number in the following verse text
-                            for extra in processedLines[n+1].getExtras() or []:
-                                if extra.getType() == 'vp': text = extra.getText().strip(); break
                         if pendingChapterNumber: # Don't write a verse number with the chapter number
                             writeBoth( pendingChapterNumber ) # no NL
                             pendingChapterNumber = None
-                        elif V != '1': # Don't write verse 1 number
-                            writeBoth( f"\\verseNumber{{{texText(text)}}}" ) # no NL
+                            if gotVP: writeBoth( f"\\verseNumber{{{texText(gotVP)}}}" ) # (Except for a published verse number)
+                        elif gotVP or V != '1': # Don't write verse 1 number
+                            writeBoth( f"\\verseNumber{{{texText(gotVP or text)}}}" ) # no NL
+                        gotVP = None
 
                     elif marker in sMarkerTranslate:
                         endTitlePage()

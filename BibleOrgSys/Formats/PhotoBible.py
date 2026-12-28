@@ -36,13 +36,14 @@ from BibleOrgSys.Internals.InlineMarkup import advancePrechapterV
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BookCode import BookCode
 import bos_books_codes_py
+from bible_organisational_system import withPublishedVerseNumbers
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "PhotoBible"
 PROGRAM_NAME = "PhotoBible exporter"
-PROGRAM_VERSION = '0.01'
+PROGRAM_VERSION = '0.02'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -124,6 +125,7 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
     colorVerseNumbersFlag = False
     #digitSpace = chr(8199) # '\u2007'
     verseDigitSubstitutions = { '0':'⁰', '1':'¹', '2':'²', '3':'³', '4':'⁴', '5':'⁵', '6':'⁶', '7':'⁷', '8':'⁸', '9':'⁹', }
+    verseDigitSubstitutions |= dict( zip( 'abcdefgh', 'ᵃᵇᶜᵈᵉᶠᵍʰ' ) ) # For partial and published verse numbers, e.g., 4b
 
 
     def renderCommands( commandList, jpegFilepath ):
@@ -457,7 +459,7 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
         if BibleOrgSysGlobals.verbosityLevel > 2: # More than usual coz this is slower than most exports
             vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"toPhotoBible: processing {BibleObject.abbreviation} {BBB}…" )
 
-        internalBibleBookData = bookObject._processedLines
+        internalBibleBookData = withPublishedVerseNumbers( bookObject._processedLines )
 
         # Find a suitable bookname
         #bookName = BibleObject.getAssumedBookName( BBB )

@@ -16,13 +16,14 @@ The sections below describe BOS 0.16.5 as reviewed. Most of [section A](#a-fix-n
 | A5 | `pubnumber`, `altnumber`, `<ref loc>`, `osisRef` (in the text), `tgt`, note `category`, figure attributes, `rmac` and Robinson morphology are converted to USFM 3 markers and attributes |
 | A6 | Sword words are `\w` with attributes. Strong's numbers with no text of their own are still `\str` |
 | A7 | USFM3, ESFM and USX exports log a warning that alignments were left out |
+| `\vp` | The HTML5, BibleDoor, plain text, ODF and PhotoBible exports show published verse numbers again. In these and in the EPUB, Markdown and TeX exports, a number at the start of a verse replaces the verse number, and one in the middle is shown in brackets (except in PhotoBible) |
 | D | `toEPUB` removes all of `¦25551+25552`, and DC word tables are found |
 
-The regression tests are in [test_PreservedInformation.py](../Tests/test_PreservedInformation.py).
+The regression tests are in [test_PreservedInformation.py](../Tests/test_PreservedInformation.py) and [test_PublishedVerseNumbers.py](../Tests/test_PublishedVerseNumbers.py).
 
 ### Still to do from A and D
 
-- `\vp` published verse numbers are missing from the HTML5, BibleDoor and plain text exports. They look for `vp#` entries, which are no longer created.
+- Exports that need the ordinary verse number for references (e.g., VPL, Accordance, Zefania and Drupal) leave out `\vp` published verse numbers.
 - `osisRef` targets inside OSIS notes are still dropped.
 - Exports other than USFM, ESFM and USX3 drop the reference targets, and the OSIS export doesn't write `x-morph`.
 - The alignment warning is only in the log. The BDB results page is outside this repository.

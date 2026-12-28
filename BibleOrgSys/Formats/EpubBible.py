@@ -42,6 +42,7 @@ import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 from BibleOrgSys.Formats.OSISXMLBible import OSIS_NOTE_ELEMENTS, OSIS_NOTE_WRAPPERS, OSIS_NOTE_MARKER_RE
 from BibleOrgSys.Formats.ZefaniaXMLBible import escapeXMLText, convertUSFMCharacterMarkersToZefania, ZEFANIA_NOTE_PLACEHOLDER
+from bible_organisational_system import withPublishedVerseNumbers
 import usfm_markers_py
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 
@@ -49,7 +50,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGR
 LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "EpubBible"
 PROGRAM_NAME = "EPub Bible format handler"
-PROGRAM_VERSION = '0.21'
+PROGRAM_VERSION = '0.22'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -367,7 +368,8 @@ def createEpubBible( BibleObject, outputFolderpath:Path, controlDict:dict ) -> b
         chapterLabel = '' # From \\cl before the first chapter
         chapterHasLabel = False
         pendingChapterNumber = alternateNumber = '' # Waiting for the next paragraph
-        pendingVerse = '' # Waiting for the verse text (because the published verse number is in its extras)
+        pendingVerse = '' # Waiting for the verse text
+        publishedNumber = nextPublishedNumber = '' # From \\vp fields, to show instead of the verse number
         blockClass:str|None = None # The paragraph that's open (if any)
         pieces:list[str] = [] # The contents of the open paragraph (or of the open table cell)
         rows:list[list[tuple[str,list[str]]]] = [] # The open table (if any) as rows of (cellOpenString, pieces)
@@ -406,12 +408,13 @@ def createEpubBible( BibleObject, outputFolderpath:Path, controlDict:dict ) -> b
             elif pieces and not pieces[-1][-1:].isspace(): pieces.append( ' ' )
             pieces.append( html )
 
-        def flushVerseNumber( publishedNumber:str='' ) -> None:
-            nonlocal pendingVerse
+        def flushVerseNumber() -> None:
+            nonlocal pendingVerse, publishedNumber
             if not pendingVerse: return
             verseNumber, pendingVerse = pendingVerse, ''
             idMatch = re.match( r'\d+[a-z]?', verseNumber ) # Use the first verse of any verse bridge
             addPiece( f'<sup class="v"{makeID(f"C{C}V{idMatch.group()}") if idMatch else ""}>{escape(publishedNumber or verseNumber)}</sup>\u00a0' )
+            publishedNumber = ''
 
         def makeNote( noteType:str, USFMnote:str ) -> str:
             """ Save the note, and return the XHTML for its caller. """
@@ -479,7 +482,7 @@ def createEpubBible( BibleObject, outputFolderpath:Path, controlDict:dict ) -> b
             if html: output.append( f'<{tag} class="{className}">{html}</{tag}>' )
 
         haveTitle = False
-        entries = list( bkData._processedLines )
+        entries = list( withPublishedVerseNumbers( bkData._processedLines ) )
         for entryIndex,entry in enumerate( entries ): # Process internal Bible data lines
             marker = entry.getMarker()
             text, extras = removeMilestonesAndAttributes( entry.getAdjustedText(), entry.getExtras() )
@@ -515,13 +518,15 @@ def createEpubBible( BibleObject, outputFolderpath:Path, controlDict:dict ) -> b
                 writeBlock( 'p', 'cl', text, extras ); chapterHasLabel = True
             elif marker == 'c#': # The chapter number to display
                 if not chapterHasLabel: pendingChapterNumber = text.strip()
+            elif marker == 'vp#': nextPublishedNumber = text.strip() # The number to show for the next verse
             elif marker == 'v':
                 flushVerseNumber() # In case the last verse had no text
                 pendingVerse = V = text.strip()
+                publishedNumber, nextPublishedNumber = nextPublishedNumber, ''
             elif marker in ('v~','p~'):
-                flushVerseNumber( next( (extraText for extraType,_index,extraText in extras if extraType=='vp'), '' ) )
+                flushVerseNumber()
                 addText( text, extras )
-            elif marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('cp','ca','va','vp#','pb','ie') or marker.startswith( 'toc' ):
+            elif marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('cp','ca','va','pb','ie') or marker.startswith( 'toc' ):
                 ignoredMarkers.add( marker )
 
             elif marker in ('mt','mt1') and not haveTitle:

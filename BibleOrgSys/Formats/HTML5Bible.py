@@ -38,6 +38,7 @@ from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, 
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
 from BibleOrgSys.Reference.BookCode import BookCode
+from bible_organisational_system import withPublishedVerseNumbers
 import usfm_markers_py
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
 
@@ -45,7 +46,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_M
 LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "HTML5Bible"
 PROGRAM_NAME = "HTML5 Bible exporter"
-PROGRAM_VERSION = '0.02'
+PROGRAM_VERSION = '0.03'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -143,7 +144,7 @@ def convertUSFMCharacterMarkersToHTML( text:str, BBB:BookCode, C:str, V:str ) ->
         if f'\\{marker}' in text or f'\\+{marker}' in text:
             text = text.replace( f'\\{marker} ', f'<span class="{HTMLClass}">' ).replace( f'\\{marker}*', '</span>' ) \
                         .replace( f'\\+{marker} ', f'<span class="{HTMLClass}">' ).replace( f'\\+{marker}*', '</span>' )
-    if '\\vp ' in text: # The published verse number is already shown with the verse number
+    if '\\vp ' in text: # Any published verse numbers that are shown have already been changed by withPublishedVerseNumbers
         text = HTML_VP_RE.sub( '', text )
     if '\\' in text: # Any other character markers just show their text
         ignoredMarkers = set()
@@ -393,7 +394,7 @@ def formatHTMLVerseText( BBB:BookCode, C:str, V:str, givenText:str, extras:Inter
 
         adjText = text
         offset = 0
-        for extra in extras: # do any footnotes and cross-references
+        for extra in extras or (): # do any footnotes and cross-references
             extraType, extraIndex, extraText, cleanExtraText = extra
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{BBB} {C}:{V} Text={extraIndex!r} eT={text}, eI={extraType}, eText={extraText!r}" )
             adjIndex = extraIndex - offset
@@ -714,7 +715,7 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
         html5Globals['footnoteHTML5'], html5Globals['endnoteHTML5'], html5Globals['xrefHTML5'] = [], [], []
         gotVP = None
         C, V = '-1', '-1' # So first/id line starts at -1:0
-        for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
+        for processedBibleEntry in withPublishedVerseNumbers( bkData._processedLines ): # Process internal Bible data lines
             marker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
             text, extras = removeMilestonesAndAttributes( text, extras )
             haveExtraFormatting = True if extras else False
@@ -805,13 +806,13 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
                 if not haveOpenParagraph:
                     logger.warning( f"toHTML5: Have verse number {text} outside a paragraph in {BBB} {C}:{V}" )
                 writerObject.writeLineOpen( 'span', [('class','verse'),('id','C'+C+'V'+V)] ); haveOpenVerse = True
-                if V == '1': # Different treatment for verse 1
+                if text == '1': # Different treatment for verse 1
                     writerObject.writeLineOpenClose( 'span', ' ', ('class','verseOnePrespace') )
-                    writerObject.writeLineOpenClose( 'span', V, ('class','verseOneNumber') )
+                    writerObject.writeLineOpenClose( 'span', text, ('class','verseOneNumber') )
                     writerObject.writeLineOpenClose( 'span', '&nbsp;', ('class','verseOnePostspace') )
-                elif V: # not verse one and not blank
+                elif text: # not verse one and not blank
                     writerObject.writeLineOpenClose( 'span', ' ', ('class','verseNumberPrespace') )
-                    writerObject.writeLineOpenClose( 'span', V, ('class','verseNumber') )
+                    writerObject.writeLineOpenClose( 'span', text, ('class','verseNumber') )
                     writerObject.writeLineOpenClose( 'span', '&nbsp;', ('class','verseNumberPostspace') )
 
             elif marker in ('ms1','ms2','ms3',):

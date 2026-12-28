@@ -74,6 +74,28 @@ class MarkdownExportTestCase(unittest.TestCase):
         tableStart = self.lines.index( '| Day | Count |' )
         self.assertEqual( self.lines[tableStart-1], '' ) # A blank line before
         self.assertEqual( self.lines[tableStart+4], '' ) # and after the table
+
+    def test_versesInsideTableRows(self) -> None:
+        sourceFolder = self.tempFolder.joinpath( 'source3' )
+        sourceFolder.mkdir()
+        sourceFolder.joinpath( '04NUMTEST.SFM' ).write_text( '\\id NUM\n\\h Numbers\n\\c 7\n\\p\n\\v 1 Intro.\n\\tr \\th1 Day \\thr2 Count\n'
+            '\\tr \\tc1 \\v 2 One \\tcr2 1\\f + \\ft Note.\\f*\n'         # A verse at the start of the row
+            '\\tr \\tc1 Two \\tcr2 \\v 3 \\vp 3a\\vp* 2|2\n'              # or in a later cell
+            '\\tr \\v 4 \\tc1 Three \\tcr2 3 \\v 5 more\n'                # or before the first cell, or in the middle of a cell
+            '\\tr \\tc1 Four \\tcr2 4\n\\v 6 After.\n', encoding='utf-8' ) # but not after the table
+        bible = USFMBible( sourceFolder, givenAbbreviation='TEST' )
+        bible.load()
+        expectedTable = ['| Day | Count |', '| --- | ---: |', '| 2 One | 1[^fn1] |', '| Two | 3a 2\\|2 |', '| 4 Three | 3 5 more |', '| Four | 4 |', '']
+        for forObsidian, pattern in ( (False,'*NUM.md'), (True,'**/Numbers 7.md') ):
+            with self.subTest( forObsidian=forObsidian ):
+                outputFolder = self.tempFolder.joinpath( f'out3{forObsidian}' )
+                self.assertTrue( bible.toMarkdown( outputFolder, forObsidian=forObsidian ) )
+                lines = next( outputFolder.glob( pattern ) ).read_text( encoding='utf-8' ).replace( '&#124;', '\\|' ).splitlines()
+                tableStart = lines.index( '| Day | Count |' )
+                self.assertEqual( lines[tableStart-1], '' )
+                self.assertEqual( lines[tableStart:tableStart+7], expectedTable )
+                self.assertIn( 'After.', ' '.join( lines[tableStart+7:] ) )
+                self.assertFalse( any( '\x1f' in line for line in lines ) )
 # end of MarkdownExportTestCase
 
 

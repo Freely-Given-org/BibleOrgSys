@@ -13,6 +13,7 @@ use crate::entry_lists::InternalBibleEntryList;
 use crate::bos_markers::ExtraType;
 use crate::error::BosError;
 use crate::inline_markup::{remove_optional_line_breaks, remove_milestones_and_attributes, remove_milestones_and_attributes_with_extras};
+use crate::published_numbers::with_published_verse_numbers;
 use rayon::prelude::*;
 use regex::Regex;
 use std::sync::LazyLock;
@@ -44,7 +45,7 @@ fn plain_text_with_alternate_numbers(entry: &InternalBibleEntry) -> Cow<'_, str>
     if !adjusted_text.contains(r"\ca ") && !adjusted_text.contains(r"\va ") { return Cow::Borrowed(entry.clean_text()); }
     static ALTERNATE_NUMBER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\\+?(?:ca|va) ([^\\]*)\\\+?(?:ca|va)\*").unwrap());
     // The same as the marker removal when making the clean text in processing::line_fix_and_move_extras_out
-    static MARKER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\\+?[a-z0-9]+(?:\*| )?").unwrap());
+    static MARKER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\(?:t[hc][rc]?[0-9]+-[0-9]+|\+?[a-z0-9]+)(?:\*| )?").unwrap());
     let bracketed_text = ALTERNATE_NUMBER_RE.replace_all(adjusted_text, "(${1})");
     let bracketed_text = remove_milestones_and_attributes(&bracketed_text, false);
     let bracketed_text = remove_optional_line_breaks(&bracketed_text);
@@ -83,6 +84,7 @@ pub fn export_to_text(
             let mut text_buffer = String::new();
             let mut got_vp: Option<String> = None;
 
+            let entry_list = with_published_verse_numbers(entry_list);
             for entry in entry_list.iter() {
                 let marker = entry.marker();
                 let plain_text = plain_text_with_alternate_numbers(entry);
@@ -569,7 +571,7 @@ fn format_html_verse_text(
             text = text.replace(&format!("\\+{marker} "), &format!("<span class=\"{class}\">")).replace(&format!("\\+{marker}*"), "</span>");
         }
     }
-    if text.contains("\\vp ") { // The published verse number is already shown with the verse number
+    if text.contains("\\vp ") { // Any that are shown have already been changed by with_published_verse_numbers
         text = HTML_VP_RE.replace_all(&text, "").into_owned();
     }
     if text.contains('\\') { // Any other character markers just show their text
@@ -974,6 +976,7 @@ pub fn export_to_html5(
                 }
             } } }
 
+            let entry_list = with_published_verse_numbers(entry_list);
             for entry in entry_list.iter() {
                 let marker = entry.marker();
                 // Milestones and attributes aren't part of the text that people read

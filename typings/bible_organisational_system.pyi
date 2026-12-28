@@ -7,6 +7,7 @@ __all__ = [
     "exportToText",
     "exportToHtml5",
     "removeMilestonesAndAttributes",
+    "withPublishedVerseNumbers",
     "getSmallLeadingInt",
     "getPositiveLeadingInt",
     "set_rust_verbosity",
@@ -84,6 +85,13 @@ def removeMilestonesAndAttributes(text: str, extras: InternalBibleExtraList | No
     """
     Remove milestones and attributes (except those of word fields) from the text of a line and from inside its notes,
     and adjust the indexes of the extras to suit.
+    """
+
+def withPublishedVerseNumbers(entries: InternalBibleEntryList) -> InternalBibleEntryList:
+    """
+    Get the entries with the published verse numbers ready for exports that people read, i.e.,
+    in a vp# entry before the v entry if the number is at the start of a verse, or else in the text as a \va field.
+    (Returns the same list if there aren't any published verse numbers.)
     """
 
 def getSmallLeadingInt(s: str) -> int:
