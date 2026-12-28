@@ -10,7 +10,7 @@ use regex::Regex;
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
-use crate::inline_markup::remove_milestones_and_attributes;
+use crate::inline_markup::{remove_milestones_and_attributes, remove_note_category, remove_reference_markers, remove_optional_line_breaks};
 use crate::bos_markers::{ExtraType, is_end_marker};
 use crate::entry::{InternalBibleEntry, InternalBibleExtra};
 use crate::entry_extras::InternalBibleExtraList;
@@ -109,6 +109,35 @@ pub fn close_character_markers_in_note(note: &str) -> Cow<'_, str> {
     if result == note { Cow::Borrowed(note) } else { Cow::Owned(result) }
 }
 
+/// Removes the fields that aren't part of the text that people read, so that they don't get into the clean text:
+///     - alternate chapter and verse numbers, e.g., `\\va 2\\va*`
+///     - categories of sidebars and study notes, e.g., `\\cat People\\cat*`
+///     - optional line breaks, i.e., `//` (but not in web addresses).
+///
+/// Doesn't leave a double space where there was a space on both sides of the field.
+fn remove_non_text_fields<'a>(text: &'a str, marker: &str) -> Cow<'a, str> {
+    static NON_TEXT_FIELD_RE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\\\+?(?:va\s[^\\]*\\\+?va\*|ca\s[^\\]*\\\+?ca\*|cat\s[^\\]*\\\+?cat\*)").unwrap()
+    });
+
+    let mut result = Cow::Borrowed(text);
+    if result.contains(r"\va") || result.contains(r"\ca") || result.contains(r"\+va") || result.contains(r"\+ca") {
+        let mut new_text = String::with_capacity(result.len());
+        let mut last_pos = 0;
+        for m in NON_TEXT_FIELD_RE.find_iter(&result) {
+            new_text.push_str(&result[last_pos..m.start()]);
+            last_pos = m.end();
+            if (new_text.is_empty() || new_text.ends_with(' ')) && result[last_pos..].starts_with(' ') { last_pos += 1; }
+        }
+        new_text.push_str(&result[last_pos..]);
+        result = Cow::Owned(new_text);
+    }
+    if result.contains("//") && !matches!(marker, "id" | "ide" | "rem") {
+        result = Cow::Owned(remove_optional_line_breaks(&result).trim().to_string());
+    }
+    result
+}
+
 /// Port of Python `_processLineFix`.
 ///
 /// Does character fixes on a specific line and moves the following out of the main text:
@@ -193,7 +222,7 @@ pub fn line_fix_and_move_extras_out(
         // Notes become extras themselves, so the words in them (e.g., the K and Q readings in UHB footnotes)
         //     can't have their own \ww extras: they just keep the word (the attributes are still in the original text)
         static NOTE_RE: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r"\\f .*?\\f\*|\\fe .*?\\fe\*|\\x .*?\\x\*").unwrap()
+            Regex::new(r"\\f .*?\\f\*|\\fe .*?\\fe\*|\\x .*?\\x\*|\\ef .*?\\ef\*|\\efe .*?\\efe\*|\\ex .*?\\ex\*").unwrap()
         });
         let note_spans: Vec<(usize, usize)> = NOTE_RE.find_iter(&adj_text).map(|m| (m.start(), m.end())).collect();
 
@@ -222,7 +251,7 @@ pub fn line_fix_and_move_extras_out(
     let mut extras = InternalBibleExtraList::new();
 
     static EXTRA_RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\\(?:f\s+(.*?)\\f\*|fe\s+(.*?)\\fe\*|x\s+(.*?)\\x\*|fig\s+(.*?)\\fig\*|str\s+(.*?)\\str\*|sem\s+(.*?)\\sem\*|ww\s+(.*?)\\ww\*|vp\s+(.*?)\\vp\*)").unwrap()
+        Regex::new(r"\\(?:f\s+(.*?)\\f\*|fe\s+(.*?)\\fe\*|x\s+(.*?)\\x\*|fig\s+(.*?)\\fig\*|str\s+(.*?)\\str\*|sem\s+(.*?)\\sem\*|ww\s+(.*?)\\ww\*|vp\s+(.*?)\\vp\*|ef\s+(.*?)\\ef\*|efe\s+(.*?)\\efe\*|ex\s+(.*?)\\ex\*)").unwrap()
     });
 
     let mut final_adj = String::with_capacity(adj_text.len());
@@ -251,6 +280,13 @@ pub fn line_fix_and_move_extras_out(
             (ExtraType::WordWithAttributes, c.as_str())
         } else if let Some(c) = cap.get(8) {
             (ExtraType::VersePublished, c.as_str())
+        // Extended (study Bible) notes are stored with the ordinary ones (but the original text still has their markers)
+        } else if let Some(c) = cap.get(9) {
+            (ExtraType::Footnote, c.as_str())
+        } else if let Some(c) = cap.get(10) {
+            (ExtraType::Endnote, c.as_str())
+        } else if let Some(c) = cap.get(11) {
+            (ExtraType::CrossRef, c.as_str())
         } else {
             continue;
         };
@@ -262,7 +298,7 @@ pub fn line_fix_and_move_extras_out(
             }
             closed_content
         } else { Cow::Borrowed(content) };
-        let clean_note = content.replace(r"\ft ", "").replace(r"\xt ", "").replace(r"\fqa ", "");
+        let clean_note = remove_reference_markers(&remove_note_category(&content)).replace(r"\ft ", "").replace(r"\xt ", "").replace(r"\fqa ", "");
 
         let extra = InternalBibleExtra::new_unchecked(extra_type, final_adj_char_count, content.as_ref(), clean_note);
         extras.push(extra);
@@ -271,11 +307,16 @@ pub fn line_fix_and_move_extras_out(
     }
     final_adj.push_str(&adj_text[last_pos..]);
 
+    // The attributes of a peripheral division, e.g., the |id="cover" of Cover|id="cover", are only kept in the original text
+    if marker == "periph" && let Some(ix) = final_adj.find('|') { final_adj.truncate(ix); }
+
     // 5. Generate clean text by removing all markers
-    let mut final_clean = remove_milestones_and_attributes(&final_adj, false).trim_start().to_string();
+    let readable_text = remove_non_text_fields(&final_adj, marker);
+    let mut final_clean = remove_milestones_and_attributes(&readable_text, false).trim_start().to_string();
     // Custom ESFM markers such as \z2hilite exceed six characters. Consume the
     // complete marker name so its tail cannot become part of a word or word ID.
-    static MARKER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\\+?[a-z0-9]+(?:\*| )?").unwrap());
+    // Table cells that span several columns, e.g., \tc1-2, also have a hyphen and a second number.
+    static MARKER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\(?:t[hc][rc]?[0-9]+-[0-9]+|\+?[a-z0-9]+)(?:\*| )?").unwrap());
     final_clean = MARKER_RE.replace_all(&final_clean, "").to_string();
     if final_clean.contains('\\') {
         if have_strict_checking_flag() || cfg!(debug_assertions) {
@@ -619,6 +660,41 @@ mod tests {
     use super::*;
     use std::fs::File;
     use std::io::{BufRead, BufReader};
+
+    #[test]
+    fn test_clean_text_only_has_the_readable_text() {
+        let clean = |marker: &str, text: &str| line_fix_and_move_extras_out(text, "1", "1", "GEN", marker, &ProcessLinesOptions::default(), &mut Vec::new()).1;
+        for (marker, text, expected) in [
+            ("v~", r"\va 2\va* In grace", "In grace"),
+            ("v~", r"In \va 32:1\va* grace", "In grace"),
+            ("v~", r"In grace \+va 2\+va*", "In grace "),
+            ("v~", r"\vp 1b\vp* In grace", "In grace"),
+            ("c~", r"\ca 9\ca*", ""),
+            ("esb", r"\cat People\cat*", ""),
+            ("tr", r"\tc1-2 A \tcr3-4 2,172 \thc5 B", "A 2,172 B"),
+            ("v~", r"Yosefu, //wanawe", "Yosefu, wanawe"),
+            ("v~", r"Yosefu //", "Yosefu"),
+            ("ip", r"See https://Example.org/a now", "See https://Example.org/a now"),
+            ("rem", r"//server/file", "//server/file"),
+            ("periph", r#"Cover|id="cover""#, "Cover"),
+            ("v~", r"The \it cat\it* sat", "The cat sat"),
+        ] {
+            assert_eq!(clean(marker, text), expected, "from {marker} {text}");
+        }
+    }
+
+    #[test]
+    fn test_study_notes_are_moved_to_extras() {
+        let text = r#"One\ef - \cat Life\cat*\fr 1.1 \ft Study \w x|strong="G1"\w*.\ef* two\ex - \xo 1.1 \xt Gen 2\ex* three\efe + \ft End\efe*."#;
+        let (adj_text, clean_text, extras) =
+            line_fix_and_move_extras_out(text, "1", "1", "MRK", "v~", &ProcessLinesOptions::default(), &mut Vec::new());
+        assert_eq!(adj_text, "One two three.");
+        assert_eq!(clean_text, "One two three.");
+        let types: Vec<ExtraType> = extras.iter().map(|extra| extra.extra_type()).collect();
+        assert_eq!(types, [ExtraType::Footnote, ExtraType::CrossRef, ExtraType::Endnote]);
+        assert_eq!(extras.iter().map(|extra| extra.index()).collect::<Vec<_>>(), [3, 7, 13]);
+        assert_eq!(extras[1].note_text(), r"- \xo 1.1 \xt Gen 2");
+    }
 
     #[test]
     fn test_extras_indexes_count_characters_not_bytes() {

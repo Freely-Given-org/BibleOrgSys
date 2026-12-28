@@ -34,17 +34,17 @@ import zipfile
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import vPrint, dPrint
-from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, advancePrechapterV
+from BibleOrgSys.Internals.InlineMarkup import USFM_OPTIONAL_LINE_BREAK_RE, removeMilestonesAndAttributes, advancePrechapterV
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BookCode import BookCode
 import usfm_markers_py
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MarkdownBible"
 PROGRAM_NAME = "Markdown Bible exporter"
-PROGRAM_VERSION = '0.03'
+PROGRAM_VERSION = '0.04'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -306,6 +306,7 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
 
         # __formatMarkdownVerseText main code
         text = handleExtras( givenText, extras )
+        if '//' in text: text = USFM_OPTIONAL_LINE_BREAK_RE.sub( ' ', text )
 
         text = __formatMarkdownCharacterMarkers( text )
         text = MD_TABLE_CELL_RE.sub( lambda match: MD_TABLE_CELL_SEPARATOR + (match.group(1) or 'l'), text ) # Split up by the tr line code

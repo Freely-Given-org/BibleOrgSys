@@ -33,7 +33,7 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import vPrint, dPrint
 from BibleOrgSys.BibleWriter import PROGRAM_NAME as BW_PROGRAM_NAME, PROGRAM_VERSION as BW_PROGRAM_VERSION
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
-from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, advancePrechapterV
+from BibleOrgSys.Internals.InlineMarkup import USFM_OPTIONAL_LINE_BREAK_RE, USFM_TABLE_CELL_RE, removeMilestonesAndAttributes, advancePrechapterV
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, InternalBibleExtraList
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
@@ -42,10 +42,10 @@ import usfm_markers_py
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "HTML5Bible"
 PROGRAM_NAME = "HTML5 Bible exporter"
-PROGRAM_VERSION = '0.01'
+PROGRAM_VERSION = '0.02'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -94,6 +94,8 @@ def convertUSFMCharacterMarkersToHTML( text:str, BBB:BookCode, C:str, V:str ) ->
     Converts the USFM character markers in the text (including nested ones) to HTML spans
         (used by formatHTMLVerseText for the main text and for the text inside notes).
     """
+    if '//' in text: text = USFM_OPTIONAL_LINE_BREAK_RE.sub( ' ', text )
+
     # Semantic stuff
     text = text.replace( '\\ior ', '<span class="outlineReferenceRange">' ).replace( '\\ior*', '</span>' )
     text = text.replace( '\\bk ', '<span class="bookName">' ).replace( '\\bk*', '</span>' )

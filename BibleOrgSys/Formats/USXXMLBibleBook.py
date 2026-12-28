@@ -21,6 +21,8 @@ CHANGELOG:
     2026-06-25 Better handling of NET XNL fields
     2026-10-25 Import enhanced Paratext USX while retaining word-group links
     2026-12-17 Handle lang and a-… attributes, milestones inside character fields, and USX 3.2 <list> elements
+    2026-12-29 Keep the contents of peripheral divisions, reference targets, link text, study note types and categories,
+                    alternate chapter numbers, published verse numbers, x-… attributes, and the attributes of figures
 """
 import logging
 import os
@@ -38,10 +40,10 @@ import usfm_markers_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleBookHandler"
 PROGRAM_NAME = "USX XML Bible book handler"
-PROGRAM_VERSION = '0.35'
+PROGRAM_VERSION = '0.36'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -50,7 +52,10 @@ DEBUGGING_THIS_MODULE = False
 # USX 3.1 verse sid and para vid attributes, e.g., 'MRK 1:1', 'MRK1:1-2', 'MRK 1:1,3' (maybe with RTL marks)
 USX_VERSE_ID_RE = re.compile( r'(?P<BBB>[A-Z1-4]{3}) ?(?P<C>[^:\s]+):(?P<V>\S+)' )
 # Char attributes that we save in the USFM3 |attrib="value" form
-USX_CHAR_ATTRIBUTES = ('lemma','strong','srcloc','gloss','key','link-href','link-title','link-id','lang',) # Plus a-… attributes for \\ta
+USX_CHAR_ATTRIBUTES = ('lemma','strong','srcloc','gloss','key','link-href','link-title','link-id','lang',) # Plus a-… attributes for \\ta and user-defined x-… ones
+
+# The USX figure attributes, along with their USFM3 names
+USX_FIGURE_ATTRIBUTES = { 'alt':'alt', 'desc':'alt', 'file':'src', 'src':'src', 'size':'size', 'loc':'loc', 'copy':'copy', 'ref':'ref' }
 
 
 sortedNLMarkers = None
@@ -128,10 +133,11 @@ class USXXMLBibleBook( BibleBook ):
                 V = '0'
                 # Process the attributes
                 C = chapterNumberElement.get('number', C)
-                chapterStyle = pubNumber = chapterStartId = None
+                chapterStyle = altNumber = pubNumber = chapterStartId = None
                 for attrib,value in chapterNumberElement.items():
                     if attrib=='number': C = value
                     elif attrib=='style': chapterStyle = value
+                    elif attrib=='altnumber': altNumber = value
                     elif attrib=='pubnumber': pubNumber = value
                     elif attrib=='sid':
                         chapterStartId = value
@@ -143,7 +149,7 @@ class USXXMLBibleBook( BibleBook ):
                     logging.warning( f"Unexpected style attribute ({chapterStyle}) in {chapterNumberLocation}" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 #if pubNumber: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, self.BBB, C, repr(pubNumber) ); assert False, "We want to stop here"
-                self.addLine( 'c', C )
+                self.addLine( 'c', f'{C} \\ca {altNumber}\\ca*' if altNumber else C )
                 if pubNumber: self.addLine( 'cp', pubNumber )
         # end of load.loadChapterNumberField
 
@@ -186,7 +192,7 @@ class USXXMLBibleBook( BibleBook ):
                     if attrib=='number': V = value
                     elif attrib=='style': verseStyle = value
                     elif attrib=='altnumber': altNumber = value
-                    elif attrib=='pubnumber': pubNumber = value # TODO: not used anywhere!
+                    elif attrib=='pubnumber': pubNumber = value
                     elif attrib=='sid':
                         verseStartId = value
                         sidMatch = USX_VERSE_ID_RE.fullmatch( verseStartId )
@@ -209,6 +215,7 @@ class USXXMLBibleBook( BibleBook ):
                     or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here" # Bad verse style
                 #if altNumber: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, repr(verseStyle), repr(altNumber) ); assert False, "We want to stop here"
                 altStuff = f' \\va {altNumber}\\va*' if altNumber else ''
+                if pubNumber: altStuff += f' \\vp {pubNumber}\\vp*'
                 self.addLine( verseStyle, V + altStuff + ' ' )
                 # Now process the tail (if there's one) which is the verse text
                 if verseNumberElement.tail:
@@ -218,6 +225,58 @@ class USXXMLBibleBook( BibleBook ):
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, repr(vText) )
                         self.appendToLastLine( vText )
         # end of load.loadVerseNumberField
+
+
+        def getReferenceText( refElement, refLocation:str ) -> str:
+            """
+            Convert a USX reference element, e.g., <ref loc="MIC 6:8">6:8</ref>
+                into a USFM3 field, e.g., \\ref 6:8|MIC 6:8\\ref*
+
+            Doesn't include the tail.
+            """
+            BibleOrgSysGlobals.checkXMLNoSubelements( refElement, refLocation )
+            refLoc = None
+            for attrib,value in refElement.items():
+                if attrib=='loc': refLoc = value
+                elif attrib!='gen': # gen="true" just means that the element was generated from the text
+                    logging.error( f"KF24 Unprocessed {attrib} attribute ({value}) in {refLocation}" )
+                    if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
+            refText = re.sub( r'\s*\n\s*', ' ', refElement.text or '' )
+            return f'\\ref {refText}|{refLoc}\\ref*' if refLoc and refText.strip() else refText
+        # end of load.getReferenceText
+
+
+        def getLinkText( linkElement, linkLocation:str ) -> str:
+            """
+            Convert a USX2 link element, e.g., <link style="jmp" display="click here" target="…"/>
+                into a USFM3 field, e.g., \\jmp click here|link-href="…"\\jmp*
+
+            Doesn't include the tail.
+            """
+            BibleOrgSysGlobals.checkXMLNoText( linkElement, linkLocation )
+            BibleOrgSysGlobals.checkXMLNoSubelements( linkElement, linkLocation )
+            linkDisplay = linkTarget = ''
+            for attrib,value in linkElement.items():
+                if attrib=='style': assert value in ('jmp',), f"{value=}"
+                elif attrib=='display': linkDisplay = value # e.g., "click here"
+                elif attrib=='target': linkTarget = value # e.g., some reference
+                else:
+                    logging.error( f"KW54 Unprocessed {attrib} attribute ({value}) in {linkLocation}" )
+                    if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
+            return f'\\jmp {linkDisplay}|link-href="{linkTarget}"\\jmp*' if linkDisplay and linkTarget else linkDisplay
+        # end of load.getLinkText
+
+
+        def getOptionalBreakText( breakElement, breakLocation:str ) -> str:
+            """
+            Convert a USX optional line break into the USFM form, i.e., //
+                followed by the tail.
+            """
+            BibleOrgSysGlobals.checkXMLNoText( breakElement, breakLocation )
+            BibleOrgSysGlobals.checkXMLNoAttributes( breakElement, breakLocation )
+            BibleOrgSysGlobals.checkXMLNoSubelements( breakElement, breakLocation )
+            return '//' + re.sub( r'\s*\n\s*', ' ', breakElement.tail or '' )
+        # end of load.getOptionalBreakText
 
 
         def loadCharField( charElement, charLocation:str ) -> str:
@@ -243,7 +302,7 @@ class USXXMLBibleBook( BibleBook ):
                 elif attrib == 'closed': # 'true' or 'false'
                     assert value in ('true','false'), f"{value=}"
                     charClosed = value == 'true'
-                elif attrib in USX_CHAR_ATTRIBUTES or attrib.startswith( 'a-' ):
+                elif attrib in USX_CHAR_ATTRIBUTES or attrib.startswith( ('a-','x-') ):
                     charAttributes.append( f'{attrib}="{value}"' )
                 else:
                     logging.error( f"QU52 Unprocessed {attrib} attribute ({value}) in {location}" )
@@ -260,19 +319,8 @@ class USXXMLBibleBook( BibleBook ):
                     # print( f"RECURSIVE {sublocation=} {subelement=}" )
                     charLine += loadCharField( subelement, sublocation ) # recursive call
                 elif subelement.tag == 'ref':
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "ref", BibleOrgSysGlobals.elementStr( subelement ) )
-                    BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation )
-                    # Process the attribute first
-                    refLoc = None
-                    for attrib,value in subelement.items():
-                        if attrib=='loc': refLoc = value
-                        else:
-                            logging.error( f"KF24 Unprocessed {attrib} attribute ({value}) in {location}" )
-                            if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "ref", refLoc, repr(charElement.text), repr(charElement.tail), repr(charElement.text + (charElement.tail if element.tail else '')) )
-                    charLine += (subelement.text if not BibleOrgSysGlobals.isBlank(subelement.text) else '') \
-                                + (subelement.tail if not BibleOrgSysGlobals.isBlank(subelement.tail) else '')
-                    # TODO: How do we save reference in USFM???
+                    charLine += getReferenceText( subelement, sublocation ) \
+                                + (re.sub( r'\s*\n\s*', ' ', subelement.tail ) if not BibleOrgSysGlobals.isBlank(subelement.tail) else '')
                 elif subelement.tag == 'note':
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "NOTE", BibleOrgSysGlobals.elementStr( subelement ) )
                     processedNoteField = loadNoteField( subelement, sublocation )
@@ -281,29 +329,9 @@ class USXXMLBibleBook( BibleBook ):
                         assert '\t' not in processedNoteField
                     charLine += processedNoteField
                 elif subelement.tag == 'link': # Used to include extra resources
-                    BibleOrgSysGlobals.checkXMLNoText( subelement, sublocation )
-                    BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation )
-                    # Process the attributes first
-                    linkStyle = linkDisplay = linkTarget = None
-                    for attrib,value in subelement.items():
-                        if attrib=='style':
-                            linkStyle = value
-                            assert linkStyle in ('jmp',)
-                        elif attrib=='display':
-                            linkDisplay = value # e.g., "click here"
-                        elif attrib=='target':
-                            linkTarget = value # e.g., some reference
-                        else:
-                            logging.error( f"KW54 Unprocessed {attrib} attribute ({value}) in {sublocation}" )
-                            if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-                    charLine = f'{charLine}{linkDisplay}{subelement.tail}'
-                    # self.addPriorityError( 3, C, V, f"Unprocessed {repr(linkDisplay)} link to {repr(linkTarget)} in {sublocation}" )
-                    # print( f"LosingA {self.workName} {self.BBB} {C}:{V} {subelement.tail=} in {linkStyle=} {linkDisplay=} {linkTarget=}" )
+                    charLine += getLinkText( subelement, sublocation ) + (subelement.tail or '')
                 elif subelement.tag == 'optbreak':
-                    BibleOrgSysGlobals.checkXMLNoText( subelement, sublocation )
-                    BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sublocation )
-                    BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation )
-                    if not BibleOrgSysGlobals.isBlank( subelement.tail ): charLine = f'{charLine}//{subelement.tail.strip()}'
+                    charLine += getOptionalBreakText( subelement, sublocation )
                 elif subelement.tag == 'ms': # milestone, e.g., qt-s inside words of Jesus
                     charLine += getMilestoneText( subelement, sublocation )
                     if not BibleOrgSysGlobals.isBlank( subelement.tail ): charLine += subelement.tail
@@ -354,13 +382,15 @@ class USXXMLBibleBook( BibleBook ):
             assert noteElement.tag == 'note'
 
             # Process the attributes first
-            noteStyle = noteCaller = None
+            noteStyle = noteCaller = noteCategory = None
             for attrib,value in noteElement.items():
                 if attrib=='style':
                     noteStyle = value # This is basically the USFM marker name
-                    assert noteStyle in ('x','f','fe')
+                    assert noteStyle in ('x','f','fe', 'ex','ef','efe'), f"{noteStyle=}"
                 elif attrib=='caller':
                     noteCaller = value # Usually hyphen or plus or a symbol to be used for the note
+                elif attrib=='category':
+                    noteCategory = value # For the extended notes in study Bibles
                 else:
                     logging.error( f"CY38 Unprocessed {attrib} attribute ({value}) in {noteLocation}" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
@@ -371,6 +401,7 @@ class USXXMLBibleBook( BibleBook ):
                 noteCaller = '+'
             assert noteStyle and noteCaller # both compulsory
             noteField = f'\\{noteStyle} {noteCaller} '
+            if noteCategory: noteField += f'\\cat {noteCategory}\\cat*'
             if noteElement.text:
                 noteText = noteElement.text.strip()
                 noteField += noteText
@@ -396,30 +427,12 @@ class USXXMLBibleBook( BibleBook ):
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     self.addPriorityError( 2, C, V, f"Unmatched subelement for {repr(unmmatchedMarker)} in {sublocation}" if unmmatchedMarker else f"Unmatched subelement in {sublocation}" )
                     if not BibleOrgSysGlobals.isBlank( subelement.tail ): noteField += subelement.tail
+                elif subelement.tag == 'ref':
+                    noteField += getReferenceText( subelement, sublocation ) + (subelement.tail or '').rstrip( '\n\t' )
                 elif subelement.tag == 'link': # Used to include extra resources
-                    BibleOrgSysGlobals.checkXMLNoText( subelement, location )
-                    BibleOrgSysGlobals.checkXMLNoSubelements( subelement, location )
-                    # Process the attributes first
-                    linkStyle = linkDisplay = linkTarget = None
-                    for attrib,value in subelement.items():
-                        if attrib=='style':
-                            linkStyle = value
-                            assert linkStyle in ('jmp',)
-                        elif attrib=='display':
-                            linkDisplay = value # e.g., "click here"
-                        elif attrib=='target':
-                            linkTarget = value # e.g., some reference
-                        else:
-                            logging.error( f"KW54 Unprocessed {attrib} attribute ({value}) in {location}" )
-                            if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-                    noteField = f'{noteField}{linkDisplay}{subelement.tail}'
-                    # self.addPriorityError( 3, C, V, f"Unprocessed {repr(linkDisplay)} link to {repr(linkTarget)} in {location}" )
-                    # print( f"LosingB {self.workName} {self.BBB} {C}:{V} {subelement.tail=} in {linkStyle=} {linkDisplay=} {linkTarget=}" )
+                    noteField += getLinkText( subelement, sublocation ) + (subelement.tail or '').rstrip( '\n\t' )
                 elif subelement.tag == 'optbreak':
-                    BibleOrgSysGlobals.checkXMLNoText( subelement, sublocation )
-                    BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sublocation )
-                    BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sublocation )
-                    if not BibleOrgSysGlobals.isBlank( subelement.tail ): noteField = f'{noteField}//{subelement.tail.strip()}'
+                    noteField += getOptionalBreakText( subelement, sublocation )
                 else:
                     logging.error( f"Unprocessed {subelement.tag} subelement after {self.BBB} {C}:{V} in {sublocation}" )
                     self.addPriorityError( 1, C, V, f"Unprocessed {subelement.tag} subelement" )
@@ -546,23 +559,7 @@ class USXXMLBibleBook( BibleBook ):
                     if BibleOrgSysGlobals.strictCheckingFlag: assert '\n' not in processedNoteField
                     self.appendToLastLine( processedNoteField )
                 elif element.tag == 'link': # Used to include extra resources
-                    BibleOrgSysGlobals.checkXMLNoText( element, location )
-                    BibleOrgSysGlobals.checkXMLNoTail( element, location )
-                    BibleOrgSysGlobals.checkXMLNoSubelements( element, location )
-                    # Process the attributes first
-                    linkStyle = linkDisplay = linkTarget = None
-                    for attrib,value in element.items():
-                        if attrib=='style':
-                            linkStyle = value
-                            assert linkStyle in ('jmp',)
-                        elif attrib=='display':
-                            linkDisplay = value # e.g., "click here"
-                        elif attrib=='target':
-                            linkTarget = value # e.g., some reference
-                        else:
-                            logging.error( f"KW54 Unprocessed {attrib} attribute ({value}) in {location}" )
-                            if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-                    self.addPriorityError( 3, C, V, f"Unprocessed {repr(linkDisplay)} link to {repr(linkTarget)} in {location}" )
+                    if (linkText := getLinkText( element, location ) + re.sub( r'\s*\n\s*', ' ', element.tail or '' )): self.appendToLastLine( linkText )
                 elif element.tag == 'unmatched': # Used to denote errors in the source text
                     BibleOrgSysGlobals.checkXMLNoText( element, location )
                     #BibleOrgSysGlobals.checkXMLNoAttributes( element, location ) # We ignore attributes!!! XXXXXXXXXX
@@ -570,42 +567,25 @@ class USXXMLBibleBook( BibleBook ):
                     self.addPriorityError( 2, C, V, f"Unmatched element in {location}" )
                     if not BibleOrgSysGlobals.isBlank( element.tail ): self.appendToLastLine( element.tail )
                 elif element.tag == 'optbreak':
-                    BibleOrgSysGlobals.checkXMLNoText( element, location )
-                    BibleOrgSysGlobals.checkXMLNoAttributes( element, location )
-                    BibleOrgSysGlobals.checkXMLNoSubelements( element, location )
-                    if not BibleOrgSysGlobals.isBlank( element.tail ): self.appendToLastLine( '//' + element.tail )
+                    self.appendToLastLine( getOptionalBreakText( element, location ) )
                 elif element.tag == 'ms': # milestone, e.g., qt-s, qt-e, ts-s (USX 3)
                     self.appendToLastLine( getMilestoneText( element, location ) )
                     if not BibleOrgSysGlobals.isBlank( element.tail ): self.appendToLastLine( element.tail )
                 elif element.tag == 'ref': # In later USX versions
-                    BibleOrgSysGlobals.checkXMLNoSubelements( element, location )
-                    # Process the attribute first
-                    refLoc = None
-                    for attrib,value in element.items():
-                        if attrib=='loc': refLoc = value
-                        else:
-                            logging.error( f"KW74 Unprocessed {attrib} attribute ({value}) in {location}" )
-                            if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "ref", refLoc, repr(element.text), repr(element.tail), repr(element.text + (element.tail if element.tail else '')) )
-                    self.appendToLastLine( element.text + (element.tail if element.tail else '') )
-                    # TODO: How do we save reference in USFM???
+                    if (refText := getReferenceText( element, location ) + re.sub( r'\s*\n\s*', ' ', element.tail or '' )): self.appendToLastLine( refText )
                 elif element.tag == 'figure':
                     BibleOrgSysGlobals.checkXMLNoSubelements( element, location, 'FG11' )
-                    # Process the attributes first
-                    figStyle = figDesc = figFile = figSize = figLoc = figCopy = figRef = ''
+                    # Save the attributes in the USFM3 form, e.g., \\fig Caption|alt="…" src="…" size="col" ref="1:9"\\fig*
+                    figAttributes = []
                     for attrib,value in element.items():
-                        if attrib=='style': figStyle = value; assert figStyle == 'fig'
-                        elif attrib=='desc': figDesc = value
-                        elif attrib=='file': figFile = value
-                        elif attrib=='size': figSize = value
-                        elif attrib=='loc': figLoc = value
-                        elif attrib=='copy': figCopy = value
-                        elif attrib=='ref': figRef = value
+                        if attrib=='style': assert value == 'fig', f"{value=}"
+                        elif attrib in USX_FIGURE_ATTRIBUTES or attrib.startswith( ('link-','x-') ):
+                            if value.strip(): figAttributes.append( f'{USX_FIGURE_ATTRIBUTES.get(attrib,attrib)}="{value.strip()}"' )
                         else:
                             logging.error( f"KW84 Unprocessed {attrib} attribute ({value}) in {location}" )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-                    figCaption = element.text
-                    figLine = f'\\fig {figDesc}|{figFile}|{figSize}|{figLoc}|{figCopy}|{figCaption}|{figRef}\\fig*'
+                    figCaption = re.sub( r'\s*\n\s*', ' ', element.text or '' ).strip()
+                    figLine = f"\\fig {figCaption}|{' '.join( figAttributes )}\\fig*"
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "figLine", figLine )
                     self.appendToLastLine( figLine )
                     if not BibleOrgSysGlobals.isBlank( element.tail ): self.appendToLastLine( element.tail )
@@ -662,6 +642,8 @@ class USXXMLBibleBook( BibleBook ):
             for element in self.XMLTree:
                 if element.tag == 'list': # USX 3.2 container, i.e., \\list-s\\* … \\list-e\\*
                     topElements += [Element( 'ms', {'style':'list-s'} ), *element, Element( 'ms', {'style':'list-e'} )]
+                elif element.tag == 'periph': # USX 3 container for a peripheral division -- there's no end marker in USFM
+                    topElements += [Element( 'periph', element.attrib ), *element]
                 else: topElements.append( element )
             for element in topElements:
                 location = element.tag + " " + treeLocation
@@ -755,9 +737,18 @@ class USXXMLBibleBook( BibleBook ):
                             self.addPriorityError( 100, C, V, f"Left out \\{USFMMarker} paragraph because it has an unknown USFM Marker" )
                             loadErrors.append( f"{self.BBB} {C}:{V} Ignoring '\\{USFMMarker}' unknown USFM Marker at beginning of line (with no text)" )
                             logging.critical( f"Ignoring '\\{USFMMarker}' unknown USFM Marker after {self.workName} {self.BBB} {C}:{V} at beginning of line (with no text)" )
+                elif element.tag == 'periph': # e.g., <periph alt="Cover" id="cover"> (its contents follow in topElements)
+                    for attrib,value in element.items():
+                        if attrib not in ('alt','id'):
+                            logging.error( f"PR51 Unprocessed {attrib} attribute ({value}) in {location}" )
+                    periphText = element.get( 'alt', '' )
+                    if element.get( 'id' ): periphText += f'|id="{element.get( "id" )}"'
+                    self.addLine( 'periph', periphText )
                 elif element.tag == 'table':
                     if C == '-1': V = str( int(V) + 1 ) # first/id line will be -1:0
-                    BibleOrgSysGlobals.checkXMLNoAttributes( element, location, 'TT33' )
+                    for attrib,value in element.items():
+                        if attrib != 'vid': # vid is just the verse that the table continues
+                            logging.error( f"TT33 Unprocessed {attrib} attribute ({value}) in {location}" )
                     BibleOrgSysGlobals.checkXMLNoText( element, location, 'TT42' )
                     BibleOrgSysGlobals.checkXMLNoTail( element, location, 'TT88' )
                     for subelement in element:
@@ -774,7 +765,7 @@ class USXXMLBibleBook( BibleBook ):
                                 logging.error( f"LK46 Unprocessed {attrib} attribute ({value}) in {sublocation}" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         assert rowStyle == 'tr'
-                        tableCode = ''
+                        self.addLine( 'tr', '' ) # If a verse starts inside this row, then the rest of the row goes after the verse number (as for USFM)
                         for sub2element in subelement:
                             sub2location = sub2element.tag + " in " + sublocation
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  hereT {self.workName} {self.BBB} {C}:{V} {sub2location}" )
@@ -798,8 +789,8 @@ class USXXMLBibleBook( BibleBook ):
                                     assert alignMode in (None, 'start', 'end')
                                 if columnSpan > 1 and cellStyle and cellStyle[-1].isdigit() and '-' not in cellStyle: # e.g., tc1 over two columns is \\tc1-2
                                     cellStyle += f"-{int(cellStyle.lstrip('thcr'))+columnSpan-1}"
-                                tableCode += f"\\{cellStyle} {sub2element.text if not BibleOrgSysGlobals.isBlank(sub2element.text) else ''}"
-                                assert '\n' not in tableCode
+                                cellSpace = '' if (self._rawLines[-1][1] or ' ')[-1]==' ' else ' ' # So the text of the cells isn't joined
+                                self.appendToLastLine( f"{cellSpace}\\{cellStyle} {re.sub( r'\s*\n\s*', ' ', sub2element.text ) if not BibleOrgSysGlobals.isBlank(sub2element.text) else ''}" )
                                 for sub3element in sub2element:
                                     sub3location = sub3element.tag + " in " + sub2location
                                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "    here3", sub3location )
@@ -808,7 +799,7 @@ class USXXMLBibleBook( BibleBook ):
                                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "NOTE", BibleOrgSysGlobals.elementStr( sub3element ) )
                                         processedNoteField = loadNoteField( sub3element, sub3location )
                                         if BibleOrgSysGlobals.strictCheckingFlag: assert '\n' not in processedNoteField
-                                        tableCode += processedNoteField
+                                        self.appendToLastLine( processedNoteField )
                                         #for sub4element in sub3element:
                                             #sub4location = sub4element.tag + " in " + sub3location
                                             ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "    here4", sub4location )
@@ -825,22 +816,19 @@ class USXXMLBibleBook( BibleBook ):
                                         BibleOrgSysGlobals.checkXMLNoText( sub3element, sub3location, 'TY47' )
                                         loadVerseNumberField( sub3element, sub3location )
                                     elif sub3element.tag == 'char': # Have formatting inside a table
-                                        charLine = loadCharField( sub3element, sub3location )
-                                        self.appendToLastLine( charLine )
+                                        self.appendToLastLine( loadCharField( sub3element, sub3location ) )
+                                    elif sub3element.tag == 'ref':
+                                        self.appendToLastLine( getReferenceText( sub3element, sub3location ) + (sub3element.tail or '') )
                                     else:
                                         logging.error( f"KA29 Unprocessed {sub3element.tag} sub3element after {self.BBB} {C}:{V} in {sub3location}" )
                                         self.addPriorityError( 1, C, V, f"Unprocessed {sub3element.tag} sub3element" )
                                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-                                    assert '\n' not in tableCode
                             elif sub2element.tag == 'verse':
                                 loadVerseNumberField( sub2element, sub2location )
                             else:
                                 logging.error( f"VA81 Unprocessed {sub2element.tag} sub2element after {self.BBB} {C}:{V} in {sub2location}" )
-                                self.addPriorityError( 1, C, V, f"Unprocessed {sub3element.tag} sub2element" )
+                                self.addPriorityError( 1, C, V, f"Unprocessed {sub2element.tag} sub2element" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-                        assert '\n' not in tableCode
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"tableCode: {tableCode}" )
-                        self.addLine( 'tr', tableCode )
                 elif element.tag == 'note':
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "NOTE", BibleOrgSysGlobals.elementStr( element ) )
                     processedNoteField = loadNoteField( element, location )

@@ -60,7 +60,7 @@ import multiprocessing
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, BOOKLIST_OT39, BOOKLIST_NT27
-from BibleOrgSys.Internals.InlineMarkup import getStrongsNumbers, removeMilestonesAndAttributes, removeOptionalLineBreaks
+from BibleOrgSys.Internals.InlineMarkup import USFM_TABLE_CELL_RE, getStrongsNumbers, removeMilestonesAndAttributes, removeOptionalLineBreaks, simplifyStudyNotes
 from bible_organisational_system import InternalBibleEntry
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 import usfm_markers_py
@@ -71,10 +71,10 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "theWordBible"
 PROGRAM_NAME = "theWord Bible format handler"
-PROGRAM_VERSION = '0.66'
+PROGRAM_VERSION = '0.67'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -538,7 +538,7 @@ def theWordAdjustLine( BBB:BookCode, C:str, V:str, originalLine:str, ourGlobals=
     if bookNameMap is None: bookNameMap = makeTheWordBookNameMap()
 
     # theWord lines are HTML-like, so protect any angle brackets in the text
-    line = removeOptionalLineBreaks( originalLine ).replace( '<', '&lt;' ).replace( '>', '&gt;' )
+    line = simplifyStudyNotes( removeOptionalLineBreaks( originalLine ) ).replace( '<', '&lt;' ).replace( '>', '&gt;' )
     line, _foundStrongs = convertUSFMWordFields( line, 'theWord' ) # USFM 3 \\w fields, e.g., with Strong's numbers
 
     if '\\x ' in line: # Handle cross-references
@@ -589,7 +589,7 @@ def theWordAdjustLine( BBB:BookCode, C:str, V:str, originalLine:str, ourGlobals=
             ( ('add',), '<FI>','<Fi>' ),
             ( ('qt',), '<FO>','<Fo>' ),
             ( ('wj',), '<FR>','<Fr>' ),
-            ( ('va',), '(',')' ),
+            ( ('va','vp','ca',), '(',')' ),
             ( ('bdit',), '<b><i>','</i></b>' ),
             ( ('bd','em','k','pl','w'), '<b>','</b>' ),
             ( ('it','rq','bk','dc','qs','sig','sls','tl','wl',), '<i>','</i>' ),
@@ -759,7 +759,7 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
     line = line.replace( '<z1>', '' ).replace( '<z2>', '' ) # footnote referent text in leb
     line = re.sub( '<AF(.)(.*?)>', '', line ) # sblgnt.nt seems to have alternatives immediately before the word
     line = re.sub( '<AU(.)>', '', line ) # sblgnt.nt seems to have this immediately after the word
-    line = re.sub( '<a href=(.+?)>(.+?)</a>', '', line ) # slt.ont has these html links
+    line = re.sub( r'<a href=(["\']?)([^"\'>]+)\1[^>]*>(.+?)</a>', r'\\jmp \3|link-href="\2"\\jmp*', line ) # slt.ont has these html links
     line = re.sub( '<sync type="(.+?)" value="(.+?)" />', '', line ) # spasev.ont has these links
 
 
@@ -1220,7 +1220,6 @@ THEWORD_PARAGRAPH_FORMATS = { # USFM marker: (break tag, indent tag)
     'tr':('<CL>',''),
     }
 THEWORD_IGNORED_VERSE_MARKERS = ('c','c#','cl','cp','ca','rem','v=','vp#','headers','chapters',)
-USFM_TABLE_CELL_RE = re.compile( r'\\t[hc]r?c?\d+(?:-\d+)?\s?' )
 
 def _appendTheWordBreak( line:str, breakTag:str ) -> str:
     """
@@ -1283,6 +1282,7 @@ def theWordComposeVerseLine( BBB:BookCode, C:str, V:str, verseData, ourGlobals )
     for verseDataEntry in verseData:
         marker, text = verseDataEntry.getMarker(), verseDataEntry.getFullText()
         text, _ = removeMilestonesAndAttributes( text )
+        if '\\t' in text: text = USFM_TABLE_CELL_RE.sub( ' ', text ).lstrip() # There are no tables (and cells can also be in v~ lines if a verse starts inside a table row)
         if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in THEWORD_IGNORED_VERSE_MARKERS: continue
 
         if marker == 'v': # handle verse bridges and versification differences here
@@ -1306,7 +1306,6 @@ def theWordComposeVerseLine( BBB:BookCode, C:str, V:str, verseData, ourGlobals )
         elif marker in THEWORD_PARAGRAPH_FORMATS:
             breakTag, indentTag = THEWORD_PARAGRAPH_FORMATS[marker]
             addBreak( breakTag )
-            if marker == 'tr' and text: text = USFM_TABLE_CELL_RE.sub( ' ', text ).strip()
             composedLine += indentTag
             if text: composedLine += theWordAdjustLine( BBB,C,V, text, ourGlobals )
         elif marker in ('v~','p~',):

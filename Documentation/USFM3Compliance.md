@@ -47,7 +47,7 @@ Status key: ✅ supported, ⚠️ partly supported (see notes), ❌ not supporte
 |---|---|---|
 | New paragraph type `ipc` (introduction centred paragraph, corresponds to `pc`) | ✅ | In the marker table and in the introduction marker lists (so it opens the `intro` nesting block). HTML5 class: `introductionCenteredParagraph`. |
 | `p1`, `p2` moved to PeriphPara | ✅ | Added as peripheral-only paragraph markers ("Front and back matter"). |
-| Fix `optbreak` | ⚠️ | USX `<optbreak/>` loads as `//`. USFM `//` is kept as literal text: it isn't interpreted, and no exporter turns it into an optional break. |
+| Fix `optbreak` | ✅ | USX `<optbreak/>` loads as `//`. `//` is left out of the clean text (except in web addresses) and of the HTML and text exports. The USX exports write `<optbreak/>`. |
 | Paragraph type `lit` allowed in book introductions | ✅ | `lit` is a body paragraph, so its text goes into a `v~` entry. In an introduction, the next introduction paragraph or `ie` now closes it (`¬lit`). Test: `test_usfm311_lit_and_ipc_in_introduction` in nesting.rs. |
 | Book codes must contain at least one letter | ⚠️ | BOS only loads books whose USFM code it knows (`bos_books_codes`), and all of those contain a letter. "Any 3-letter book code" (from 3.1) isn't supported: unknown codes aren't loaded. |
 | `markers.ext` `\category` may contain multiple entries | n/a | BOS doesn't read Paratext stylesheet extension files. |
@@ -65,7 +65,7 @@ Status key: ✅ supported, ⚠️ partly supported (see notes), ❌ not supporte
 | Note content must be inside a note structural element | ✅ | No change needed. |
 | The `+` nested-marker prefix is deprecated but still supported | ✅ | Still parsed. |
 | `fv` is a character style that needs explicit closing | ⚠️ | `\fv …\fv*` loads correctly. The table still marks `fv` closure as *optional*, so older unclosed `\fv` doesn't raise warnings. |
-| `ref` added for Scripture references | ⚠️ | `\ref text|loc\ref*` is now a valid character marker and is kept in USFM text. The USX loader keeps the `<ref>` text but drops `loc`, as before. |
+| `ref` added for Scripture references | ✅ | `\ref text|loc\ref*` is a valid character marker and is kept in USFM text. USX `<ref loc>` is loaded as `\ref`, and the USX3 export writes it back. Other exports keep only the text. |
 | `@link-href` on `xt`, `xt` outside cross-references, and the `jmp` `link-` prefix are deprecated | ✅ | Still accepted. Kept as `|link-href="…"` (USX). |
 | `@key` attribute on `k` | ✅ | USFM `\k …|key="…"\k*` is kept. USX `<char>` attributes (`key`, `lemma`, `strong`, `srcloc`, `gloss`, `link-*`) are now kept in USFM 3 `|attr="value"` form instead of being logged as errors and dropped. |
 | `@sid`/`@eid` only where specified (`qt`, `ts`) | ✅ | USX `<ms>` milestones (e.g. `qt-s`, `qt-e`, `ts-s`) are now loaded as USFM milestones (`\qt-s |who="…"\*`). Before, they were dropped together with the text that followed them. `qt1`–`qt5` are valid (numbered as `qt1-s`, not `qt-s1`). |
@@ -74,7 +74,7 @@ Status key: ✅ supported, ⚠️ partly supported (see notes), ❌ not supporte
 
 ## Marker table changes made to match the USX 3.1.1 grammar
 
-- Endnote is `fe` (the table had `e`). `ef` (study note) and the new `efe` (study endnote) are note markers. BOS doesn't extract their content into extras the way it does for `f`, `fe` and `x`.
+- Endnote is `fe` (the table had `e`). `ef` (study note) and the new `efe` (study endnote) are note markers. BOS extracts `ef`, `efe` and `ex` into the same extras as `f`, `fe` and `x`, so only the original text shows which kind they were.
 - Added:
   - paragraphs: `ipc`, `p1`, `p2`, `k1`, `k2`;
   - sidebar end: `esbe`;

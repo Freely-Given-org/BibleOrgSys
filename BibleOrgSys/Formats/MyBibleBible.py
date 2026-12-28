@@ -84,15 +84,15 @@ import bos_books_codes_py
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
-from BibleOrgSys.Internals.InlineMarkup import MULTIPLE_SPACES_RE, USFM_TABLE_CELL_RE, removeMilestonesAndAttributes, removeOptionalLineBreaks
+from BibleOrgSys.Internals.InlineMarkup import MULTIPLE_SPACES_RE, USFM_TABLE_CELL_RE, removeMilestonesAndAttributes, removeOptionalLineBreaks, simplifyStudyNotes
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-27' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MyBibleBible"
 PROGRAM_NAME = "MyBible Bible format handler"
-PROGRAM_VERSION = '0.35'
+PROGRAM_VERSION = '0.36'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1088,7 +1088,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
             else: markersAndTexts.append( (marker,text) )
         for marker, text in markersAndTexts:
             text, _ = removeMilestonesAndAttributes( text )
-            text = removeOptionalLineBreaks( text )
+            text = simplifyStudyNotes( removeOptionalLineBreaks( text ) )
             if '\\t' in text: text = USFM_TABLE_CELL_RE.sub( ' ', text ) # MyBible has no tables (these can also be in v~ lines if a verse starts inside a table row)
             if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS: continue # Just ignore added markers -- not needed here
             if marker in ('c','c#','cl','cp','rem',): lastMarker = marker; continue  # ignore all of these for this

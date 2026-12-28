@@ -20,6 +20,8 @@ CHANGELOG:
     2025-06-01 Handle missing book file
     2026-12-17 Export milestones as <ms> elements, and USFM attributes as XML attributes
     2026-12-20 Drop character formatting (e.g., \\sup) from book header paragraphs (e.g., \\h, \\toc1), which USX only allows to contain text
+    2026-12-29 Export figures, reference targets, peripheral divisions, optional line breaks, study notes (with their categories),
+                    and alternate and published numbers as proper USX3 elements and attributes
 """
 import os
 from pathlib import Path
@@ -38,21 +40,22 @@ from BibleOrgSys.InputOutput.MLWriter import getXMLSyntaxError, MLWriter
 from BibleOrgSys.Formats.USXXMLBibleBook import USXXMLBibleBook
 from BibleOrgSys.Bible import Bible
 from BibleOrgSys.Internals.ExportHelpers import getVerseEndIndexes
-from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, parseAttributes, convertUSFMCharacterMarkersToXML, \
+from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, USFM_OPTIONAL_LINE_BREAK_RE, USFM_TABLE_CELL_RE, parseAttributes, convertUSFMCharacterMarkersToXML, \
                             removeMilestonesAndAttributes, advancePrechapterV, \
                             FOOTNOTE_CONTENT_MARKER_OPENERS as USX2_FOOTNOTE_CONTENT_MARKER_OPENERS, FOOTNOTE_CONTENT_MARKER_CLOSERS as USX2_FOOTNOTE_CONTENT_MARKER_CLOSERS # Includes \xt
 import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
+from bible_organisational_system import InternalBibleExtraList
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
 from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-27' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleHandler"
 PROGRAM_NAME = "USX XML Bible handler"
-PROGRAM_VERSION = '0.55'
+PROGRAM_VERSION = '0.56'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -456,6 +459,12 @@ USX_TABLE_CELL_RE = re.compile( r'\\(t[hc])([rc]?)(?:(\d+)(?:-(\d+))?)?(?: +|$|(
 USX_CELL_ALIGNMENTS = { '':'start', 'c':'center', 'r':'end' }
 USX_ANY_CHAR_TAG_RE = re.compile( r'</?char\b[^>]*>' )
 USX_NESTING_TAG_RE = re.compile( r'<(/?)(para|cell|note|char)\b[^>]*?(/?)>|<verse [^>]*\bsid="([^"]+)"' )
+USX_REFERENCE_FIELD_RE = re.compile( r'\\(\+?)ref ([^|]*?)(?:\|([^\\]*))?\\\1ref\*' ) # e.g., \\ref 6:8|MIC 6:8\\ref*
+USX_ALTERNATE_NUMBER_RE = re.compile( r'\s*\\(?:va|ca) (\d+\w*(?:[-,:]\d+\w*)*)\s*\\(?:va|ca)\*\s*' ) # At the start of the text, e.g., \\va 2\\va*
+USX_NOTE_CATEGORY_RE = re.compile( r'\\cat ([^\\]*)\\cat\*\s*' )
+USFM_NOTE_OPENER_RE = re.compile( r'\\(f|fe|x|ef|efe|ex) ' )
+USX_FIGURE_ATTRIBUTE_NAMES = { 'src':'file', 'desc':'alt' } # USFM3 to USX3 (the others are the same)
+USFM2_FIGURE_FIELD_NAMES = ('alt','file','size','loc','copy','','ref') # \\fig DESC|FILE|SIZE|LOC|COPY|CAP|REF\\fig*
 USX_ATTRIBUTES_RE = re.compile( r'\|([^<>|]*)(?=</char>)' ) # e.g., the |lang="ro" in <char style="wl">jeg|lang="ro"</char>
 
 def getUSFMBookCode( BBB:BookCode|None ) -> str:
@@ -481,7 +490,9 @@ def makeRefs( BBB:BookCode, C:str, V:str, BRL, text:str ) -> str:
     A reference without a book name (e.g., 3:4) is to the last book mentioned, else to the given BBB.
     A number without a chapter (e.g., Jdg 7–8 or 1–41) is a chapter, except in single-chapter books (e.g., Oba 1-14).
     Text that can't be parsed is kept but not made into a <ref>.
+    Text that already has <ref> fields (because the source told us the targets) is left unchanged.
     """
+    if '<ref ' in text: return text
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
         vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f'makeRefs( {text} )…' )
     currentBBB = BBB
@@ -616,6 +627,41 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             """ Convert a USFM milestone, e.g., \\qt-s |who="Pilate"\\* to <ms style="qt-s" who="Pilate" /> """
             return f'<ms style="{match.group(1)}"{_getAttributeString( match.group(1), match.group(2) )} />'
 
+        def _convertReferenceField( match ) -> str:
+            """ Convert a USFM reference, e.g., \\ref 6:8|MIC 6:8\\ref* to <ref loc="MIC 6:8">6:8</ref> """
+            _nested, refText, attributes = match.groups()
+            loc = dict( parseAttributes( 'ref', attributes ) ).get( 'loc', '' ) or ( attributes or '' ).strip()
+            if loc and '=' not in loc:
+                loc = loc.replace( '"', '&quot;' )
+                # USX only allows one range in each loc, so split up others, e.g., Luke 3.21,22 with loc="LUK 3:21,22"
+                locBits, textBits = loc.split( ',' ), refText.split( ',' )
+                if len(locBits) > 1 and len(locBits) == len(textBits):
+                    chapterStart, colon, _verses = locBits[0].partition( ':' ) # e.g., LUK 3
+                    book = chapterStart.partition( ' ' )[0]
+                    locs = [locBits[0]]
+                    for locBit in locBits[1:]:
+                        locBit = locBit.strip()
+                        if ':' in locBit: chapterStart = f"{book} {locBit.partition( ':' )[0]}"
+                        locs.append( f'{chapterStart}:{locBit}' if colon and ':' not in locBit else f'{book} {locBit}' )
+                    return ','.join( f'<ref loc="{newLoc}">{textBit}</ref>' for newLoc,textBit in zip( locs, textBits ) )
+                return f'<ref loc="{loc}">{refText}</ref>'
+            return makeRefs( BBB, C,V, self.genericBRL, refText )
+
+        def _convertFigure( figureText:str ) -> str:
+            """
+            Convert a USFM3 (or USFM2) figure to a USX one, e.g., Caption|src="a.jpg" size="col"
+                to <figure style="fig" file="a.jpg" size="col">Caption</figure>
+            """
+            caption, _bar, attributeString = figureText.partition( '|' )
+            attributes = { USX_FIGURE_ATTRIBUTE_NAMES.get(name,name):value for name,value in parseAttributes( 'fig', attributeString ) }
+            if figureText.count( '|' ) >= 5: # It's a USFM2 one
+                fields = [field.strip() for field in figureText.split( '|' )]
+                attributes = { name:value for name,value in zip( USFM2_FIGURE_FIELD_NAMES, fields ) if name and value }
+                caption = fields[5]
+            attributes = { 'file':attributes.pop( 'file', '' ), **attributes } # The filename is compulsory
+            attributeString = ''.join( f''' {name}="{value.replace('"','&quot;')}"''' for name,value in attributes.items() )
+            return f'<figure style="fig"{attributeString}>{caption.strip()}</figure>'
+
         def _moveAttributes( adjText:str ) -> str:
             """
             Move the attributes of character fields into the opening tags,
@@ -642,6 +688,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                         if match.group(2) in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers else match.group(0)
 
             noteText = USFM_MILESTONE_RE.sub( _convertMilestone, noteText )
+            if 'ref ' in noteText: noteText = USX_REFERENCE_FIELD_RE.sub( _convertReferenceField, noteText )
             while (newText := NOTE_FIELD_RE.sub( convertField, noteText )) != noteText: # The innermost fields get done first
                 noteText = newText
             return noteText
@@ -654,6 +701,8 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             Note: Has to do extra work for /w USFM markers with attributes
             """
             if not original_text: return ''
+            if '//' in original_text and marker not in USX_TEXT_ONLY_PARA_STYLES and marker != 'id':
+                original_text = USFM_OPTIONAL_LINE_BREAK_RE.sub( lambda match: match.group(0).replace( '//', '<optbreak/>' ), original_text )
             if '\\' not in original_text: return original_text
             # dPrint( 'Never', DEBUGGING_THIS_MODULE, "toUSXXML:hITM4USX:", BBB, C,V, marker, "'"+original_text+"'" )
             markerList = sorted( usfm_markers_py.get_marker_list_from_text( original_text ),
@@ -662,6 +711,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             #     pass
 
             adjText = USFM_MILESTONE_RE.sub( _convertMilestone, original_text )
+            if 'ref ' in adjText: adjText = USX_REFERENCE_FIELD_RE.sub( _convertReferenceField, adjText )
             # haveOpenChar = False
             for charMarker in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers:
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "_handleInternalTextMarkersForUSX", charMarker )
@@ -742,8 +792,13 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
         # end of toUSXXML._handleInternalTextMarkersForUSX
 
 
-        def _handleNotesAndExtras( text:str, extras ) -> str:
-            """ Integrate notes into the text again. """
+        def _handleNotesAndExtras( text:str, extras, noteMarkers:list[str] ) -> str:
+            """
+            Integrate notes into the text again.
+
+            noteMarkers is a list of the original markers of the notes, e.g., ['f','ef'],
+                because study notes are stored with the ordinary ones.
+            """
 
             def _processXRef( USXxref:str ) -> str:
                 """
@@ -985,7 +1040,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             # Main code for _handleNotesAndExtras
             adjText = text
             if extras:
-                offset = 0
+                offset = noteCount = 0
                 for extra in extras: # do any footnotes and cross-references
                     extraType, extraIndex, extraText, cleanExtraText = extra
                     adjIndex = extraIndex - offset
@@ -1004,17 +1059,22 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                     #assert 0 <= adjIndex <= len(verse)
                     #adjText = checkText( extraText, checkLeftovers=False ) # do any general character formatting
                     #if adjText!=extraText: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"_processXRefsAndFootnotes: {extraType}@{extraIndex}-{offset}={adjIndex} {extraText!r} now {adjText!r}" )
+                    if extraType in ('fn','en','xr'):
+                        noteStyle = noteMarkers[noteCount] if noteCount < len(noteMarkers) else {'fn':'f','en':'fe','xr':'x'}[extraType]
+                        noteCount += 1
+                        if categoryMatch := USX_NOTE_CATEGORY_RE.search( extraText ):
+                            extraText = f'{extraText[:categoryMatch.start()]}{extraText[categoryMatch.end():]}'
+                            noteStyle += f'''" category="{MLWriter.escape_characters( categoryMatch.group(1).strip() ).replace('"','&quot;')}'''
                     if extraType in ('fn','en'):
                         extra = _processFootnote( _convertNoteFields( MLWriter.escape_characters( extraText ) ) )
-                        if extraType == 'en': extra = extra.replace( ' style="f">', ' style="fe">', 1 ) # Endnote
+                        extra = extra.replace( ' style="f">', f' style="{noteStyle}">', 1 )
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fn got", extra )
                     elif extraType == 'xr':
                         extra = _processXRef( _convertNoteFields( MLWriter.escape_characters( extraText ) ) )
+                        extra = extra.replace( ' style="x">', f' style="{noteStyle}">', 1 )
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "xr got", extra )
                     elif extraType == 'fig':
-                        logger.critical( "USXXML figure not handled yet" )
-                        extra = '' # temp
-                        #extra = processFigure( extraText )
+                        extra = _convertFigure( MLWriter.escape_characters( extraText ) )
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fig got", extra )
                     elif extraType == 'str':
                         extra = '' # temp
@@ -1070,8 +1130,29 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
         xw.start( lineEndings='w', writeBOM=True ) # Try to imitate Paratext output as closely as possible
         xw.writeLineOpen( 'usx', (('version','3.0') if version>=3 else None ) )
         haveOpenPara = paraJustOpened = False
-        haveOpenVerse = haveOpenTable = haveOpenRow = haveOpenCell = False
+        haveOpenVerse = haveOpenTable = haveOpenRow = haveOpenCell = haveOpenPeriph = False
         gotVP = None
+
+        def _takeNumbers( text:str|None, extras ) -> tuple[str|None,str|None,str|None,InternalBibleExtraList|None]:
+            """
+            Look for alternate and published numbers at the start of the text (of a c~ or v~ line).
+
+            Returns the alternate number, the published number, and the text and extras without them.
+            """
+            altNumber, pubNumber, removedLength = None, None, 0
+            if text and (match := USX_ALTERNATE_NUMBER_RE.match( text )): altNumber, removedLength = match.group(1), match.end()
+            newExtras = InternalBibleExtraList()
+            for extra in extras or ():
+                if pubNumber is None and extra.getType() == 'vp' and extra.getIndex() <= removedLength: pubNumber = extra.getText().strip()
+                else: newExtras.append( extra.withIndex( max( 0, extra.getIndex() - removedLength ) ) )
+            if altNumber is None and pubNumber is None: return None, None, text, extras
+            return altNumber, pubNumber, text[removedLength:], newExtras
+
+        def _closePeriph() -> None:
+            nonlocal haveOpenPeriph
+            if haveOpenPeriph:
+                xw.writeLineClose( 'periph' )
+                haveOpenPeriph = False
 
         def _closeVerse() -> None:
             """ Write the verse end milestone. """
@@ -1167,10 +1248,21 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             # if BBB=='RUT': vPrint( 'Quiet', DEBUGGING_THIS_MODULE,
             #     f"{BBB} {C}:{V} {marker}({originalMarker})='{text}'{'+extras' if extras else ''} mCT={getMarkerContentType} hOP={haveOpenPara} pJO={paraJustOpened} hOV={haveOpenVerse} nCV={needToCloseVerse}" )
 
+            if marker in ('c~','v~'): # Any alternate and published numbers at the start have already gone into the chapter or verse attributes
+                altNumber, pubNumber, text, extras = _takeNumbers( text, extras )
+                if (altNumber or pubNumber) and not text.strip() and not extras: continue
+
             # assert text is not None, f"{marker=} {originalMarker=} {text=} {extras=} @ {USXAbbrev} {C}:{V}"
             escapedText, adjustedExtras = (text, extras) if text is None and extras is None \
                                         else MLWriter.escape_characters_with_extras( text, extras, checkFirst=self.doExtraChecking)
-            adjText = _handleNotesAndExtras( escapedText, adjustedExtras )
+            noteMarkers = USFM_NOTE_OPENER_RE.findall( processedBibleEntry.getOriginalText() or '' ) if extras else []
+            adjText = _handleNotesAndExtras( escapedText, adjustedExtras, noteMarkers )
+            nextEntry = bkData._processedLines[lineIndex+1] if marker in ('c','v') and lineIndex+1 < len(bkData._processedLines) else None
+            numberAttributes = [] # for c and v
+            if nextEntry is not None and nextEntry.getMarker() == f'{marker}~':
+                altNumber, pubNumber, _text, _extras = _takeNumbers( nextEntry.getAdjustedText(), nextEntry.getExtras() )
+                if altNumber: numberAttributes.append( ('altnumber',altNumber) )
+                if pubNumber: numberAttributes.append( ('pubnumber',MLWriter.escape_characters( pubNumber ).replace( '"', '&quot;' )) )
             if marker == 'id':
                 if haveOpenPara: # This should never happen coz the ID line should have been the first line in the file
                     logger.critical( "toUSXXML: Book {}{} has a id line inside an open paragraph: {!r}".format( BBB, f" ({USXAbbrev})" if USXAbbrev!=BBB else '', adjText ) )
@@ -1198,8 +1290,9 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 # if C != '-1':
                 #     xw.writeLineOpenSelfclose( 'chapter', [('eid',f'{USXAbbrev} {C}')] )
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, 'C', repr(text), repr(adjText) )
+                _closePeriph()
                 C, V = text, '0' # not adjText!
-                xw.writeLineOpenSelfclose( 'chapter', [('number',C),('style','c'),('sid',f'{USXAbbrev} {C}')] )
+                xw.writeLineOpenSelfclose( 'chapter', [('number',C),('style','c'),*numberAttributes,('sid',f'{USXAbbrev} {C}')] )
                 if adjText != text:
                     logger.warning( f"toUSXXML: Lost additional note text on c for {BBB} {C!r}" )
             elif marker == 'c~': # Don't really know what this stuff is!!!
@@ -1224,7 +1317,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                     xw.removeFinalNewline( suppressFollowingIndent=True )
                 if adjText:
                     xw.writeLineOpenSelfclose( 'verse', [('number',adjText.replace('<','').replace('>','').replace('"','')),
-                                                            ('style','v'),('sid',f'{USXAbbrev} {C}:{V}')] )
+                                                            ('style','v'),*numberAttributes,('sid',f'{USXAbbrev} {C}:{V}')] )
                 if not paraJustOpened:
                     xw.removeFinalNewline( suppressFollowingIndent=True )
                 paraJustOpened = False
@@ -1235,6 +1328,13 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 _writeText( adjText )
                 paraJustOpened = False
                 if haveOpenVerse and lineIndex in lastVerseEndIndexes: _closeVerse() # This text came after a heading in the middle of the verse
+            elif marker == 'periph': # e.g., Cover|id="cover" (but the attributes are only in the original text)
+                _closeParagraph()
+                _closePeriph()
+                attributes = parseAttributes( 'periph', ( processedBibleEntry.getOriginalText() or '' ).partition( '|' )[2] )
+                xw.writeLineOpen( 'periph', [('alt',( adjText or '' ).strip().replace( '"', '&quot;' ))]
+                                    + [(name,MLWriter.escape_characters( value )) for name,value in attributes if name != 'alt'] )
+                haveOpenPeriph = True
             elif marker == 'tr': # Table row, e.g., \\th1 Day \\th2 Tribe \\thr3 Number
                 if haveOpenVerse and lineIndex+1 in lastVerseEndIndexes and not USX_TABLE_CELL_RE.sub( '', adjText or '' ).strip():
                     _closeVerse() # The next verse starts in this new row, so the last one finished before it
@@ -1278,6 +1378,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 xw.writeLineOpenClose( 'para', paraText, ('style',paraStyle), noTextCheck=True ) # no checks coz might already have embedded XML
         # assert not haveOpenPara, f"toUSXXML.writeUSXBook ended with haveOpenPara at end of {BBB}"
         _closeParagraph() # e.g., a glossary book with no chapters ends with an open paragraph
+        _closePeriph()
         xw.writeLineClose( 'usx' )
         xw.removeFinalNewline()
         xw.close( writeFinalNL=False ) # Try to imitate Paratext output as closely as possible
@@ -1391,6 +1492,9 @@ def createUSX2XMLFiles( BibleObject, outputFolderpath:Path, controlDict:dict, va
             if not original_text: return ''
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
                 vPrint( 'Never', DEBUGGING_THIS_MODULE, "toUSX2XML:hITM4USX:", BBB, C, V, marker, "'"+original_text+"'" )
+            if '//' in original_text and marker not in USX_TEXT_ONLY_PARA_STYLES and marker != 'id':
+                original_text = USFM_OPTIONAL_LINE_BREAK_RE.sub( lambda match: match.group(0).replace( '//', '<optbreak/>' ), original_text )
+            if marker != 'tr' and '\\t' in original_text: original_text = USFM_TABLE_CELL_RE.sub( ' ', original_text ) # After a verse number that's in the middle of a table row
             adjText, problems = convertUSFMCharacterMarkersToXML( original_text )
             for problem in problems:
                 logger.error( f"toUSX2XML: {problem} in {BBB} {C}:{V} {marker}:{original_text!r}" )

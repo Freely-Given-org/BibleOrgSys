@@ -88,15 +88,15 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Formats.theWordBible import _findBookNumber, makeTheWordBookNameMap
-from BibleOrgSys.Internals.InlineMarkup import cleanVerseText, removeOptionalLineBreaks, replaceCharacterMarkers, replaceTableCellMarkers
+from BibleOrgSys.Internals.InlineMarkup import cleanVerseText, removeOptionalLineBreaks, simplifyStudyNotes, replaceCharacterMarkers, replaceTableCellMarkers
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "YETBible"
 PROGRAM_NAME = "YET Bible format handler"
-PROGRAM_VERSION = '0.21'
+PROGRAM_VERSION = '0.22'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -535,7 +535,7 @@ def createYETNote( noteText:str, BBB:BookCode, bookNameMap:dict[str,int] ) -> st
     Convert the text of a USFM footnote or cross-reference, e.g., '+ \\fr 1:3 \\fq light \\ft Or, \\+it lamp\\+it*',
         to the text for a YET footnote or xref line, e.g., '@9light@7 Or, @9lamp@7'.
     """
-    noteText = re.sub( r'^\s*\S+\s+(?=\\)', '', noteText ).replace( '@', '﹫' ) # Remove the caller
+    noteText = re.sub( r'^\s*\S+\s+(?=\\)', '', simplifyStudyNotes( noteText ) ).replace( '@', '﹫' ) # Remove the caller
     pieces = NOTE_FIELD_RE.split( noteText ) # Text, then marker, ending, text, marker, ending, text…
     result = ''
     for marker,ending,text in zip( ['']+pieces[1::3], ['']+pieces[2::3], pieces[0::3] ):

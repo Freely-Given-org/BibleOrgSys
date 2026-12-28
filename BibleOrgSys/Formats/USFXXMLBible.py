@@ -50,7 +50,7 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
-from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, replaceCharacterMarkers, getSourceMarker, \
+from BibleOrgSys.Internals.InlineMarkup import getFigureFields, removeMilestonesAndAttributes, replaceCharacterMarkers, getSourceMarker, \
                             convertUSFMCharacterMarkersToXML, advancePrechapterV
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
@@ -59,10 +59,10 @@ import usfm_markers_py
 from usfm_markers_py import USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFXBible"
 PROGRAM_NAME = "USFX XML Bible handler"
-PROGRAM_VERSION = '0.41'
+PROGRAM_VERSION = '0.42'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -225,6 +225,9 @@ def clean( elementText ):
         return elementText.strip().replace( '\r\n', ' ' ).replace( '\n', ' ' ).replace( '\r', ' ' )
 # end of clean
 
+
+
+USFX_REFERENCE_TARGET_RE = re.compile( r'([A-Z1-4][A-Z0-9]{2})\.(\d+)(?:\.(\d+))?(?:-\1\.(\d+)(?:\.(\d+))?)?' ) # e.g., ISA.7.14 or ISA.7.14-ISA.7.15
 
 
 class USFXXMLBible( Bible ):
@@ -529,7 +532,15 @@ class USFXXMLBible( Bible ):
         elif tag in ('f','ef','x','ex','fe'): self.loadNote( element, bookCode )
         elif tag == 'fig': self.loadFigure( element )
         elif tag == 'ref': # The text has the visible reference
-            self.loadContents( element, bookCode )
+            target = USFX_REFERENCE_TARGET_RE.fullmatch( element.get( 'tgt' ) or '' )
+            if target and element.text and element.text.strip(): # e.g., \\ref 7:14|ISA 7:14\\ref*
+                bookAbbreviation, C, V, endC, endV = target.groups()
+                loc = f'{bookAbbreviation} {C}' + ( f':{V}' if V else '' )
+                if endC: loc += f'-{endV}' if endC==C and endV else f'-{endC}:{endV}' if endV else f'-{endC}'
+                self._linePieces.append( '\\ref ' )
+                self.loadContents( element, bookCode )
+                self._linePieces.append( f'|{loc}\\ref*' )
+            else: self.loadContents( element, bookCode )
         elif tag in ('p','q','s','d','b','h','cl','mt','rem','periph') or usfm_markers_py.is_newline_marker( tag ) or tag=='toc':
             # Note that BOS USFX files before v0.13.6 had elements like <q1>
             if tag == 'rem' and self._openCharacterMarkers: return
@@ -667,11 +678,7 @@ def createUSFXXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
             """
             Return the USFX XML for a figure, from either the USFM2 or USFM3 fields.
             """
-            fields = figureText.split( '|' )
-            if '="' in figureText: # Must be USFM3
-                values = dict( re.findall( r'([a-z]+)="([^"]*)"', figureText ) )
-                parts = (values.get('alt',''), values.get('src',''), values.get('size',''), values.get('loc',''), values.get('copy',''), fields[0], values.get('ref',''))
-            else: parts = ( fields + ['']*7 )[:7]
+            parts = getFigureFields( figureText )
             return '<fig>' + ''.join( f'<{name}>{MLWriter.escape_characters( part.strip() )}</{name}>' for name,part in zip( USFX_FIGURE_PARTS, parts ) ) + '</fig>'
         # end of createUSFXXMLFile.getFigureXML
 
@@ -687,6 +694,7 @@ def createUSFXXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                 pieces.append( MLWriter.escape_characters( text[lastIndex:index] ) )
                 lastIndex = index
                 if extraType == 'fn': pieces.append( getNoteXML( 'f', extraText ) )
+                elif extraType == 'en': pieces.append( getNoteXML( 'fe', extraText ) )
                 elif extraType == 'xr': pieces.append( getNoteXML( 'x', extraText ) )
                 elif extraType == 'fig': pieces.append( getFigureXML( extraText ) )
                 elif extraType == 'vp': pieces.append( f'<vp>{MLWriter.escape_characters( extraText )}</vp>' )

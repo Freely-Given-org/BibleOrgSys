@@ -12,7 +12,7 @@ use crate::entry::InternalBibleEntry;
 use crate::entry_lists::InternalBibleEntryList;
 use crate::bos_markers::ExtraType;
 use crate::error::BosError;
-use crate::inline_markup::{remove_milestones_and_attributes, remove_milestones_and_attributes_with_extras};
+use crate::inline_markup::{remove_optional_line_breaks, remove_milestones_and_attributes, remove_milestones_and_attributes_with_extras};
 use rayon::prelude::*;
 use regex::Regex;
 use std::sync::LazyLock;
@@ -47,6 +47,7 @@ fn plain_text_with_alternate_numbers(entry: &InternalBibleEntry) -> Cow<'_, str>
     static MARKER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\\+?[a-z0-9]+(?:\*| )?").unwrap());
     let bracketed_text = ALTERNATE_NUMBER_RE.replace_all(adjusted_text, "(${1})");
     let bracketed_text = remove_milestones_and_attributes(&bracketed_text, false);
+    let bracketed_text = remove_optional_line_breaks(&bracketed_text);
     Cow::Owned(MARKER_RE.replace_all(bracketed_text.trim_start(), "").into_owned())
 }
 
@@ -515,7 +516,7 @@ fn format_html_verse_text(
         }
     }
 
-    let mut text = adj_text;
+    let mut text = remove_optional_line_breaks(&adj_text).into_owned();
     text = text.replace("\\ior ", "<span class=\"outlineReferenceRange\">").replace("\\ior*", "</span>");
     text = text.replace("\\bk ", "<span class=\"bookName\">").replace("\\bk*", "</span>");
     text = text.replace("\\+bk ", "<span class=\"bookName\">").replace("\\+bk*", "</span>");

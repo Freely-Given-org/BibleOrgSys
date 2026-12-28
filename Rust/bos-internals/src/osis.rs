@@ -24,6 +24,8 @@ use crate::error::{BosError, ParseError};
 pub struct OsisParseResults {
     /// Header metadata, using the same keys as the Python loader, e.g., 'Rights', 'Identifier'
     pub metadata: HashMap<String, String>,
+    /// The same, but for any other works in the header (by name), e.g., the lexicon that the Strong's numbers refer to
+    pub other_works: HashMap<String, HashMap<String, String>>,
     /// (BBB, raw lines) in the order that they occur in the file
     pub books: Vec<(String, Vec<(String, String)>)>,
     /// (BBB, load errors), e.g., for elements that we don't know (although their text is still loaded)
@@ -276,6 +278,13 @@ fn inline(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
             book.append(" ");
             append_tail(book, el);
         }
+        "reference" if let Some(loc) = reference_target(el) => { // e.g., \ref verse 8|MIC 6:8\ref*
+            book.append("\\ref ");
+            book.append(&cl(&el.text));
+            for sub in &el.children { inline(cx, book, sub, vm); }
+            book.append(&format!("|{loc}\\ref*"));
+            append_tail(book, el);
+        }
         "reference" | "abbr" | "a" | "index" | "milestone" => character_field(cx, book, el, None, vm),
         _ => {
             book.errors.push(format!("Unknown {vm:?} element ({}) in {:?} (its text is still loaded)", el.tag, cl(&el.text)));
@@ -291,6 +300,30 @@ fn character_field(cx: &Context, book: &mut Book, el: &Elem, marker: Option<&str
     for sub in &el.children { inline(cx, book, sub, vm); }
     if let Some(marker) = marker { close_field(book, marker); }
     append_tail(book, el);
+}
+
+/// The USFM form of the target of a reference element (or None if there isn't a single target that we understand),
+///     e.g., `MIC 6:8` from `osisRef="Mic.6.8"`, or `MIC 6:8-9` from `osisRef="Bible:Mic.6.8-Mic.6.9"`
+fn reference_target(el: &Elem) -> Option<String> {
+    if el.get("type").is_some() || !(has_content(&el.text) || !el.children.is_empty()) { return None; }
+    let osis_ref = el.get("osisRef")?;
+    let osis_ref = osis_ref.split_once(':').map_or(osis_ref, |(_work, rest)| rest);
+    let parse = |id: &str| -> Option<(String, String, String)> {
+        let mut parts = id.split('.');
+        let bbb = bos_books_codes::osis_book_code_to_bos_book_code(parts.next()?, false).ok()?;
+        let abbreviation = bos_books_codes::bos_book_code_to_usfm_abbrev(bbb).ok().flatten()?.to_uppercase();
+        let (c, v) = (parts.next()?, parts.next().unwrap_or(""));
+        let is_number = |s: &str| !s.is_empty() && s.chars().all(|ch| ch.is_ascii_digit());
+        if parts.next().is_some() || !is_number(c) || !(v.is_empty() || is_number(v)) { return None; }
+        Some((abbreviation, c.to_string(), v.to_string()))
+    };
+    let (start, end) = match osis_ref.split_once('-') { Some((start, end)) => (start, Some(end)), None => (osis_ref, None) };
+    let (book, c, v) = parse(start)?;
+    let first = if v.is_empty() { format!("{book} {c}") } else { format!("{book} {c}:{v}") };
+    let Some(end) = end else { return Some(first) };
+    let (end_book, end_c, end_v) = parse(end)?;
+    if end_book != book || end_v.is_empty() != v.is_empty() { return None; }
+    Some(if v.is_empty() { format!("{first}-{end_c}") } else if end_c == c { format!("{first}-{end_v}") } else { format!("{first}-{end_c}:{end_v}") })
 }
 
 /// Close a USFM character field (or remove it if there was nothing in it)
@@ -380,6 +413,16 @@ fn word(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
     for sub in &el.children {
         inline(cx, book, sub, vm);
     }
+    let attributes = word_attributes(cx, el);
+    if let Some(strong) = el.get("gloss").and_then(|gloss| gloss.strip_prefix("s:")) // Some Bibles have the Strong's number in the gloss
+    && attributes.contains(&format!("strong=\"{strong}\"")) { book.append(&format!("\\str {strong}\\str*")); }
+    book.append(&attributes);
+    book.append("\\w*");
+    book.append(&cl(&el.tail));
+}
+
+/// The attributes of an OSIS word for a USFM \w field, e.g., `|strong="b/7225" x-morph="HR/Ncfsa" x-id="01xeN"` (or an empty string)
+fn word_attributes(cx: &Context, el: &Elem) -> String {
     let with_prefix = |path: &str, value: &str| match cx.work_prefixes.get(path) {
         Some(prefix) => format!("{prefix}:{value}"),
         None => value.to_string(),
@@ -395,24 +438,20 @@ fn word(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
             lemma = None; // we've used it
         }
     } else if let Some(g) = gloss.as_deref().filter(|g| g.starts_with("s:") && g.len() > 2) {
-        let strong = g[2..].to_string();
-        book.append(&format!("\\str {strong}\\str*"));
-        attributes.push(("strong", strong));
+        attributes.push(("strong", g[2..].to_string()));
         gloss = None; // we've used it
     }
     for (name, value) in [("lemma", lemma), ("x-morph", morph),
                           ("x-wType", el.get("type").map(str::to_string)),
                           ("x-src", el.get("src").map(str::to_string)),
                           ("x-gloss", gloss),
-                          ("x-cantillationLevel", el.get("n").map(str::to_string))] {
+                          ("x-cantillationLevel", el.get("n").map(str::to_string)),
+                          ("x-id", el.get("ID").or_else(|| el.get("id")).map(str::to_string))] { // e.g., the permanent word IDs in the WLC
         if let Some(value) = value.filter(|v| !v.is_empty()) { attributes.push((name, value)); }
     }
-    if !attributes.is_empty() {
-        let joined: Vec<String> = attributes.iter().map(|(name, value)| format!("{name}=\"{value}\"")).collect();
-        book.append(&format!("|{}", joined.join(" ")));
-    }
-    book.append("\\w*");
-    book.append(&cl(&el.tail));
+    if attributes.is_empty() { return String::new(); }
+    let joined: Vec<String> = attributes.iter().map(|(name, value)| format!("{name}=\"{value}\"")).collect();
+    format!("|{}", joined.join(" "))
 }
 
 fn highlight(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
@@ -451,7 +490,9 @@ fn rdg(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
                 sub.itertext(&mut rdg_word);
                 let mut rdg_word = clean(&rdg_word);
                 if !rdg_word.is_empty() {
-                    if book.last_text().ends_with('׀') { rdg_word.insert(0, ' '); } // Paseq is spaced as in the verse text
+                    if book.last_text().ends_with('׀') { book.append(" "); } // Paseq is spaced as in the verse text
+                    let attributes = word_attributes(cx, sub);
+                    if !attributes.is_empty() { rdg_word = format!("\\+w {rdg_word}{attributes}\\+w*"); }
                     book.append(&rdg_word);
                 }
                 book.append(&cl(&sub.tail));
@@ -1027,12 +1068,16 @@ fn convert_book_div(cx: &Context, div: &Elem) -> Vec<Book> {
 // Header and front matter
 // --------------------------------------------------------------------------------------------
 
-fn parse_header(header: &Elem, metadata: &mut HashMap<String, String>, work_prefixes: &mut HashMap<String, String>) {
+/// Returns the metadata of each work in the header, i.e., (name, metadata)
+fn parse_header(header: &Elem, work_prefixes: &mut HashMap<String, String>) -> Vec<(String, HashMap<String, String>)> {
+    let mut works = Vec::new();
     for el in &header.children {
         match el.tag.as_str() {
             "work" => {
+                let mut metadata = HashMap::new();
                 for sub in &el.children {
                     let key = match sub.tag.as_str() {
+                        "title" => "Title",
                         "version" => "Version",
                         "creator" => "Creator",
                         "contributor" => "Contributor",
@@ -1058,6 +1103,7 @@ fn parse_header(header: &Elem, metadata: &mut HashMap<String, String>, work_pref
                         metadata.insert("CopyrightType".to_string(), copyright_type.to_string());
                     }
                 }
+                works.push((el.get("osisWork").unwrap_or("").to_string(), metadata));
             }
             "workPrefix" => {
                 if let (Some(path), Some(work)) = (el.get("path"), el.get("osisWork")) {
@@ -1067,6 +1113,7 @@ fn parse_header(header: &Elem, metadata: &mut HashMap<String, String>, work_pref
             _ => {}
         }
     }
+    works
 }
 
 /// Front matter titles go into an FRT book
@@ -1111,11 +1158,17 @@ pub fn parse_osis_str(content: &str) -> Result<OsisParseResults, BosError> {
     let text_element = if root.tag == "osisText" { &root }
                        else { root.children.iter().find(|el| el.tag == "osisText").ok_or_else(|| xml_error(&"no osisText element"))? };
 
-    let mut metadata = HashMap::new();
+    let (mut metadata, mut other_works) = (HashMap::new(), HashMap::new());
     let mut work_prefixes = HashMap::new();
     let mut elements = text_element.children.iter().peekable();
     if let Some(header) = elements.next_if(|el| el.tag == "header") {
-        parse_header(header, &mut metadata, &mut work_prefixes);
+        let mut works = parse_header(header, &mut work_prefixes);
+        if !works.is_empty() {
+            // The header can also describe other works, e.g., lexicons, so the Bible is the one with the name given in the osisIDWork attribute (or else the first one)
+            let bible_index = works.iter().position(|(name, _)| Some(name.as_str()) == text_element.get("osisIDWork")).unwrap_or(0);
+            metadata = works.remove(bible_index).1;
+            other_works = works.into_iter().collect();
+        }
     }
     let cx = Context { work_prefixes };
 
@@ -1133,6 +1186,7 @@ pub fn parse_osis_str(content: &str) -> Result<OsisParseResults, BosError> {
     Ok(OsisParseResults {
         load_errors: books.iter().filter(|book| !book.errors.is_empty()).map(|book| (book.bbb.clone(), book.errors.clone())).collect(),
         metadata,
+        other_works,
         books: books.into_iter().filter(|book| !book.lines.is_empty()).map(|book| (book.bbb, book.lines)).collect(),
     })
 }
@@ -1167,6 +1221,35 @@ mod tests {
     const WLC_PREFIX: &str = r#"<workPrefix path="//w/@lemma" osisWork="Strong"/>"#;
 
     fn line(marker: &str, text: &str) -> (String, String) { (marker.to_string(), text.to_string()) }
+
+    #[test]
+    fn header_with_several_works() {
+        let results = parse_osis_str(&wrap_with(r#"<div type="book" osisID="Gen"><chapter sID="Gen.1" osisID="Gen.1"/></div>"#,
+            r#"<work osisWork="Strong"><title>Strong’s</title><rights>Lexicon rights</rights><language>en</language></work>"#)).unwrap();
+        assert_eq!(results.metadata["Title"], "Test");
+        assert_eq!(results.metadata["Rights"], "Public domain");
+        assert!(!results.metadata.contains_key("Language"), "{:?}", results.metadata);
+        assert_eq!(results.other_works["Strong"]["Rights"], "Lexicon rights");
+    }
+
+    #[test]
+    fn words_keep_their_ids_and_readings_keep_their_attributes() {
+        let lines = lines_of_with(r#"<div type="book" osisID="Ruth"><chapter osisID="Ruth.2"><verse osisID="Ruth.2.1"><w type="x-ketiv" lemma="3045" morph="HVqrmsa" id="08Zu8">מידע</w><note type="variant"><catchWord>מידע</catchWord><rdg type="x-qere"><w lemma="4129 b" n="1.0" morph="HNcmsa" id="08QyS">מוֹדַ֣ע</w></rdg></note></verse></chapter></div>"#, WLC_PREFIX);
+        let text = &lines.iter().find(|(_, text)| text.contains("מידע")).unwrap().1;
+        assert!(text.contains(r#"x-id="08Zu8"\w*"#), "{text}");
+        assert!(text.contains(r#"\fqa \+w מוֹדַ֣ע|strong="4129 b" x-morph="HNcmsa" x-cantillationLevel="1.0" x-id="08QyS"\+w*\fqa*"#), "{text}");
+    }
+
+    #[test]
+    fn references_keep_their_targets() {
+        let text_of = |reference: &str| {
+            let lines = lines_of(&format!(r#"<div type="book" osisID="Gen"><chapter osisID="Gen.1"><verse osisID="Gen.1.1">See {reference}.</verse></chapter></div>"#));
+            lines.iter().find(|(_, text)| text.contains("See")).unwrap().1.clone()
+        };
+        assert!(text_of(r#"<reference osisRef="Mic.6.8">verse 8</reference>"#).contains(r"See \ref verse 8|MIC 6:8\ref*."));
+        assert!(text_of(r#"<reference osisRef="Bible:Mic.6.8-Mic.6.9">verses 8-9</reference>"#).contains(r"\ref verses 8-9|MIC 6:8-9\ref*"));
+        assert!(text_of(r#"<reference osisRef="Mic.6.8 Mic.7.1">there</reference>"#).contains("See there."));
+    }
 
     #[test]
     fn header_metadata_and_book_start() {
@@ -1236,8 +1319,8 @@ mod tests {
           <w lemma="m/6440" morph="HR/Ncbpc" id="24Vrx">מִ/פְּנֵ֤י</w></div>"#, WLC_PREFIX);
         let verse = &lines.last().unwrap().1;
         assert!(verse.contains(r"\f + \ft WLC has this word divided as \fqa הניס\fqa*.\f*"), "{verse}");
-        assert!(verse.contains(r"\f + \fq הניס\fq* \fqa הַ/נָּ֞ס\fqa*\f* \w"), "{verse}");
-        assert!(verse.ends_with(r#"\w מִ/פְּנֵ֤י|strong="m/6440" x-morph="HR/Ncbpc"\w*"#), "{verse}");
+        assert!(verse.contains(r#"\f + \fq הניס\fq* \fqa \+w הַ/נָּ֞ס|strong="d/5127" x-morph="HTd/Vqrmsa" x-cantillationLevel="1.2.0.0" x-id="24Rwm"\+w*\fqa*\f* \w"#), "{verse}");
+        assert!(verse.ends_with(r#"\w מִ/פְּנֵ֤י|strong="m/6440" x-morph="HR/Ncbpc" x-id="24Vrx"\w*"#), "{verse}");
         assert!(!verse.contains('\n'), "{verse}");
     }
 

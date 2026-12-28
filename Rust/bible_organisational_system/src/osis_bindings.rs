@@ -22,6 +22,7 @@ pub fn py_parse_osis<'py>(
         metadata_dict.set_item(k, v)?;
     }
     dict.set_item("metadata", metadata_dict)?;
+    dict.set_item("otherWorks", results.other_works)?;
 
     // Books
     let books_dict = PyDict::new(py);
