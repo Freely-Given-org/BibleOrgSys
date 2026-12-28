@@ -5,6 +5,7 @@ import re
 import unittest
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.Formats.USFMBible import USFMBible
@@ -93,6 +94,16 @@ class AlignmentTestCase(unittest.TestCase):
         self.checkBoth( f'\\v 1 \\zaln-s |x-strong="a"{w("One")}{END} {w("two")}\\zaln-e\n\\v 2 {start("b")}{w("three")}{END}', 'One two three',
             [('2',['b'],['three'])], [('2',['b'],['three'])], 3 )
 
+    def test_multilineTitles(self) -> None:
+        """ e.g., ULT Psa 3 and UST SNG -- all the words belong to the title or speaker """
+        for marker in ('d','sp'):
+            with self.subTest( marker ):
+                text, alignments, _errors = self.load( f'\\v 1 {start("a")}{w("One")}{END}\n\\{marker} {start("b")}{w("Two")}\n{w("three")}{END}\n{start("c")}{w("four")}{END},\n{start("d")}{w("five")}\n{w("six")}{END}\n\\q1 \\v 2 {start("e")}{w("seven")}{END}' )
+                self.assertEqual( re.findall( r'\\w (\w+)\|', text ), 'One Two three four five six seven'.split() )
+                title = text[text.index( f'\\{marker} ' ):text.index( '\\q1' )]
+                self.assertEqual( re.findall( r'\\w (\w+)\|', title ), 'Two three four five six'.split() )
+                self.assertNotIn( '\\p', title )
+
     def test_textAfterChunkMarker(self) -> None:
         """ e.g., the stray full stop after ULT 2CH 6:13 -- mustn't lose it or leave the chunking marker there """
         for chunkMarker in ('\\ts\\*','\\s5'):
@@ -105,6 +116,19 @@ class AlignmentTestCase(unittest.TestCase):
                     self.assertRegex( text, expected )
                     self.assertNotIn( chunkMarker[1:], text )
                     self.assertTrue( any( 'WITH text' in error for error in errors ), errors )
+
+    def test_loadWithoutPreload(self) -> None:
+        """ With each word on its own line (like the UHB and UGNT), nearly all the words got lost if preloadCommonData() hadn't been called first. """
+        expected = ['H7225','H1254','H0430']
+        lines = '\n'.join( f'\\w word{n}|lemma="x" strong="{number}"\\w*' for n,number in enumerate( expected ) )
+        with tempfile.TemporaryDirectory() as folder, \
+          mock.patch.multiple( BibleOrgSysGlobals, USFMParagraphMarkers=[], USFMCharacterMarkers=[], USFMAllExpandedCharacterMarkers=[], internal_SFMs_to_remove=[] ):
+            Path( folder ).joinpath( '01-GEN.usfm' ).write_text( f'\\id GEN\n\\c 1\n\\p\n\\v 1\n{lines}\n', encoding='utf-8' )
+            book = USFMBibleBook( USFMBible( folder, givenAbbreviation='UHB' ), 'GEN' )
+            book.load( '01-GEN.usfm', folder )
+        text = ' '.join( text for _marker,text in book._rawLines )
+        self.assertEqual( re.findall( r'\\w (\w+)\|', text ), ['word0','word1','word2'] )
+        self.assertEqual( re.findall( r'strong="(\w+)"', text ), expected )
 
     def test_strict(self) -> None:
         """ Strict mode should stop and say where the problem is. """

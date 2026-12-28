@@ -21,7 +21,11 @@ Native verses that have no slot are put into the slot with the same number if th
 If a verse has a section heading in the middle of it (e.g., Song of Songs 1:4),
     the heading and the rest of the verse are kept with that verse (where our index puts them with the next one).
 
+Psalm titles (\\d) that the mappings don't handle (e.g., KJV titles have no verse number)
+    are put just before the first verse of the psalm.
+
 CHANGELOG:
+    2026-12-29 Don't lose psalm titles that the versification mappings don't handle
     2026-12-27 Any headings just before a chapter number go with the first verse of that chapter
     2026-12-26 Keep all of a verse together if it has a section heading in the middle
     2026-12-20 First version (for theWord, MySword, e-Sword, and MyBible)
@@ -35,10 +39,10 @@ from BibleOrgSys.Reference.BookCode import BookCode
 from BibleOrgSys.BibleOrgSysGlobals import vPrint
 
 
-LAST_MODIFIED_DATE = '2026-12-27' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ExportVersificationMapper"
 PROGRAM_NAME = "BOS export versification mapper"
-PROGRAM_VERSION = '0.03'
+PROGRAM_VERSION = '0.04'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -147,6 +151,31 @@ class ExportVersificationMapper:
 
 
     @staticmethod
+    def _getPsalmTitles( BBB:BookCode, bookObject, C:str, firstVlabel:str ) -> list:
+        """ Returns any title entries before the first verse of the (native) chapter. (Our index can have them in verse zero or verse one.) """
+        titles = []
+        for V in ('0',firstVlabel):
+            try: entries = bookObject.getContextVerseData( (BBB,C,V,) )[0]
+            except KeyError: continue
+            for entry in entries:
+                if entry.getMarker() == 'v': break
+                if entry.getMarker() == 'd' and entry.getCleanText(): titles.append( entry )
+        return titles
+    # end of ExportVersificationMapper._getPsalmTitles
+
+    @staticmethod
+    def _insertPsalmTitles( entries:list, titles:list, Vlabel:str ) -> None:
+        """ Put the title entries into the (target) verse entries, after any headings but before the paragraph with the given (native) verse. """
+        index = next( (n for n,entry in enumerate( entries ) if entry.getMarker()=='v' and (entry.getCleanText() or '').strip()==Vlabel), 0 )
+        while index:
+            marker = entries[index-1].getMarker()
+            if marker in HEADING_MARKERS or marker in ('v','v~','v=','c','c#','d') or '¬' in marker: break
+            index -= 1
+        entries[index:index] = titles
+    # end of ExportVersificationMapper._insertPsalmTitles
+
+
+    @staticmethod
     def _getVerseContinuations( BBB:BookCode, bookObject ) -> tuple[dict[tuple[str,str],list],set[tuple[str,str]]]:
         """
         Returns a dict of (native) (C,verse number text) -> list of entries,
@@ -247,6 +276,19 @@ class ExportVersificationMapper:
         if pending:
             firstSlot = min( plan ) if plan else (1,1)
             plan[firstSlot] = [entry for _key,entries in pending for entry in entries] + plan.get( firstSlot, [] )
+
+        # Make sure that we haven't lost any psalm titles (which getMappedPassage() removes from the first verse)
+        checkedChapters = set()
+        for C,Vlabel in nativeKeys:
+            if C in checkedChapters: continue
+            checkedChapters.add( C ) # because this was the first verse
+            slot = placedAt.get( (C,Vlabel) ) or (min( plan ) if plan else None)
+            if slot is None or not (titles := self._getPsalmTitles( BBB, bookObject, C, Vlabel )): continue
+            placedTexts = [entry.getCleanText() for thisSlot in {slot, placedAt.get( (C,'0'), slot )} for entry in plan.get( thisSlot, [] ) if entry.getMarker() == 'd']
+            missingTitles = [entry for entry in titles if entry.getCleanText() not in placedTexts]
+            if missingTitles:
+                plan[slot] = list( plan.get( slot, [] ) )
+                self._insertPsalmTitles( plan[slot], missingTitles, Vlabel )
         if appendedKeys:
             logging.info( f"{self.exporterName}: {BBB} native verse(s) {appendedKeys[:10]}{'…' if len(appendedKeys)>10 else ''} had no {self.targetSystemName} slot so were appended to the previous verse" )
         return plan

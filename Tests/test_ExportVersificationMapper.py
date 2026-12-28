@@ -65,6 +65,27 @@ class ExportVersificationMapperTests( unittest.TestCase ):
         self.assertEqual( mapper.movedVerseCount, 6 )
         self.assertEqual( mapper.appendedVerseCount, 0 )
 
+    def test_psalm_titles_are_kept_once( self ) -> None:
+        """ Whether or not the versification has a verse zero for the title, and whether it's before or after the section heading """
+        KJVVerseList = BibleOrganisationalSystem( 'GENERIC-KJB-66-ENG' ).getNumVersesList( 'PSA' )
+        for versification in ('OET-RV','org'):
+            for titleFirst in (True,False):
+                with self.subTest( versification=versification, titleFirst=titleFirst ), tempfile.TemporaryDirectory() as folder:
+                    lines = ['\\id PSA Test', '\\h Psalms', '\\mt1 Psalms']
+                    for C in range( 1, 151 ):
+                        headings = [f'\\d Title{C}.', f'\\s1 Heading{C}']
+                        lines += [f'\\c {C}'] + (headings if titleFirst else headings[::-1]) + ['\\q1', f'\\v 1 Word{C}x1.', '\\q1', f'\\v 2 Word{C}x2.']
+                    Path( folder ).joinpath( '19PSA.usfm' ).write_text( '\n'.join(lines) + '\n', encoding='utf-8' )
+                    bible = USFMBible( folder, 'Test', versification=versification )
+                    bible.loadBooks()
+                    mapper = ExportVersificationMapper( bible, 'KJV', 'test' )
+                    getVerseData = mapper.getBookVerseDataFunction( 'PSA', KJVVerseList, includeChapterHeadings=True )
+                    self.assertEqual( mapper.remappedBooks, ['PSA'] )
+                    texts = [entry.getCleanText() for C,numVerses in enumerate( KJVVerseList, start=1 ) for V in range( 1, numVerses+1 )
+                                for entry in getVerseData( C, V ) or [] if entry.getMarker() in ('d','v~')]
+                    self.assertEqual( sorted( texts ), sorted( text for C in range( 1, 151 ) for text in (f'Title{C}.',f'Word{C}x1.',f'Word{C}x2.') ) )
+                    for C in range( 1, 151 ): self.assertLess( texts.index( f'Title{C}.' ), texts.index( f'Word{C}x1.' ) )
+
     def test_undeclared_versification_uses_native_numbers( self ) -> None:
         mapper = ExportVersificationMapper( self.loadBible(), 'KJV', 'test' )
         self.assertFalse( mapper.active )
