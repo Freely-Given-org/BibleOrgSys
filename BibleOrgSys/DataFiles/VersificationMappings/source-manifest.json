@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
-  "upstreamRepository": "https://github.com/Copenhagen-Alliance/versification-specification",
-  "snapshotRepository": "https://github.com/Freely-Given-org/versification-specification",
+  "upstreamRepository": "https://github.com/nida-institute/versification",
+  "snapshotRepository": "https://github.com/nida-institute/versification",
   "snapshotCommit": "519af776ab65d89a51e37f750779250f940459ef",
   "importDate": "2026-10-12",
   "dataLicense": "CC-BY-SA-4.0",

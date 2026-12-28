@@ -41,7 +41,7 @@ DEBUGGING_THIS_MODULE = False
 
 
 # Hebrew lexicon folder
-DEFAULT_LEXICON_FOLDERPATH = BibleOrgSysGlobals.BOS_SOURCE_BASE_FOLDERPATH.joinpath( '../../Forked/OS-HebrewLexicon/' )
+DEFAULT_LEXICON_FOLDERPATH = Path( '/mnt/SSDs/Programming/ExternalPrograms/OS-HebrewLexicon/' )
 assert DEFAULT_LEXICON_FOLDERPATH.is_dir(), f"{BibleOrgSysGlobals.BOS_SOURCE_BASE_FOLDERPATH=} -> {DEFAULT_LEXICON_FOLDERPATH=}"
 
 

@@ -1,6 +1,7 @@
 """
 Tests for the module-level OSIS and Sword helper functions (in Formats/OSISXMLBible.py and Formats/SwordBible.py).
 """
+import re
 import unittest
 import struct
 import tempfile
@@ -49,6 +50,10 @@ class OSISHelpersTestCase(unittest.TestCase):
         self.assertEqual( convertUSFMCharacterMarkersToOSIS( '\\w gracious|lemma="grace" strong="H1234"\\w*' ),
                           '<w lemma="strong:H1234 lemma:grace">gracious</w>' )
         self.assertEqual( convertUSFMCharacterMarkersToOSIS( '\\w word|grace\\w*' ), '<w lemma="lemma:grace">word</w>' )
+        self.assertEqual( convertUSFMCharacterMarkersToOSIS( '\\w not|strong="G3756,G3361"\\w*' ), '<w lemma="strong:G3756 strong:G3361">not</w>' )
+        self.assertEqual( convertUSFMCharacterMarkersToOSIS( '\\w x|lemma="a b" strong="b:H7225"\\w*' ), '<w lemma="strong:H7225 lemma:a_b">x</w>' ) # From unfoldingWord
+        self.assertEqual( convertUSFMCharacterMarkersToOSIS( '\\w x|strong="G09760"\\w* \\w y|lemma="b" strong="G41775"\\w* \\w z|strong="l"\\w*' ),
+                          '<w lemma="strong:G976">x</w> <w lemma="lemma:b">y</w> <w>z</w>' ) # ditto
         self.assertEqual( convertUSFMCharacterMarkersToOSIS( 'Quote \\qt-s |who="Pilate"\\*text\\qt-e\\*' ), 'Quote text' )
 
     def test_makeOSISWorkName(self) -> None:
@@ -173,6 +178,35 @@ class OSISValidationTestCase( unittest.TestCase ):
             returnCode, _output, errorOutput = bible.toOSISXML( tempFolder.joinpath( 'out' ), validationSchema=schemaFilepath )
             self.assertNotIn( 'failed to compile', errorOutput )
             self.assertEqual( returnCode, 0, errorOutput )
+
+    def test_wordAttributes(self) -> None: # e.g., Strong's numbers
+        from BibleOrgSys.Formats.USFMBible import USFMBible
+        verses = ( '\\v 1 \\w In|strong="G1722"\\w* the \\w start|strong="G746"\\w*\\f + \\fr 1:1 \\ft A note.\\f* \\w was|strong="G1510"\\w* \\nd \\+w God|strong="G2316"\\+w*\\nd*.',
+                   '\\v 2 A <b> & \\w c&d|strong="G1"\\w*\\f + \\fr 1:2 \\ft Two.\\f*, \\add not \\+w even|strong="G3756,G3361"\\+w*\\add* \\w glossary\\w*.',
+                   '\\v 3 \\wj “\\+w Come|strong="G2064"\\+w* now.”\\wj*' )
+        USFM = '\n'.join( ('\\id JHN','\\h John','\\mt1 John','\\c 1','\\s1 \\w Light|strong="G5457"\\w*','\\p') + verses ) + '\n'
+        results = []
+        with tempfile.TemporaryDirectory() as tempFolderName:
+            for name,text in ( ('with',USFM), ('without',re.sub( r'\|strong="[^"]*"', '', USFM )) ):
+                sourceFolder = Path( tempFolderName, name )
+                sourceFolder.mkdir()
+                sourceFolder.joinpath( '43JHNTEST.SFM' ).write_text( text, encoding='utf-8' )
+                bible = USFMBible( sourceFolder, givenAbbreviation='TEST' )
+                bible.load()
+                outputFolder = Path( tempFolderName, f'{name}Out' )
+                schemaFilepath = Path( __file__ ).resolve().parent.parent.joinpath( 'ExternalSchemas', 'osisCore.2.1.1.xsd' )
+                returnCode, _output, errorOutput = bible.toOSISXML( outputFolder, validationSchema=schemaFilepath )
+                self.assertEqual( returnCode, 0, errorOutput )
+                results.append( ''.join( path.read_text( encoding='utf-8' ) for path in sorted( outputFolder.rglob( '*' ) ) if path.suffix in ('.xml','.osis') ) )
+        OSIS, plainOSIS = results
+        self.assertIn( '<w lemma="strong:G746">start</w><note ', OSIS ) # The note is still straight after the word
+        self.assertIn( '<divineName><w lemma="strong:G2316">God</w></divineName>', OSIS )
+        self.assertIn( '&lt;b&gt; &amp; <w lemma="strong:G1">c&amp;d</w><note ', OSIS )
+        self.assertIn( '<transChange type="added">not <w lemma="strong:G3756 strong:G3361">even</w></transChange> <w>glossary</w>.', OSIS )
+        self.assertIn( '“<w lemma="strong:G2064">Come</w> now.”', OSIS )
+        self.assertIn( '<w lemma="strong:G5457">Light</w></title>', OSIS )
+        self.assertNotIn( '<w ', plainOSIS )
+        self.assertEqual( *( re.sub( r'</?w\b[^>]*>', '', text ) for text in results ) ) # Nothing else changes
 
 
 if __name__ == '__main__':

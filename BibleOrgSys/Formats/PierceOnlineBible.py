@@ -98,10 +98,10 @@ from BibleOrgSys.Reference.BibleVersificationSystems import BibleVersificationSy
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by RJH
+LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
 SHORT_PROGRAM_NAME = "PierceOnlineBible"
 PROGRAM_NAME = "Pierce Online Bible format handler"
-PROGRAM_VERSION = '0.40'
+PROGRAM_VERSION = '0.41'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -617,7 +617,9 @@ def getStrongsNumbers( value:str, isNT:bool ) -> list[int]:
             results.append( int( digits ) )
             continue
         if (match.group(1)=='G') != isNT: continue
-        if isNT and len(digits)==5: digits = digits[:4] # e.g., unfoldingWord has G30560 for 3056
+        if isNT and len(digits)==5: # e.g., unfoldingWord has G30560 for 3056, but G41775 for a word without a real Strong's number
+            if digits[-1] != '0': continue
+            digits = digits[:-1]
         number = int( digits )
         if 0 < number <= (MAX_GREEK_STRONGS if isNT else MAX_HEBREW_STRONGS): results.append( number )
     return results

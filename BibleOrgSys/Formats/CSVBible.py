@@ -46,6 +46,7 @@ CHANGELOG:
     2026-11-30 Align each Berean (BSB/MSB) verse with the word table instead of only matching word positions
                 (so added/omitted/reordered words don't stop the following words getting word numbers)
     2026-11-30 Don't put word numbers on any words inside [square brackets] (added words) or {curly braces}
+    2026-12-28 Skip empty verses when each book is in a separate file (RP-GNT v4.0.0 has them for omitted verses)
 """
 from pathlib import Path
 import logging
@@ -562,6 +563,11 @@ class CSVBible( Bible ):
                     thisBook.addLine( 'c', chapterNumberString )
                     lastChapterNumber = chapterNumber
                     lastVerseNumber = -1
+
+                if temporaryBookStore is not None and not vText.strip():
+                    # From RP-GNT, which (since v4.0.0) has empty entries for verses that it omits: LUK 17:36, ACT 8:37, 15:34, 24:7
+                    logging.info( f"Skipped empty verse in {self.givenName} {BBB} {chapterNumberString}:{verseNumberString}" )
+                    continue # so they're missing verses, not blank ones
 
                 # Now we have to convert any possible RTF codes to our internal codes
                 vTextOriginal = vText

@@ -60,7 +60,7 @@ import multiprocessing
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, BOOKLIST_OT39, BOOKLIST_NT27
-from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, removeOptionalLineBreaks
+from BibleOrgSys.Internals.InlineMarkup import getStrongsNumbers, removeMilestonesAndAttributes, removeOptionalLineBreaks
 from bible_organisational_system import InternalBibleEntry
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 import usfm_markers_py
@@ -71,10 +71,10 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-27' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
 SHORT_PROGRAM_NAME = "theWordBible"
 PROGRAM_NAME = "theWord Bible format handler"
-PROGRAM_VERSION = '0.65'
+PROGRAM_VERSION = '0.66'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -399,7 +399,6 @@ def theWordHandleIntroduction( BBB:BookCode, bookData, ourGlobals ):
 
 USFM_WORD_FIELD_RE = re.compile( r'\\(\+?)w (.*?)\\\1w\*', re.DOTALL )
 NON_GLOSSARY_ATTRIBUTE_RE = re.compile( r'\b(?:strong|srcloc|x-[\w-]+)\s*=' ) # These are used for tagging or aligning ordinary words
-STRONGS_NUMBER_RE = re.compile( r'([HG]?)0*(\d+)[a-z]?', re.IGNORECASE )
 
 def convertUSFMWordFields( line:str, outputFormat:str ) -> tuple[str,bool]:
     """
@@ -419,13 +418,7 @@ def convertUSFMWordFields( line:str, outputFormat:str ) -> tuple[str,bool]:
     def convertField( match ) -> str:
         nonlocal foundStrongs
         word, _, attributes = match.group(2).partition( '|' )
-        strongsMatch = re.search( r'\bstrong="([^"]*)"', attributes )
-        numbers = []
-        if strongsMatch:
-            for value in strongsMatch.group(1).split( ',' ):
-                numberMatch = STRONGS_NUMBER_RE.fullmatch( value.strip() )
-                if numberMatch and numberMatch.group(1):
-                    numbers.append( (numberMatch.group(1).upper(), numberMatch.group(2)) )
+        numbers = [(prefix,number) for prefix,number in getStrongsNumbers( attributes ) if prefix in ('H','G')]
         if numbers: foundStrongs = True
         elif outputFormat == 'theWord' and not NON_GLOSSARY_ATTRIBUTE_RE.search( attributes ): # Keep plain (e.g., glossary) \\w fields, which theWord shows in bold
             return f'\\{match.group(1)}w {word}\\{match.group(1)}w*'
