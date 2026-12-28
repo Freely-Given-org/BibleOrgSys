@@ -33,6 +33,7 @@ CHANGELOG:
     2026-12-24 Handle character markers immediately followed by an alignment milestone or word, e.g., \\it\\zaln-s … (e.g., HI-IRV PRO 1:2)
                 and guess where to close unclosed character fields (only if mission critical, otherwise they're just reported)
     2026-12-28 Handle text straight after \\ts\\* (e.g., ULT 2CH 6:13) instead of crashing
+    2026-12-29 Keep all the words of aligned psalm titles (\\d) and speakers (\\sp) that are spread over several lines (e.g., ULT Psa 3)
     2026-12-24 Keep \\qs* when it's on a line by itself (e.g., ULT Psa 3:2) so that the \\qs field gets closed
 """
 from typing import Any
@@ -49,10 +50,10 @@ import usfm_markers_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFMBibleBook"
 PROGRAM_NAME = "USFM Bible book handler"
-PROGRAM_VERSION = '0.78'
+PROGRAM_VERSION = '0.79'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -898,14 +899,14 @@ class USFMBibleBook( BibleBook ):
                     #  dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "HERE1", lastMarker, lastText, "now", marker, text)
                     marker, text = handleUWEncoding( marker, text, alignmentVariables )
                     #  dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "HERE2", lastMarker, lastText, "now", marker, text)
-                    if marker in BibleOrgSysGlobals.USFMCharacterMarkers and (lastMarker in ('c', 'v', 'XXXp~', 'd', 'q','pi','qm','li', 'qa') or lastMarker in BibleOrgSysGlobals.USFMParagraphMarkers):
+                    if marker in BibleOrgSysGlobals.USFMCharacterMarkers and (lastMarker in ('c', 'v', 'XXXp~', 'd','sp', 'q','pi','qm','li', 'qa') or lastMarker in BibleOrgSysGlobals.USFMParagraphMarkers):
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"HereXX with {lastMarker} now {marker}" )
                         if not lastText.endswith(' '): lastText += ' ' # Not always good to add a space, but it's their fault!
                         lastText +=  '\\' + marker + ' ' + text
                         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 5:
                             dPrint( 'Never', DEBUGGING_THIS_MODULE, f"USFMBibleBook.load() {self.BBB} {C} {V} Appended1a {marker}='{text}' to get combined line {lastMarker}='{lastText}'" )
                         marker = text = None # Seems to make no difference
-                    elif marker=='v~' and (lastMarker in ('v', 'XXXp~', 'q','pi','qm','li') or lastMarker in BibleOrgSysGlobals.USFMParagraphMarkers):
+                    elif marker=='v~' and (lastMarker in ('v', 'XXXp~', 'd','sp', 'q','pi','qm','li') or lastMarker in BibleOrgSysGlobals.USFMParagraphMarkers):
                         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
                             dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"HereYY with {lastMarker} now {marker}='{text}'" )
                         if not lastText.endswith(' '): lastText += ' ' # Not always good to add a space, but it's their fault!
@@ -913,11 +914,15 @@ class USFMBibleBook( BibleBook ):
                         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
                             vPrint( 'Never', DEBUGGING_THIS_MODULE, f"USFMBibleBook.load()  {self.BBB} {C} {V} Appended1b {marker}='{text}' to get combined line {lastMarker}='{lastText}'" )
                         marker = text = None # Seems to make no difference
-                    elif marker == 'w' and lastMarker in ('ts','sp'): # \\ts: A common unfoldingWord USFM encoding error; \\sp in Hindu SNG
+                    elif marker == 'w' and lastMarker == 'ts': # A common unfoldingWord USFM encoding error
                         logging.error( f"USFMBibleBook.load() '{self.workName}' {self.BBB}_{C}:{V} added new paragraph for encoding error after {lastMarker}='{lastText}': {marker}='{text}'" )
-                        marker, text = 'p', '\\w {text}'
-                    elif marker == 'v~' and lastMarker == 'ts': # A common unfoldingWord USFM encoding error
+                        doAddLine( lastMarker, lastText )
+                        lastMarker = lastText = None
+                        marker, text = 'p', f'\\w {text}'
+                    elif marker == 'v~' and lastMarker in ('c','ts'): # A common unfoldingWord USFM encoding error
                         logging.error( f"USFMBibleBook.load() '{self.workName}' {self.BBB}_{C}:{V} added new paragraph for encoding error after {lastMarker}='{lastText}': {marker}='{text}'" )
+                        doAddLine( lastMarker, lastText )
+                        lastMarker = lastText = None
                         marker = 'p'
                     elif marker=='qs*' and not text.strip() and lastMarker: # selah character ending marker on its own line, e.g., ULT Psa 3:2
                         lastText = f'{lastText.rstrip()}\\qs*' # Otherwise the \\qs field would never be closed
@@ -970,15 +975,17 @@ class USFMBibleBook( BibleBook ):
                     marker, text = handleUWEncoding( marker, text, alignmentVariables )
                     if marker is None: # line only opened alignment(s) -- words follow on later lines
                         continue
-                    if marker=='v~' and (lastMarker in ('v', 'q','pi','qm','li') or lastMarker in BibleOrgSysGlobals.USFMParagraphMarkers):
+                    if marker=='v~' and (lastMarker in ('v', 'd','sp', 'q','pi','qm','li') or lastMarker in BibleOrgSysGlobals.USFMParagraphMarkers):
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"HereYY with {lastMarker} now {marker}" )
                         if not lastText.endswith(' '): lastText += ' ' # Not always good to add a space, but it's their fault!
                         lastText +=  text
                         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
                             vPrint( 'Never', DEBUGGING_THIS_MODULE, f"{self.BBB} {C} {V} Appended3 {marker}='{text}' to get combined line {lastMarker}='{lastText}'" )
                         marker = text = None # Seems to make no difference
-                    elif marker == 'v~' and lastMarker in ('ts','sp','d'): # A common unfoldingWord USFM encoding error
+                    elif marker == 'v~' and lastMarker in ('c','ts'): # A common unfoldingWord USFM encoding error
                         logging.error( f"USFMBibleBook.load() '{self.workName}' {self.BBB}_{C}:{V} added new paragraph for encoding error after {lastMarker}='{lastText}': {marker}='{text}'" )
+                        doAddLine( lastMarker, lastText )
+                        lastMarker = lastText = None
                         marker = 'p'
                     else:
                         # print( 'USFM Para Markers', BibleOrgSysGlobals.USFMParagraphMarkers )

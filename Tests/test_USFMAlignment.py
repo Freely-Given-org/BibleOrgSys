@@ -94,6 +94,16 @@ class AlignmentTestCase(unittest.TestCase):
         self.checkBoth( f'\\v 1 \\zaln-s |x-strong="a"{w("One")}{END} {w("two")}\\zaln-e\n\\v 2 {start("b")}{w("three")}{END}', 'One two three',
             [('2',['b'],['three'])], [('2',['b'],['three'])], 3 )
 
+    def test_multilineTitles(self) -> None:
+        """ e.g., ULT Psa 3 and UST SNG -- all the words belong to the title or speaker """
+        for marker in ('d','sp'):
+            with self.subTest( marker ):
+                text, alignments, _errors = self.load( f'\\v 1 {start("a")}{w("One")}{END}\n\\{marker} {start("b")}{w("Two")}\n{w("three")}{END}\n{start("c")}{w("four")}{END},\n{start("d")}{w("five")}\n{w("six")}{END}\n\\q1 \\v 2 {start("e")}{w("seven")}{END}' )
+                self.assertEqual( re.findall( r'\\w (\w+)\|', text ), 'One Two three four five six seven'.split() )
+                title = text[text.index( f'\\{marker} ' ):text.index( '\\q1' )]
+                self.assertEqual( re.findall( r'\\w (\w+)\|', title ), 'Two three four five six'.split() )
+                self.assertNotIn( '\\p', title )
+
     def test_textAfterChunkMarker(self) -> None:
         """ e.g., the stray full stop after ULT 2CH 6:13 -- mustn't lose it or leave the chunking marker there """
         for chunkMarker in ('\\ts\\*','\\s5'):
