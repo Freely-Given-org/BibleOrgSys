@@ -85,12 +85,12 @@ EXPORT_NAMES = {
 # The exports that don't keep each kind of information
 #   (If you improve an exporter, then Tests/test_ExportNotKept.py tells you what to change here)
 NOT_KEPT_BY_EXPORT = {
-    'Strong’s numbers': ('toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toEasyWorshipBible','toUSX2XML','toUSFXXML','toOpenSongXML',
+    'Strong’s numbers': ('toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toEasyWorshipBible','toUSX2XML','toOpenSongXML',
         'toRoundtripXML','toBebliaXML','toBibleQuote','toESword','toSwordSearcher','toDrupalBible','toAccordance','toYET','toTeX',),
-    'lemmas': ('toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toEasyWorshipBible','toUSX2XML','toUSFXXML','toZefaniaXML','toHaggaiXML',
+    'lemmas': ('toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toEasyWorshipBible','toUSX2XML','toZefaniaXML','toHaggaiXML',
         'toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote','totheWord','toMySword','toESword','toMyBible','toSwordSearcher',
         'toDrupalBible','toAccordance','toYET','toOnlineBible','toTeX',),
-    'morphology codes': ('toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toEasyWorshipBible','toUSX2XML','toUSFXXML','toOSISXML',
+    'morphology codes': ('toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toEasyWorshipBible','toUSX2XML','toOSISXML',
         'toZefaniaXML','toHaggaiXML','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote','toSwordModule','totheWord','toMySword',
         'toESword','toMyBible','toSwordSearcher','toDrupalBible','toAccordance','toYET','toOnlineBible','toTeX',),
     'other information about words': ('toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toEasyWorshipBible','toUSX2XML','toUSFXXML',
@@ -307,7 +307,7 @@ def countInformation( bookObject ) -> Counter[str]:
         counts[description] += len( regex.findall( allText ) )
     counts['word alignments'] += len( bookObject._wordLinks or () )
     if bookObject.getAnnotations().isESFM:
-        counts['alternative headings'] += sum( entry.getMarker().startswith( 'zalt_' ) for entry in bookObject._processedLines )
+        counts['alternative headings'] += sum( entry.getMarker().startswith( 'zalt' ) for entry in bookObject._processedLines )
         for span in bookObject.getSpans():
             if span.kind == 'parallelism': counts['kinds of parallel lines'] += 1
             elif span.kind == 'added' and (span.subtype or span.isUncertain): counts['kinds of added words'] += 1

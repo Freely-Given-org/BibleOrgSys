@@ -66,6 +66,7 @@ from BibleOrgSys.Formats.OSISXMLBible import OSIS_NOTE_ELEMENTS, OSIS_NOTE_WRAPP
 from BibleOrgSys.Formats.ZefaniaXMLBible import escapeXMLText, convertUSFMCharacterMarkersToZefania, \
                                     ZEFANIA_NOTE_PLACEHOLDER, ZEFANIA_SUPERSCRIPT_MARKERS, getZefaniaStyleMarker, cleanZefaniaText
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
+from BibleOrgSys.Internals.ExportStrongs import getOpenFields
 from BibleOrgSys.Internals.InlineMarkup import ALTERNATE_NUMBER_RE, USFM_OPTIONAL_LINE_BREAK_RE, getStrongsNumbers, removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, InternalBibleExtraList
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
@@ -74,7 +75,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGR
 LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "HaggaiBible"
 PROGRAM_NAME = "Haggai XML Bible format handler"
-PROGRAM_VERSION = '0.43'
+PROGRAM_VERSION = '0.44'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -750,6 +751,7 @@ HAGGAI_MARKUP:dict = {
     'allowed':{ 'VERSE':('STYLE','GRAM'), 'NOTE':('STYLE','GRAM'), 'PROLOG':('STYLE','GRAM'), 'CAPTION':('STYLE',),
                 'STYLE':('STYLE',), 'GRAM':('STYLE',), 'XREF':(), },
     }
+EMPTY_STYLE_RE = re.compile( r'<STYLE [^>]*></STYLE>' )
 HAGGAI_IDENTIFIER_RE = re.compile( r'[a-zA-Z][a-zA-Z0-9_-]*' ) # UniqueIDText in the schema
 
 
@@ -868,7 +870,7 @@ def createHaggaiXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, v
         """
         pieces:list[str] = []
         notes:list[str] = []
-        ix = 0
+        ix, haveSplitFormatting = 0, False
         for extra in (extras or ()):
             extraType, extraIndex, extraText, _cleanExtraText = extra
             if extraType in ('fn','xr'): note = processNote( extraText, extraType )
@@ -878,8 +880,14 @@ def createHaggaiXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, v
                 strongsNumbers = getStrongsNumbers( attributes )
                 wordStart = extraIndex - len(word)
                 if strongsNumbers and word and wordStart >= ix and text[wordStart:extraIndex] == word and 'GRAM' in HAGGAI_MARKUP['allowed'][context]:
+                    # GRAM can't be inside STYLE, so any formatting is closed before it, put inside it, and opened again after it
+                    openFields = getOpenFields( text, wordStart )
+                    openings = ''.join( f'\\{field} ' for field in openFields )
+                    closings = ''.join( f'\\{field}*' for field in reversed( openFields ) )
+                    number = ' '.join( str( number ) for _language,number in strongsNumbers )
                     pieces.append( escapeXMLText( text[ix:wordStart] ) )
-                    pieces.append( f'<GRAM str="{strongsNumbers[0][1]}">{escapeXMLText(word)}</GRAM>' )
+                    pieces.append( f'{closings}<GRAM str="{number}">{openings}{escapeXMLText(word)}{closings}</GRAM>{openings}' )
+                    haveSplitFormatting = haveSplitFormatting or bool( openFields )
                     ix = extraIndex
                 continue
             elif extraType in ('vp','str','sem'): continue # Nothing extra needed
@@ -895,6 +903,8 @@ def createHaggaiXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, v
         hagText = USFM_OPTIONAL_LINE_BREAK_RE.sub( ' ', ALTERNATE_NUMBER_RE.sub( r'(\3)', ''.join( pieces ) ) )
         hagText = USFM_TABLE_CELL_RE.sub( ' ', hagText ) # e.g., after a verse number that's in the middle of a table row
         hagText = convertUSFMCharacterMarkersToZefania( hagText, context, HAGGAI_MARKUP )
+        while haveSplitFormatting: # Remove any formatting that no longer has any text in it
+            hagText, haveSplitFormatting = EMPTY_STYLE_RE.subn( '', hagText )
         if '\\' in hagText:
             logging.error( f"toHaggai: Removed leftover backslashes from {toHagGlobals['verseRef']} {context} {text!r}" )
             hagText = hagText.replace( '\\', '' )

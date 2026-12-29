@@ -107,7 +107,7 @@ for span in book.getSpans( 12, 5 ): # e.g., \add !(Canaan)\add*
 - **Source words** have the same fields as in step 4, plus `gloss`, `role`, `tags` (people, places, events, years, etc.), `sourceID` (the OSHB ID) and `morphemes`. These come from the word table's columns, which are recognised by name. The Hebrew morphemes also use the morpheme and lemma tables if they're in the same folder.
 - **Word tables aren't loaded** until something is needed from one. Then all Bibles share the same copy. `bible.getWordTable( filename )` also gives direct access. If the file isn't there, only the row numbers are known.
 - **Spans:** `getSpans()` returns the `\add` fields with why each one was added, and the lines that are marked as parallel to the one before. For other formats it returns the `\add` fields without a subtype.
-- **Only ESFM exports have the codes now** (and BOS's own formats). USFM, USX, Scripture Burrito, plain text, HTML, OSIS and all the others used to have `in¦123781 the¦123781 time¦123781` and `!(Israel)` in them. (EPUB already left the numbers out.) They also leave out the `\rem ESFM` and `\rem WORDTABLE` lines, and alternative headings like `\zalt_s1` (which are loaded like remarks). The export report counts what was left out.
+- **Only ESFM exports have the codes now** (and BOS's own formats). USFM, USX, Scripture Burrito, plain text, HTML, OSIS and all the others used to have `in¦123781 the¦123781 time¦123781` and `!(Israel)` in them. (EPUB already left the numbers out.) They also leave out the `\rem ESFM` and `\rem WORDTABLE` lines, and alternative headings like `\zalts1` (which are loaded like remarks). The export report counts what was left out.
 
 Tested on the whole OET:
 
@@ -248,6 +248,12 @@ Not done:
 1. `getCleanText()` loses `¦N`, after the OET scripts have moved to a new accessor. (Both are done. The scripts use `getTextWithWordNumbers()`.)
 2. The word is the basic unit, with optional morpheme parts.
 3. Word tables are loaded only when something asks for a linked word.
+
+### Strong's numbers in exports (29-12-2026)
+
+Exporters now put Strong's numbers onto the words when BOS gets them from an ESFM word table, unfoldingWord alignments, or bare `\str` numbers. Before that, only numbers already in `\w` attributes were exported as attributes.
+Consecutive words from the same source word share one field, e.g., `\w in the days of|strong="H3117"\w*`. Numbers in notes aren't handled yet.
+The code is in [ExportStrongs.py](../BibleOrgSys/Internals/ExportStrongs.py), with tests in [test_ExportStrongs.py](../Tests/test_ExportStrongs.py).
 
 ## Summary
 

@@ -53,8 +53,8 @@ def newlines( first:str, second:str='\\p\n' ) -> tuple[str,str]:
     return makeText( middle=first ), makeText( middle=second )
 def headers( marker:str, first:str, second:str ) -> tuple[str,str]:
     return tuple( makeText( header=HEADER.replace( '\\mt1', f'\\{marker} {text}\n\\mt1' ) ) for text in (first,second) )
-def aligned( number:int ) -> str:
-    return makeText( f'\\zaln-s |x-strong="G{number}" x-lemma="λόγος" x-morph="Gr,N" x-occurrence="1" x-occurrences="1" x-content="λόγος"\\*\\w word|x-occurrence="1" x-occurrences="1"\\w*\\zaln-e\\*' )
+def aligned( lemma:str ) -> str: # The Strong's numbers are kept by more exports than the rest of the alignment
+    return makeText( f'\\zaln-s |x-strong="G11" x-lemma="{lemma}" x-morph="Gr,N" x-occurrence="1" x-occurrences="1" x-content="λόγος"\\*\\w word|x-occurrence="1" x-occurrences="1"\\w*\\zaln-e\\*' )
 
 SAMPLES = {
     'Strong’s numbers': values( '\\w grace|strong="@"\\w*', 'G11', 'G22' ),
@@ -62,7 +62,7 @@ SAMPLES = {
     'morphology codes': values( '\\w grace|x-morph="@"\\w*' ),
     'other information about words': values( '\\w grace|x-other="@"\\w*' ),
     'links to Enhanced Resources': values( '\\w grace|x-target-links="@"\\w*', '00800100100008', '00800100100014' ),
-    'word alignments': (aligned( 11 ), aligned( 22 )),
+    'word alignments': (aligned( 'λόγος' ), aligned( 'θεός' )),
     'glosses': values( '\\rb BB|gloss="@"\\rb*' ),
     'links': values( '\\jmp here|link-href="@"\\jmp*' ),
     'reference links': values( '\\ref Gen 2.1|GEN @:1\\ref*', '2', '3' ),
@@ -122,7 +122,7 @@ ESFM_HEADER = HEADER.replace( '\\h ', '\\ide UTF-8\n\\rem ESFM v0.7 MRK\n\\rem W
 SAMPLES['ESFM word numbers'] = tuple( makeText( f'word¦{number}', header=ESFM_HEADER ) for number in (12,34) )
 SAMPLES['kinds of added words'] = tuple( makeText( f'\\add {character}word\\add*', header=ESFM_HEADER ) for character in '≈#' )
 SAMPLES['kinds of parallel lines'] = tuple( makeText( middle=f'\\q1 {character}Alpha\n\\p\n', header=ESFM_HEADER ) for character in '≈^' )
-SAMPLES['alternative headings'] = tuple( makeText( middle=f'\\zalt_s1 {word}\n\\p\n', header=ESFM_HEADER ) for word in ('Alpha','Beta') )
+SAMPLES['alternative headings'] = tuple( makeText( middle=f'\\zalts1 {word}\n\\p\n', header=ESFM_HEADER ) for word in ('Alpha','Beta') )
 
 VARIABLE_TEXT_REGEX = re.compile( r'\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d)?(?:\.\d+)?)?|\d\d:\d\d(?::\d\d(?:\.\d+)?)?|\d{1,2}-[A-Z][a-z]{2}-\d{4}|[0-9a-f]{8}-[0-9a-f-]{27}|\b[0-9a-f]{32,}\b' ) # Dates, times, IDs, and checksums
 

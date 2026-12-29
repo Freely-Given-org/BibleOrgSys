@@ -38,7 +38,7 @@ CHANGELOG:
     2026-04-12 Allow for an online folder to be used
     2026-05-11 Switched to usfm_markers_py
     2026-12-18 Only log note markers at the start of a line in strict mode, but still record them as load errors
-    2026-12-29 Allow for alternative lines, e.g., \\zalt_s1
+    2026-12-29 Allow for alternative lines, e.g., \\zalts1
 """
 import os
 from pathlib import Path
@@ -482,7 +482,7 @@ class ESFMBibleBook( BibleBook ):
             #     text = original_text
             # else:
             #     text = oldESFMPreprocessing( self.BBB, C, V, marker, original_text ) # Convert ESFM encoding to pseudo-USFM
-            if BibleOrgSysGlobals.isNewlineMarker( marker ) or BibleOrgSysGlobals.isAlternativeMarker( marker ): # Also accepts e.g., ili3 and zalt_s1
+            if BibleOrgSysGlobals.isNewlineMarker( marker ) or BibleOrgSysGlobals.isAlternativeMarker( marker ): # Also accepts e.g., ili3 and zalts1
                 if lastMarker: doAddLine( lastMarker, lastText )
                 lastMarker, lastText = marker, text
             elif usfm_markers_py.is_internal_marker( marker ) \

@@ -2,7 +2,7 @@
 //!     - word numbers, e.g., `Israelis¦25551+25552`, which are rows of a word table (see word_tables.rs)
 //!     - a character at the start of `\add` fields that says why something was added, e.g., `\add ≈reworded\add*`
 //!     - a character at the start of poetry lines that says how the line relates to the one before it, e.g., `\q2 ≈and again`
-//!     - alternative lines, e.g., `\zalt_s1 Another heading` (see bos_markers.rs).
+//!     - alternative lines, e.g., `\zalts1 Another heading` (see bos_markers.rs).
 //!
 //! See https://github.com/Freely-Given-org/ESFM for the specification.
 
@@ -258,9 +258,9 @@ mod tests {
                      ("v", r"1 ⇔ The¦12 \add ?≈man's¦3+4\add* \nd Lord¦5\nd*,\f + \ft See¦6\f* and¦7\f + \ft Two\f* 5+6"), ("q1", "≈so¦8")];
         let make = |lines: &[(&str, &str)]| process_lines(lines.iter().map(|(marker, text)| (marker.to_string(), text.to_string())).collect(), "RUT", "Test", &ProcessLinesOptions::default());
         let mut all_lines = lines.to_vec();
-        all_lines.insert(5, ("zalt_s1", "Another heading"));
+        all_lines.insert(5, ("zalts1", "Another heading"));
         let entries = make(&all_lines);
-        assert_eq!(entries.iter().filter(|entry| entry.marker() == "zalt_s1").count(), 1);
+        assert_eq!(entries.iter().filter(|entry| entry.marker() == "zalts1").count(), 1);
         let result = entries_without_codes(&entries).unwrap();
         let mut plain_lines = lines.to_vec();
         plain_lines.drain(1..3);

@@ -1382,12 +1382,12 @@ def isNewlineMarker( marker:str ) -> bool:
 
 def isAlternativeMarker( marker:str ) -> bool:
     """
-    Returns True for ESFM alternative lines, e.g., \\zalt_s1 is a heading that another translation uses, or that's wanted at a different place.
+    Returns True for ESFM alternative lines, e.g., \\zalts1 is a heading that another translation uses, or that's wanted at a different place.
 
-    The part after the underline must be a newline marker. (USFM reserves \\z… for custom markers.)
+    The part after zalt must be a newline marker. (USFM reserves \\z… for custom markers.)
     """
     import usfm_markers_py
-    return marker.startswith( 'zalt_' ) and usfm_markers_py.is_newline_marker( marker[5:] )
+    return marker.startswith( 'zalt' ) and usfm_markers_py.is_newline_marker( marker[4:] )
 # end of BibleOrgSysGlobals.isAlternativeMarker
 
 
