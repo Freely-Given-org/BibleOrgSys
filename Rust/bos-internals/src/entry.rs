@@ -421,6 +421,15 @@ impl InternalBibleEntry {
         self.clean_text.as_deref().unwrap_or_else(|| self.adjusted_text())
     }
 
+    /// Get the clean text including any ESFM word numbers, e.g., `Nod¦1621+1623`.
+    ///
+    /// Use this (not the clean text) if the word numbers are needed,
+    ///     because the clean text won't always have them.
+    #[inline]
+    pub fn text_with_word_numbers(&self) -> &str {
+        self.clean_text()
+    }
+
     /// Get the clean text with ESFM underlines converted to spaces.
     pub fn clean_text_no_underlines(&self) -> String {
         self.clean_text() // Falls back to the adjusted text (not the original text which might still contain notes)

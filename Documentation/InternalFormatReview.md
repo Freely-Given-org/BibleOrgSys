@@ -92,7 +92,7 @@ What's different from the design in B, or not done yet:
 
 ### Step 5: ESFM words, word tables and added words (29-12-2026)
 
-ESFM word numbers now give the same kind of words and links as `\w` fields and unfoldingWord alignments. The text itself hasn't changed, so `getCleanText()` still has the `¦N` that the OET scripts read.
+ESFM word numbers now give the same kind of words and links as `\w` fields and unfoldingWord alignments. The text itself hasn't changed, so `getCleanText()` still has the `¦N`. Programs that need the numbers in the text should now use `entry.getTextWithWordNumbers()`, because `getCleanText()` is going to lose them.
 
 ```python
 book = bible.books['GEN']
@@ -245,7 +245,7 @@ Not done:
 
 ### Decisions made
 
-1. `getCleanText()` will lose `¦N`, after the OET scripts have moved to a new accessor.
+1. `getCleanText()` will lose `¦N`, after the OET scripts have moved to a new accessor. (The scripts have moved to `getTextWithWordNumbers()`. `getCleanText()` hasn't changed yet.)
 2. The word is the basic unit, with optional morpheme parts.
 3. Word tables are loaded only when something asks for a linked word.
 
@@ -450,7 +450,7 @@ These record *why* the translators changed something. I know of no other format 
 **One caution:** don't just strip `¦N` from the clean text. OET scripts read the numbers from `getCleanText()`, including `createOETInterlinearPages.py` and `check_OET-RV_vocab_use.py`, and 58 Python files mention `¦`. Do it in this order:
 
 1. (Done in step 5) Add the parsed words and a `getWords()` accessor, leaving the text alone.
-2. Move the OET scripts over to it.
+2. (Done) Move the OET scripts to `entry.getTextWithWordNumbers()`. They work on lists of entries from verse ranges and mapped passages, so it suits them better than `getWords()`.
 3. Then remove `¦N` and the `\add` characters from the clean text, but keep them in the original text.
 
 Small ESFM faults to fix along the way:

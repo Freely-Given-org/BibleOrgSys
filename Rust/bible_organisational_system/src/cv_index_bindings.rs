@@ -343,6 +343,15 @@ impl PyInternalBibleEntry {
         }
     }
 
+    /// Get the clean text including any ESFM word numbers, e.g., `Nod¦1621+1623`.
+    ///
+    /// Use this (not `getCleanText()`) if you need the word numbers,
+    ///     because the clean text won't always have them.
+    /// (`book.getWords()` and `book.getWordLinks()` give them already separated from the words.)
+    fn getTextWithWordNumbers(&self) -> &str {
+        self.inner.text_with_word_numbers()
+    }
+
     /// Get the extras
     fn getExtras(&self) -> Option<PyInternalBibleExtraList> {
         self.inner.extras().map(|e| PyInternalBibleExtraList::from(e.clone()))
