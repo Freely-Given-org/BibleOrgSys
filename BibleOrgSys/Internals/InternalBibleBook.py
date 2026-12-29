@@ -64,7 +64,7 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, LARGE_DUMMY_VALUE
 from bible_organisational_system import InternalBibleEntryList, InternalBibleEntry, InternalBibleExtra, InternalBibleExtraList, \
                                             getSmallLeadingInt
-from bible_organisational_system import InternalBibleBookCVIndex, InternalBibleBookSectionIndex, BibleWord, BookAnnotations, WordLink, WordLinks
+from bible_organisational_system import InternalBibleBookCVIndex, InternalBibleBookSectionIndex, BibleWord, BookAnnotations, TextSpan, WordLink, WordLinks
 from BibleOrgSys.Internals.NotKept import takeNotKeptCounts, tidyDescription
 from BibleOrgSys.Reference.BibleReferences import BibleAnchorReference
 from BibleOrgSys.Reference.VerseReferences import SimpleVerseKey
@@ -1117,14 +1117,15 @@ class InternalBibleBook:
 
     def getWords( self, C:str|int|None=None, V:str|int|None=None ) -> 'list[BibleWord]':
         """
-        Returns the words that have attributes (e.g., lemmas or Strong's numbers) in the book, or in a chapter, or in a verse.
+        Returns the words that have attributes (e.g., lemmas or Strong's numbers) or ESFM word numbers in the book, or in a chapter, or in a verse.
             If the verse is part of a verse range (e.g., 3-4), then all the words of the range are returned.
 
         This includes words in footnotes and cross-references (word.noteIndex isn't None),
             which come after the other words of the same line.
 
         Each word has: index, C, V, text, entryIndex, noteIndex, span, sourceID, lemma, gloss, sourcePosition,
-                            rawStrongs, strongsNumbers, prefixes, morphology, morphologyScheme, and attributes.
+                            rawStrongs, strongsNumbers, prefixes, morphology, morphologyScheme, attributes, tableRows, and joiner.
+            tableRows has the ESFM word numbers, but use getWordLinks to find out about the original language words.
             text is the same as the entry's getCleanText()[span[0]:span[1]] (or the note's getCleanText() for words in notes).
 
         The first call takes longer, because that's when the words are found.
@@ -1136,24 +1137,44 @@ class InternalBibleBook:
     def getWordLinks( self, C:str|int|None=None, V:str|int|None=None ) -> 'list[WordLink]':
         """
         Returns the links from words to original language words in the book, or in a chapter, or in a verse.
-            (Currently, these only come from unfoldingWord alignments.)
+            These come from unfoldingWord alignments, or from ESFM word numbers (which are rows of a word table).
 
-        Each link has: index, words (as returned by getWords), and sourceWords.
+        Each link has: index, origin ('alignment' or 'wordTable'), words (as returned by getWords), and sourceWords.
             Any number of words can be linked to any number of source words,
                 and the words can be separated, e.g., 'sent' and 'away' in 'sent him away'.
-        Each source word has: text, lemma, rawStrongs, strongsNumbers, prefixes, morphology, morphologyScheme,
-                            occurrence, occurrences, reference, and attributes.
+            With a word table, a link has all the words in the book with the same number(s), so some might be in other verses.
+        Each source word has: text, lemma, gloss, rawStrongs, strongsNumbers, prefixes, morphology, morphologyScheme, reference, and attributes,
+                            plus occurrence and occurrences (only for alignments),
+                            plus tableRow, sourcePosition, sourceID, morphemes, role, and tags (only for word tables).
 
         The first call takes longer, because that's when the words are found.
+            Any word table isn't loaded until something other than the tableRow is needed from one of the source words.
         """
         return self.getAnnotations().getWordLinks( self._processedLines, None if C is None else str(C), None if V is None else str(V) )
     # end of InternalBibleBook.getWordLinks
 
 
+    def getSpans( self, C:str|int|None=None, V:str|int|None=None ) -> 'list[TextSpan]':
+        """
+        Returns the added words (kind='added'), and for ESFM, also the lines (or verses) which are marked as being parallel
+                to the one before (kind='parallelism') in the book, or in a chapter, or in a verse.
+            (Added words inside footnotes and cross-references aren't included.)
+
+        Each span has: kind, subtype, isUncertain, C, V, text, entryIndex, and span.
+            subtype says why something was added, e.g., 'reworded', but only for ESFM (otherwise it's an empty string).
+            span is where the text is in the entry's getCleanText(), but text doesn't have any ESFM codes in it.
+        """
+        return self.getAnnotations().getSpans( self._processedLines, None if C is None else str(C), None if V is None else str(V) )
+    # end of InternalBibleBook.getSpans
+
+
     def getAnnotations( self ) -> BookAnnotations:
-        """ Returns the information about words and links. (It's usually easier to use getWords or getWordLinks.) """
+        """ Returns the information about words, links, and spans. (It's usually easier to use getWords, getWordLinks, or getSpans.) """
         if not self._processedFlag: self.processLines()
         if self._annotations is None: self._annotations = BookAnnotations( self._processedLines, self.BBB, self._wordLinks )
+        if (filename := self._annotations.wordTableFilename) and not self._annotations.hasWordTable \
+        and self.containerBibleObject is not None and (wordTable := self.containerBibleObject.getWordTable( filename )) is not None: # (Testing the table itself would load it)
+            self._annotations.setWordTable( wordTable ) # It's not actually loaded yet
         return self._annotations
     # end of InternalBibleBook.getAnnotations
 

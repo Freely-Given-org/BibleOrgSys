@@ -2,6 +2,8 @@
 
 import typing as t
 
+from pathlib import Path
+
 __all__ = [
     "getBOSNestingMarkers",
     "exportToText",
@@ -43,6 +45,8 @@ __all__ = [
     "validateWellFormedness",
     "validateWithLint",
     "parseStrongsNumbers",
+    "removeESFMCodes",
+    "getEntriesWithoutESFMCodes",
     "DiscoveryFlags",
     "CheckOptions",
     "InternalBibleExtra",
@@ -68,6 +72,9 @@ __all__ = [
     "WordLinks",
     "WordLink",
     "SourceWord",
+    "SourceMorpheme",
+    "WordTable",
+    "TextSpan",
     "InternalBibleBookSectionIndex",
     "PySectionIndexIter",
     "ObjectType",
@@ -222,6 +229,12 @@ def parseStrongsNumbers(value: str, default_language: str = "") -> list[StrongsN
     
     The default language is for numbers that don't have a letter in front.
     """
+
+def removeESFMCodes(text: str) -> str:
+    """Removes the ESFM codes (word numbers, and the characters for the kinds of added words and parallel lines) from the USFM of one line."""
+
+def getEntriesWithoutESFMCodes(entries: InternalBibleEntryList) -> InternalBibleEntryList | None:
+    """Returns a copy of the entries as ordinary USFM, i.e., without any ESFM codes or control lines (like `\rem WORDTABLE`), or None if it's not ESFM."""
 
 @t.final
 class DiscoveryFlags:
@@ -1353,7 +1366,7 @@ class StrongsNumber:
 
 @t.final
 class BibleWord:
-    """A word with attributes, e.g., a lemma or a Strong's number."""
+    """A word with attributes, e.g., a lemma or a Strong's number, or with an ESFM word number."""
     @property
     def index(self) -> int:
         """The word's index in the book (which is its identity within the book)"""
@@ -1385,6 +1398,17 @@ class BibleWord:
     @property
     def sourceID(self) -> str | None:
         """The word ID from the source, e.g., '01xeN' (or None)"""
+
+    @property
+    def tableRows(self) -> list[int]:
+        """The ESFM word numbers, i.e., the rows of the word table, e.g., [25551,25552] for 'Israelis¦25551+25552' (or an empty list)"""
+
+    @property
+    def joiner(self) -> str:
+        """
+        What joins the word to the next one in ESFM: '_' (another word from the same original word), '=' or '÷' (another morpheme),
+        or an empty string
+        """
 
     @property
     def lemma(self) -> str | None:
@@ -1432,6 +1456,21 @@ class BookAnnotations:
     def __init__(self, entries: InternalBibleEntryList, bos_book_code: str, word_links: WordLinks | None = None) -> None:
         ...
 
+    @property
+    def isESFM(self) -> bool:
+        """Does the book have an ESFM header?"""
+
+    @property
+    def wordTableFilename(self) -> str | None:
+        """The name of the file that the ESFM word numbers refer to (or None)"""
+
+    @property
+    def hasWordTable(self) -> bool:
+        ...
+
+    def setWordTable(self, word_table: WordTable) -> None:
+        """Sets the word table for the ESFM word numbers. (This can only be done once.)"""
+
     def __len__(self) -> int:
         """The number of words"""
 
@@ -1444,6 +1483,9 @@ class BookAnnotations:
 
     def getWordLinks(self, entries: InternalBibleEntryList, chapter: str | None = None, verse: str | None = None) -> list[WordLink]:
         """Gets the links in the book, or in a chapter, or in a verse."""
+
+    def getSpans(self, entries: InternalBibleEntryList, chapter: str | None = None, verse: str | None = None) -> list[TextSpan]:
+        """Gets the added words and parallel lines in the book, or in a chapter, or in a verse."""
 
     def getNumLostLinks(self, entries: InternalBibleEntryList) -> int:
         """The number of runs of linked words that we couldn't find in the book (which should be zero)"""
@@ -1497,6 +1539,10 @@ class WordLink:
         """The link's index in the book"""
 
     @property
+    def origin(self) -> str:
+        """'alignment' (unfoldingWord) or 'wordTable' (ESFM word numbers)"""
+
+    @property
     def words(self) -> list[BibleWord]:
         """The words in this book (which might be separated by other words, or be in more than one line)"""
 
@@ -1510,25 +1556,46 @@ class WordLink:
 
 @t.final
 class SourceWord:
-    """A word in the original language that has been linked to"""
+    """
+    A word in the original language that has been linked to
+    
+    It either comes from an unfoldingWord alignment or from a row of a word table.
+    (If the word table couldn't be found, then nothing is known except for the number of the row.)
+    """
     @property
     def text(self) -> str | None:
         """The Hebrew, Aramaic, or Greek word itself (or None)"""
 
     @property
     def occurrence(self) -> int | None:
-        """Which one it is, if the word is more than once in the verse (starting from one)"""
+        """Which one it is, if the word is more than once in the verse (starting from one), but None if it's from a word table"""
 
     @property
     def occurrences(self) -> int | None:
-        """How many times the word is in the verse"""
+        """How many times the word is in the verse, but None if it's from a word table"""
 
     @property
     def reference(self) -> str | None:
-        """The chapter and verse that it's in, e.g., '1:3', but this is usually None because it's only needed for verse ranges"""
+        """The chapter and verse that it's in, e.g., '1:3', but this is usually None for alignments because it's only needed for verse ranges"""
+
+    @property
+    def tableRow(self) -> int | None:
+        """The number of the row in the word table (or None if it's not from a word table)"""
+
+    @property
+    def sourcePosition(self) -> str | None:
+        """The place in the original text, e.g., 'GEN_1:1w1' (or None)"""
+
+    @property
+    def sourceID(self) -> str | None:
+        """The ID of the original word, e.g., '01xeN' (or None)"""
 
     @property
     def lemma(self) -> str | None:
+        ...
+
+    @property
+    def gloss(self) -> str | None:
         ...
 
     @property
@@ -1549,11 +1616,139 @@ class SourceWord:
 
     @property
     def morphologyScheme(self) -> str:
-        ...
+        """e.g., 'OSHM', 'CNTR', or 'uW' (or an empty string if we can't tell)"""
+
+    @property
+    def morphemes(self) -> list[SourceMorpheme]:
+        """The parts of a Hebrew or Aramaic word, but only if they're in the word table"""
+
+    @property
+    def role(self) -> str | None:
+        """The role from the word table (or None), e.g., 'S' for subject (Hebrew), or 'N' for noun (Greek)"""
+
+    @property
+    def tags(self) -> list[tuple[str, str]]:
+        """
+        The tags from the word table, e.g., [('P','Abraham'),('Y','26')]
+        
+        In the OET tables, P is for people, L for locations, G for groups, E for events, T for topics, Y for years (negative ones are BC),
+        R for the row that a pronoun refers to, and F for a row that refers to this one.
+        """
 
     @property
     def attributes(self) -> dict:
-        """All the attributes exactly as they were in the source"""
+        """All the attributes (or the columns of the word table) exactly as they were in the source"""
+
+    def __repr__(self) -> str:
+        """(This doesn't load the word table.)"""
+
+
+@t.final
+class SourceMorpheme:
+    """Part of an original language word, e.g., a Hebrew prefix"""
+    @property
+    def text(self) -> str | None:
+        ...
+
+    @property
+    def lemma(self) -> str | None:
+        ...
+
+    @property
+    def gloss(self) -> str | None:
+        ...
+
+    @property
+    def rawStrongs(self) -> str | None:
+        """A Strong's number, or a letter for a prefix, e.g., 'b'"""
+
+    @property
+    def morphology(self) -> str | None:
+        """Without the language at the front, e.g., 'Ncfsa'"""
+
+    @property
+    def sourceID(self) -> str | None:
+        """e.g., '01xeNa'"""
+
+    def __repr__(self) -> str:
+        ...
+
+
+@t.final
+class WordTable:
+    """
+    A TSV file with a row for each original language word, which ESFM word numbers refer to.
+    
+    It isn't loaded until something is needed from it.
+    """
+    def __init__(self, filepath: Path | str) -> None:
+        ...
+
+    def __getnewargs__(self) -> tuple[Path | str]:
+        ...
+
+    @property
+    def filepath(self) -> Path | str:
+        ...
+
+    @property
+    def isLoaded(self) -> bool:
+        ...
+
+    @property
+    def columnNames(self) -> list[str]:
+        ...
+
+    def __len__(self) -> int:
+        """The number of rows (without the column names), so it's also the number of the last row"""
+
+    def getWord(self, row: int) -> SourceWord:
+        """Gets the word from a row, where row 1 is the first one after the column names (like the word numbers in ESFM files)."""
+
+    def __repr__(self) -> str:
+        ...
+
+
+@t.final
+class TextSpan:
+    """Part of a line that has something to say about it, i.e., some added words, or a line of poetry that's parallel to the one before it."""
+    @property
+    def kind(self) -> str:
+        """'added' (from `\add` fields) or 'parallelism' (only from ESFM)"""
+
+    @property
+    def subtype(self) -> str:
+        """
+        This is only from ESFM, otherwise it's an empty string.
+        
+        For 'added': 'reworded', 'traditionalName', 'changedNumber', 'referent' (used instead of a pronoun), 'pronoun' (used instead of a referent),
+        'impliedInfo', 'owner', 'elidedInfo', 'changedPerson', 'updatedMeasure', 'negated', 'directObject', 'article', or 'copula'.
+        For 'parallelism': 'synonymous', 'antithetic', 'synthetic', or 'swappedClauses'.
+        """
+
+    @property
+    def isUncertain(self) -> bool:
+        """Did the translators mark it as less certain?"""
+
+    @property
+    def C(self) -> str:
+        ...
+
+    @property
+    def V(self) -> str:
+        ...
+
+    @property
+    def text(self) -> str:
+        """The text without any ESFM codes"""
+
+    @property
+    def entryIndex(self) -> int:
+        """The index of its line in the entries of the book"""
+
+    @property
+    def span(self) -> tuple[int, int]:
+        """Where it is in the clean text (not including the code at the start)"""
 
     def __repr__(self) -> str:
         ...

@@ -841,6 +841,7 @@ def createESFMFiles( BibleObject, outputFolderpath:Path ) -> bool:
         # The header lines must come first (in this order)
         idText = f'{USFMAbbreviation.upper()} — BibleOrgSys ESFM export v{BW_PROGRAM_VERSION}'
         ESFMText = f'ESFM {ESFM_EXPORT_VERSION} {BBB}'
+        USFMVersion = '3.0'
         lines = []
         alignedTexts = getAlignedTexts( bookObject, 'toESFM' )
         for lineIndex,processedBibleEntry in enumerate( bookObject._processedLines ):
@@ -849,7 +850,9 @@ def createESFMFiles( BibleObject, outputFolderpath:Path ) -> bool:
             or (pseudoMarker=='iot' and processedBibleEntry.isAdded()):
                 continue # Just ignore added markers -- they're not part of ESFM
             if pseudoMarker == 'id' and not lines: idText = fullText
-            elif pseudoMarker in ('usfm','ide'): pass # We write these ourselves
+            elif pseudoMarker == 'usfm':
+                if fullText.startswith( '3.' ): USFMVersion = fullText # Keep the original version number
+            elif pseudoMarker == 'ide': pass # We write this ourselves
             elif pseudoMarker == 'rem' and fullText.startswith( 'ESFM v' ): ESFMText = fullText # Keep the original version number
             elif pseudoMarker[-1] == '~': # It's a continuation of the previous line
                 if lines: lines[-1] += f'{'' if lines[-1][-1]==' ' else ' '}{fullText}'
@@ -864,7 +867,7 @@ def createESFMFiles( BibleObject, outputFolderpath:Path ) -> bool:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f'  toESFM: Writing {filepath!r}…' )
         with open( filepath, 'wt', encoding='utf-8' ) as myFile:
             if BibleOrgSysGlobals.prependBOMFlag: myFile.write( BibleOrgSysGlobals.BOM )
-            myFile.write( '\n'.join( [f'\\id {idText}', '\\usfm 3.0', '\\ide UTF-8', f'\\rem {ESFMText}', *lines] ) + '\n' )
+            myFile.write( '\n'.join( [f'\\id {idText}', f'\\usfm {USFMVersion}', '\\ide UTF-8', f'\\rem {ESFMText}', *lines] ) + '\n' )
 
     # Now create a zipped collection
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:

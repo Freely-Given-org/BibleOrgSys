@@ -88,6 +88,8 @@ fn bible_organisational_system(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(py_validate_well_formedness, m)?)?;
     m.add_function(wrap_pyfunction!(py_validate_with_lint, m)?)?;
     m.add_function(wrap_pyfunction!(crate::annotation_bindings::py_parse_strongs_numbers, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::annotation_bindings::py_remove_esfm_codes, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::annotation_bindings::py_get_entries_without_esfm_codes, m)?)?;
 
     m.add_class::<PyDiscoveryFlags>()?;
     m.add_class::<PyCheckOptions>()?;
@@ -124,6 +126,9 @@ fn bible_organisational_system(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<crate::annotation_bindings::PyWordLinks>()?;
     m.add_class::<crate::annotation_bindings::PyWordLink>()?;
     m.add_class::<crate::annotation_bindings::PySourceWord>()?;
+    m.add_class::<crate::annotation_bindings::PySourceMorpheme>()?;
+    m.add_class::<crate::annotation_bindings::PyWordTable>()?;
+    m.add_class::<crate::annotation_bindings::PyTextSpan>()?;
     m.add_class::<PyInternalBibleBookSectionIndex>()?;
     m.add_class::<PySectionIndexIter>()?;
 

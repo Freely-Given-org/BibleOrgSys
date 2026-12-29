@@ -1,9 +1,10 @@
-//! Information about words (and later, about spans of text) that's kept beside the entries of a book,
+//! Information about words and spans of text that's kept beside the entries of a book,
 //!     rather than inside them.
 //!
 //! See Documentation/InternalFormatReview.md for the design, and word_links.rs for the links to words in other texts.
 //!
-//! The words come from USFM `\w` fields, which is what the importers convert words with attributes to.
+//! The words come from USFM `\w` fields, which is what the importers convert words with attributes to,
+//!     and from ESFM word numbers, which are rows of a word table (see esfm.rs and word_tables.rs).
 //! They're worked out from the entries whenever they're needed, so they're not in saved files.
 
 use std::collections::HashMap;
@@ -14,6 +15,7 @@ use regex::Regex;
 use crate::bos_markers::ExtraType;
 use crate::entry::InternalBibleEntry;
 use crate::entry_lists::InternalBibleEntryList;
+use crate::esfm;
 use crate::processing::{clean_note_text, clean_text, close_character_markers_in_note, NOTE_RE, WORD_FIELD_RE};
 use crate::strongs::Strongs;
 
@@ -98,9 +100,50 @@ impl Word {
     pub fn span(&self) -> Option<(usize, usize)> { (self.start != NONE).then_some((self.start as usize, self.end as usize)) }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpanKind {
+    /// An `\add` field
+    Added,
+    /// An ESFM line (or verse) that's marked with how it relates to the one before it
+    Parallelism,
+}
+
+/// Part of a line that has something to say about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextSpan {
+    pub kind: SpanKind,
+    /// e.g., `reworded`, or an empty string if it wasn't given
+    pub subtype: &'static str,
+    /// Did the translators mark it as less certain?
+    pub is_uncertain: bool,
+    entry: u32,
+    start: u32, // Counts characters (not UTF-8 bytes) in the clean text, and doesn't include the code
+    end: u32,
+}
+
+impl TextSpan {
+    /// The index of the entry (line) that it's in
+    pub fn entry_index(&self) -> usize { self.entry as usize }
+    /// Where it starts and ends in the clean text (in characters)
+    pub fn span(&self) -> (usize, usize) { (self.start as usize, self.end as usize) }
+}
+
+/// The words with ESFM word numbers
+#[derive(Debug, Clone, Default)]
+struct NumberedWords {
+    rows: Vec<Box<[u32]>>, // Each distinct list of rows is only stored once
+    words: Vec<Vec<u32>>, // The words with each of those lists
+    word_rows: HashMap<u32, u32>, // The list for each word
+    joiners: HashMap<u32, char>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct BookAnnotations {
     words: Vec<Word>,
+    numbered: NumberedWords,
+    spans: Vec<TextSpan>,
+    is_esfm: bool,
+    word_table_filename: Option<Box<str>>,
     source_ids: HashMap<u32, CompactString>, // The word IDs that were in the source, e.g., 01xeN
     unplaced_words: HashMap<u32, Box<str>>, // Only for the ones without a span
     attribute_sets: Vec<Arc<WordAttributes>>, // Each distinct set is only stored once
@@ -113,6 +156,26 @@ pub struct BookAnnotations {
 struct Builder {
     annotations: BookAnnotations,
     attribute_indexes: HashMap<Arc<WordAttributes>, u32>,
+    row_indexes: HashMap<Box<[u32]>, u32>,
+}
+
+/// Finds the marked parts of a text (in characters), where `marked` should be the same as `clean` without the marks.
+fn marked_spans(marked: &str, clean: &str) -> Option<Vec<(usize, usize)>> {
+    let mut spans = Vec::new();
+    let (mut position, mut start) = (0, 0);
+    for c in marked.chars() {
+        match c {
+            WORD_START => start = position,
+            WORD_END => spans.push((start, position)),
+            _ => position += 1,
+        }
+    }
+    // Empty fields at the beginning, and notes at the end, can leave extra spaces
+    let unmarked: String = marked.chars().filter(|c| !matches!(*c, WORD_START | WORD_END)).collect();
+    let num_leading_spaces = |text: &str| text.chars().take_while(|c| c.is_whitespace()).count();
+    let (num_extra, num_expected) = (num_leading_spaces(&unmarked), num_leading_spaces(clean));
+    if unmarked.trim() != clean.trim() || spans.iter().any(|(start, _)| *start < num_extra) { return None; }
+    Some(spans.into_iter().map(|(start, end)| (start - num_extra + num_expected, end - num_extra + num_expected)).collect())
 }
 
 impl Builder {
@@ -176,33 +239,60 @@ impl Builder {
 
     /// `marked` is the text with the start and end of each word marked. It should be the same as the clean text without those.
     fn add_words(&mut self, entry_index: usize, note_index: u32, words: &[(&str, &str)], marked: &str, clean: &str) {
-        let mut spans = Vec::with_capacity(words.len());
-        let (mut position, mut start) = (0, 0);
-        for c in marked.chars() {
-            match c {
-                WORD_START => start = position,
-                WORD_END => spans.push((start, position)),
-                _ => position += 1,
-            }
-        }
-        // Empty fields at the beginning, and notes at the end, can leave extra spaces
-        let unmarked: String = marked.chars().filter(|c| !matches!(*c, WORD_START | WORD_END)).collect();
-        let num_leading_spaces = |text: &str| text.chars().take_while(|c| c.is_whitespace()).count();
-        let (num_extra, num_expected) = (num_leading_spaces(&unmarked), num_leading_spaces(clean));
-        let is_same = spans.len() == words.len() && unmarked.trim() == clean.trim() && spans.iter().all(|(start, _)| *start >= num_extra);
+        let spans = marked_spans(marked, clean).filter(|spans| spans.len() == words.len());
         for (index, (word, attributes)) in words.iter().enumerate() {
-            self.add_word(entry_index, note_index, word, attributes, is_same.then(|| (spans[index].0 - num_extra + num_expected, spans[index].1 - num_extra + num_expected)));
+            self.add_word(entry_index, note_index, word, attributes, spans.as_ref().map(|spans| spans[index]));
+        }
+    }
+
+    /// Adds the words with ESFM word numbers from the text of a line (or from one of its notes)
+    fn add_numbered_words(&mut self, entry_index: usize, note_index: u32, clean: &str) {
+        for word in esfm::numbered_words(clean) {
+            let word_index = self.annotations.words.len() as u32;
+            self.add_word(entry_index, note_index, "", "", Some((word.span.start, word.span.end)));
+            let numbered = &mut self.annotations.numbered;
+            let rows: Box<[u32]> = word.rows.into();
+            let rows_index = self.row_indexes.get(&rows).copied().unwrap_or_else(|| {
+                let index = numbered.rows.len() as u32;
+                numbered.rows.push(rows.clone());
+                numbered.words.push(Vec::new());
+                self.row_indexes.insert(rows, index);
+                index
+            });
+            numbered.words[rows_index as usize].push(word_index);
+            numbered.word_rows.insert(word_index, rows_index);
+            if let Some(joiner) = word.joiner { numbered.joiners.insert(word_index, joiner); }
+        }
+    }
+
+    /// The codes in ESFM files say what kind of span it is, but in other files they'd just be part of the text.
+    fn add_spans(&mut self, entry_index: usize, entry: &InternalBibleEntry, is_esfm: bool) {
+        let clean = entry.clean_text();
+        let mut add = |kind, subtype, is_uncertain, start: usize, end: usize| {
+            self.annotations.spans.push(TextSpan { kind, subtype, is_uncertain, entry: entry_index as u32, start: start as u32, end: end as u32 });
+        };
+        if is_esfm && let Some(subtype) = esfm::line_subtype(clean) && !entry.adjusted_text().starts_with('\\') {
+            let start = 1 + clean.chars().skip(1).take_while(|c| c.is_whitespace()).count();
+            add(SpanKind::Parallelism, subtype, false, start, clean.chars().count());
+        }
+        let Some(marked) = esfm::mark_added_fields(entry.adjusted_text(), WORD_START, WORD_END) else { return; };
+        let marker = if entry.marker().ends_with('~') { entry.original_marker() } else { entry.marker() };
+        for (start, end) in marked_spans(&clean_text(&marked, marker), clean).unwrap_or_default() {
+            let text: String = clean.chars().skip(start).take(end - start).collect();
+            let (subtype, is_uncertain, code_length) = if is_esfm { esfm::added_subtype(&text) } else { ("", false, 0) };
+            add(SpanKind::Added, subtype, is_uncertain, start + code_length, end);
         }
     }
 }
 
 impl BookAnnotations {
-    /// Finds all the words with attributes, i.e., in `\w` fields, including the ones inside footnotes and cross-references
+    /// Finds all the words with attributes or word numbers, including the ones inside footnotes and cross-references
     pub fn new(entries: &InternalBibleEntryList, bos_book_code: &str) -> Self {
         let mut builder = Builder::default();
         builder.annotations.default_language = if bos_books_codes::is_old_testament_nr(bos_book_code) { 'H' }
                                                 else if bos_books_codes::is_new_testament_nr(bos_book_code) { 'G' } else { ' ' };
         let mut chapter: CompactString = "-1".into();
+        let mut is_esfm = false;
         for (entry_index, entry) in entries.iter().enumerate() {
             match entry.marker() {
                 "c" => {
@@ -213,15 +303,53 @@ impl BookAnnotations {
                 _ => {}
             }
             if entry.is_end_marker() { continue; }
+            if entry.marker() == "rem" {
+                is_esfm |= esfm::is_header(entry.clean_text());
+                if is_esfm && builder.annotations.word_table_filename.is_none() { builder.annotations.word_table_filename = esfm::word_table_filename(entry.clean_text()).map(Into::into); }
+                continue;
+            }
             builder.add_text_words(entry_index, entry);
+            if is_esfm { builder.add_numbered_words(entry_index, NONE, entry.clean_text()); }
             builder.add_note_words(entry_index, entry);
+            if is_esfm && let Some(extras) = entry.extras() {
+                for (note_index, note) in extras.iter().enumerate().filter(|(_, extra)| matches!(extra.extra_type(), ExtraType::Footnote | ExtraType::Endnote | ExtraType::CrossRef)) {
+                    builder.add_numbered_words(entry_index, note_index as u32, note.clean_note_text());
+                }
+            }
+            builder.add_spans(entry_index, entry, is_esfm);
         }
+        builder.annotations.is_esfm = is_esfm;
         builder.annotations
     }
 
     /// The words are in the same order as the text (but the words in the notes of a line are after the other words of the line)
     pub fn words(&self) -> &[Word] { &self.words }
     pub fn attribute_sets(&self) -> &[Arc<WordAttributes>] { &self.attribute_sets }
+    /// Does it have an ESFM header?
+    pub fn is_esfm(&self) -> bool { self.is_esfm }
+    /// The file that the word numbers are rows of
+    pub fn word_table_filename(&self) -> Option<&str> { self.word_table_filename.as_deref() }
+
+    /// Did the word come from an ESFM word number (rather than from a `\w` field)?
+    pub fn is_numbered(&self, word_index: usize) -> bool { self.numbered.word_rows.contains_key(&(word_index as u32)) }
+    /// The rows of the word table that the word refers to (which is empty if it didn't have a number)
+    pub fn table_rows(&self, word_index: usize) -> &[u32] { self.numbered.word_rows.get(&(word_index as u32)).map_or(&[], |index| &self.numbered.rows[*index as usize]) }
+    /// What joins the word to the next one: `_`, `=`, or `÷`
+    pub fn joiner(&self, word_index: usize) -> Option<char> { self.numbered.joiners.get(&(word_index as u32)).copied() }
+    /// The number of different lists of rows (which each make a link)
+    pub fn num_row_lists(&self) -> usize { self.numbered.rows.len() }
+    /// Returns the rows, and the indexes of all the words that refer to them
+    pub fn row_list(&self, index: usize) -> (&[u32], &[u32]) { (&self.numbered.rows[index], &self.numbered.words[index]) }
+    /// The indexes of the lists of rows for these words, without any repeats
+    pub fn row_lists_of_words(&self, word_indexes: &[usize]) -> Vec<usize> {
+        let mut result: Vec<usize> = word_indexes.iter().filter_map(|index| self.numbered.word_rows.get(&(*index as u32))).map(|index| *index as usize).collect();
+        result.sort_unstable();
+        result.dedup();
+        result
+    }
+
+    /// In the same order as the text
+    pub fn spans(&self) -> &[TextSpan] { &self.spans }
     pub fn attributes(&self, word: &Word) -> &Arc<WordAttributes> { &self.attribute_sets[word.attributes as usize] }
     /// `H` for the Old Testament, `G` for the New Testament, or a space for other books
     pub fn default_language(&self) -> char { self.default_language }
@@ -246,15 +374,22 @@ impl BookAnnotations {
         index.checked_sub(1).map_or(("-1", "0"), |index| (self.verses[index].1.as_str(), self.verses[index].2.as_str()))
     }
 
-    /// Returns the indexes of the words in a chapter, or in a verse (which can be part of a verse range, e.g., 3 is in 3-4)
+    /// Returns the ranges of entries that are in a chapter, or in a verse (which can be part of a verse range, e.g., 3 is in 3-4)
+    fn entry_ranges(&self, chapter: &str, verse: Option<&str>) -> impl Iterator<Item = (u32, u32)> {
+        self.verses.iter().enumerate().filter(move |(_, (_, c, v))| c == chapter && verse.is_none_or(|verse| is_in_verse(verse, v)))
+            .map(|(index, (first, _, _))| (*first, self.verses.get(index + 1).map_or(NONE, |(next, _, _)| *next)))
+    }
+
+    /// Returns the indexes of the words in a chapter, or in a verse
     pub fn word_indexes(&self, chapter: &str, verse: Option<&str>) -> Vec<usize> {
-        let mut result = Vec::new();
-        for (index, (first, c, v)) in self.verses.iter().enumerate() {
-            if c != chapter || verse.is_some_and(|verse| !is_in_verse(verse, v)) { continue; }
-            let next = self.verses.get(index + 1).map_or(NONE, |(next, _, _)| *next);
-            result.extend(self.words.partition_point(|word| word.entry < *first)..self.words.partition_point(|word| word.entry < next));
-        }
-        result
+        self.entry_ranges(chapter, verse)
+            .flat_map(|(first, next)| self.words.partition_point(|word| word.entry < first)..self.words.partition_point(|word| word.entry < next)).collect()
+    }
+
+    /// Returns the indexes of the spans in a chapter, or in a verse
+    pub fn span_indexes(&self, chapter: &str, verse: Option<&str>) -> Vec<usize> {
+        self.entry_ranges(chapter, verse)
+            .flat_map(|(first, next)| self.spans.partition_point(|span| span.entry < first)..self.spans.partition_point(|span| span.entry < next)).collect()
     }
 }
 
@@ -309,6 +444,36 @@ mod tests {
 
         let (entries, annotations) = make(&[("c", "1"), ("p", ""), ("v", r#"1 \it \+wj \+wj* \w Sell|x="1"\w* it\it* \f + \ft Note\f*"#)], "LUK");
         assert_eq!(describe(&entries, &annotations), ["1:1 Sell "]);
+    }
+
+    #[test]
+    fn esfm_words_and_spans() {
+        let lines = [
+            ("rem", "ESFM v0.7 RUT"), ("rem", "WORDTABLE X_word_table.tsv"), ("c", "1"), ("p", ""),
+            ("v", r"1 ⇔ \add ?≈The man's¦3+4\add* \nd Lord¦5\nd* went¦6 \add !(Judah¦5)\add* out¦6\f + \ft See¦7\f*"), ("q1", r"≈so¦8 \add wild\add*"), ("q1", r"\add ≈then\add*"),
+        ];
+        let (entries, annotations) = make(&lines, "RUT");
+        assert_eq!(annotations.word_table_filename(), Some("X_word_table.tsv"));
+        let words: Vec<_> = (0..annotations.words().len()).map(|index| (annotations.word_text(index, &entries), annotations.table_rows(index))).collect();
+        let expected: [(&str, &[u32]); 7] = [("man's", &[3, 4]), ("Lord", &[5]), ("went", &[6]), ("Judah", &[5]), ("out", &[6]), ("See", &[7]), ("so", &[8])];
+        assert_eq!(words, expected.map(|(word, rows)| (word.to_string(), rows)));
+        assert_eq!((annotations.num_row_lists(), annotations.row_list(1)), (5, (&[5u32][..], &[1u32, 3][..])));
+        assert_eq!(annotations.row_lists_of_words(&annotations.word_indexes("1", Some("1"))), [0, 1, 2, 3, 4]);
+
+        let describe = |entries: &InternalBibleEntryList, annotations: &BookAnnotations| -> Vec<String> {
+            annotations.spans().iter().map(|span| {
+                let (start, end) = span.span();
+                let text: String = entries.get(span.entry_index()).unwrap().clean_text().chars().skip(start).take(end - start).collect();
+                format!("{}{} {}", if span.is_uncertain { "?" } else { "" }, span.subtype, esfm::remove_word_numbers(&text))
+            }).collect()
+        };
+        assert_eq!(describe(&entries, &annotations), ["swappedClauses ?≈The man's Lord went !(Judah) out", "?reworded The man's", "traditionalName (Judah)", "synonymous so wild", " wild", "reworded then"]);
+        assert_eq!(annotations.span_indexes("1", Some("1")).len(), 6);
+
+        // They're only codes if it's ESFM
+        let (entries, annotations) = make(&lines[2..], "RUT");
+        assert_eq!((annotations.words().len(), annotations.word_table_filename()), (0, None));
+        assert_eq!(describe(&entries, &annotations), [" ?≈The man's", " !(Judah)", " wild", " ≈then"]);
     }
 
     #[test]

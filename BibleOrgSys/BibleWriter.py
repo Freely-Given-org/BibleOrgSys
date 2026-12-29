@@ -108,7 +108,7 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint
 from BibleOrgSys.InputOutput import ControlFiles
 from BibleOrgSys.InputOutput.MLWriter import getXMLSyntaxError
-from BibleOrgSys.Internals.ExportHelpers import getBibleWithHebrewCanonBooks
+from BibleOrgSys.Internals.ExportHelpers import getBibleWithoutESFMCodes, getBibleWithHebrewCanonBooks
 from BibleOrgSys.Internals.ExportNotKept import getExportNotKeptCounts, getExportsNotKeptLines
 from BibleOrgSys.Internals.InternalBible import InternalBible
 from BibleOrgSys.Internals.NotKept import notKeptSummary, sortNotKeptCounts
@@ -426,7 +426,7 @@ class BibleWriter( InternalBible ):
                                                 else 'Export/') )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        return createUSFM2Files( self, outputFolderpath, removeVerseBridges=removeVerseBridges )
+        return createUSFM2Files( getBibleWithoutESFMCodes( self ), outputFolderpath, removeVerseBridges=removeVerseBridges )
     # end of BibleWriter.toUSFM2
 
 
@@ -461,7 +461,7 @@ class BibleWriter( InternalBible ):
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_USFM3_' + ('Reexport/' if self.objectTypeString=='USFM3' else 'Export/') )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        return createUSFM3Files( self, outputFolderpath, removeVerseBridges=removeVerseBridges )
+        return createUSFM3Files( getBibleWithoutESFMCodes( self ), outputFolderpath, removeVerseBridges=removeVerseBridges )
     # end of BibleWriter.toUSFM3
 
 
@@ -505,7 +505,7 @@ class BibleWriter( InternalBible ):
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_PlainText_Export/' )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        return createPlainTextFiles( self, outputFolderpath )
+        return createPlainTextFiles( getBibleWithoutESFMCodes( self ), outputFolderpath )
     # end of BibleWriter.toText
 
 
@@ -541,7 +541,7 @@ class BibleWriter( InternalBible ):
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_VersePerLine_Export/' )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        return createVPLFile( self, outputFolderpath )
+        return createVPLFile( getBibleWithoutESFMCodes( self ), outputFolderpath )
     # end of BibleWriter.toVPL
 
 
@@ -566,7 +566,7 @@ class BibleWriter( InternalBible ):
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_SoftProjector_Export/' )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath )
 
-        return createSoftProjectorBible( getBibleWithHebrewCanonBooks( self, 'toSPB' ), outputFolderpath )
+        return createSoftProjectorBible( getBibleWithHebrewCanonBooks( getBibleWithoutESFMCodes( self ), 'toSPB' ), outputFolderpath )
     # end of BibleWriter.toSPB
 
 
@@ -590,7 +590,7 @@ class BibleWriter( InternalBible ):
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_Obsidian_Export/' if forObsidian else 'BOS_Markdown_Export/' )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        return createMarkdownFiles( self, outputFolderpath, forObsidian )
+        return createMarkdownFiles( getBibleWithoutESFMCodes( self ), outputFolderpath, forObsidian )
     # end of BibleWriter.toMarkdown
 
 
@@ -623,7 +623,7 @@ class BibleWriter( InternalBible ):
                 logger.warning( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
         self.__adjustControlDict( controlDict )
 
-        return createHTML5Files( self, outputFolderpath, controlDict, defaultControlFolderpath, validationSchema, humanReadable=humanReadable )
+        return createHTML5Files( getBibleWithoutESFMCodes( self ), outputFolderpath, controlDict, defaultControlFolderpath, validationSchema, humanReadable=humanReadable )
     # end of BibleWriter.toHTML5
 
 
@@ -648,7 +648,7 @@ class BibleWriter( InternalBible ):
         self.__adjustControlDict( controlDict )
 
         from BibleOrgSys.Formats.EpubBible import createEpubBible
-        return createEpubBible( self, outputFolderpath, controlDict )
+        return createEpubBible( getBibleWithoutESFMCodes( self ), outputFolderpath, controlDict )
     # end of BibleWriter.toEPUB
 
 
@@ -670,7 +670,7 @@ class BibleWriter( InternalBible ):
         #assert controlDict and isinstance( controlDict, dict )
 
         from BibleOrgSys.Formats.BibleDoorBible import createBibleDoorBible
-        return createBibleDoorBible( self, outputFolderpath )
+        return createBibleDoorBible( getBibleWithoutESFMCodes( self ), outputFolderpath )
     # end of BibleWriter.toBibleDoor
 
 
@@ -693,7 +693,7 @@ class BibleWriter( InternalBible ):
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_EasyWorshipBible_Export/' )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        return createEasyWorshipBible( getBibleWithHebrewCanonBooks( self, 'toEasyWorshipBible' ), outputFolderpath )
+        return createEasyWorshipBible( getBibleWithHebrewCanonBooks( getBibleWithoutESFMCodes( self ), 'toEasyWorshipBible' ), outputFolderpath )
     # end of BibleWriter.toEasyWorshipBible
 
 
@@ -731,7 +731,7 @@ class BibleWriter( InternalBible ):
             rncFilepath = 'ExternalSchemas/DerivedFiles/usx_2.6.rng'
             if os.path.exists( rncFilepath ): validationSchema = rncFilepath
 
-        return createUSX2XMLFiles( self, outputFolderpath, controlDict, validationSchema )
+        return createUSX2XMLFiles( getBibleWithoutESFMCodes( self ), outputFolderpath, controlDict, validationSchema )
     # end of BibleWriter.toUSX2XML
 
 
@@ -768,7 +768,7 @@ class BibleWriter( InternalBible ):
             rncFilepath = 'ExternalSchemas/DerivedFiles/usx_3.0.7.rng'
             if os.path.exists( rncFilepath ): validationSchema = rncFilepath
 
-        return createUSXXMLBible( self, outputFolderpath, controlDict, validationSchema )
+        return createUSXXMLBible( getBibleWithoutESFMCodes( self ), outputFolderpath, controlDict, validationSchema )
     # end of BibleWriter.toUSXXML
 
 
@@ -801,7 +801,7 @@ class BibleWriter( InternalBible ):
             xsdFilepath = 'ExternalSchemas/usfx.xsd'
             if os.path.exists( xsdFilepath ): validationSchema = xsdFilepath
 
-        return createUSFXXMLFile( self, outputFolderpath, controlDict, validationSchema )
+        return createUSFXXMLFile( getBibleWithoutESFMCodes( self ), outputFolderpath, controlDict, validationSchema )
     # end of BibleWriter.toUSFXXML
 
 
@@ -836,7 +836,7 @@ class BibleWriter( InternalBible ):
             xsdFilepath = 'ExternalSchemas/osisCore.2.1.1.xsd'
             if os.path.exists( xsdFilepath ): validationSchema = xsdFilepath
 
-        return createOSISXMLFile( self, outputFolderpath, controlDict, validationSchema )
+        return createOSISXMLFile( getBibleWithoutESFMCodes( self ), outputFolderpath, controlDict, validationSchema )
     # end of BibleWriter.toOSISXML
 
 
@@ -869,7 +869,7 @@ class BibleWriter( InternalBible ):
             xsdFilepath = 'ExternalSchemas/zef2005.xsd'
             if os.path.exists( xsdFilepath ): validationSchema = xsdFilepath
 
-        return createZefaniaXMLFile( self, outputFolderpath, controlDict, validationSchema )
+        return createZefaniaXMLFile( getBibleWithoutESFMCodes( self ), outputFolderpath, controlDict, validationSchema )
     # end of BibleWriter.toZefaniaXML
 
 
@@ -900,7 +900,7 @@ class BibleWriter( InternalBible ):
             if os.path.exists( xsdFilepath ): validationSchema = xsdFilepath
 
         from BibleOrgSys.Formats.HaggaiXMLBible import createHaggaiXMLFile
-        return createHaggaiXMLFile( self, outputFolderpath, controlDict, validationSchema )
+        return createHaggaiXMLFile( getBibleWithoutESFMCodes( self ), outputFolderpath, controlDict, validationSchema )
     # end of BibleWriter.toHaggaiXML
 
 
@@ -929,7 +929,7 @@ class BibleWriter( InternalBible ):
                 logger.warning( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
         self.__adjustControlDict( controlDict )
 
-        return createOpenSongXML( self, outputFolderpath, controlDict, validationSchema )
+        return createOpenSongXML( getBibleWithoutESFMCodes( self ), outputFolderpath, controlDict, validationSchema )
     # end of BibleWriter.toOpenSongXML
 
 
@@ -957,7 +957,7 @@ class BibleWriter( InternalBible ):
             except FileNotFoundError: pass
         if controlDict: self.__adjustControlDict( controlDict )
 
-        return createRoundtripXMLFile( self, outputFolderpath, controlDict, validationSchema )
+        return createRoundtripXMLFile( getBibleWithoutESFMCodes( self ), outputFolderpath, controlDict, validationSchema )
     # end of BibleWriter.toRoundtripXML
 
 
@@ -985,7 +985,7 @@ class BibleWriter( InternalBible ):
             except FileNotFoundError: pass
         if controlDict: self.__adjustControlDict( controlDict )
 
-        return createBebliaXMLFile( self, outputFolderpath, controlDict, validationSchema )
+        return createBebliaXMLFile( getBibleWithoutESFMCodes( self ), outputFolderpath, controlDict, validationSchema )
     # end of BibleWriter.toBebliaXML
 
 
@@ -1013,7 +1013,7 @@ class BibleWriter( InternalBible ):
             except FileNotFoundError: pass
         if controlDict: self.__adjustControlDict( controlDict )
 
-        return createBibleQuoteModule( self, outputFolderpath, controlDict )
+        return createBibleQuoteModule( getBibleWithoutESFMCodes( self ), outputFolderpath, controlDict )
     # end of BibleWriter.toBibleQuote
 
 
@@ -1049,7 +1049,7 @@ class BibleWriter( InternalBible ):
                 logger.warning( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
         self.__adjustControlDict( controlDict )
 
-        return createSwordModule( self, outputFolderpath, controlDict, defaultControlFolderpath, validationSchema )
+        return createSwordModule( getBibleWithoutESFMCodes( self ), outputFolderpath, controlDict, defaultControlFolderpath, validationSchema )
     # end of BibleWriter.toSwordModule
 
 
@@ -1079,7 +1079,7 @@ class BibleWriter( InternalBible ):
                 #logger.critical( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
         #self.__adjustControlDict( controlDict )
 
-        return createTheWordModule( getBibleWithHebrewCanonBooks( self, 'totheWord' ), outputFolderpath, controlDict )
+        return createTheWordModule( getBibleWithHebrewCanonBooks( getBibleWithoutESFMCodes( self ), 'totheWord' ), outputFolderpath, controlDict )
     # end of BibleWriter.totheWord
 
 
@@ -1109,7 +1109,7 @@ class BibleWriter( InternalBible ):
                 #logger.critical( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
         #self.__adjustControlDict( controlDict )
 
-        return createMySwordModule( getBibleWithHebrewCanonBooks( self, 'toMySword' ), outputFolderpath, controlDict )
+        return createMySwordModule( getBibleWithHebrewCanonBooks( getBibleWithoutESFMCodes( self ), 'toMySword' ), outputFolderpath, controlDict )
     # end of BibleWriter.toMySword
 
 
@@ -1140,10 +1140,10 @@ class BibleWriter( InternalBible ):
                 #logger.critical( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
         #self.__adjustControlDict( controlDict )
 
-        result = createESwordBibleModule( getBibleWithHebrewCanonBooks( self, 'toESword' ), outputFolderpath, controlDict )
+        result = createESwordBibleModule( getBibleWithHebrewCanonBooks( getBibleWithoutESFMCodes( self ), 'toESword' ), outputFolderpath, controlDict )
         # e-Sword Bible modules can't contain book introductions, footnotes or cross-references, so put them in a companion commentary module
         from BibleOrgSys.Formats.ESwordCommentary import createESwordCommentaryModule
-        return createESwordCommentaryModule( getBibleWithHebrewCanonBooks( self, 'toESword' ), outputFolderpath, controlDict ) and result
+        return createESwordCommentaryModule( getBibleWithHebrewCanonBooks( getBibleWithoutESFMCodes( self ), 'toESword' ), outputFolderpath, controlDict ) and result
     # end of BibleWriter.toESword
 
 
@@ -1174,7 +1174,7 @@ class BibleWriter( InternalBible ):
                 #logger.critical( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
         #self.__adjustControlDict( controlDict )
 
-        return createMyBibleModule( self, outputFolderpath, controlDict )
+        return createMyBibleModule( getBibleWithoutESFMCodes( self ), outputFolderpath, controlDict )
     # end of BibleWriter.toMyBible
 
 
@@ -1195,7 +1195,7 @@ class BibleWriter( InternalBible ):
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_SwordSearcher_Export/' )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        return createSwordSearcherFile( getBibleWithHebrewCanonBooks( self, 'toSwordSearcher' ), outputFolderpath )
+        return createSwordSearcherFile( getBibleWithHebrewCanonBooks( getBibleWithoutESFMCodes( self ), 'toSwordSearcher' ), outputFolderpath )
     # end of BibleWriter.toSwordSearcher
 
 
@@ -1216,7 +1216,7 @@ class BibleWriter( InternalBible ):
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_DrupalBible_' + ('Reexport/' if self.objectTypeString=="DrupalBible" else 'Export/') )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        return createDrupalBible( getBibleWithHebrewCanonBooks( self, 'toDrupalBible' ), outputFolderpath )
+        return createDrupalBible( getBibleWithHebrewCanonBooks( getBibleWithoutESFMCodes( self ), 'toDrupalBible' ), outputFolderpath )
     # end of BibleWriter.toDrupalBible
 
 
@@ -1237,7 +1237,7 @@ class BibleWriter( InternalBible ):
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_Accordance_Export/' )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        return createAccordanceBible( getBibleWithHebrewCanonBooks( self, 'toAccordance' ), outputFolderpath )
+        return createAccordanceBible( getBibleWithHebrewCanonBooks( getBibleWithoutESFMCodes( self ), 'toAccordance' ), outputFolderpath )
     # end of BibleWriter.toAccordance
 
 
@@ -1258,7 +1258,7 @@ class BibleWriter( InternalBible ):
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_YET_' + ('Reexport/' if self.objectTypeString=='YET' else 'Export/') )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        return createYETBible( getBibleWithHebrewCanonBooks( self, 'toYET', ('DNG',) ), outputFolderpath )
+        return createYETBible( getBibleWithHebrewCanonBooks( getBibleWithoutESFMCodes( self ), 'toYET', ('DNG',) ), outputFolderpath )
     # end of BibleWriter.toYET
 
 
@@ -1279,7 +1279,7 @@ class BibleWriter( InternalBible ):
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_OnlineBible_' + ('Reexport/' if self.objectTypeString=='OLB' else 'Export/') )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        return createOnlineBible( getBibleWithHebrewCanonBooks( self, 'toOnlineBible' ), outputFolderpath )
+        return createOnlineBible( getBibleWithHebrewCanonBooks( getBibleWithoutESFMCodes( self ), 'toOnlineBible' ), outputFolderpath )
     # end of BibleWriter.toOnlineBible
 
 
@@ -1308,7 +1308,7 @@ class BibleWriter( InternalBible ):
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_PhotoBible_Export/' )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        return createPhotoBible( self, outputFolderpath, defaultControlFolderpath )
+        return createPhotoBible( getBibleWithoutESFMCodes( self ), outputFolderpath, defaultControlFolderpath )
     # end of BibleWriter.toPhotoBible
 
 
@@ -1332,7 +1332,7 @@ class BibleWriter( InternalBible ):
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_ODF_Export/' )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        return createODFFiles( self, outputFolderpath, defaultControlFolderpath )
+        return createODFFiles( getBibleWithoutESFMCodes( self ), outputFolderpath, defaultControlFolderpath )
     # end of BibleWriter.toODF
 
 
@@ -1354,7 +1354,7 @@ class BibleWriter( InternalBible ):
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_TeX_Export/' )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        return createTeXFiles( self, outputFolderpath, defaultControlFolderpath )
+        return createTeXFiles( getBibleWithoutESFMCodes( self ), outputFolderpath, defaultControlFolderpath )
     # end of BibleWriter.toTeX
 
 

@@ -108,7 +108,7 @@ const MAX_SHIFT: i64 = 100;
 
 impl PlacedLinks {
     pub fn new(links: &WordLinks, annotations: &BookAnnotations, entries: &InternalBibleEntryList) -> Self {
-        let main_words: Vec<u32> = (0..annotations.words().len()).filter(|index| annotations.words()[*index].note_index().is_none()).map(|index| index as u32).collect();
+        let main_words: Vec<u32> = (0..annotations.words().len()).filter(|index| annotations.words()[*index].note_index().is_none() && !annotations.is_numbered(*index)).map(|index| index as u32).collect();
         let hashes: Vec<u32> = main_words.iter().map(|index| hash_word(&annotations.word_text(*index as usize, entries))).collect();
         let moved = |run: &Run, shift: i64| -> Option<Run> {
             let (first, last) = (u32::try_from(run.first as i64 + shift).ok()?, u32::try_from(run.last as i64 + shift).ok()?);
@@ -183,7 +183,7 @@ impl PlacedLinks {
     pub fn full_texts(&self, links: &WordLinks, annotations: &BookAnnotations, entries: &InternalBibleEntryList) -> (Vec<(usize, String)>, Vec<usize>) {
         let get_text = |entry_index: usize| entries.get(entry_index).map_or("", |entry| entry.original_text());
         let mut num_words: HashMap<usize, usize> = HashMap::new();
-        for word in annotations.words().iter().filter(|word| word.note_index().is_none()) { *num_words.entry(word.entry_index()).or_default() += 1; }
+        for (_, word) in annotations.words().iter().enumerate().filter(|(index, word)| word.note_index().is_none() && !annotations.is_numbered(*index)) { *num_words.entry(word.entry_index()).or_default() += 1; }
 
         let mut milestones = self.milestones(links, annotations, &[]);
         let failed: Vec<usize> = milestones.iter().map(|(entry_index, _)| *entry_index)

@@ -72,7 +72,7 @@ import usfm_markers_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, BOOKLIST_OT39, BOOKLIST_NT27
-from bible_organisational_system import InternalBibleEntryList, InternalBibleEntry
+from bible_organisational_system import InternalBibleEntryList, InternalBibleEntry, WordTable
 from BibleOrgSys.Internals.InternalBibleBook import BCV_VERSION, BOS_EXTRA_TYPES, BOS_EXTRA_MARKERS
 from BibleOrgSys.Internals.ExportNotKept import getExportsNotKeptLines
 from BibleOrgSys.Internals.NotKept import takeNotKeptCounts, tidyDescription, sortNotKeptCounts, notKeptSummary
@@ -110,6 +110,8 @@ def checkSavedBibleVersion( version:int|None ) -> None:
         raise ValueError( f"This Bible was saved by a later version of BibleOrgSys (in format {version}, but this version can only load up to format {BibleOrgSysGlobals.SAVED_BIBLE_VERSION})" )
 # end of InternalBible.checkSavedBibleVersion
 
+
+_wordTables:dict[tuple[str,int,int],WordTable] = {} # They can be used by several Bibles, e.g., the OET Literal and Readers' Versions
 
 class InternalBible(BibleVersificationMixin):
     """
@@ -377,6 +379,28 @@ class InternalBible(BibleVersificationMixin):
                         self.books[BBB].getAssumedBookNames() # don't need the returned result
                         break
     # end of InternalBible.__getNames
+
+
+    def getWordTable( self, filename:str ) -> WordTable|None:
+        """
+        Returns the word table that ESFM word numbers refer to, or None if there's no such file in the source folder(s).
+
+        The table isn't loaded until something is needed from it, and then it stays in memory
+            (even if this Bible doesn't, because the next Bible might use the same one).
+        """
+        if os.path.basename( filename ) != filename: return None # We only look in the source folders
+        for folder in ( self.sourceFolder, getattr( self, 'OTsourceFolder', None ), getattr( self, 'NTsourceFolder', None ) ):
+            if not folder or str(folder).startswith( 'https://' ): continue
+            filepath = os.path.join( folder, filename )
+            try: status = os.stat( filepath )
+            except OSError: continue
+            key = (os.path.abspath( filepath ), status.st_mtime_ns, status.st_size)
+            if key not in _wordTables:
+                for oldKey in [oldKey for oldKey in _wordTables if oldKey[0] == key[0]]: del _wordTables[oldKey] # The file has changed
+                _wordTables[key] = WordTable( filepath )
+            return _wordTables[key]
+        return None
+    # end of InternalBible.getWordTable
 
 
     def getAName( self, abbrevFirst:bool=False ) -> str:

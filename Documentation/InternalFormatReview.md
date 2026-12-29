@@ -1,7 +1,7 @@
 # What the BOS internal format loses, and how to extend it
 
 Review done 29-12-2026 against BOS 0.16.5 and the 55 public Bible Drop Box (BDB) demos.
-The sections below describe BOS 0.16.5 as reviewed. Most of [section A](#a-fix-now-no-redesign) has been fixed since then (see [Progress](#progress)). So has F, along with version numbers in saved files, and the first two parts of B ([step 3](#step-3-words-attributes-and-strongs-numbers-29-12-2026) and [step 4](#step-4-links-to-original-language-words-29-12-2026)). The rest of the redesign hasn't been started.
+The sections below describe BOS 0.16.5 as reviewed. Most of [section A](#a-fix-now-no-redesign) has been fixed since then (see [Progress](#progress)). So has F, along with version numbers in saved files, the first two parts of B ([step 3](#step-3-words-attributes-and-strongs-numbers-29-12-2026) and [step 4](#step-4-links-to-original-language-words-29-12-2026)), and most of D ([step 5](#step-5-esfm-words-word-tables-and-added-words-29-12-2026)). The rest of the redesign hasn't been started.
 
 ## Progress
 
@@ -87,16 +87,60 @@ The round trips also found some faults. These have been fixed:
 
 What's different from the design in B, or not done yet:
 
-- Links don't have a type, status, confidence or origin yet, because they all come from the same place. ESFM word numbers (step 5) will need them.
+- Links don't have a type, status or confidence. (Step 5 added their origin.)
 - Source words aren't looked up in the UHB or UGNT yet. They do have the word and its occurrence number, which is enough to find it.
 - `book.uWalignments` is still there, because `analyseUWalignments` uses it. It joins some alignments from different verses if verses start in the middle of a line, e.g., in HI-IRV Job and Psalms. `getWordLinks()` doesn't.
+
+### Step 5: ESFM words, word tables and added words (29-12-2026)
+
+ESFM word numbers now give the same kind of words and links as `\w` fields and unfoldingWord alignments. The text itself hasn't changed, so `getCleanText()` still has the `¦N` that the OET scripts read.
+
+```python
+book = bible.books['GEN']
+for link in book.getWordLinks( 4, 16 ): # e.g., Nod¦1621+1623
+    print( [word.text for word in link.words], [(source.text, source.lemma, source.strongsNumbers, source.tags) for source in link.sourceWords] )
+for span in book.getSpans( 12, 5 ): # e.g., \add !(Canaan)\add*
+    print( span.kind, span.subtype, span.isUncertain, span.text )
+```
+
+- **Words:** `getWords()` includes the words with numbers. Each one has `tableRows` (e.g., `[1621,1623]`) and `joiner` (the `_`, `=` or `÷` that joins it to the next word in the OET-LV).
+- **Links:** each different number (or list of numbers) makes one link, with all the words in the book that have it. `link.origin` is `wordTable`, or `alignment` for unfoldingWord.
+- **Source words** have the same fields as in step 4, plus `gloss`, `role`, `tags` (people, places, events, years, etc.), `sourceID` (the OSHB ID) and `morphemes`. These come from the word table's columns, which are recognised by name. The Hebrew morphemes also use the morpheme and lemma tables if they're in the same folder.
+- **Word tables aren't loaded** until something is needed from one. Then all Bibles share the same copy. `bible.getWordTable( filename )` also gives direct access. If the file isn't there, only the row numbers are known.
+- **Spans:** `getSpans()` returns the `\add` fields with why each one was added, and the lines that are marked as parallel to the one before. For other formats it returns the `\add` fields without a subtype.
+- **Only ESFM exports have the codes now** (and BOS's own formats). USFM, USX, Scripture Burrito, plain text, HTML, OSIS and all the others used to have `in¦123781 the¦123781 time¦123781` and `!(Israel)` in them. (EPUB already left the numbers out.) They also leave out the `\rem ESFM` and `\rem WORDTABLE` lines. The export report counts what was left out.
+
+Tested on the whole OET:
+
+| | Readers' Version | Literal Version |
+|---|---:|---:|
+| Word numbers (all found) | 476,786 | 1,031,768 |
+| Links | 338,656 | 566,958 |
+| `\add` fields | 71,372 | 33,256 |
+
+- Every number leads to a row for the right book.
+- ESFM → BOS → ESFM gives the same files, except for a byte order mark at the start and `\mi` written as `\mi1` (32 lines in five books of the Readers' Version). `toESFM` now keeps the source's `\usfm` version number.
+- WLC Ruth joins to the OET OT word table through the OSHB IDs. 1,294 of its 1,306 words match, and they all have the same text, Strong's number, prefixes and morphology code. The other 12 seem to be marginal (qere) readings, which are only notes in the word table.
+- Exports from sources that aren't ESFM haven't changed.
+
+The code is in [esfm.rs](../Rust/bos-internals/src/esfm.rs), [word_tables.rs](../Rust/bos-internals/src/word_tables.rs) and [annotations.rs](../Rust/bos-internals/src/annotations.rs), with tests in [test_ESFMWords.py](../Tests/test_ESFMWords.py).
+
+What's different from the design in D, or not done yet:
+
+- People and events don't have their own spans, because `source.tags` already leads to them from any linked word.
+- The codes only mean something if the file has a `\rem ESFM` line, because `*` or `+` could be ordinary text in USFM.
+- `\add` fields inside footnotes aren't in `getSpans()`.
+- The `Nesting` column is only in `source.attributes`.
+- `WORKDATA` and `FILEDATA` files still aren't loaded, and the disabled `=P…` and `=SH…` tags haven't been removed.
+- Links don't have a status or confidence. The word tables have columns for that (`Probability`, `GlossStatus`), which are in `source.attributes`.
+- The OET scripts haven't been moved over yet. That has to happen before the clean text can lose its codes.
 
 ### Still to do from A and D
 
 - Exports that need the ordinary verse number for references (e.g., VPL, Accordance, Zefania and Drupal) leave out `\vp` published verse numbers.
 - `osisRef` targets inside OSIS notes are still dropped.
 - Exports other than USFM, ESFM and USX3 drop the reference targets, and the OSIS export doesn't write `x-morph`.
-- `livenESFMWordLinks` still links only to the first of several word numbers, since one HTML link can only have one target. It needs the ESFM word numbers to be links (step 5).
+- `livenESFMWordLinks` links only to the first of several word numbers. That's what the ESFM spec says to do for a single hyperlink, so there's nothing to fix. Use `getWordLinks()` to get all of them.
 - `\va` and `\ca` stay in the text, rather than becoming extras.
 
 ### Decisions made
@@ -303,7 +347,7 @@ These record *why* the translators changed something. I know of no other format 
 
 **One caution:** don't just strip `¦N` from the clean text. OET scripts read the numbers from `getCleanText()`, including `createOETInterlinearPages.py` and `check_OET-RV_vocab_use.py`, and 58 Python files mention `¦`. Do it in this order:
 
-1. Add the parsed words and a `getWords()` accessor, leaving the text alone.
+1. (Done in step 5) Add the parsed words and a `getWords()` accessor, leaving the text alone.
 2. Move the OET scripts over to it.
 3. Then remove `¦N` and the `\add` characters from the clean text, but keep them in the original text.
 
@@ -336,7 +380,7 @@ Do the same for exporters. It's cheap, and it will show which gaps matter most.
 | 2 (done) | F, and a version number in saved files | Small | Measures the rest, and makes later changes safe |
 | 3 (done) | B: words, attributes and Strong's, fed by `\w` | Large | Everything else depends on it |
 | 4 (done) | B: link groups, fed by `\zaln-s` and exported again | Medium | Biggest measured loss, and easy to check by round trip |
-| 5 | D: ESFM words, tables, then `\add` subtypes | Medium | Second source for the same structures |
+| 5 (done) | D: ESFM words, tables, then `\add` subtypes | Medium | Second source for the same structures |
 | 6 | A6, WLC, STEP, Enhanced USX moved to the new layer | Medium | Removes the old stores |
 | 7 | C and E | Medium | Independent of each other |
 

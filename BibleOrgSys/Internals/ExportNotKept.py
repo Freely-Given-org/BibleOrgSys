@@ -218,7 +218,18 @@ NOT_KEPT_BY_EXPORT = {
         'toMyBible','toSwordSearcher','toDrupalBible','toYET','toOnlineBible',),
     'superscripts': ('toText','toVPL','toSPB','toEasyWorshipBible','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote','toMyBible',
         'toSwordSearcher','toDrupalBible','toYET','toOnlineBible',),
-    'ESFM word numbers': ('toEPUB',),
+    'ESFM word numbers': ('toUSFM2','toUSFM3','toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toBibleDoor','toEasyWorshipBible',
+        'toUSX2XML','toUSXXML','toUSFXXML','toOSISXML','toZefaniaXML','toHaggaiXML','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote',
+        'toSwordModule','totheWord','toMySword','toESword','toMyBible','toSwordSearcher','toDrupalBible','toAccordance','toYET','toOnlineBible',
+        'toTeX',),
+    'kinds of added words': ('toUSFM2','toUSFM3','toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toBibleDoor','toEasyWorshipBible',
+        'toUSX2XML','toUSXXML','toUSFXXML','toOSISXML','toZefaniaXML','toHaggaiXML','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote',
+        'toSwordModule','totheWord','toMySword','toESword','toMyBible','toSwordSearcher','toDrupalBible','toAccordance','toYET','toOnlineBible',
+        'toTeX',),
+    'kinds of parallel lines': ('toUSFM2','toUSFM3','toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toBibleDoor','toEasyWorshipBible',
+        'toUSX2XML','toUSXXML','toUSFXXML','toOSISXML','toZefaniaXML','toHaggaiXML','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote',
+        'toSwordModule','totheWord','toMySword','toESword','toMyBible','toSwordSearcher','toDrupalBible','toAccordance','toYET','toOnlineBible',
+        'toTeX',),
     }
 
 LINE_DESCRIPTIONS = {
@@ -286,6 +297,10 @@ def countInformation( bookObject ) -> Counter[str]:
     for description,regex in ( ('glosses',GLOSS_REGEX), ('links',LINK_REGEX), ('speakers of quotations',SPEAKER_REGEX), ('ESFM word numbers',ESFM_WORD_NUMBER_REGEX) ):
         counts[description] += len( regex.findall( allText ) )
     counts['word alignments'] += len( bookObject._wordLinks or () )
+    if bookObject.getAnnotations().isESFM:
+        for span in bookObject.getSpans():
+            if span.kind == 'parallelism': counts['kinds of parallel lines'] += 1
+            elif span.subtype or span.isUncertain: counts['kinds of added words'] += 1
     return +counts # Removes any zeroes
 # end of ExportNotKept.countInformation
 
