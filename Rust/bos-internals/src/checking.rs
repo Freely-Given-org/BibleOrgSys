@@ -441,6 +441,32 @@ fn list_markers<'a>(markers: impl Iterator<Item = &'a &'a str>) -> String {
     markers.map(|marker| format!("\\{marker}")).collect::<Vec<_>>().join(", ")
 }
 
+/// Find any USFM attributes that aren't formatted like `|name="value" name="value"`,
+///     e.g., `|link-href="https://x.org\jmp*` with a missing quote mark, because programs can't read those correctly.
+///
+/// Attributes without a name are ok, e.g., `\w gnat|gnats\w*`, so they're ignored.
+///
+/// Returns a message for each one.
+fn find_malformed_attributes(text: &str) -> Vec<String> {
+    use std::sync::LazyLock;
+    static ATTRIBUTES_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"\|(\s*[A-Za-z][A-Za-z0-9_-]*\s*=[^\\]*)(?:\\(\+?[a-z][a-z0-9]*(?:-[se])?)?\*)?").unwrap()
+    });
+    static CORRECT_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r#"^(?:\s*[A-Za-z][A-Za-z0-9_-]*\s*=\s*"[^"]*")+\s*$"#).unwrap()
+    });
+
+    if !text.contains('|') { return Vec::new(); }
+    ATTRIBUTES_RE.captures_iter(text)
+        .filter(|captures| !CORRECT_RE.is_match(&captures[1]))
+        .map(|captures| {
+            let place = captures.get(2).map_or(String::new(), |marker| format!("\\{} ", marker.as_str()));
+            let found = if captures[0].chars().count() > 120 { captures[0].chars().take(120).chain("…".chars()).collect() } else { captures[0].to_string() };
+            format!("The {place}attributes aren't formatted correctly (maybe a missing quote mark): {found}")
+        })
+        .collect()
+}
+
 /// Port of `InternalBibleBook.doCheckSFMs`.
 pub fn do_check_sfms(
     entries: &InternalBibleEntryList,
@@ -514,6 +540,13 @@ pub fn do_check_sfms(
 
         if marker == "nb" && matches!(last_marker.as_str(), "s" | "s1" | "s2" | "s3" | "s4" | "qa") {
             results.newline_marker_errors.push(format!("{} \\nb not allowed immediately after \\{} section heading", line_location, last_marker));
+        }
+
+        if marker != "rem" {
+            // The original text still has the notes and word attributes in it
+            for message in find_malformed_attributes(entry.original_text()) {
+                results.internal_marker_errors.push(format!("{line_location} {message}"));
+            }
         }
 
         if !text.is_empty() && text.contains('\\') {
@@ -1111,6 +1144,22 @@ mod tests {
         // But other unexpected characters are still reported
         assert_eq!(check("אוֹר ¶אֶחָד").len(), 1);
         assert_eq!(check("אור ׀ ¶אחד")[0], "GEN 1:1 Have unexpected character starting word \"¶אחד\"");
+    }
+
+    #[test]
+    fn test_malformed_attributes() {
+        for text in [
+            r#"\jmp here|link-href="https://x.org/a?b=c"\jmp*, \w gnat|gnats\w*, \jmp here|https://x.org/a?b=c\jmp*"#,
+            r#"\zaln-s | x-strong="H1" x-lemma="" \*\w one|x-occurrence="1" x-occurrences="1"\w*\zaln-e\*"#,
+        ] {
+            assert!(find_malformed_attributes(text).is_empty(), "{text}");
+        }
+        for text in [
+            r#"\jmp here|link-href="https://x.org\jmp*"#, r#"\jmp here|link-href=https://x.org"\jmp*"#, r#"\jmp here|link-href=https://x.org\jmp*"#,
+            r#"\jmp a \+bd b\+bd* c|link-href=“https://x.org”\jmp*"#, r#"\w one|lemma="a strong="H1"\w*"#, r#"\jmp here|link-href="https://x.org" not closed"#,
+        ] {
+            assert_eq!(find_malformed_attributes(text).len(), 1, "{text}");
+        }
     }
 
     #[test]

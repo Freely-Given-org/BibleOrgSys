@@ -21,7 +21,7 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.Formats.USFMBible import USFMBible
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 
 HEADERS = '\\id GEN Test\n\\usfm 3.0\n\\h Genesis\n\\toc1 Genesis\n\\mt1 Genesis\n'
 
@@ -67,6 +67,18 @@ def test_loading_errors( tmp_path, bookText, category, expectedError ) -> None:
     for errorList in errors.values():
         for error in errorList:
             for internalMarker in ('¬','~','c#','v=','cl¤','chapters'): assert internalMarker not in str(error)
+
+
+@pytest.mark.parametrize( 'bookText', (
+    '\\ip See \\jmp here|link-href="https://x.org#V1\\jmp* now\n\\c 1\n\\p\n\\v 1 One\n', # In an introduction
+    '\\c 1\n\\p\n\\v 1 See \\jmp here|link-href="https://x.org#V1\\jmp* now\n',
+    '\\c 1\n\\p\n\\v 1 One\\f + \\fr 1:1 \\ft See \\jmp here|link-href="https://x.org#V1\\jmp*\\f* now\n',
+    '\\c 1\n\\p\n\\v 1 One \\w word|strong="H1\\w* now\n',
+    ) )
+def test_missing_quote_in_attributes( tmp_path, bookText ) -> None:
+    errors = getErrors( tmp_path, bookText )
+    assert len( errors['Internal Marker Errors'] ) == 1, errors
+    assert "attributes aren't formatted correctly (maybe a missing quote mark): |" in errors['Internal Marker Errors'][0]
 
 
 def test_newline_marker_inside_text( tmp_path ) -> None:
