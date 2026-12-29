@@ -138,6 +138,35 @@ fn remove_non_text_fields<'a>(text: &'a str, marker: &str) -> Cow<'a, str> {
     result
 }
 
+/// The words and their attributes in `\w word|attributes\w*` and `\+w word|attributes\+w*` fields
+///
+/// The word itself can have other markers inside it, but not `\w`, or else a word without attributes gets joined to a later word,
+///     e.g., `\w one\w* \w two|strong="H8147"\w*`.
+pub(crate) static WORD_FIELD_RE: LazyLock<Regex> = LazyLock::new(|| {
+    const WORD: &str = r"((?:[^|\\]|\\\+?[a-vx-z]|\\\+?w[a-z])+)";
+    Regex::new(&format!(r"\\(?:w\s+{WORD}\|([^\\\*]+)\\w\*|\+w\s+{WORD}\|([^\\\*]+)\\\+w\*)")).unwrap()
+});
+
+pub(crate) static NOTE_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\\f .*?\\f\*|\\fe .*?\\fe\*|\\x .*?\\x\*|\\ef .*?\\ef\*|\\efe .*?\\efe\*|\\ex .*?\\ex\*").unwrap()
+});
+
+/// Makes the clean text from the adjusted text by removing all the markers (and anything else that's not part of the text)
+pub(crate) fn clean_text(adjusted_text: &str, marker: &str) -> String {
+    let readable_text = remove_non_text_fields(adjusted_text, marker);
+    let text = remove_milestones_and_attributes(&readable_text, false);
+    // Custom ESFM markers such as \z2hilite exceed six characters. Consume the
+    // complete marker name so its tail cannot become part of a word or word ID.
+    // Table cells that span several columns, e.g., \tc1-2, also have a hyphen and a second number.
+    static MARKER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\(?:t[hc][rc]?[0-9]+-[0-9]+|\+?[a-z0-9]+)(?:\*| )?").unwrap());
+    MARKER_RE.replace_all(text.trim_start(), "").into_owned()
+}
+
+/// Makes the clean text of a footnote or cross-reference
+pub(crate) fn clean_note_text(note: &str) -> String {
+    remove_reference_markers(&remove_note_category(note)).replace(r"\ft ", "").replace(r"\xt ", "").replace(r"\fqa ", "")
+}
+
 /// Port of Python `_processLineFix`.
 ///
 /// Does character fixes on a specific line and moves the following out of the main text:
@@ -215,18 +244,11 @@ pub fn line_fix_and_move_extras_out(
         let mut new_adj = String::with_capacity(adj_text.len());
         let mut last_pos = 0;
 
-        static W_RE: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r"\\(?:w\s+([^|]+)\|([^\\\*]+)\\w\*|\+w\s+([^|]+)\|([^\\\*]+)\\\+w\*)").unwrap()
-        });
-
         // Notes become extras themselves, so the words in them (e.g., the K and Q readings in UHB footnotes)
         //     can't have their own \ww extras: they just keep the word (the attributes are still in the original text)
-        static NOTE_RE: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r"\\f .*?\\f\*|\\fe .*?\\fe\*|\\x .*?\\x\*|\\ef .*?\\ef\*|\\efe .*?\\efe\*|\\ex .*?\\ex\*").unwrap()
-        });
         let note_spans: Vec<(usize, usize)> = NOTE_RE.find_iter(&adj_text).map(|m| (m.start(), m.end())).collect();
 
-        for cap in W_RE.captures_iter(&adj_text) {
+        for cap in WORD_FIELD_RE.captures_iter(&adj_text) {
             let full_match = cap.get(0).unwrap();
             new_adj.push_str(&adj_text[last_pos..full_match.start()]);
 
@@ -298,7 +320,7 @@ pub fn line_fix_and_move_extras_out(
             }
             closed_content
         } else { Cow::Borrowed(content) };
-        let clean_note = remove_reference_markers(&remove_note_category(&content)).replace(r"\ft ", "").replace(r"\xt ", "").replace(r"\fqa ", "");
+        let clean_note = clean_note_text(&content);
 
         let extra = InternalBibleExtra::new_unchecked(extra_type, final_adj_char_count, content.as_ref(), clean_note);
         extras.push(extra);
@@ -311,13 +333,7 @@ pub fn line_fix_and_move_extras_out(
     if marker == "periph" && let Some(ix) = final_adj.find('|') { final_adj.truncate(ix); }
 
     // 5. Generate clean text by removing all markers
-    let readable_text = remove_non_text_fields(&final_adj, marker);
-    let mut final_clean = remove_milestones_and_attributes(&readable_text, false).trim_start().to_string();
-    // Custom ESFM markers such as \z2hilite exceed six characters. Consume the
-    // complete marker name so its tail cannot become part of a word or word ID.
-    // Table cells that span several columns, e.g., \tc1-2, also have a hyphen and a second number.
-    static MARKER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\(?:t[hc][rc]?[0-9]+-[0-9]+|\+?[a-z0-9]+)(?:\*| )?").unwrap());
-    final_clean = MARKER_RE.replace_all(&final_clean, "").to_string();
+    let final_clean = clean_text(&final_adj, marker);
     if final_clean.contains('\\') {
         if have_strict_checking_flag() || cfg!(debug_assertions) {
             panic!("line_fix_and_move_extras_out {}: Clean text should not contain backslashes after marker removal: '{}' from '{}'",
@@ -470,7 +486,7 @@ pub fn process_lines(
             }
             continue;
         } else if marker == "c" {
-            let c_num = text.split_whitespace().next().unwrap_or(&text).to_string();
+            let c_num = text.trim_start().split(|c: char| c.is_whitespace() || c == '\\').next().unwrap_or(&text).to_string(); // There can be a marker straight after it, e.g., 2\ca 3\ca*
             chapter_num_str = c_num.clone();
             verse_num_str = "0".to_string();
             have_waiting_c = Some(chapter_num_str.clone()); // Will be used to insert c# line later
@@ -514,8 +530,7 @@ pub fn process_lines(
             }
             continue;
         } else if marker == "cp" { // We use this text to print instead of what was on the c line, so save it to go onto the c# line later.
-            have_waiting_c = Some(text.clone());
-            continue;
+            have_waiting_c = Some(text.clone()); // (The cp line itself also gets saved below)
         } else if matches!(marker, "d" | "iex") && have_waiting_c.is_some() {
             let c_num = have_waiting_c.take().unwrap();
             processed.push(InternalBibleEntry::new_unchecked(
@@ -660,6 +675,20 @@ mod tests {
     use super::*;
     use std::fs::File;
     use std::io::{BufRead, BufReader};
+
+    #[test]
+    fn words_without_attributes_stay_separate() {
+        let mut errors = Vec::new();
+        for (text, expected_adjusted, expected_clean, expected_words) in [
+            (r#"\w one\w* \w two|strong="H8147"\w* three"#, r"\w one\w* two three", "one two three", vec![r#"two|strong="H8147""#]),
+            (r#"\+w one\+w* \+w \nd two\nd*|strong="H8147"\+w*"#, r"\+w one\+w* \nd two\nd*", "one two", vec![r#"\nd two\nd*|strong="H8147""#]),
+            (r#"\w \wj one\wj*|lemma="a"\w*"#, r"\wj one\wj*", "one", vec![r#"\wj one\wj*|lemma="a""#]),
+        ] {
+            let (adjusted, clean, extras) = line_fix_and_move_extras_out(text, "1", "1", "GEN", "v", &ProcessLinesOptions::default(), &mut errors);
+            assert_eq!((adjusted.as_str(), clean.as_str()), (expected_adjusted, expected_clean));
+            assert_eq!(extras.iter().map(|extra| extra.note_text().to_string()).collect::<Vec<_>>(), expected_words);
+        }
+    }
 
     #[test]
     fn test_clean_text_only_has_the_readable_text() {

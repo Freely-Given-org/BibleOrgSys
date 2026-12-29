@@ -877,6 +877,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
     from BibleOrgSys.Formats.theWordBible import theWordOTBookLines, theWordNTBookLines, theWordBookLines, theWordIgnoredIntroMarkers
 
     from BibleOrgSys.Formats.theWordBible import convertUSFMWordFields
+    from BibleOrgSys.Internals.InlineMarkup import getStrongsLanguage
     strongsNumbersFound = [False] # Set by adjustLine (if there are USFM 3 \\w fields with Strong's numbers)
 
     def adjustLine( BBB:BookCode, C:str, V:str, originalLine ):
@@ -889,7 +890,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
         Returns a string with the backslash codes replaced by MyBible RTF formatting codes.
         """
         line = originalLine.replace( '<', '&lt;' ).replace( '>', '&gt;' ) # So they're not taken for MyBible tags (and keep a copy of the original line for error messages)
-        line, foundStrongs = convertUSFMWordFields( line, 'MyBible' ) # USFM 3 \\w fields, e.g., with Strong's numbers
+        line, foundStrongs = convertUSFMWordFields( line, 'MyBible', getStrongsLanguage( BBB ) ) # USFM 3 \\w fields, e.g., with Strong's numbers
         if foundStrongs: strongsNumbersFound[0] = True
 
         if '\\x' in line: # Remove cross-references completely (why???)

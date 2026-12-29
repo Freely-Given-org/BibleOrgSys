@@ -383,6 +383,7 @@ class USFMBibleBook( BibleBook ):
                         loadErrors.append( f"{self.BBB} {C}:{V} Improper free-standing backslash character within line in \\{marker}: {text!r}" )
                         logging.critical( f"Improper free-standing backslash character within line after {self.workName} {self.BBB} {C}:{V} in \\{marker}: {text!r}" ) # Only log the first error in the line
                         self.addPriorityError( 100, C, V, "Improper free-standing backslash character inside a line" )
+                    elif text.startswith( '\\*', iMIndex+1+len(insideMarker) ): pass # A self-closed milestone (e.g., \\ts\\*) can be inside a line
                     elif usfm_markers_py.is_newline_marker( insideMarker ): # Need to split the line for everything else to work properly
                         thisText = text[ix:iMIndex].rstrip()
                         # A marker straight after another one is fine, e.g., '\\q1 \\v 2', because USFM treats newlines like spaces

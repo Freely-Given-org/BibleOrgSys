@@ -12,6 +12,15 @@ static PUBLISHED_NUMBER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\(\
 static ALTERNATE_NUMBER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\\+?va [^\\]*\\\+?va\*").unwrap());
 static MARKER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\(?:t[hc][rc]?[0-9]+-[0-9]+|\+?[a-z0-9]+)(?:\*| )?").unwrap());
 
+/// Given the index of a `c` entry, returns the published chapter number (from `\cp`) if there is one.
+pub fn published_chapter_number(entries: &InternalBibleEntryList, chapter_index: usize) -> Option<&str> {
+    entries.iter().skip(chapter_index + 1)
+        .find(|entry| entry.marker() != "c~") // There can be an alternate chapter number in between
+        .filter(|entry| entry.marker() == "cp")
+        .map(|entry| entry.clean_text().trim())
+        .filter(|number| !number.is_empty())
+}
+
 /// Checks for text that people can read, i.e., not just spaces, markers, or an alternate verse number.
 fn has_readable_text(text: &str) -> bool {
     !MARKER_RE.replace_all(&ALTERNATE_NUMBER_RE.replace_all(text, ""), "").trim().is_empty()

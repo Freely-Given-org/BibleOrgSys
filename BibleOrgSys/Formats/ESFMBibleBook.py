@@ -408,6 +408,7 @@ class ESFMBibleBook( BibleBook ):
                         loadErrors.append( f"{self.BBB} {C}:{V} Improper free-standing backspace character within line in \\{marker}: {text!r}" )
                         logging.error( f"Improper free-standing backspace character within line after {self.BBB} {C}:{V} in \\{marker}: {text!r}" ) # Only log the first error in the line
                         self.addPriorityError( 100, C, V, "Improper free-standing backspace character inside a line" )
+                    elif text.startswith( '\\*', iMIndex+1+len(insideMarker) ): pass # A self-closed milestone (e.g., \\ts\\*) can be inside a line
                     elif usfm_markers_py.is_newline_marker(insideMarker): # Need to split the line for everything else to work properly
                         if ix==0:
                             loadErrors.append( f"{self.BBB} {C}:{V} NewLine marker {marker!r} shouldn't appear within line in \\{insideMarker}: {text!r}" )

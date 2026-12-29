@@ -6,6 +6,7 @@ Check that information from other formats is kept when they're loaded, i.e.,
     reference targets, study notes, alternate and published numbers, peripheral divisions, figures, morphology, etc.,
     and that the exports either write it properly or else leave it out (rather than showing USFM markers in the text).
 """
+import contextlib
 from pathlib import Path
 import re
 import shutil
@@ -188,6 +189,12 @@ class PreservedInformationTestCase( unittest.TestCase ):
                 self.assertEqual( bible.suppliedMetadata['OSIS']['Title'], 'Test Bible' )
                 self.assertNotIn( 'Description', bible.suppliedMetadata['OSIS'] )
                 self.assertEqual( bible.suppliedMetadata['OSISOtherWorks']['Strong']['Rights'], 'Lexicon rights' )
+                self.assertIsNone( bible.getSetting( 'Strong' ) ) # Used by toMyBible to mean something else
+                exportFolder = self.makeFolder( f'MyBible{useRust}', 'unused.txt', '' )
+                self.assertTrue( bible.toMyBible( exportFolder ) )
+                with contextlib.closing( sqlite3.connect( next( Path( exportFolder ).rglob( '*.SQLite3' ) ) ) ) as connection:
+                    self.assertEqual( connection.execute( "SELECT value FROM info WHERE name='strong_numbers'" ).fetchall(), [('true',)] )
+                    self.assertIn( '<S>3045</S>', connection.execute( 'SELECT text FROM verses' ).fetchone()[0] )
                 verse = next( text for marker,text in self.getEntries( bible, 'RUT' ) if marker=='v~' )
                 self.assertIn( 'x-id="08Zu8"\\w*', verse )
                 self.assertIn( '\\fqa \\+w מוֹדַ֣ע|strong="4129 b" x-morph="HNcmsa" x-id="08QyS"\\+w*\\fqa*', verse )

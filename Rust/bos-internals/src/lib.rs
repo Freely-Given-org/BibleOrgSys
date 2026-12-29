@@ -78,6 +78,7 @@
 //! - `python` - Enable Python bindings via PyO3
 
 // Re-export core modules
+pub mod annotations;
 pub mod chapter_verse;
 pub mod checking;
 pub mod discovery;
@@ -102,6 +103,7 @@ pub mod processing;
 pub mod published_numbers;
 pub mod rkyv_with;
 pub mod serialization;
+pub mod strongs;
 pub mod xml_file;
 pub mod export;
 

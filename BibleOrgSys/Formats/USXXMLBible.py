@@ -39,7 +39,7 @@ from BibleOrgSys.InputOutput.USXFilenames import USXFilenames
 from BibleOrgSys.InputOutput.MLWriter import getXMLSyntaxError, MLWriter
 from BibleOrgSys.Formats.USXXMLBibleBook import USXXMLBibleBook
 from BibleOrgSys.Bible import Bible
-from BibleOrgSys.Internals.ExportHelpers import getVerseEndIndexes
+from BibleOrgSys.Internals.ExportHelpers import getPublishedChapterNumber, getVerseEndIndexes
 from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, USFM_OPTIONAL_LINE_BREAK_RE, USFM_TABLE_CELL_RE, parseAttributes, convertUSFMCharacterMarkersToXML, \
                             removeMilestonesAndAttributes, advancePrechapterV, \
                             FOOTNOTE_CONTENT_MARKER_OPENERS as USX2_FOOTNOTE_CONTENT_MARKER_OPENERS, FOOTNOTE_CONTENT_MARKER_CLOSERS as USX2_FOOTNOTE_CONTENT_MARKER_CLOSERS # Includes \xt
@@ -1129,7 +1129,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
         xw.spaceBeforeSelfcloseTag = True
         xw.start( lineEndings='w', writeBOM=True ) # Try to imitate Paratext output as closely as possible
         xw.writeLineOpen( 'usx', (('version','3.0') if version>=3 else None ) )
-        haveOpenPara = paraJustOpened = False
+        haveOpenPara = paraJustOpened = haveWrittenCP = False
         haveOpenVerse = haveOpenTable = haveOpenRow = haveOpenCell = haveOpenPeriph = False
         gotVP = None
 
@@ -1263,6 +1263,10 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 altNumber, pubNumber, _text, _extras = _takeNumbers( nextEntry.getAdjustedText(), nextEntry.getExtras() )
                 if altNumber: numberAttributes.append( ('altnumber',altNumber) )
                 if pubNumber: numberAttributes.append( ('pubnumber',MLWriter.escape_characters( pubNumber ).replace( '"', '&quot;' )) )
+            if marker == 'c' and (pubNumber := getPublishedChapterNumber( bkData._processedLines, lineIndex )):
+                numberAttributes.append( ('pubnumber',MLWriter.escape_characters( pubNumber ).replace( '"', '&quot;' )) )
+                haveWrittenCP = True
+            elif marker == 'cp' and haveWrittenCP: haveWrittenCP = False; continue
             if marker == 'id':
                 if haveOpenPara: # This should never happen coz the ID line should have been the first line in the file
                     logger.critical( "toUSXXML: Book {}{} has a id line inside an open paragraph: {!r}".format( BBB, f" ({USXAbbrev})" if USXAbbrev!=BBB else '', adjText ) )

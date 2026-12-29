@@ -779,7 +779,7 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
 
             # Now markers in the main text
             elif marker == 'c':
-                V = '0'
+                C, V = text, '0' # Verse IDs need this one, not any published chapter number
                 if haveOpenVerse: writerObject.writeLineClose( 'span' ); haveOpenVerse = False
                 if extras: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toHTML5: have extras at c at",BBB,C)
                 # What should we put in here — we don't need/want to display it, but it's a place to jump to
@@ -788,12 +788,11 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
                 ignoredMarkers.add( marker )
             elif marker == 'c#':
                 if extras: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toHTML5: have extras at c# at",BBB,C)
-                C = text
                 if not haveOpenParagraph:
                     #logger.warning( f"toHTML5: Have chapter number {text} outside a paragraph in {BBB} {C}:{V}" )
                     writerObject.writeLineOpen( 'p', ('class','unknownParagraph') ); haveOpenParagraph = True
                 # Put verse 1 id here on the chapter number (since we don't output a v1 number)
-                writerObject.writeLineOpenClose( 'span', text, [('class','chapterNumber'),('id','CT'+text)] )
+                writerObject.writeLineOpenClose( 'span', text, [('class','chapterNumber'),('id','CT'+C)] )
                 writerObject.writeLineOpenClose( 'span', '&nbsp;', ('class','chapterNumberPostspace') )
             elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
                 gotVP = text # Just remember it for now

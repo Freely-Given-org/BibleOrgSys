@@ -1,7 +1,7 @@
 # What the BOS internal format loses, and how to extend it
 
 Review done 29-12-2026 against BOS 0.16.5 and the 55 public Bible Drop Box (BDB) demos.
-The sections below describe BOS 0.16.5 as reviewed. Most of [section A](#a-fix-now-no-redesign) has been fixed since then (see [Progress](#progress)). So has F, along with version numbers in saved files. The rest of the redesign (B to E) hasn't been started.
+The sections below describe BOS 0.16.5 as reviewed. Most of [section A](#a-fix-now-no-redesign) has been fixed since then (see [Progress](#progress)). So has F, along with version numbers in saved files, and the first part of B ([step 3](#step-3-words-attributes-and-strongs-numbers-29-12-2026)). The rest of the redesign hasn't been started.
 
 ## Progress
 
@@ -27,12 +27,39 @@ The regression tests are in [test_PreservedInformation.py](../Tests/test_Preserv
 - **Exporters.** The check results also have a line for each export that can't keep everything, under `Exporting`, e.g., *USFM2: 12 glosses, 3 links*. `getExportNotKeptSummary('toUSFM2')` gives one of them. See [ExportNotKept.py](../BibleOrgSys/Internals/ExportNotKept.py), which has a table of 59 kinds of information and the exports that lose them. The table was measured from real exports, and [test_ExportNotKept.py](../Tests/test_ExportNotKept.py) measures it again, so it fails if an exporter changes. ODF and PhotoBible aren't in the table, because they need other programs.
 - **Saved files.** Pickled Bibles now have a version number, and so can their Rust parts. Older files still load, and files from a later format give a clear error.
 
-Measuring the exports also found these faults, which haven't been fixed:
+Measuring the exports also found some faults. These have been fixed:
 
-- `\cp` published chapter numbers are lost by most exports, including USFM3, ESFM and USX.
+- `\cp` published chapter numbers were lost by most exports, because loading only kept the number to display. The line is now kept, and USFM2, USFM3, ESFM, USX, USFX, OSIS, plain text and Markdown exports all have the number. OSIS files are read the same way, i.e., from the `n` attribute of `<chapter>`. HTML5 verse links use the real chapter number again.
+- `\ts\*` in the middle of a verse split the verse, so VPL and Drupal lost the rest of it. Self-closed milestones can now be anywhere in a line.
+- `toMyBible` failed on OSIS Bibles with a work called `Strong` in the header, e.g., the WLC (since 0.17.0).
+- In `\w one\w* \w two|strong="…"\w*`, the attributes were attached to both words.
+
+These haven't been fixed:
+
 - Text from `\esb` sidebars is joined to the verse before it in the plain text, VPL, Drupal and SwordSearcher exports.
-- `\ts\*` translation section markers are removed when USFM is loaded.
-- If `\ts\*` is in the middle of a verse, VPL and Drupal lose the rest of that verse, and plain text shows `\*`.
+- `\ts\*` translation section markers at the start of a line are removed when USFM is loaded.
+
+### Step 3: words, attributes and Strong's numbers (29-12-2026)
+
+`book.getWords()`, `getWords( C )` and `getWords( C, V )` return the words that have attributes. Each one has its text, its place in the clean text, its reference, and its source ID, lemma, gloss, morphology (with its scheme) and Strong's numbers. `attributes` has everything exactly as it was in the source.
+
+```python
+for word in bible.books['RUT'].getWords( 1, 1 ):
+    print( word.text, word.span, word.lemma, word.strongsNumbers, word.morphologyScheme, word.sourceID )
+```
+
+- **Strong's numbers can be compared.** `c/1254 a`, `c:H1254a`, `c,1254 a` and `H9002/H1254A` all give the same `StrongsNumber`. `isSameNumber()` ignores the letters. Numbers without a language get it from the testament, so the WLC's numbers are now in the theWord, MySword and MyBible exports, and OSIS exports have the `H`.
+- **Words in footnotes are included**, e.g., the 966 words of the readings in the UHB notes. Their attributes used to be only in the original text.
+- **Nothing has to be saved or converted.** The words are worked out from the entries the first time that they're asked for (0.9 seconds or less for the whole UHB, including checking every word), so saved files haven't changed.
+- **Places are checked, not guessed.** If a word can't be placed exactly, `span` is None. In all of the UHB, UGNT and ULT, and WLC Genesis, Jeremiah and Ruth (1.28 million words), every word was placed, and all were in the right place.
+
+The code is in [annotations.rs](../Rust/bos-internals/src/annotations.rs) and [strongs.rs](../Rust/bos-internals/src/strongs.rs), with tests in [test_Words.py](../Tests/test_Words.py).
+
+What's different from the design in B, or not done yet:
+
+- The existing `ww` extras are still there, and the words are made from them, rather than the other way around. So there's no memory saving yet. That can come once the exporters use the new layer (step 6).
+- Only words from `\w` fields are included. Bare Strong's numbers (`\str`, e.g., from MyBible) and ESFM `¦N` word numbers aren't yet.
+- Hebrew prefixes and suffixes are separated for Strong's numbers, but there are no morpheme parts yet.
 
 ### Still to do from A and D
 
@@ -275,9 +302,9 @@ Do the same for exporters. It's cheap, and it will show which gaps matter most.
 
 | Step | Work | Size | Why then |
 |---|---|---|---|
-| 1 | A1–A5 | Small | Wrong output today |
-| 2 | F, and a version number in saved files | Small | Measures the rest, and makes later changes safe |
-| 3 | B: words, attributes and Strong's, fed by `\w` | Large | Everything else depends on it |
+| 1 (done) | A1–A5 | Small | Wrong output today |
+| 2 (done) | F, and a version number in saved files | Small | Measures the rest, and makes later changes safe |
+| 3 (done) | B: words, attributes and Strong's, fed by `\w` | Large | Everything else depends on it |
 | 4 | B: link groups, fed by `\zaln-s` and exported again | Medium | Biggest measured loss, and easy to check by round trip |
 | 5 | D: ESFM words, tables, then `\add` subtypes | Medium | Second source for the same structures |
 | 6 | A6, WLC, STEP, Enhanced USX moved to the new layer | Medium | Removes the old stores |

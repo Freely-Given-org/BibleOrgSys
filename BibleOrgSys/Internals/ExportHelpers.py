@@ -20,13 +20,13 @@ from __future__ import annotations
 import copy
 import logging
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 
 from bible_organisational_system import InternalBibleEntry
 
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ExportHelpers"
 PROGRAM_NAME = "BOS export helpers"
 PROGRAM_VERSION = '0.02'
@@ -94,6 +94,17 @@ def joinLetteredVerses( entries:Iterable[InternalBibleEntry] ) -> Iterator[Inter
         yield entry
     if heldEntry is not None: yield heldEntry
 # end of ExportHelpers.joinLetteredVerses
+
+
+def getPublishedChapterNumber( processedLines:Sequence[InternalBibleEntry], chapterIndex:int ) -> str:
+    """
+    Given the index of a c line, returns the published chapter number (from \\cp) or else an empty string.
+    """
+    for entry in processedLines[chapterIndex+1:chapterIndex+3]: # There can be a c~ line (e.g., for an alternate chapter number) in between
+        if entry.getMarker() == 'cp': return entry.getCleanText().strip()
+        if entry.getMarker() != 'c~': break
+    return ''
+# end of ExportHelpers.getPublishedChapterNumber
 
 
 def getVerseEndIndexes( processedLines:Iterable[InternalBibleEntry] ) -> set[int]:

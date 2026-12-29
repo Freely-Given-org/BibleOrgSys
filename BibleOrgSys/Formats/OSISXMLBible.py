@@ -54,8 +54,8 @@ from BibleOrgSys.Reference.ISO_639_3_Languages import ISO_639_3_Languages
 from BibleOrgSys.Bible import Bible, BibleBook
 from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKERS, OFTEN_IGNORED_USFM_HEADER_MARKERS
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
-from BibleOrgSys.Internals.ExportHelpers import getVerseEndIndexes
-from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, USFM_OPTIONAL_LINE_BREAK_RE, getStrongsNumbers, removeMilestonesAndAttributes
+from BibleOrgSys.Internals.ExportHelpers import getPublishedChapterNumber, getVerseEndIndexes
+from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, USFM_OPTIONAL_LINE_BREAK_RE, getStrongsLanguage, getStrongsNumbers, removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBibleBook import InternalBibleExtraList
 from BibleOrgSys.Internals.MalformedXML import keepWellFormedBooks
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
@@ -275,6 +275,16 @@ def OSISXMLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool
 
 MULTIPLE_SPACES_WITHIN_LINE_RE = re.compile( r'[^\s]  +(?=[^\s])' ) # Not next to a line break
 TAB_WITHIN_LINE_RE = re.compile( r'[^\s][ \t]*\t[ \t]*(?=[^\s])' ) # Not used for indenting
+def isPublishedChapterNumber( chapterN:str|None, chapterNumber:str ) -> bool:
+    """
+    Is the n attribute of a chapter a different number (or letter) from the one in its ID, i.e., what USFM has in \\cp?
+    (Some files have something like "Psalm 1" there, which is a label, not a number.)
+    """
+    chapterN = (chapterN or '').strip()
+    return bool( chapterN ) and chapterN != chapterNumber and not re.search( r'\s', chapterN )
+# end of isPublishedChapterNumber
+
+
 def clean( elementText, loadErrors=None, location=None, verseMilestone=None ):
     """
     Given some text from an XML element text or tail field (which might be None)
@@ -2690,6 +2700,7 @@ class OSISXMLBible( Bible ):
                         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
                             vPrint( 'Verbose', DEBUGGING_THIS_MODULE, "validateChapterElement bookList", len(bookList), [bkLE[0].BBB for bkLE in bookList] )
                         bookList[-1][0].addLine( 'c', bits[1] )
+                        if isPublishedChapterNumber( chapterN, bits[1] ): bookList[-1][0].addLine( 'cp', chapterN.strip() )
 
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "validateChapterElement returning milestone:", chapterMilestone )
                 return chapterMilestone
@@ -3560,6 +3571,7 @@ class OSISXMLBible( Bible ):
                     if BibleOrgSysGlobals.debugFlag: assert len(chapterBits) == 2
                     if BibleOrgSysGlobals.debugFlag: assert chapterBits[1].isdigit()
                     thisBook.addLine( 'c', chapterBits[1] )
+                    if isPublishedChapterNumber( element.get( 'n' ), chapterBits[1] ): thisBook.addLine( 'cp', element.get( 'n' ).strip() )
                     #sentence = ""
                     #thisBook.addLine( 'v~', '' ) # Start our line
                     for subelement in element:
@@ -3899,7 +3911,7 @@ USFM_TABLE_CELL_RE = re.compile( r'\\(t[hc])([rc]?)\d+(?:-\d+)? ?' ) # e.g., \th
 USFM_CHARACTER_MARKER_RE = re.compile( r'\\(\+?)([a-z][a-z0-9]*)(\*|\s|$)' )
 
 
-def convertUSFMCharacterMarkersToOSIS( text:str, context:str='p', location:str='' ) -> str:
+def convertUSFMCharacterMarkersToOSIS( text:str, context:str='p', location:str='', defaultLanguage:str='' ) -> str:
     """
     Convert the USFM character markers (including nested \\+ markers) in the (already XML-escaped) text
         into OSIS XML elements.
@@ -3942,7 +3954,7 @@ def convertUSFMCharacterMarkersToOSIS( text:str, context:str='p', location:str='
             if marker in OSIS_WORD_MARKERS:
                 attribDict = dict( re.findall( r'([a-z-]+)="([^"]*)"', attributes ) )
                 if not attribDict and attributes.strip(): attribDict['lemma'] = attributes.strip() # Default attribute
-                lemmas = [f'strong:{prefix}{number}' for prefix,number in getStrongsNumbers( attributes )]
+                lemmas = [f'strong:{prefix}{number}' for prefix,number in getStrongsNumbers( attributes, defaultLanguage )]
                 if 'lemma' in attribDict and (lemma := re.sub( r'[\s:]+', '_', attribDict['lemma'].strip() )): lemmas.append( f'lemma:{lemma}' )
                 OSISAttributes = (f' lemma="{" ".join(lemmas)}"' if lemmas else '') \
                                 + (f' gloss="{attribDict["gloss"]}"' if 'gloss' in attribDict else '')
@@ -4116,7 +4128,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                     logging.warning( f"toOSIS: Figure reference removed for OSIS generation in {toOSISGlobals['verseRef']}: {marker!r} field" )
             if '\\t' in adjText: adjText = USFM_TABLE_CELL_RE.sub( ' ', adjText ) # e.g., after a verse number that's in the middle of a table row
             if '//' in adjText: adjText = USFM_OPTIONAL_LINE_BREAK_RE.sub( ' ', adjText )
-            adjText = convertUSFMCharacterMarkersToOSIS( adjText, context, toOSISGlobals['verseRef'] )
+            adjText = convertUSFMCharacterMarkersToOSIS( adjText, context, toOSISGlobals['verseRef'], getStrongsLanguage( BBB ) )
             if context != 'note' and '\\' in adjText:
                 logging.error( f"toOSIS: We still have some unprocessed backslashes for OSIS in {toOSISGlobals['verseRef']}: {marker!r} field is {textToCheck!r}" )
                 adjText = adjText.replace('\\','ENCODING ERROR HERE ' )
@@ -4545,11 +4557,14 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                 currentChapterNumberString, verseNumberString = text, '0'
                 if not currentChapterNumberString.isdigit(): logging.critical( f"toOSIS: Can't handle non-digit {text!r} chapter number yet" )
                 chapterRef = bookRef + '.' + checkOSISText(currentChapterNumberString)
-                writerObject.writeLineOpenSelfclose( 'chapter', [('sID',chapterRef), ('osisID',chapterRef)] ) # This is a milestone marker
+                chapterAttributes = [('sID',chapterRef), ('osisID',chapterRef)]
+                if (publishedNumber := getPublishedChapterNumber( bkData._processedLines, lineIndex )):
+                    chapterAttributes.append( ('n',MLWriter.escape_characters( publishedNumber ).replace( '"', '&quot;' )) )
+                writerObject.writeLineOpenSelfclose( 'chapter', chapterAttributes ) # This is a milestone marker
                 needChapterEID = True
             elif marker=='c~':
                 writeText( text, extras, 0 )
-            elif marker == 'c#': # Chapter number added for printing
+            elif marker in ('c#','cp'): # Chapter number for printing (which was written with the chapter if it's a published number)
                 ignoredMarkers.add( marker ) # Just ignore it completely
             elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
                 gotVP = text # Just remember it for now

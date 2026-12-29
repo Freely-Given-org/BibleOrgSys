@@ -12,6 +12,7 @@
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+pub mod annotation_bindings;
 pub mod cv_index_bindings;
 pub mod checking_bindings;
 pub mod discovery_bindings;

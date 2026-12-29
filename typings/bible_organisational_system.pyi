@@ -42,6 +42,7 @@ __all__ = [
     "escapeCharacters",
     "validateWellFormedness",
     "validateWithLint",
+    "parseStrongsNumbers",
     "DiscoveryFlags",
     "CheckOptions",
     "InternalBibleExtra",
@@ -61,6 +62,9 @@ __all__ = [
     "InternalBibleBookCVIndex",
     "PyCVIndexIter",
     "InternalBibleBookSectionIndexEntry",
+    "StrongsNumber",
+    "BibleWord",
+    "BookAnnotations",
     "InternalBibleBookSectionIndex",
     "PySectionIndexIter",
     "ObjectType",
@@ -208,6 +212,13 @@ def validateWellFormedness(path: str) -> bool:
 
 def validateWithLint(xml_path: str, schema_path: str | None) -> tuple:
     """Validate XML with xmllint."""
+
+def parseStrongsNumbers(value: str, default_language: str = "") -> list[StrongsNumber]:
+    """
+    Gets the numbers from any kind of Strong's attribute, e.g., 'H1254a', 'c:b:H3605', 'c/1254 a', or 'G3756,G3361'.
+    
+    The default language is for numbers that don't have a letter in front.
+    """
 
 @t.final
 class DiscoveryFlags:
@@ -1310,6 +1321,123 @@ class InternalBibleBookSectionIndexEntry:
 
     def __str__(self) -> str:
         ...
+
+
+@t.final
+class StrongsNumber:
+    """A Strong's number that can be compared, no matter how it was spelt in the source, e.g., `c/1254 a` and `H1254A` are both H1254a."""
+    @property
+    def language(self) -> str:
+        """'H' (Hebrew), 'A' (Aramaic) or 'G' (Greek), or an empty string if it's unknown"""
+
+    @property
+    def number(self) -> int:
+        ...
+
+    @property
+    def letter(self) -> str:
+        """The letter that distinguishes words with the same number, e.g., 'a' for H1254a, or an empty string"""
+
+    def isSameNumber(self, other: t.Self) -> bool:
+        """Do they have the same number, ignoring any letters?"""
+
+    def __str__(self) -> str:
+        ...
+
+    def __repr__(self) -> str:
+        ...
+
+
+@t.final
+class BibleWord:
+    """A word with attributes, e.g., a lemma or a Strong's number."""
+    @property
+    def index(self) -> int:
+        """The word's index in the book (which is its identity within the book)"""
+
+    @property
+    def C(self) -> str:
+        ...
+
+    @property
+    def V(self) -> str:
+        ...
+
+    @property
+    def text(self) -> str:
+        """The word itself, without any formatting"""
+
+    @property
+    def entryIndex(self) -> int:
+        """The index of its line in the entries of the book"""
+
+    @property
+    def noteIndex(self) -> int | None:
+        """If the word is in a footnote or cross-reference, the index of the note in the extras of the entry (otherwise None)"""
+
+    @property
+    def span(self) -> tuple[int, int] | None:
+        """Where the word is in the clean text (or in the clean text of the note), or None if we couldn't work it out"""
+
+    @property
+    def sourceID(self) -> str | None:
+        """The word ID from the source, e.g., '01xeN' (or None)"""
+
+    @property
+    def lemma(self) -> str | None:
+        ...
+
+    @property
+    def gloss(self) -> str | None:
+        ...
+
+    @property
+    def sourcePosition(self) -> str | None:
+        ...
+
+    @property
+    def rawStrongs(self) -> str | None:
+        """The Strong's attribute exactly as it was in the source, e.g., 'c/1254 a' (or None)"""
+
+    @property
+    def strongsNumbers(self) -> list[StrongsNumber]:
+        """A list of StrongsNumber, which usually only has one"""
+
+    @property
+    def prefixes(self) -> list[str]:
+        """The Hebrew prefixes that are given with the Strong's number, e.g., ['c','b']"""
+
+    @property
+    def morphology(self) -> str | None:
+        ...
+
+    @property
+    def morphologyScheme(self) -> str:
+        """e.g., 'OSHM', 'robinson', or 'uW' (or an empty string if we can't tell)"""
+
+    @property
+    def attributes(self) -> dict:
+        """All the attributes (except for the word ID) exactly as they were in the source"""
+
+    def __repr__(self) -> str:
+        ...
+
+
+@t.final
+class BookAnnotations:
+    """Information about the words in a book, which is worked out from its entries."""
+    def __init__(self, entries: InternalBibleEntryList, bos_book_code: str) -> None:
+        ...
+
+    def __len__(self) -> int:
+        """The number of words"""
+
+    @property
+    def numAttributeSets(self) -> int:
+        """The number of different sets of attributes (as each one is only stored once)"""
+
+    def getWords(self, entries: InternalBibleEntryList, chapter: str | None = None, verse: str | None = None) -> list[BibleWord]:
+        """Gets the words in the book, or in a chapter, or in a verse. (The entries must be the ones that this was made from.)"""
 
 
 @t.final
