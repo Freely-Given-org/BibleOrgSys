@@ -84,7 +84,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBibleBook"
 PROGRAM_NAME = "Internal Bible book handler"
-PROGRAM_VERSION = '1.0.13'
+PROGRAM_VERSION = '1.0.14'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -461,7 +461,8 @@ class InternalBibleBook:
                 assert isinstance( text, str )
                 assert '\n' not in text and '\r' not in text
 
-        if not ( marker in get_newline_markers_list('Numbered') or marker in BOS_CUSTOM_CONTENT_MARKERS ):
+        isAlternativeMarker = BibleOrgSysGlobals.isAlternativeMarker( marker ) # e.g., zalt_s1 from ESFM
+        if not ( marker in get_newline_markers_list('Numbered') or marker in BOS_CUSTOM_CONTENT_MARKERS or isAlternativeMarker ):
             logging.critical( f"InternalBibleBook.addLine marker for {self.objectTypeString} not in USFM/BOS lists: {marker}={text=}" )
             if marker in self.badMarkers:
                 ix = self.badMarkers.index( marker )
@@ -471,9 +472,9 @@ class InternalBibleBook:
                 self.badMarkers.append( marker )
                 self.badMarkerCounts.append( 1 )
         if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag:
-            assert marker in USFM_ALL_NEWLINE_MARKERS or marker in BOS_CUSTOM_CONTENT_MARKERS, f"{marker=} {text=}"
+            assert marker in USFM_ALL_NEWLINE_MARKERS or marker in BOS_CUSTOM_CONTENT_MARKERS or isAlternativeMarker, f"{marker=} {text=}"
 
-        if marker not in BOS_CUSTOM_CONTENT_MARKERS and not is_newline_marker( marker ):
+        if marker not in BOS_CUSTOM_CONTENT_MARKERS and not isAlternativeMarker and not is_newline_marker( marker ):
             logging.warning( f"IBB.addLine: Not a NL marker: {marker}={text=}" )
             if 1 or marker != 'w': # This can happen with unfoldingWord aligned Bibles
                 if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:

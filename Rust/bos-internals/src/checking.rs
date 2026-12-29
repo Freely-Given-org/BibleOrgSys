@@ -204,7 +204,7 @@ pub fn validate_processed_markers(
             *results.newline_marker_counts.entry(original_marker.to_string()).or_insert(0) += 1;
         }
 
-        if !is_internal_entry(entry) && !bos_markers::is_newline_marker(marker) {
+        if !is_internal_entry(entry) && !bos_markers::is_newline_marker(marker) && bos_markers::alternative_for(marker).is_none() {
             results.validation_errors.push(format!("{} Unexpected \\{} newline marker in Bible book (Text is {:?})", line_location, original_marker, text));
             results.add_priority_error(80, bos_book_code, &chapter, &verse, format!("Marker \\{} not expected at beginning of line", original_marker));
         }
@@ -733,7 +733,7 @@ pub fn do_check_words(
 
         let line_location = format!("{} {}:{}", bos_book_code, chapter, verse);
 
-        if !clean_text.is_empty() && (marker == "v~" || bos_markers::is_newline_marker(marker)) {
+        if !clean_text.is_empty() && (marker == "v~" || bos_markers::is_newline_marker(marker) || bos_markers::alternative_for(marker).is_some()) {
             let words = clean_text.replace('—', " ").replace('–', " ");
             for (j, raw_word) in words.split_whitespace().enumerate() {
                 if (marker == "c" || marker == "v") && j == 0 && raw_word.chars().all(|c| c.is_ascii_digit()) {

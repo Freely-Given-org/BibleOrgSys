@@ -38,6 +38,7 @@ CHANGELOG:
     2026-04-12 Allow for an online folder to be used
     2026-05-11 Switched to usfm_markers_py
     2026-12-18 Only log note markers at the start of a line in strict mode, but still record them as load errors
+    2026-12-29 Allow for alternative lines, e.g., \\zalt_s1
 """
 import os
 from pathlib import Path
@@ -55,7 +56,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ESFMBibleBook"
 PROGRAM_NAME = "ESFM Bible book handler"
-PROGRAM_VERSION = '0.55'
+PROGRAM_VERSION = '0.56'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -481,7 +482,7 @@ class ESFMBibleBook( BibleBook ):
             #     text = original_text
             # else:
             #     text = oldESFMPreprocessing( self.BBB, C, V, marker, original_text ) # Convert ESFM encoding to pseudo-USFM
-            if BibleOrgSysGlobals.isNewlineMarker( marker ): # Also accepts e.g., ili3
+            if BibleOrgSysGlobals.isNewlineMarker( marker ) or BibleOrgSysGlobals.isAlternativeMarker( marker ): # Also accepts e.g., ili3 and zalt_s1
                 if lastMarker: doAddLine( lastMarker, lastText )
                 lastMarker, lastText = marker, text
             elif usfm_markers_py.is_internal_marker( marker ) \
@@ -512,7 +513,7 @@ class ESFMBibleBook( BibleBook ):
                 lastText +=  '\\' + marker + ' ' + text
                 if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
                     vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"{self.BBB} {C} {V} Appended {marker}:{lastMarker!r} to get combined line {text}:{lastText!r}" )
-            else: # the line begins with an unknown marker (ESFM doesn't allow custom markers)
+            else: # the line begins with an unknown marker (ESFM doesn't allow other custom markers)
                 if text:
                     loadErrors.append( f"{self.BBB} {C}:{V} Found '\\{marker}' unknown marker at beginning of line with text: {text!r}" )
                     logging.error( f"Found '\\{marker}' unknown marker after {self.BBB} {C}:{V} at beginning of line with text: {text!r}" )

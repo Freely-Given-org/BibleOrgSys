@@ -1,7 +1,8 @@
 //! The codes that ESFM puts into the text, on top of USFM:
 //!     - word numbers, e.g., `Israelis¦25551+25552`, which are rows of a word table (see word_tables.rs)
 //!     - a character at the start of `\add` fields that says why something was added, e.g., `\add ≈reworded\add*`
-//!     - a character at the start of poetry lines that says how the line relates to the one before it, e.g., `\q2 ≈and again`.
+//!     - a character at the start of poetry lines that says how the line relates to the one before it, e.g., `\q2 ≈and again`
+//!     - alternative lines, e.g., `\zalt_s1 Another heading` (see bos_markers.rs).
 //!
 //! See https://github.com/Freely-Given-org/ESFM for the specification.
 
@@ -10,6 +11,7 @@ use std::ops::Range;
 use std::sync::LazyLock;
 use regex::{Captures, Regex};
 
+use crate::bos_markers::alternative_for;
 use crate::entry::{InternalBibleEntry, InternalBibleExtra};
 use crate::entry_extras::InternalBibleExtraList;
 use crate::entry_lists::InternalBibleEntryList;
@@ -200,11 +202,11 @@ fn entry_without_codes(entry: &InternalBibleEntry) -> Option<InternalBibleEntry>
     Some(InternalBibleEntry::new_unchecked(entry.marker(), entry.original_marker(), new_original, new_adjusted, extras, new_clean))
 }
 
-/// Returns a copy that's ordinary USFM, i.e., without any ESFM codes or control lines (or None if it wasn't ESFM)
+/// Returns a copy that's ordinary USFM, i.e., without any ESFM codes, control lines, or alternative lines (or None if it wasn't ESFM)
 pub fn entries_without_codes(entries: &InternalBibleEntryList) -> Option<InternalBibleEntryList> {
     if !entries.iter().any(|entry| entry.marker() == "rem" && is_header(entry.clean_text())) { return None; }
     Some(InternalBibleEntryList::from_vec(entries.iter()
-        .filter(|entry| entry.marker() != "rem" || !is_control_line(entry.clean_text()))
+        .filter(|entry| if entry.marker() == "rem" { !is_control_line(entry.clean_text()) } else { alternative_for(entry.marker()).is_none() })
         .map(|entry| entry_without_codes(entry).unwrap_or_else(|| entry.clone())).collect()))
 }
 
@@ -255,7 +257,10 @@ mod tests {
         let lines = [("id", "RUT"), ("rem", "ESFM v0.7 RUT"), ("rem", "WORDTABLE X.tsv"), ("rem", "Checked"), ("c", "1"), ("p", ""),
                      ("v", r"1 ⇔ The¦12 \add ?≈man's¦3+4\add* \nd Lord¦5\nd*,\f + \ft See¦6\f* and¦7\f + \ft Two\f* 5+6"), ("q1", "≈so¦8")];
         let make = |lines: &[(&str, &str)]| process_lines(lines.iter().map(|(marker, text)| (marker.to_string(), text.to_string())).collect(), "RUT", "Test", &ProcessLinesOptions::default());
-        let entries = make(&lines);
+        let mut all_lines = lines.to_vec();
+        all_lines.insert(5, ("zalt_s1", "Another heading"));
+        let entries = make(&all_lines);
+        assert_eq!(entries.iter().filter(|entry| entry.marker() == "zalt_s1").count(), 1);
         let result = entries_without_codes(&entries).unwrap();
         let mut plain_lines = lines.to_vec();
         plain_lines.drain(1..3);

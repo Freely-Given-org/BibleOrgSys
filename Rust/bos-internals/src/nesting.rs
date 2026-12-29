@@ -30,7 +30,7 @@ use bos_books_codes::is_chapter_verse_book;
 use crate::bos_markers::intro_list_markers::is_intro_list;
 use crate::bos_markers::main_text_list_markers::is_main_text_list;
 use crate::bos_markers::{
-    heading_markers, intro_list_markers, intro_outline_markers, introduction_markers, is_end_marker,
+    heading_markers, intro_list_markers, intro_outline_markers, introduction_markers, is_end_marker, is_remark,
     main_text_list_markers, paragraph_markers
 };
 use crate::entry::InternalBibleEntry;
@@ -396,7 +396,7 @@ pub fn add_nesting_markers(
                 || intro_list_markers::is_intro_list(m)
                 || m == "r"
                 || m == "sp"
-                || m == "rem"
+                || is_remark(m)
                 || m == "nb"
                 // || m.starts_with('¬')
             {
@@ -462,7 +462,7 @@ pub fn add_nesting_markers(
             if m == "v" || m == "v=" {
                 return Some(CompactString::from(m));
             }
-            if m == "v~" || m == "p" || m == "rem" || m == "nb" || m == "c" || m == "s1" || m == "s2" || m == "s3" || m == "s4" || m == "ms1" || m == "ms2" || m == "ms3" || m == "sp" || m == "q1" || m == "q2" || m == "q3" || m == "m" || m == "b" || m == "r" || heading_markers::is_heading(m) || main_text_list_markers::is_main_text_list(m) || paragraph_markers::is_paragraph(m) {
+            if m == "v~" || m == "p" || is_remark(m) || m == "nb" || m == "c" || m == "s1" || m == "s2" || m == "s3" || m == "s4" || m == "ms1" || m == "ms2" || m == "ms3" || m == "sp" || m == "q1" || m == "q2" || m == "q3" || m == "m" || m == "b" || m == "r" || heading_markers::is_heading(m) || main_text_list_markers::is_main_text_list(m) || paragraph_markers::is_paragraph(m) {
                 continue;
             }
             if m.starts_with('¬') {
@@ -481,7 +481,7 @@ pub fn add_nesting_markers(
             if main_text_list_markers::is_main_text_list(m) {
                 return false;
             }
-            if matches!(m, "v" | "v~" | "rem") {
+            if matches!(m, "v" | "v~") || is_remark(m) {
                 continue;
             }
             if paragraph_markers::is_paragraph(m) || m == "v=" || heading_markers::is_heading(m) || m == "c" {
@@ -575,7 +575,7 @@ pub fn add_nesting_markers(
         }
 
         // The following markers will NOT necessarily force a list to close
-        if !["v","v~","rem","c","v="].contains(&marker)
+        if !["v","v~","c","v="].contains(&marker) && !is_remark(marker)
             && !main_text_list_markers::is_main_text_list(marker)
             && !paragraph_markers::is_paragraph(marker)
             && !heading_markers::is_heading(marker)
@@ -982,7 +982,7 @@ pub fn add_nesting_markers(
             last_p_marker = Some(marker_owned.clone());
         }
         
-        else if marker == "rem" {
+        else if is_remark(marker) {
             if verse_has_ended(j, &entries_vec) {
                 if let Some(pos) = open_markers.iter().rposition(|m| m == "v") {
                     let _m = open_markers.remove(pos);
@@ -1910,7 +1910,8 @@ mod tests {
         list.push(InternalBibleEntry::simple("li1", ""));
         list.push(InternalBibleEntry::simple("v", "2"));
         list.push(InternalBibleEntry::simple("v~", "Verse 3two text."));
-        list.push(InternalBibleEntry::simple("rem", "/s1 Alternative section heading")); // List should continue through this remark
+        list.push(InternalBibleEntry::simple("rem", "Remark")); // List should continue through this remark
+        list.push(InternalBibleEntry::simple("zalt_s1", "Alternative section heading")); // and this
         list.push(InternalBibleEntry::simple("li1", ""));
         list.push(InternalBibleEntry::simple("v", "3"));
         list.push(InternalBibleEntry::simple("v~", "Verse 3three text."));
@@ -1935,7 +1936,7 @@ mod tests {
                     "li1", "v","v~","¬v", "¬li1", "¬c",
                 "c", "li1", "v","v~","¬v", "¬li1",// c 3
                     "li1", "v","v~","¬v", "¬li1",
-                    "rem", "li1", "v","v~","¬v", "¬li1", "¬c", "¬list",
+                    "rem", "zalt_s1", "li1", "v","v~","¬v", "¬li1", "¬c", "¬list",
                 "¬chapters"
             ]
         );

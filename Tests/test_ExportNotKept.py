@@ -122,6 +122,7 @@ ESFM_HEADER = HEADER.replace( '\\h ', '\\ide UTF-8\n\\rem ESFM v0.7 MRK\n\\rem W
 SAMPLES['ESFM word numbers'] = tuple( makeText( f'word¦{number}', header=ESFM_HEADER ) for number in (12,34) )
 SAMPLES['kinds of added words'] = tuple( makeText( f'\\add {character}word\\add*', header=ESFM_HEADER ) for character in '≈#' )
 SAMPLES['kinds of parallel lines'] = tuple( makeText( middle=f'\\q1 {character}Alpha\n\\p\n', header=ESFM_HEADER ) for character in '≈^' )
+SAMPLES['alternative headings'] = tuple( makeText( middle=f'\\zalt_s1 {word}\n\\p\n', header=ESFM_HEADER ) for word in ('Alpha','Beta') )
 
 VARIABLE_TEXT_REGEX = re.compile( r'\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d)?(?:\.\d+)?)?|\d\d:\d\d(?::\d\d(?:\.\d+)?)?|\d{1,2}-[A-Z][a-z]{2}-\d{4}|[0-9a-f]{8}-[0-9a-f-]{27}|\b[0-9a-f]{32,}\b' ) # Dates, times, IDs, and checksums
 

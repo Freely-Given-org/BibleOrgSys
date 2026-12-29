@@ -172,7 +172,7 @@ assert len( BOOKLIST_88 ) == 88
 LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleOrgSysGlobals"
 PROGRAM_NAME = "BibleOrgSys (BOS) Globals"
-PROGRAM_VERSION = '0.99'
+PROGRAM_VERSION = '1.00'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1378,6 +1378,17 @@ def isNewlineMarker( marker:str ) -> bool:
     import usfm_markers_py
     return usfm_markers_py.is_newline_marker( getValidNewlineMarkerLevel( marker ) or marker )
 # end of BibleOrgSysGlobals.isNewlineMarker
+
+
+def isAlternativeMarker( marker:str ) -> bool:
+    """
+    Returns True for ESFM alternative lines, e.g., \\zalt_s1 is a heading that another translation uses, or that's wanted at a different place.
+
+    The part after the underline must be a newline marker. (USFM reserves \\z… for custom markers.)
+    """
+    import usfm_markers_py
+    return marker.startswith( 'zalt_' ) and usfm_markers_py.is_newline_marker( marker[5:] )
+# end of BibleOrgSysGlobals.isAlternativeMarker
 
 
 def getFlattenedXML( element, locationString, idString=None, level=0 ) -> str:
