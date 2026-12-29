@@ -47,7 +47,7 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "uWNotesBible"
 PROGRAM_NAME = "unfoldingWord Bible Notes handler"
 PROGRAM_VERSION = '0.21'
@@ -731,6 +731,7 @@ class uWNotesBibleBook( BibleBook ):
                 # dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{self.BBB} {ref=} {fieldID} {tags=} {supportReference} {quote} {occurrence} {note}" )
                 if not ref:
                     logging.critical( f"Missing uW TN field {self.BBB} {ref=} {fieldID} {tags=} {supportReference} {quote} {occurrence} {note}" )
+                    self.countNotKept( 'notes without a reference' )
                     continue # ignore this (invalid) note
                 if '\\u' in note: # e.g. \\u2013 = en-dash
                     note = note.encode('utf-8').decode('unicode_escape')
@@ -739,6 +740,8 @@ class uWNotesBibleBook( BibleBook ):
                 if '–' in ref or '—' in ref: # endash or emdash
                     logging.critical( f"Bad uW TN ref field {self.BBB} {ref=} {fieldID} {tags=} {supportReference} {quote} {occurrence} {note}" )
                     ref = ref.replace( '–', '-' ).replace( '—', '-' )
+                if fieldID: self.countNotKept( 'note IDs' )
+                if tags: self.countNotKept( 'note tags' )
                 # Note: The ref field can contain a comma separated list
                 for individualRef in ref.split( ',' ):
                     # assert individualRef.count(':') == 1, f"Invalid uW TN ref {individualRef=} from {self.BBB} {ref=} {fieldID} {tags=} {supportReference} {quote} {occurrence} {note}"

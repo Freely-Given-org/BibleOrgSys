@@ -60,6 +60,7 @@ import multiprocessing
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, BOOKLIST_OT39, BOOKLIST_NT27
+from BibleOrgSys.Internals.NotKept import countNotKept, removeAndCount, removeAndCountTags
 from BibleOrgSys.Internals.InlineMarkup import USFM_TABLE_CELL_RE, getStrongsNumbers, removeMilestonesAndAttributes, removeOptionalLineBreaks, simplifyStudyNotes
 from bible_organisational_system import InternalBibleEntry
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
@@ -730,6 +731,7 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
     if match:
         logging.warning( f"Removed {myName} {BBB} {C}:{V} unknown field {repr(line[match.start():match.end()])} from {repr(originalLine)}" )
         line = line[:match.start()] + line[match.end():]
+        countNotKept( '‘CT’ fields' )
     line = line.replace( ' <CLX>', '' ) # Undocumented what this means
     line = line.replace( '</<sup>>', '</sup>' ) # aleppo
     if line.endswith( '<CI><PI2>' ): line = line[:-5] # remove <PI2> from Tanakh1917
@@ -737,30 +739,30 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
     #if '\xa0' in line: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, myName, BBB, C, V, repr(originalLine) ); assert False, "We want to stop here"
     line = line.replace( '\xa0', ' ' ) # NBSpace? Not sure what this is (in aleppo and arm1967 and others?)
     if line.endswith( ' <CM>\t' ): line = line.replace( ' <CM>\t', '<CM>' ) # asv
-    line = re.sub( '<V (\\d{1,3}):(\\d{1,3})>', '', line ) # cpdv for some verses
-    line = re.sub( '<V P:(\\d{1,2})>', '', line ) # cpdv for some prologue verses
+    line = removeAndCount( '<V (\\d{1,3}):(\\d{1,3})>', line, 'alternative verse numbers' ) # cpdv for some verses
+    line = removeAndCount( '<V P:(\\d{1,2})>', line, 'alternative verse numbers' ) # cpdv for some prologue verses
     if '<RX' in line: line = THEWORD_XREFS_RE.sub( _convertTheWordXrefs, line ) # e.g., <RX 43.3.16> in dutsv, fpr1933
     #line = line.replace( '<BOOK THE FIRST> ', '' ) # ebr
     line = line.replace( ' /a>', '' ) # jfa-rc(pt)
     line = line.replace( '?>> A', '? A' ).replace( 'viu>.', 'viu.' ) # romorthodox
     line = re.sub( '<V1{>(.*?)<V1}>', r'\1', line ) # tr.nt
-    line = re.sub( '<V2(.+?)>', '', line ) # remove variant 2 from tr.nt
+    line = removeAndCount( '<V2(.+?)>', line, 'second variants' ) # remove variant 2 from tr.nt
     line = line.replace( '<CM> <CM> <TS>', '<TS>' ).replace( '<CM> <CM>', '<CM>' ) # web
 
     # Not sure what <A represents, but it's often at the beginning of a line and messes up other tests
     #   so lets remove them here
-    line = re.sub( '<AX (.+?)>', '', line ) # fpr1933
-    line = re.sub( '<A(\\d{1,3}):(\\d{1,2})>', '', line )
-    line = re.sub( '<A (\\d{1,3})\\.(\\d{1,2})>', '', line )
+    line = removeAndCount( '<AX (.+?)>', line, '‘A’ (verse reference) tags' ) # fpr1933
+    line = removeAndCount( '<A(\\d{1,3}):(\\d{1,2})>', line, '‘A’ (verse reference) tags' )
+    line = removeAndCount( '<A (\\d{1,3})\\.(\\d{1,2})>', line, '‘A’ (verse reference) tags' )
     #if '<A' in line:
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "line3", repr(originalLine), '\n', repr(line) )
         #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
     line = re.sub( '<22-Song of Songs\\.(\\d{1,2})\\.(\\d{1,2})>', '', line ) # Tanakh1917
     line = line.replace( '<z1>', '' ).replace( '<z2>', '' ) # footnote referent text in leb
-    line = re.sub( '<AF(.)(.*?)>', '', line ) # sblgnt.nt seems to have alternatives immediately before the word
-    line = re.sub( '<AU(.)>', '', line ) # sblgnt.nt seems to have this immediately after the word
+    line = removeAndCount( '<AF(.)(.*?)>', line, 'alternative readings' ) # sblgnt.nt seems to have alternatives immediately before the word
+    line = removeAndCount( '<AU(.)>', line, 'alternative reading marks (after a word)' ) # sblgnt.nt seems to have this immediately after the word
     line = re.sub( r'<a href=(["\']?)([^"\'>]+)\1[^>]*>(.+?)</a>', r'\\jmp \3|link-href="\2"\\jmp*', line ) # slt.ont has these html links
-    line = re.sub( '<sync type="(.+?)" value="(.+?)" />', '', line ) # spasev.ont has these links
+    line = removeAndCount( '<sync type="(.+?)" value="(.+?)" />', line, 'media links' ) # spasev.ont has these links
 
 
     # Adjust paragraph formatting at the beginning of lines
@@ -830,13 +832,13 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
     line = re.sub( '<RF q=(.)>', r'\\f \1 \\ft ', line )
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "line2", repr(originalLine), '\n', repr(line) )
     if '<W' in line: line = THEWORD_WORD_TAGS_RE.sub( _convertTheWordWordTags, line ) # Strong's numbers and morphology
-    line = re.sub( '<W[GHT][^>]*>', '', line ) # Any left (not after a word)
+    line = removeAndCount( '<W[GHT][^>]*>', line, 'Strong’s numbers and morphology codes that aren’t after a word' ) # Any left (not after a word)
     line = line.replace( '<wh>','' )
     if '<WH' in line or '<wh' in line:
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
             vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "line4", repr(originalLine), '\n', repr(line) )
         #assert False, "We want to stop here"
-    line = re.sub( '<l=(.+?)>', '', line )
+    line = removeAndCount( '<l=(.+?)>', line, 'lemmas' )
     if '<l=' in line:
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
             vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "line5", repr(originalLine), '\n', repr(line) )
@@ -852,6 +854,7 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
     line = line.replace('<sup>','\\ord ').replace('</sup>','\\ord*') # Not proper USFM meaning
     line = re.sub('<font size=-1>(.+?)</font>', r'\\sc \1\\sc*', line ) # This causes nested markers in aleppo
     line = re.sub('<font size=\\+1>(.+?)</font>', r'\\em \1\\em*', line )
+    countNotKept( 'text colours', line.count( '<font color=' ) )
     line = re.sub( '<font color=(.+?)>(.+?)</font>', r'\2', line )
     line = re.sub( '<font color=(.+?)>', '', line ).replace( '</font>','' ) # asv has <font color="850000"> with the closing on the next line
     line = re.sub( '<HEB>(.+?)<heb>', r'\\qac \1\\qac*', line ) # acrostic letter in asv
@@ -910,6 +913,7 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
 
     line = line.replace( '<K>','').replace('<k>','')
     line = line.replace( '<R>','').replace('<r>','')
+    countNotKept( 'subscripts', line.count( '<sub>' ) )
     line = line.replace( '<sub>','').replace('</sub>','')
 
     if myName == 'ebr': line = line.replace( '<', '\\em ' ).replace( '>', '\\em*' )
@@ -918,12 +922,12 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
     if ('<' in line or '>' in line) and myName not in ('ckjv-sc','ckjv-tc',):
         # NOTE: some modules can use these as speech marks so they might be part of the text!
         if '<W' in originalLine: # Interlinear modules use other tags too (e.g., <wt>, <VN>) which we don't yet handle
-            line = re.sub( '<(.+?)>', '', line )
+            line = removeAndCountTags( line )
         else:
             logging.error( f"{myName} original line: {repr(originalLine)}" )
             logging.error( f"theWordBible.load: Doesn't handle {BBB} {C}:{V} formatted line yet: {repr(line)}" )
             if 1: # Unhandled stuff -- not done properly yet……
-                line = re.sub( '<(.+?)>', '', line ) # Remove all remaining sets of angle brackets
+                line = removeAndCountTags( line ) # Remove all remaining sets of angle brackets
             if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
 
 

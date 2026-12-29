@@ -27,6 +27,7 @@ import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKept
 
 #from BibleOrgSys.Misc.singleton import singleton
 from BibleOrgSys.Reference.VerseReferences import SimpleVerseKey
@@ -183,6 +184,8 @@ def filterOSISVerseLine( osisVerseString, moduleName, BBB:BookCode, C:str, V ):
         for name,USFMName in ( ('morph','x-morph'), ('type','x-wType'), ('src','x-src'), ('gloss','x-gloss') ):
             if attributeDict.get( name ) and not ( name=='type' and attributeDict[name].startswith( 'x-split' ) ):
                 attributes.append( f'{USFMName}="{attributeDict[name]}"' )
+        for name in attributeDict:
+            if name not in ('savlm','lemma','morph','type','src','gloss'): countNotKept( f'‘{name}’ attributes of ‘w’ elements' )
         return strongsNumbers, attributes
     # end of getOSISWordFields
 
@@ -197,6 +200,7 @@ def filterOSISVerseLine( osisVerseString, moduleName, BBB:BookCode, C:str, V ):
         if attributes and words.strip() and not re.search( r'<note|<w |\\(?:f|x|w|str) |\\NL\*\*|\|', words ):
             startSpace, endSpace = words[:len(words)-len(words.lstrip())], words[len(words.rstrip()):]
             return f"{startSpace}\\w {words.strip()}|{' '.join( attributes )}\\w*{endSpace}"
+        if any( not attribute.startswith( 'strong=' ) for attribute in attributes ): countNotKept( 'word details other than the Strong’s number (for words that are missing, or that are mixed with other formatting)' )
         return words + ''.join( f'\\str {number}\\str*' for number in strongsNumbers )
     # end of makeWordField
 
@@ -437,6 +441,7 @@ def filterOSISVerseLine( osisVerseString, moduleName, BBB:BookCode, C:str, V ):
             replacement = '\\wj '
         else:
             replacement = ''
+            countNotKept( 'quotation marks and speakers' )
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'AttributesQ={attributes!r} Words={words!r}' )
             if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
@@ -1349,6 +1354,7 @@ class SwordInterface():
             # module is already loaded above in getModule call WRONG………..
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "moduleConfig =", module.SwordModuleConfiguration )
             BibleObject.books = module.books
+            for description,count in getattr( module, 'notKeptCounts', {} ).items(): BibleObject.countNotKept( description, count )
     # end of SwordInterface.loadBook
 
 
@@ -1480,6 +1486,7 @@ class SwordInterface():
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, result, module ); assert False, "We want to stop here"
             if result:
                 for thisBook in module.books.values(): BibleObject.stashBook( thisBook )
+                for description,count in getattr( module, 'notKeptCounts', {} ).items(): BibleObject.countNotKept( description, count )
     # end of SwordInterface.loadBooks
 
 

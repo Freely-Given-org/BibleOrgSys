@@ -109,7 +109,9 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint
 from BibleOrgSys.InputOutput import ControlFiles
 from BibleOrgSys.InputOutput.MLWriter import getXMLSyntaxError
 from BibleOrgSys.Internals.ExportHelpers import getBibleWithHebrewCanonBooks
+from BibleOrgSys.Internals.ExportNotKept import getExportNotKeptCounts, getExportsNotKeptLines
 from BibleOrgSys.Internals.InternalBible import InternalBible
+from BibleOrgSys.Internals.NotKept import notKeptSummary, sortNotKeptCounts
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
 
@@ -372,6 +374,25 @@ class BibleWriter( InternalBible ):
         if alignedBooks:
             logging.warning( f"{exportName}: The original language word alignments in {len(alignedBooks)} book(s) ({', '.join( map( str, alignedBooks ) )}) aren't included in this export" )
     # end of BibleWriter.__warnAboutAlignments
+
+
+    def getExportNotKeptCounts( self, exportName:str ) -> dict[str,int]:
+        """
+        Returns the information in this Bible that the given export (e.g., 'toUSFM2') can't keep, e.g., {'glosses':12, 'links':3}.
+
+        (The check results have this for every export -- see getExportsNotKeptLines in Internals/ExportNotKept.py.)
+        """
+        return sortNotKeptCounts( getExportNotKeptCounts( self, exportName ) )
+    # end of BibleWriter.getExportNotKeptCounts
+
+
+    def getExportNotKeptSummary( self, exportName:str, maxDescriptions:int|None=None ) -> str:
+        """
+        Returns something like 'Not kept: 12 glosses, 3 links'
+            or an empty string if the export keeps everything.
+        """
+        return notKeptSummary( self.getExportNotKeptCounts( exportName ), maxDescriptions )
+    # end of BibleWriter.getExportNotKeptSummary
 
 
     def toPseudoUSFM( self, outputFolderpath:Path|None=None ) -> bool:
@@ -1491,6 +1512,7 @@ class BibleWriter( InternalBible ):
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.doAllExports: pickle( {pickleOutputFolder} ) failed." )
         if not self.doneSetupGeneric: self.__setupWriter()
         if 'discoveryResults' not in self.__dict__: self.discover()
+        for line in getExportsNotKeptLines( self ): logger.info( f"doAllExports: Not kept in {line}" )
 
         if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag:
             # no try/except calls so it halts on errors rather than continuing

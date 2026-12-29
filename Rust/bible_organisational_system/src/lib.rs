@@ -19,6 +19,7 @@ pub mod extras_bindings;
 pub mod io_bindings;
 pub mod ml_writer_bindings;
 pub mod osis_bindings;
+mod pickle_state;
 pub mod parsing_bindings;
 pub mod processing_bindings;
 pub mod section_index_bindings;

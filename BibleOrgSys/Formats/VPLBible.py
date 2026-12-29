@@ -120,6 +120,7 @@ import zipfile
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 import bos_books_codes_py
@@ -128,7 +129,7 @@ from BibleOrgSys.Internals.ExportHelpers import joinLetteredVerses
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "VPLBible"
 PROGRAM_NAME = "VPL Bible format handler"
 PROGRAM_VERSION = '0.62'
@@ -522,6 +523,7 @@ class VPLBible( Bible ):
                         continue
                     elif line[0]=='#':
                         logging.warning( f"VPLBible.load {vplType} is skipping unknown line: {line}" )
+                        countNotKept( 'unknown lines' )
                         continue # Just discard comment lines
                 #elif vplType == 4:
                     #if line.startswith( '; TITLE:' ):
@@ -563,7 +565,7 @@ class VPLBible( Bible ):
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{self.givenName} {BBB} bc={bookCodeText!r} c={chapterNumberString!r} v={verseNumberString!r} txt={vText!r}" )
                         if chapterNumberString == '': chapterNumberString = '1' # Handle a bug in some single chapter books in VPL
                     else: # Don't continue with the values from the previous line
-                        if line.strip(): logging.warning( f"VPLBible.load{vplType} is skipping unexpected line {lineNumber} after {BBB} {chapterNumberString}:{verseNumberString}: {line!r}" )
+                        if line.strip(): logging.warning( f"VPLBible.load{vplType} is skipping unexpected line {lineNumber} after {BBB} {chapterNumberString}:{verseNumberString}: {line!r}" ); countNotKept( 'unknown lines' )
                         continue
 
                     if not bookCodeText and not chapterNumberString and not verseNumberString:
@@ -845,6 +847,7 @@ class VPLBible( Bible ):
                     if line.startswith( '##' ):
                         if '\t' not in line:
                             logging.warning( f"VPLBible.load7 is skipping malformed metadata line {lineNumber}: {line!r}" )
+                            countNotKept( 'malformed metadata lines' )
                             continue
                         metadataName, metadataValue = line.split( '\t', 1 )
                         metadataName = metadataName[2:-1]
@@ -866,6 +869,7 @@ class VPLBible( Bible ):
                             if metadataValue: settingsDict['RightToLeft'] = metadataValue
                         else:
                             logging.warning( f"VPLBible.load7 is skipping unknown metadata line {lineNumber}: {line!r}" )
+                            countNotKept( 'unknown metadata lines' )
                         continue
 
                     if line == '-----':
@@ -876,10 +880,12 @@ class VPLBible( Bible ):
                         bits = line.split( '\t' )
                         if len(bits) != 3:
                             logging.warning( f"VPLBible.load7 is skipping malformed book line {lineNumber}: {line!r}" )
+                            countNotKept( 'malformed book lines' )
                             continue
                         bookNumberString, bookName, chapterCountString = bits
                         if not bookNumberString.isdigit() or not chapterCountString.isdigit():
                             logging.warning( f"VPLBible.load7 is skipping malformed book line {lineNumber}: {line!r}" )
+                            countNotKept( 'malformed book lines' )
                             continue
                         bookNumber = int( bookNumberString )
                         try: newBBB = bos_books_codes_py.get_bos_book_code_from_reference_number( bookNumber )
@@ -897,10 +903,12 @@ class VPLBible( Bible ):
                     bits = line.split( '\t', 4 )
                     if len(bits) != 5:
                         logging.warning( f"VPLBible.load7 is skipping malformed verse line {lineNumber}: {line!r}" )
+                        countNotKept( 'malformed verses' )
                         continue
                     verseID, bookNumberString, chapterNumberString, verseNumberString, verseText = bits
                     if not bookNumberString.isdigit() or not chapterNumberString.isdigit() or not verseNumberString.isdigit():
                         logging.warning( f"VPLBible.load7 is skipping malformed verse line {lineNumber}: {line!r}" )
+                        countNotKept( 'malformed verses' )
                         continue
                     bookNumber, chapterNumber, verseNumber = int(bookNumberString), int(chapterNumberString), int(verseNumberString)
                     expectedVerseID = f'B{bookNumber:03}C{chapterNumber:03}V{verseNumber:03}'
@@ -985,14 +993,18 @@ class VPLBible( Bible ):
                         # Handle the verse info
                         if verseNumber==lastVerseNumber and verseText==lastVerseText:
                             logging.warning( f"Ignored duplicate verse line in {self.givenName} {BBB} {bookCodeText} {chapterNumberString}:{verseNumberString}" )
+                            countNotKept( 'duplicate verses' )
                             continue
                         if verseNumber < lastVerseNumber:
                             logging.warning( f"Ignored receding verse number (from {lastVerseNumber} to {verseNumber}) in {self.givenName} {BBB} {bookCodeText} {chapterNumberString}:{verseNumberString}" )
+                            countNotKept( 'verses that were out of order' )
                         elif verseNumber == lastVerseNumber:
                             if verseText == lastVerseText:
                                 logging.warning( f"Ignored duplicated {verseNumber} verse in {self.givenName} {BBB} {bookCodeText} {chapterNumberString}:{verseNumberString}" )
+                                countNotKept( 'duplicate verses' )
                             else:
                                 logging.warning( f"Ignored duplicated {verseNumber} verse number in {self.givenName} {BBB} {bookCodeText} {chapterNumberString}:{verseNumberString}" )
+                                countNotKept( 'verses with a duplicate number' )
 
                         if psalmTitle:
                             thisBook.addLine( 'd', psalmTitle )
@@ -1011,6 +1023,7 @@ class VPLBible( Bible ):
 
                 else: # No bookCodeText yet
                     logging.warning( f"VPLBible.load{vplType} is skipping unknown pre-book line: {line}" )
+                    countNotKept( 'unknown lines before a book' )
 
         # Save the final book
         if thisBook is not None:

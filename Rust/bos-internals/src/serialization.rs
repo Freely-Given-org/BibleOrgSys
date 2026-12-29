@@ -68,8 +68,10 @@ pub fn load_bos_bible<P: AsRef<Path>+Clone>(path: P) -> Result<BOSBibleFile, Bos
         crate::error::BosError::Parse(crate::error::ParseError::Generic(format!("Deserialization error: {}", e)))
     })?;
 
-    if deserialized.version < OLDEST_READABLE_BOS_BIBLE_VERSION {
-        panic!("Serialised file from {} was v{} not v{}–v{}", path.as_ref().to_str().unwrap(), deserialized.version, OLDEST_READABLE_BOS_BIBLE_VERSION, BOS_BIBLE_VERSION);
+    if !(OLDEST_READABLE_BOS_BIBLE_VERSION..=BOS_BIBLE_VERSION).contains(&deserialized.version) {
+        return Err(BosError::Parse(crate::error::ParseError::Generic(format!(
+            "{} was saved in format {}, but this version of BibleOrgSys can only load formats {OLDEST_READABLE_BOS_BIBLE_VERSION} to {BOS_BIBLE_VERSION}",
+            path.as_ref().display(), deserialized.version))));
     }
     if deserialized.version < FIRST_CHAR_INDEXED_EXTRAS_BOS_BIBLE_VERSION {
         for entry in deserialized.entries.iter_mut() {
@@ -78,4 +80,25 @@ pub fn load_bos_bible<P: AsRef<Path>+Clone>(path: P) -> Result<BOSBibleFile, Bos
     }
     
     Ok(deserialized)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Files from versions that we don't know must give an error (and not a panic or nonsense)
+    #[test]
+    fn test_unknown_versions() {
+        let path = std::env::temp_dir().join(format!("BOSSerializationTest{}.bin", std::process::id()));
+        for (version, expect_ok) in [(OLDEST_READABLE_BOS_BIBLE_VERSION - 1, false), (OLDEST_READABLE_BOS_BIBLE_VERSION, true),
+                                     (BOS_BIBLE_VERSION, true), (BOS_BIBLE_VERSION + 1, false)] {
+            let file_data = BOSBibleFile { version, work_name: "Test".to_string(), bos_book_code: "MRK".to_string(),
+                                           entries: InternalBibleEntryList::new(), cv_index_data: None, section_index_data: None };
+            std::fs::write(&path, rkyv::to_bytes::<rkyv::rancor::Error>(&file_data).unwrap()).unwrap();
+            let result = load_bos_bible(&path);
+            std::fs::remove_file(&path).unwrap();
+            assert_eq!(result.is_ok(), expect_ok, "version {version}");
+            if let Err(error) = result { assert!(error.to_string().contains(&format!("format {version},")), "{error}"); }
+        }
+    }
 }

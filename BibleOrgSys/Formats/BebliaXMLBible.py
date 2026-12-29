@@ -39,7 +39,7 @@ Books may also appear directly under <bible> without a <testament> wrapper.
 Book numbers follow the standard Zefania/1-based Bible book numbering.
 """
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BebliaBible"
 PROGRAM_NAME = "Beblia XML Bible format handler"
 PROGRAM_VERSION = '0.02'
@@ -56,6 +56,7 @@ from xml.etree.ElementTree import ElementTree
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKeptAttribute
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Internals.InlineMarkup import cleanVerseText, removeOptionalLineBreaks, replaceCharacterMarkers, replaceTableCellMarkers
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
@@ -224,6 +225,7 @@ class BebliaXMLBible( Bible ):
                     self.suppliedMetadata['Beblia'][attrib] = value
                 else:
                     logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in Beblia header" )
+                    countNotKeptAttribute( self.tree, attrib )
             if self.suppliedMetadata['Beblia'].get('translation'):
                 self.name = self.suppliedMetadata['Beblia']['translation']
             elif self.suppliedMetadata['Beblia'].get('name'):

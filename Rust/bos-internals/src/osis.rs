@@ -19,6 +19,7 @@ use quick_xml::events::{BytesStart, Event};
 use rayon::prelude::*;
 
 use crate::error::{BosError, ParseError};
+use crate::osis_not_kept::{count_in_book_div, count_outside_books, NotKeptCounts};
 
 /// Results of OSIS parsing.
 pub struct OsisParseResults {
@@ -30,6 +31,10 @@ pub struct OsisParseResults {
     pub books: Vec<(String, Vec<(String, String)>)>,
     /// (BBB, load errors), e.g., for elements that we don't know (although their text is still loaded)
     pub load_errors: Vec<(String, Vec<String>)>,
+    /// Descriptions and counts of information that we couldn't store, for each BBB, e.g., 'speakers of quotations'
+    pub not_kept_in_books: Vec<(String, NotKeptCounts)>,
+    /// The same, but from outside of the books, e.g., from the header
+    pub not_kept_outside_books: NotKeptCounts,
 }
 
 /// Markers that addLine doesn't standardise (from InternalBibleBook.py)
@@ -40,24 +45,24 @@ const BOS_CUSTOM_CONTENT_MARKERS: [&str; 7] = ["c~", "c#", "v=", "v~", "XXXp~", 
 // --------------------------------------------------------------------------------------------
 
 #[derive(Debug, Default)]
-struct Elem {
+pub(crate) struct Elem {
     /// Local name (without any namespace prefix)
-    tag: String,
+    pub(crate) tag: String,
     /// Unprefixed attribute names are stored as-is, others keep their prefix, e.g., 'xml:lang'
-    attrs: Vec<(String, String)>,
-    text: Option<String>,
-    tail: Option<String>,
-    children: Vec<Elem>,
+    pub(crate) attrs: Vec<(String, String)>,
+    pub(crate) text: Option<String>,
+    pub(crate) tail: Option<String>,
+    pub(crate) children: Vec<Elem>,
 }
 
 impl Elem {
     /// Return the attribute value (even if it's empty)
-    fn get(&self, name: &str) -> Option<&str> {
+    pub(crate) fn get(&self, name: &str) -> Option<&str> {
         self.attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
     }
 
     /// Return the attribute value if it's not empty (i.e., Python truthiness)
-    fn attr(&self, name: &str) -> Option<&str> {
+    pub(crate) fn attr(&self, name: &str) -> Option<&str> {
         self.get(name).filter(|v| !v.is_empty())
     }
 
@@ -184,7 +189,7 @@ fn cl(text: &Option<String>) -> String {
 }
 
 /// True if there's some text that isn't just whitespace
-fn has_content(text: &Option<String>) -> bool {
+pub(crate) fn has_content(text: &Option<String>) -> bool {
     text.as_deref().is_some_and(|t| !t.trim().is_empty())
 }
 
@@ -304,7 +309,7 @@ fn character_field(cx: &Context, book: &mut Book, el: &Elem, marker: Option<&str
 
 /// The USFM form of the target of a reference element (or None if there isn't a single target that we understand),
 ///     e.g., `MIC 6:8` from `osisRef="Mic.6.8"`, or `MIC 6:8-9` from `osisRef="Bible:Mic.6.8-Mic.6.9"`
-fn reference_target(el: &Elem) -> Option<String> {
+pub(crate) fn reference_target(el: &Elem) -> Option<String> {
     if el.get("type").is_some() || !(has_content(&el.text) || !el.children.is_empty()) { return None; }
     let osis_ref = el.get("osisRef")?;
     let osis_ref = osis_ref.split_once(':').map_or(osis_ref, |(_work, rest)| rest);
@@ -359,7 +364,7 @@ fn closing_quote_mark(el: &Elem) -> &str {
     }
 }
 
-fn is_milestone(el: &Elem) -> bool {
+pub(crate) fn is_milestone(el: &Elem) -> bool {
     el.children.is_empty() && (el.attr("sID").is_some() || el.attr("eID").is_some())
 }
 
@@ -376,8 +381,9 @@ fn divine_name(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
 const KNOWN_SEG_TYPES: [&str; 11] = ["section", "x-small", "x-large", "x-suspended", "x-ketiv",
     "x-maqqef", "x-sof-pasuq", "x-pe", "x-paseq", "x-samekh", "x-reversednun"];
 
-fn seg(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
-    let marker = match el.get("type") {
+/// The USFM character marker for a seg element
+pub(crate) fn seg_marker(el: &Elem) -> Option<&str> {
+    match el.get("type") {
         None if el.get("editions") == Some("dc") => Some("fdc"),
         Some("verseNumber") => Some("fv"),
         None => (has_content(&el.text) && el.text.as_deref().unwrap().trim().chars().all(char::is_numeric)).then_some("fv"),
@@ -392,7 +398,11 @@ fn seg(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
         Some("x-nt") => Some("xnt"),
         Some(seg_type) => seg_type.strip_prefix("x-").filter(|marker| usfm_markers::is_internal_marker(marker)),
         // Any others don't have a USFM marker, e.g., x-small, x-large, x-paseq, section
-    };
+    }
+}
+
+fn seg(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
+    let marker = seg_marker(el);
     if marker.is_none() && let Some(seg_type) = el.get("type") && !KNOWN_SEG_TYPES.contains(&seg_type) {
         book.errors.push(format!("Unknown {vm:?} seg type ({seg_type}) in {:?} (its text is still loaded)", cl(&el.text)));
     }
@@ -1068,6 +1078,29 @@ fn convert_book_div(cx: &Context, div: &Elem) -> Vec<Book> {
 // Header and front matter
 // --------------------------------------------------------------------------------------------
 
+/// The metadata key for an element inside a work element in the header (or None if we can't store it)
+pub(crate) fn header_key(tag: &str) -> Option<&'static str> {
+    Some(match tag {
+        "title" => "Title",
+        "version" => "Version",
+        "creator" => "Creator",
+        "contributor" => "Contributor",
+        "subject" => "Subject",
+        "description" => "Description",
+        "format" => "Format",
+        "type" => "Type",
+        "identifier" => "Identifier",
+        "source" => "Source",
+        "publisher" => "Publisher",
+        "scope" => "Scope",
+        "coverage" => "Coverage",
+        "refSystem" => "RefSystem",
+        "language" => "Language",
+        "rights" => "Rights",
+        _ => return None,
+    })
+}
+
 /// Returns the metadata of each work in the header, i.e., (name, metadata)
 fn parse_header(header: &Elem, work_prefixes: &mut HashMap<String, String>) -> Vec<(String, HashMap<String, String>)> {
     let mut works = Vec::new();
@@ -1076,25 +1109,7 @@ fn parse_header(header: &Elem, work_prefixes: &mut HashMap<String, String>) -> V
             "work" => {
                 let mut metadata = HashMap::new();
                 for sub in &el.children {
-                    let key = match sub.tag.as_str() {
-                        "title" => "Title",
-                        "version" => "Version",
-                        "creator" => "Creator",
-                        "contributor" => "Contributor",
-                        "subject" => "Subject",
-                        "description" => "Description",
-                        "format" => "Format",
-                        "type" => "Type",
-                        "identifier" => "Identifier",
-                        "source" => "Source",
-                        "publisher" => "Publisher",
-                        "scope" => "Scope",
-                        "coverage" => "Coverage",
-                        "refSystem" => "RefSystem",
-                        "language" => "Language",
-                        "rights" => "Rights",
-                        _ => continue,
-                    };
+                    let Some(key) = header_key(&sub.tag) else { continue; };
                     if let Some(text) = &sub.text {
                         let value = if key == "Publisher" { text.replace("&amp;", "&") } else { text.clone() };
                         metadata.insert(key.to_string(), value);
@@ -1138,7 +1153,7 @@ pub fn parse_osis<P: AsRef<Path>>(path: P) -> Result<OsisParseResults, BosError>
 }
 
 /// Add the book divs from the given elements, including those inside testaments and book groups (which can be nested).
-fn collect_book_divs<'a>(elements: impl Iterator<Item = &'a Elem>, book_divs: &mut Vec<&'a Elem>) {
+pub(crate) fn collect_book_divs<'a>(elements: impl Iterator<Item = &'a Elem>, book_divs: &mut Vec<&'a Elem>) {
     for el in elements.filter(|el| el.tag == "div") {
         match el.get("type") {
             Some("bookGroup" | "testament") => {
@@ -1180,13 +1195,19 @@ pub fn parse_osis_str(content: &str) -> Result<OsisParseResults, BosError> {
     // Find the book divs (which might be inside testaments and/or book groups)
     let mut book_divs: Vec<&Elem> = Vec::new();
     collect_book_divs(elements, &mut book_divs);
-    let converted: Vec<Vec<Book>> = book_divs.par_iter().map(|div| convert_book_div(&cx, div)).collect();
-    books.extend(converted.into_iter().flatten());
+    let converted: Vec<(Vec<Book>, NotKeptCounts)> = book_divs.par_iter().map(|div| (convert_book_div(&cx, div), count_in_book_div(div))).collect();
+    let mut not_kept_in_books = Vec::new();
+    for (div_books, counts) in converted {
+        if !counts.is_empty() && let Some(book) = div_books.first() { not_kept_in_books.push((book.bbb.clone(), counts)); }
+        books.extend(div_books);
+    }
 
     Ok(OsisParseResults {
         load_errors: books.iter().filter(|book| !book.errors.is_empty()).map(|book| (book.bbb.clone(), book.errors.clone())).collect(),
         metadata,
         other_works,
+        not_kept_in_books,
+        not_kept_outside_books: count_outside_books(text_element),
         books: books.into_iter().filter(|book| !book.lines.is_empty()).map(|book| (book.bbb, book.lines)).collect(),
     })
 }

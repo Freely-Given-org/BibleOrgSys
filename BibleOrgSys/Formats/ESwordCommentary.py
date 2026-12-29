@@ -49,6 +49,7 @@ import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKept, removeAndCountTags
 from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
@@ -56,7 +57,7 @@ from BibleOrgSys.Formats.ESwordBible import eSwordRTFToTheWord, theWordLineToESw
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "e-SwordCommentary"
 PROGRAM_NAME = "e-Sword Commentary format handler"
 PROGRAM_VERSION = '0.11'
@@ -319,14 +320,15 @@ class ESwordCommentary( Bible ):
         chapterComments, verseComments = {}, {}
         for row in chapterRows:
             try: chapterComments[int(row[1])] = row[-1]
-            except (TypeError, ValueError): logging.error( f"ESwordCommentary: Ignored {BBB} chapter {row[1]!r} comment" )
+            except (TypeError, ValueError): logging.error( f"ESwordCommentary: Ignored {BBB} chapter {row[1]!r} comment" ); countNotKept( 'comments with a bad reference' )
         for row in verseRows:
             try: CB, CE, VB, VE = (int(number) for number in row[1:5])
             except (TypeError, ValueError):
-                logging.error( f"ESwordCommentary: Ignored {BBB} comment with a bad reference {row[1:5]}" ); continue
+                logging.error( f"ESwordCommentary: Ignored {BBB} comment with a bad reference {row[1:5]}" ); countNotKept( 'comments with a bad reference' ); continue
             if VB == 0: chapterComments.setdefault( CB, row[-1] ); continue # Seems to be a chapter comment
             if CE != CB:
                 vPrint( 'Info', DEBUGGING_THIS_MODULE, f"ESwordCommentary: {self.sourceFilename} {BBB} {CB}:{VB}–{CE}:{VE} comment is only kept as {CB}:{VB}" )
+                countNotKept( 'ends of verse ranges (for comments that go into another chapter)' )
             verseComments.setdefault( CB, [] ).append( (VB, f'{VB}-{VE}' if CE==CB and VE>VB else str(VB), row[-1]) )
 
         for C in sorted( set(chapterComments) | set(verseComments) ):
@@ -361,7 +363,7 @@ class ESwordCommentary( Bible ):
                 for row in rows:
                     try: bookNumber = int(row[0])
                     except (TypeError, ValueError): bookNumber = None
-                    if not bookNumber or not 1 <= bookNumber <= 66: ignoredBooks.add( row[0] ); continue
+                    if not bookNumber or not 1 <= bookNumber <= 66: ignoredBooks.add( row[0] ); countNotKept( 'comments on books with unknown numbers' ); continue
                     allRows.setdefault( bookNumber, ([],[],[]) )[tableIndex].append( row )
             if ignoredBooks:
                 logging.warning( f"ESwordCommentary.load: Ignored {self.sourceFilename} books numbered {sorted( ignoredBooks, key=str )}" )
@@ -417,7 +419,7 @@ def theWordToUSFMParagraphs( line:str ) -> list[tuple[bool,str]]:
         isHeading = part.startswith( '<TS' )
         if isHeading: part = re.sub( r'</?T[Ss]\d?>', '', part )
         for tag, marker in THEWORD_TO_USFM_INLINE_TAGS: part = part.replace( tag, marker )
-        part = html.unescape( re.sub( r'<[^>]*>', '', part ) ) # Remove any other tags
+        part = html.unescape( removeAndCountTags( part ) ) # Remove any other tags
         part = ' '.join( part.split() )
         if part: paragraphs.append( (isHeading, part) )
     return paragraphs

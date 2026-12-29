@@ -81,11 +81,12 @@ import multiprocessing
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Bible import Bible, BibleBook
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "UnboundBible"
 PROGRAM_NAME = "Unbound Bible format handler"
 PROGRAM_VERSION = '0.30'
@@ -299,6 +300,7 @@ class UnboundBible( Bible ):
                     NRSVA_bookCode, NRSVA_chapterNumberString, NRSVA_verseNumberString, bookCode, chapterNumberString, verseNumberString, subverseNumberString, sequenceNumberString, vText = bits
                 elif len(bits) == 1 and self.givenName.startswith( 'lxx_a_parsing_' ):
                     logging.warning( f"Skipping bad {verseNumberString!r} line in {line} {self.givenName} {BBB} {bookCode}:{chapterNumberString}" )
+                    countNotKept( 'verses with a bad verse number' )
                     continue
                 else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Unexpected number of Unbound bits", self.givenName, BBB, bookCode, chapterNumberString, verseNumberString, len(bits), bits ); assert False, "We want to stop here"
 
@@ -351,17 +353,21 @@ class UnboundBible( Bible ):
                 # Handle the verse info
                 if verseNumber==lastVerseNumber and vText==lastVText:
                     logging.warning( f"Ignored duplicate verse line in {self.givenName} {BBB} {bookCode} {chapterNumberString}:{verseNumberString}" )
+                    countNotKept( 'duplicate verses' )
                     continue
                 if BBB=='PSA' and verseNumberString=='1' and vText.startswith('&lt;') and self.givenName=='basic_english':
                     # Move Psalm titles to verse zero
                     verseNumber = 0
                 if verseNumber < lastVerseNumber:
                     logging.warning( f"Ignored receding verse number (from {lastVerseNumber} to {verseNumber}) in {self.givenName} {BBB} {bookCode} {chapterNumberString}:{verseNumberString}" )
+                    countNotKept( 'verses that were out of order' )
                 elif verseNumber == lastVerseNumber:
                     if vText == lastVText:
                         logging.warning( f"Ignored duplicated {verseNumber} verse in {self.givenName} {BBB} {bookCode} {chapterNumberString}:{verseNumberString}" )
+                        countNotKept( 'duplicate verses' )
                     else:
                         logging.warning( f"Ignored duplicated {verseNumber} verse number in {self.givenName} {BBB} {bookCode} {chapterNumberString}:{verseNumberString}" )
+                        countNotKept( 'verses with a duplicate number' )
                 thisBook.addLine( 'v', verseNumberString + ' ' + vText )
                 lastVText = vText
                 lastVerseNumber = verseNumber

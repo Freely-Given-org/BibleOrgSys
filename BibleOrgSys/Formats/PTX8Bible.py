@@ -42,6 +42,7 @@ import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKeptAttribute, countNotKeptElement
 from BibleOrgSys.Bible import Bible
 from BibleOrgSys.InputOutput.USFMFilenames import USFMFilenames
 from BibleOrgSys.InputOutput.USXFilenames import USXFilenames
@@ -51,7 +52,7 @@ from BibleOrgSys.Reference.LDML import LDMLFile
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-25' # by RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "Paratext8Bible"
 PROGRAM_NAME = "Paratext-8 Bible handler"
 PROGRAM_VERSION = '0.27'
@@ -290,6 +291,7 @@ def loadPTX8ProjectData( BibleObject, sourceFolder, encoding:str='utf-8' ) -> di
                     elif attrib=='BookNameForm': bookNameForm = value
                     else:
                         logging.error( f"Unprocessed {elementLocation!r} attribute ({attrib}) in {value}" )
+                        countNotKeptAttribute( element, attrib )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 PTXSettingsDict[element.tag] = { 'PrePart':prePart, 'PostPart':postPart, 'BookNameForm':bookNameForm }
             else:
@@ -795,6 +797,7 @@ class PTX8Bible( Bible ):
                         elif attrib=='long': bnLong = value
                         else:
                             logging.error( f"Unprocessed {treeLocation!r} attribute ({attrib}) in {value}" )
+                            countNotKeptAttribute( element, attrib )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, bnCode, booksNamesDict[bnCode] )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert len(bnCode)==3
@@ -806,6 +809,7 @@ class PTX8Bible( Bible ):
                     booksNamesDict[BBB] = (bnCode,bnAbbr,bnShort,bnLong,)
                 else:
                     logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                    countNotKeptElement( element )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         else:
             logging.critical( f"Unrecognised PTX8 bookname settings tag: {self.XMLTree.tag}" )
@@ -864,6 +868,7 @@ class PTX8Bible( Bible ):
                         elif attrib=='Homograph': lexemeHomograph = value
                         else:
                             logging.error( f"Unprocessed {elementLocation!r} attribute ({attrib}) in {value}" )
+                            countNotKeptAttribute( subelement, attrib )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Lexeme {lexemeType} form={lexemeHomograph!r} homograph={lexemeForm}" )
                     assert lexemeType in ( 'Word', 'Phrase', 'Stem', 'Prefix' )
@@ -886,6 +891,7 @@ class PTX8Bible( Bible ):
                                 if attrib=='Id': senseID = value
                                 else:
                                     logging.error( f"Unprocessed {sublocation!r} attribute ({attrib}) in {value}" )
+                                    countNotKeptAttribute( sub2element, attrib )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'senseID={senseID!r}' )
                             assert senseID and senseID not in lexiconDict['Entries'][lexemeType][lexemeForm]['senseIDs']
@@ -901,17 +907,21 @@ class PTX8Bible( Bible ):
                                         if attrib=='Language': glossLanguage = value
                                         else:
                                             logging.error( f"Unprocessed {sub2location!r} attribute ({attrib}) in {value}" )
+                                            countNotKeptAttribute( sub3element, attrib )
                                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                 else:
                                     logging.error( f"Unprocessed {sub3element.tag} sub3element '{sub3element.text}' in {sub2location}" )
+                                    countNotKeptElement( sub3element )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                 assert senseID not in lexiconDict['Entries'][lexemeType][lexemeForm]['senseIDs']
                                 lexiconDict['Entries'][lexemeType][lexemeForm]['senseIDs'][senseID] = (sub3element.text, glossLanguage)
                         else:
                             logging.error( f"Unprocessed {sub2element.tag} sub2element '{sub2element.text}' in {sublocation}" )
+                            countNotKeptElement( sub2element )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 else:
                     logging.error( f"Unprocessed {subelement.tag} subelement in {elementLocation}" )
+                    countNotKeptElement( subelement )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  returning", lexiconDict['Entries'][lexemeType][lexemeForm] )
         # end of processLexiconItem
@@ -954,9 +964,11 @@ class PTX8Bible( Bible ):
                             processLexiconItem( subelement, sublocation )
                         else:
                             logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 else:
                     logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                    countNotKeptElement( element )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         else:
             logging.critical( f"Unrecognised PTX8 lexicon tag: {self.XMLTree.tag}" )
@@ -1005,6 +1017,7 @@ class PTX8Bible( Bible ):
                 if attrib=='PeerSharing': peerSharingFlag = getFlagFromAttribute( attrib, value )
                 else:
                     logging.error( f"Unprocessed {treeLocation!r} attribute ({attrib}) in {value}" )
+                    countNotKeptAttribute( self.XMLTree, attrib )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             projectUsersDict['PeerSharingFlag'] = peerSharingFlag
 
@@ -1025,6 +1038,7 @@ class PTX8Bible( Bible ):
                         elif attrib=='UnregisteredUser': unregisteredUserFlag = getFlagFromAttribute( attrib, value )
                         else:
                             logging.error( f"Unprocessed {treeLocation!r} attribute ({attrib}) in {value}" )
+                            countNotKeptAttribute( element, attrib )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     if 'Users' not in projectUsersDict: projectUsersDict['Users'] = {}
                     assert userName not in projectUsersDict['Users'] # no duplicates allowed presumably
@@ -1059,10 +1073,12 @@ class PTX8Bible( Bible ):
                                         if attrib=='Id': bookID = value
                                         else:
                                             logging.error( f"Unprocessed {sub2location!r} attribute ({attrib}) in {value}" )
+                                            countNotKeptAttribute( sub2element, attrib )
                                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                     projectUsersDict['Users'][userName][subelement.tag].append( bookID )
                                 else:
                                     logging.error( f"Unprocessed {sub2element.tag} sub2element '{sub2element.text}' in {sub2location}" )
+                                    countNotKeptElement( sub2element )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         elif subelement.tag in ('Permissions','AutomaticPermissions',):
                             BibleOrgSysGlobals.checkXMLNoText( subelement, sublocation )
@@ -1084,16 +1100,20 @@ class PTX8Bible( Bible ):
                                         elif attrib=='Granted': grantedFlag = getFlagFromAttribute( attrib, value )
                                         else:
                                             logging.error( f"Unprocessed {sub2location!r} attribute ({attrib}) in {value}" )
+                                            countNotKeptAttribute( sub2element, attrib )
                                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                     projectUsersDict['Users'][userName][subelement.tag][permissionType] = grantedFlag
                                 else:
                                     logging.error( f"Unprocessed {sub2element.tag} sub2element '{sub2element.text}' in {sub2location}" )
+                                    countNotKeptElement( sub2element )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         else:
                             logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 else:
                     logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                    countNotKeptElement( element )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         else:
             logging.critical( f"Unrecognised PTX8 project users settings tag: {self.XMLTree.tag}" )
@@ -1144,6 +1164,7 @@ class PTX8Bible( Bible ):
                 if attrib=='NextId': nextId = value
                 else:
                     logging.error( f"Unprocessed {treeLocation!r} attribute ({attrib}) in {value}" )
+                    countNotKeptAttribute( self.XMLTree, attrib )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
 
             # Now process the actual entries
@@ -1168,6 +1189,7 @@ class PTX8Bible( Bible ):
                         elif attrib=='DagPartial': DagPartialFlag = getFlagFromAttribute( attrib, value )
                         else:
                             logging.error( f"Unprocessed {treeLocation!r} attribute ({attrib}) in {value}" )
+                            countNotKeptAttribute( element, attrib )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     tempDict['DefaultFlag'] = defaultFlag
                     tempDict['Psa151inPsaFlag'] = Psa151inPsaFlag
@@ -1191,12 +1213,14 @@ class PTX8Bible( Bible ):
                             bookList.append( BBB )
                         else:
                             logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     if bookList:
                         assert 'BookList' not in tempDict
                         tempDict['BookList'] = bookList
                 else:
                     logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                    countNotKeptElement( element )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 assert Id not in canonsDict
                 canonsDict[Id] = tempDict
@@ -1265,6 +1289,7 @@ class PTX8Bible( Bible ):
                             tempDict[subelement.tag] = subelement.text
                         else:
                             logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     assert tempDict and 'BookName' in tempDict and 'Check' in tempDict
                     bn, chk = tempDict['BookName'], tempDict['Check']
@@ -1277,6 +1302,7 @@ class PTX8Bible( Bible ):
                     checkingStatusByCheckDict[chk][bn] = tempDict # Saved both ways
                 else:
                     logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                    countNotKeptElement( element )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         else:
             logging.critical( f"Unrecognised PTX8 checking tag: {self.XMLTree.tag}" )
@@ -1345,6 +1371,7 @@ class PTX8Bible( Bible ):
                         elif attrib=='CreatorResolve': creatorResolveFlag = getFlagFromAttribute( attrib, value )
                         else:
                             logging.error( f"Unprocessed {treeLocation!r} attribute ({attrib}) in {value}" )
+                            countNotKeptAttribute( element, attrib )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     commentTagDict[element.tag] = { 'Id':Id, 'Name':name, 'Icon':icon, 'CreatorResolve':creatorResolveFlag }
                 elif element.tag == 'LastUsedID':
@@ -1352,6 +1379,7 @@ class PTX8Bible( Bible ):
                     commentTagDict[element.tag] = element.text
                 else:
                     logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                    countNotKeptElement( element )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         else:
             logging.critical( f"Unrecognised PTX8 comment tag list tag: {self.XMLTree.tag}" )
@@ -1413,6 +1441,7 @@ class PTX8Bible( Bible ):
                         elif attrib=='derived': derivedCode = value
                         else:
                             logging.error( f"Unprocessed {treeLocation!r} attribute ({attrib}) in {value}" )
+                            countNotKeptAttribute( element, attrib )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     assert referenceString.count( ' ' ) == 1
                     assert referenceString.count( ':' ) == 1
@@ -1428,6 +1457,7 @@ class PTX8Bible( Bible ):
                     derivedTranslationStatusByBookDict[BBB][(C,V)] = (derivedCode,derivedFrom)
                 else:
                     logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                    countNotKeptElement( element )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         else:
             logging.critical( f"Unrecognised PTX8 derived translation tag: {self.XMLTree.tag}" )
@@ -1541,6 +1571,7 @@ class PTX8Bible( Bible ):
                             elif attrib=='Date': date = value
                             else:
                                 logging.error( f"Unprocessed {treeLocation!r} attribute ({attrib}) in {value}" )
+                                countNotKeptAttribute( element, attrib )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         commentDict = { 'Noter':noterName, 'Thread':thread, 'User':user,
                                         'VerseRef':verseRef, 'Language':language, 'Date':date }
@@ -1575,10 +1606,12 @@ class PTX8Bible( Bible ):
                                 commentDict[subelement.tag] = BibleOrgSysGlobals.getFlattenedXML( subelement, sublocation )
                             else:
                                 logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                                countNotKeptElement( subelement )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     #elif element.tag == 'ConflictType':assert False, "We want to stop here"
                     else:
                         logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                        countNotKeptElement( element )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "commentDict", commentDict )
                     if commentDict['ConflictType'] == 'verseText':
@@ -1675,6 +1708,7 @@ class PTX8Bible( Bible ):
                             passageStatus = value
                         else:
                             logging.error( f"Unprocessed {treeLocation!r} attribute ({attrib}) in {value}" )
+                            countNotKeptAttribute( element, attrib )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     assert passageKey
                     assert passageKey not in parallelPassageStatusDict # no duplicates allowed presumably
@@ -1708,9 +1742,11 @@ class PTX8Bible( Bible ):
                                     parallelPassageStatusDict[passageKey][subelement.tag] = subelement.text
                         else:
                             logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 else:
                     logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                    countNotKeptElement( element )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         else:
             logging.critical( f"Unrecognised PTX8 parallel passage status tag: {self.XMLTree.tag}" )
@@ -1769,6 +1805,7 @@ class PTX8Bible( Bible ):
                         if attrib=='Id': termId = value
                         else:
                             logging.error( f"Unprocessed {sublocation!r} attribute ({attrib}) in {value}" )
+                            countNotKeptAttribute( element, attrib )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
 
                     for subelement in element:
@@ -1796,10 +1833,12 @@ class PTX8Bible( Bible ):
                                     referenceList.append( verseCode )
                                 else:
                                     logging.error( f"Unprocessed {sub2element.tag} sub2element '{sub2element.text}' in {sub2location}" )
+                                    countNotKeptElement( sub2element )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             if referenceList: termRenderingEntryDict['referenceList'] = referenceList
                         else:
                             logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     assert termId not in projectBiblicalTermsDict
                     projectBiblicalTermsDict[termId] = termRenderingEntryDict
@@ -1809,6 +1848,7 @@ class PTX8Bible( Bible ):
                     projectBiblicalTermsDict[element.tag] = element.text
                 else:
                     logging.error( f"Unprocessed {element.tag} element '{element.text}' in {elementLocation}" )
+                    countNotKeptElement( element )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         else:
             logging.critical( f"Unrecognised PTX8 {versionName} project Biblical terms tag: {self.XMLTree.tag}" )
@@ -1878,6 +1918,7 @@ class PTX8Bible( Bible ):
                                 if attrib=='id': StageId = value
                                 else:
                                     logging.error( f"Unprocessed {sublocation!r} attribute ({attrib}) in {value}" )
+                                    countNotKeptAttribute( subelement, attrib )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             stage = {}
 
@@ -1915,6 +1956,7 @@ class PTX8Bible( Bible ):
                                                 if attrib=='BookNum': bookNum = value
                                                 else:
                                                     logging.error( f"Unprocessed sub3 {sub3location!r} attribute ({attrib}) in {value}" )
+                                                    countNotKeptAttribute( sub3element, attrib )
                                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
 
                                             for j,sub4element in enumerate( sub3element ):
@@ -1929,9 +1971,11 @@ class PTX8Bible( Bible ):
                                                     stage['BookStatus']['CompletedChapters'][bookNum] = ('ChapRevId',j+1,'XXX')
                                                 else:
                                                     logging.error( f"Unprocessed {sub4element.tag} sub4element '{sub4element.text}' in {sub4location}" )
+                                                    countNotKeptElement( sub4element )
                                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                         else:
                                             logging.error( f"Unprocessed {sub3element.tag} sub3element '{sub3element.text}' in {sub3location}" )
+                                            countNotKeptElement( sub3element )
                                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                 elif sub2element.tag == 'TargetCompletionDateMap':
                                     BibleOrgSysGlobals.checkXMLNoAttributes( sub2element, sub2location, 'TCDM11' )
@@ -1959,9 +2003,11 @@ class PTX8Bible( Bible ):
                                                     stage['TargetCompletionDateMap'][sub4element.tag] = sub4element.text
                                                 else:
                                                     logging.error( f"Unprocessed {sub4element.tag} sub4element '{sub4element.text}' in {sub4location}" )
+                                                    countNotKeptElement( sub4element )
                                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                         else:
                                             logging.error( f"Unprocessed {sub3element.tag} sub3element '{sub3element.text}' in {sub3location}" )
+                                            countNotKeptElement( sub3element )
                                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                 elif sub2element.tag == 'Task':
                                     taskId = None
@@ -1969,6 +2015,7 @@ class PTX8Bible( Bible ):
                                         if attrib=='id': taskId = value
                                         else:
                                             logging.error( f"Unprocessed sub2 {sub2location!r} attribute ({attrib}) in {value}" )
+                                            countNotKeptAttribute( sub2element, attrib )
                                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
 
                                     taskDict = {}
@@ -1984,6 +2031,7 @@ class PTX8Bible( Bible ):
                                                 if attrib=='book': bookAbbrev = value
                                                 else:
                                                     logging.error( f"Unprocessed sub3 {sub3location!r} attribute ({attrib}) in {value}" )
+                                                    countNotKeptAttribute( sub3element, attrib )
                                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                         elif sub3element.tag in ( 'Type', 'EasiestBooksVPD', 'EasyBooksVPD', 'ModerateBooksVPD', 'DifficultBooksVPD', 'Availability', ):
                                             BibleOrgSysGlobals.checkXMLNoAttributes( sub3element, sub3location )
@@ -2012,15 +2060,18 @@ class PTX8Bible( Bible ):
                                                             pass
                                                         else:
                                                             logging.error( f"Unprocessed {sub5element.tag} sub5element '{sub5element.text}' in {sub5location}" )
+                                                            countNotKeptElement( sub5element )
                                                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                                 else:
                                                     logging.error( f"Unprocessed {sub4element.tag} sub4element '{sub4element.text}' in {sub4location}" )
+                                                    countNotKeptElement( sub4element )
                                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                         elif sub3element.tag == 'Descriptions':
                                             BibleOrgSysGlobals.checkXMLNoAttributes( sub3element, sub3location )
                                             BibleOrgSysGlobals.checkXMLNoSubelements( sub3element, sub3location )
                                         else:
                                             logging.error( f"Unprocessed {sub3element.tag} sub3element '{sub3element.text}' in {sub3location}" )
+                                            countNotKeptElement( sub3element )
                                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                     if sub2element.tag not in stage:
                                         stage[sub2element.tag] = {}
@@ -2031,6 +2082,7 @@ class PTX8Bible( Bible ):
                                         if attrib=='id': checkId = value
                                         else:
                                             logging.error( f"Unprocessed sub2 {sub2location!r} attribute ({attrib}) in {value}" )
+                                            countNotKeptAttribute( sub2element, attrib )
                                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
 
                                     checkDict = {}
@@ -2046,6 +2098,7 @@ class PTX8Bible( Bible ):
                                                 if attrib=='book': bookAbbrev = value
                                                 else:
                                                     logging.error( f"Unprocessed sub3 {sub3location!r} attribute ({attrib}) in {value}" )
+                                                    countNotKeptAttribute( sub3element, attrib )
                                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                             if sub3element.tag not in checkDict: checkDict[sub3element.tag] = []
                                             checkDict[sub3element.tag].append( bookAbbrev )
@@ -2064,6 +2117,7 @@ class PTX8Bible( Bible ):
                                             pass
                                         else:
                                             logging.error( f"Unprocessed {sub3element.tag} sub3element '{sub3element.text}' in {sub3location}" )
+                                            countNotKeptElement( sub3element )
                                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                     if sub2element.tag not in stage:
                                         stage[sub2element.tag] = {}
@@ -2088,9 +2142,11 @@ class PTX8Bible( Bible ):
                                                     pass
                                                 else:
                                                     logging.error( f"Unprocessed {sub4element.tag} sub4element '{sub4element.text}' in {sub4location}" )
+                                                    countNotKeptElement( sub4element )
                                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                         else:
                                             logging.error( f"Unprocessed {sub3element.tag} sub3element '{sub3element.text}' in {sub3location}" )
+                                            countNotKeptElement( sub3element )
                                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                     #if sub2element.tag not in stage:
                                         #stage[sub2element.tag] = {}
@@ -2101,12 +2157,14 @@ class PTX8Bible( Bible ):
                                     pass
                                 else:
                                     logging.error( f"Unprocessed {sub2element.tag} sub2element '{sub2element.text}' in {sub2location}" )
+                                    countNotKeptElement( sub2element )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             if stage:
                                 assert StageId not in stages
                                 stages[StageId] = stage
                         else:
                             logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     if stages:
                         assert not projectProgressDict['Stages']
@@ -2127,6 +2185,7 @@ class PTX8Bible( Bible ):
                             projectProgressDict[element.tag][subelement.tag] = subelement.text
                         else:
                             logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 elif element.tag == 'BasePlanType':
                     BibleOrgSysGlobals.checkXMLNoAttributes( element, elementLocation )
@@ -2134,6 +2193,7 @@ class PTX8Bible( Bible ):
                     projectProgressDict[element.tag] = element.text
                 else:
                     logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                    countNotKeptElement( element )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "bookStatusDict", bookStatusDict )
                 #projectProgressDict.append( bookStatusDict )
@@ -2268,9 +2328,11 @@ class PTX8Bible( Bible ):
                                 printConfigDict[printConfigType][element.tag] = subelement.text
                             else:
                                 logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                                countNotKeptElement( subelement )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     else:
                         logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                        countNotKeptElement( element )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "bookStatusDict", bookStatusDict )
                     #printConfigDict[printConfigType].append( bookStatusDict )
@@ -2495,6 +2557,7 @@ class PTX8Bible( Bible ):
                         elif attrib=='State': state = value; assert state in 'RW' # right/wrong
                         else:
                             logging.error( f"Unprocessed {treeLocation!r} attribute ({attrib}) in {value}" )
+                            countNotKeptAttribute( element, attrib )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     assert word not in spellingStatusDict # no duplicates allowed presumably
                     spellingStatusDict[word] = {}
@@ -2512,9 +2575,11 @@ class PTX8Bible( Bible ):
                             spellingStatusDict[word][subelement.tag] = subelement.text
                         else:
                             logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 else:
                     logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                    countNotKeptElement( element )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         else:
             logging.critical( f"Unrecognised PTX8 spelling status tag: {self.XMLTree.tag}" )
@@ -2664,6 +2729,7 @@ class PTX8Bible( Bible ):
                         elif attrib=='Guess': guessFlag = getFlagFromAttribute( attrib, value )
                         else:
                             logging.error( f"Unprocessed {sublocation!r} attribute ({attrib}) in {value}" )
+                            countNotKeptAttribute( element, attrib )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     termRenderingEntryDict['guessFlag'] = guessFlag
 
@@ -2708,13 +2774,16 @@ class PTX8Bible( Bible ):
                                     termRenderingEntryDict[subelement.tag].append ( (sub2element.tag,sub2element.text) )
                                 else:
                                     logging.error( f"Unprocessed {sub2element.tag} sub2element '{sub2element.text}' in {sub2location}" )
+                                    countNotKeptElement( sub2element )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "termRenderingEntryDict", termRenderingEntryDict ); assert False, "We want to stop here"
                         else:
                             logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 else:
                     logging.error( f"Unprocessed {element.tag} element '{element.text}' in {elementLocation}" )
+                    countNotKeptElement( element )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "termRenderingEntryDict", termRenderingEntryDict )
                 assert Id not in TermRenderingsDict # No duplicate ids allowed
@@ -2813,6 +2882,7 @@ class PTX8Bible( Bible ):
                     analysisDict[subelement.tag] = subelement.text
                 else:
                     logging.error( f"Unprocessed {subelement.tag} subelement in {elementLocation}" )
+                    countNotKeptElement( subelement )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  returning", lexiconDict['Entries'][lexemeType][lexemeForm] )
             return analysisDict
@@ -2841,6 +2911,7 @@ class PTX8Bible( Bible ):
                         if attrib=='Word': word = value
                         else:
                             logging.error( f"Unprocessed {treeLocation!r} attribute ({attrib}) in {value}" )
+                            countNotKeptAttribute( element, attrib )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                     assert word not in wordAnalysesDict # no duplicates allowed presumably
                     #wordAnalysesDict[word] = {}
@@ -2857,9 +2928,11 @@ class PTX8Bible( Bible ):
                             wordAnalysesDict[word] = processWordAnalysis( word, subelement, sublocation )
                         else:
                             logging.error( f"Unprocessed {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
+                            countNotKeptElement( subelement )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 else:
                     logging.error( f"Unprocessed {element.tag} element in {elementLocation}" )
+                    countNotKeptElement( element )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         else:
             logging.critical( f"Unrecognised PTX8 word analysis tag: {self.XMLTree.tag}" )

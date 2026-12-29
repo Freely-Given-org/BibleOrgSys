@@ -54,6 +54,8 @@ CHANGELOG:
     2025-02-13 Changed special characters in getVerseText() function and add includeNonCanonical parameter
     2026-05-09 Upgraded to bos_books_codes_py
     2026-10-12 Add complete native and mapped passage retrieval APIs.
+    2026-12-29 Count the information that isn't kept when a Bible is loaded, and put a version number in saved Bibles
+    2026-12-29 Show what our exports can't keep in the check results
     2026-10-22 Add explicit partial-passage retrieval for reviewed absent counterparts.
     2026-12-28 Rename the ntFinished, etc. parameters of doExtensiveChecks() to ntFilled, etc. and add originalOrLiteral
 """
@@ -72,13 +74,15 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, BOOKLIST_OT39, BOOKLIST_NT27
 from bible_organisational_system import InternalBibleEntryList, InternalBibleEntry
 from BibleOrgSys.Internals.InternalBibleBook import BCV_VERSION, BOS_EXTRA_TYPES, BOS_EXTRA_MARKERS
+from BibleOrgSys.Internals.ExportNotKept import getExportsNotKeptLines
+from BibleOrgSys.Internals.NotKept import takeNotKeptCounts, tidyDescription, sortNotKeptCounts, notKeptSummary
 from BibleOrgSys.Reference.VerseReferences import SimpleVerseKey
 from BibleOrgSys.Reference.BibleVersification import BibleVersificationMixin
 import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBible"
 PROGRAM_NAME = "Internal Bible handler"
 PROGRAM_VERSION = '1.00'
@@ -91,6 +95,21 @@ JSON_INDENT = 0 # None gives smallest file (no newlines), then 0, 1, 2, ....
 
 
 InternalBibleProperties = {} # Used for diagnostic reasons
+
+NOT_KEPT_KEY = 'Information Not Kept Counts' # In the 'Loading' part of the check results
+EXPORTS_NOT_KEPT_KEY = 'Information Not Kept Lines' # Under 'Exporting' in the check results
+
+
+def checkSavedBibleVersion( version:int|None ) -> None:
+    """
+    Raises a ValueError if a saved Bible is from a later version of BOS that stores it differently.
+
+    The first files that were saved don't have a version number.
+    """
+    if version is not None and version > BibleOrgSysGlobals.SAVED_BIBLE_VERSION:
+        raise ValueError( f"This Bible was saved by a later version of BibleOrgSys (in format {version}, but this version can only load up to format {BibleOrgSysGlobals.SAVED_BIBLE_VERSION})" )
+# end of InternalBible.checkSavedBibleVersion
+
 
 class InternalBible(BibleVersificationMixin):
     """
@@ -130,7 +149,28 @@ class InternalBible(BibleVersificationMixin):
         self.divisions = {}
         self.checkResultsDictionary = {}
         self.checkResultsDictionary['Priority Errors'] = [] # Put this one first in the ordered dictionary
+        self.notKeptCounts = {} # Information in the source files that we couldn't store (but not from inside the books -- see getNotKeptCounts below)
+        takeNotKeptCounts() # Throw away anything left over from some other file
     # end of InternalBible.__init__
+
+
+    def __getstate__( self ) -> dict:
+        """
+        Includes a version number with any saved (pickled) Bible.
+        """
+        return { **self.__dict__, '_savedBibleVersion':BibleOrgSysGlobals.SAVED_BIBLE_VERSION }
+    # end of InternalBible.__getstate__
+
+
+    def __setstate__( self, state:dict ) -> None:
+        """
+        Raises a ValueError if the saved (pickled) Bible is from a later version of BOS that stores it differently.
+        """
+        checkSavedBibleVersion( state.get( '_savedBibleVersion' ) )
+        self.__dict__.update( state )
+        self.__dict__.pop( '_savedBibleVersion', None )
+        self.__dict__.setdefault( 'notKeptCounts', {} ) # This is new since the first files were saved
+    # end of InternalBible.__setstate__
 
 
     def __str__( self ) -> str:
@@ -447,6 +487,12 @@ class InternalBible(BibleVersificationMixin):
             fnPrint( DEBUGGING_THIS_MODULE, "InternalBible.doPostLoadProcessing()" )
 
         self.loadedAllBooks = True
+
+        self.collectNotKeptCounts() # Whatever was counted after the last book finished
+        if (summary := self.getNotKeptSummary( maxDescriptions=20 )):
+            logging.info( f"{self.getAName( abbrevFirst=True )}: {summary}" )
+            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+                vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  {summary}" )
 
         # Try to improve our names (may also be called from loadMetadataTextFile)
         self.__getNames()
@@ -947,6 +993,49 @@ class InternalBible(BibleVersificationMixin):
         return [BBB for BBB in self.books]
 
 
+    def countNotKept( self, description:str, count:int=1 ) -> None:
+        """
+        Count some information that we couldn't store and that wasn't inside a book, e.g., metadata.
+
+        The description is shown to users, so should be plural and in words that they'd recognise, e.g., 'creation dates'.
+        """
+        if count:
+            description = tidyDescription( description )
+            self.notKeptCounts[description] = self.notKeptCounts.get( description, 0 ) + count
+    # end of InternalBible.countNotKept
+
+
+    def collectNotKeptCounts( self ) -> None:
+        """
+        Add in anything that was counted by the functions in NotKept.py (and that doesn't belong to a book).
+        """
+        for description,count in takeNotKeptCounts().items():
+            self.countNotKept( description, count )
+    # end of InternalBible.collectNotKeptCounts
+
+
+    def getNotKeptCounts( self ) -> dict[str,int]:
+        """
+        Returns the numbers of things in the source files that we couldn't store, e.g., {'word IDs':306785},
+            for the Bible and all of its loaded books, with the highest counts first.
+        """
+        counts = dict( getattr( self, 'notKeptCounts', {} ) )
+        for bookObject in self.books.values():
+            for description,count in getattr( bookObject, 'notKeptCounts', {} ).items():
+                counts[description] = counts.get( description, 0 ) + count
+        return sortNotKeptCounts( counts )
+    # end of InternalBible.getNotKeptCounts
+
+
+    def getNotKeptSummary( self, maxDescriptions:int|None=None ) -> str:
+        """
+        Returns something like 'Not kept: 306,785 word IDs, 1,260 types of readings'
+            or an empty string if everything was kept.
+        """
+        return notKeptSummary( self.getNotKeptCounts(), maxDescriptions )
+    # end of InternalBible.getNotKeptSummary
+
+
     def stashBook( self, bookData ) -> None:
         """
         Save the Bible book into our Bible object
@@ -955,6 +1044,7 @@ class InternalBible(BibleVersificationMixin):
         if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 5: fnPrint( DEBUGGING_THIS_MODULE, f"stashBook( {len(bookData)} lines ) for {bookData.BBB}" )
 
         BBB = bookData.BBB
+        bookData.collectNotKeptCounts()
         if BBB in self.books: # already
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
                 vPrint( 'Info', DEBUGGING_THIS_MODULE, "stashBook: Already have", self.getBookList() )
@@ -1069,12 +1159,13 @@ class InternalBible(BibleVersificationMixin):
         # Remove any _rawLines or _processedLines that might be in the main object (unlikely but safe)
         for k in list(metadata.keys()):
             if k.startswith('_') and k != '_versificationState': del metadata[k]
+        metadata['notKeptCounts'] = self.getNotKeptCounts() # Including the ones from the books, because the book files don't have them
 
         import pickle
         try:
             with open(metadata_file, 'wb') as f:
                 # We save the class so we can reconstruct the correct subclass (e.g. ESFMBible)
-                pickle.dump({'class': self.__class__, 'dict': metadata}, f, pickle.HIGHEST_PROTOCOL)
+                pickle.dump({'version': BibleOrgSysGlobals.SAVED_BIBLE_VERSION, 'class': self.__class__, 'dict': metadata}, f, pickle.HIGHEST_PROTOCOL)
             return True
         except Exception as err:
             logging.critical(f"InternalBible.pickleFast: Failed to save metadata: {err}")
@@ -1098,6 +1189,7 @@ class InternalBible(BibleVersificationMixin):
         try:
             with open(metadata_file, 'rb') as f:
                 data = pickle.load(f)
+            checkSavedBibleVersion(data.get('version'))
         except Exception as err:
             logging.error(f"InternalBible.unpickleFast: Failed to load metadata: {err}")
             return None
@@ -1770,6 +1862,8 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
                             ['Load Errors']: list
                             ['Fix Text Errors']: list
                             ['Versification Errors']: list
+                            ['Loading']: dict
+                                [NOT_KEPT_KEY]: dict
                             ['SFMs']: dict
                                 ['Newline Marker Errors']: list
                                 ['Internal Marker Errors']: list
@@ -1884,6 +1978,8 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
         for BBB in self.books.keys():
             if BBB in givenBookList:
                 errors['ByBook'][BBB] = self.books[BBB].getCheckResults()
+                if (notKeptCounts := getattr( self.books[BBB], 'notKeptCounts', None )): # Make a new dictionary because the current one belongs to the book object
+                    errors['ByBook'][BBB] = { **errors['ByBook'][BBB], 'Loading':{ NOT_KEPT_KEY:sortNotKeptCounts( notKeptCounts ) } }
                 for thisKey in errors['ByBook'][BBB]:
                     if thisKey.endswith('Errors'):
                         errors['ByBook']['All Books'][thisKey] = []
@@ -1956,6 +2052,26 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
             bookResults = { thisKey:results for thisKey,results in bookResults.items() if results }
             if bookResults or BBB == 'All Books': errors['ByBook'][BBB] = bookResults
             else: del errors['ByBook'][BBB]
+
+        # Add in anything that belongs to the whole Bible
+        wholeBibleKeys = ['All Books']
+        if len(errors['ByBook']) < 3: # Then 'All Books' doesn't get displayed, so it also has to go with the only book
+            wholeBibleKeys += [BBB for BBB in errors['ByBook'] if BBB!='All Books'] or [BBB for BBB in self.books if BBB in givenBookList][:1]
+        notKeptCounts, exportLines = getattr( self, 'notKeptCounts', None ), getExportsNotKeptLines( self, givenBookList )
+        for BBB in wholeBibleKeys:
+            bookResults = errors['ByBook'].get( BBB, {} )
+            if notKeptCounts: # These ones were outside the books, e.g., in the file header
+                combinedCounts = dict( bookResults.get( 'Loading', {} ).get( NOT_KEPT_KEY, {} ) )
+                for description,count in notKeptCounts.items(): combinedCounts[description] = combinedCounts.get( description, 0 ) + count
+                bookResults = { **bookResults, 'Loading':{ NOT_KEPT_KEY:sortNotKeptCounts( combinedCounts ) } }
+            if exportLines: bookResults = { **bookResults, 'Exporting':{ EXPORTS_NOT_KEPT_KEY:exportLines } }
+            if bookResults: errors['ByBook'][BBB] = bookResults
+
+        # Put what wasn't kept after the lists of errors (but before all the long lists and counts)
+        for BBB,bookResults in errors['ByBook'].items():
+            firstResults = { thisKey:results for thisKey,results in bookResults.items() if thisKey.endswith( 'Errors' ) }
+            firstResults.update( { thisKey:bookResults[thisKey] for thisKey in ('Loading','Exporting') if thisKey in bookResults } )
+            errors['ByBook'][BBB] = { **firstResults, **bookResults }
 
     	# Remove any unnecessary empty categories
         for category in list( errors['ByCategory'].keys() ):
@@ -2351,6 +2467,7 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
                     '<p><b>Lines</b> entries list all lines in certain categories (such as titles or headings) so that you can visually check through the lists in order to see how consistent you have been throughout your work.</p>' + \
                     '<p><b>List</b> entries also list similar items for you to scan through. The <b>Modified Marker List</b> gives you a quick way to scan through all of the main USFM markers used in your file—if a marker occurs several times in a row, it only lists it once.</p>' + \
                     '<p><b>Counts</b> entries list counts of characters and words, etc. and are usually provided sorted in different ways. It’s often helpful to look at items that only occur one or two times in your work as they might indicate possible mistakes.</p>' + \
+                    '<p><b>Information Not Kept Counts</b> entries show what was in your files that this software isn’t able to store, so it won’t be in anything that’s produced from them. They’re not errors in your files.</p>' + \
                     '<p>We are still working on improving error detection, removing false alarms, and better prioritising the errors and warnings. If you have any suggestions, feel free to let us know. Thanks.</p>'
         if BBBIndexPart: # Create the by book index page
             BBBIndexPart += f'<small>{help1Part}</small>'
@@ -2380,6 +2497,8 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
             # Create the main index page
             if BBBIndexPart.count('<tr>') + categoryIndexPart.count('<tr>') < 10: # Let's just combine them (ignoring the two files already written above)
                 indexPart = "<h1>By Bible book</h1>" + BBBIndexPart + "<h1>By error category</h1>" + categoryIndexPart
+            if (summary := self.getNotKeptSummary( maxDescriptions=10 )):
+                indexPart += f'<p>{summary}</p><p><small>These were in the files that were loaded, but this software isn’t able to store them (so they won’t be in any exports).</small></p>'
             indexPart += f'<small>{help2Part}</small>'
             webPage = webPageTemplate.replace( "__TITLE__", ourTitle ).replace( "__HEADING__", ourTitle ) \
                         .replace( "__MAIN_PART__", indexPart ).replace( "__EXTRAS__", '' ) \

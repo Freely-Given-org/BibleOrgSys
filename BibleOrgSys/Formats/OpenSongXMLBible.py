@@ -65,6 +65,7 @@ import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKeptAttribute
 from BibleOrgSys.Internals.InlineMarkup import MULTIPLE_SPACES_RE
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
@@ -75,7 +76,7 @@ from BibleOrgSys.InputOutput.MLWriter import MLWriter
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OpenSongBible"
 PROGRAM_NAME = "OpenSong XML Bible format handler"
 PROGRAM_VERSION = '0.41'
@@ -463,7 +464,7 @@ class OpenSongXMLBible( Bible ):
                     name = value
                 elif attrib=="sn":
                     shortName = value
-                else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in main element" )
+                else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in main element" ); countNotKeptAttribute( self.XMLTree, attrib )
 
             # Find the submain (book) containers
             self.numBookElements = len( self.XMLTree.findall( OpenSongXMLBible.bookTag ) )
@@ -498,7 +499,7 @@ class OpenSongXMLBible( Bible ):
         for attrib,value in book.items():
             if attrib=="n":
                 bookName = value
-            else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in book element" )
+            else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in book element" ); countNotKeptAttribute( book, attrib )
         if bookName:
             BBB = self.genericBOS.getBBBFromText( bookName ) # Booknames are usually in English
             if not BBB: # wasn't English
@@ -560,7 +561,7 @@ class OpenSongXMLBible( Bible ):
                 chapterNumber = value
             elif attrib=="VERSES":
                 numVerses = value
-            else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in chapter element" )
+            else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in chapter element" ); countNotKeptAttribute( chapter, attrib )
         if chapterNumber:
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, 'c', chapterNumber )
             chapterNumber = chapterNumber.replace( 'of Solomon ', '' ) # Fix a mistake in the Chinese_SU module
@@ -578,7 +579,7 @@ class OpenSongXMLBible( Bible ):
                         verseNumber = value
                     elif attrib=="t":
                         toVerseNumber = value
-                    else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in verse element" )
+                    else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in verse element" ); countNotKeptAttribute( element, attrib )
                 if not verseNumber:
                     logging.error( f"Missing verse number in {sublocation}" ); continue
                 if toVerseNumber and toVerseNumber != verseNumber: verseNumber = f'{verseNumber}-{toVerseNumber}'

@@ -71,6 +71,7 @@ from xml.etree.ElementTree import ElementTree, ParseError, fromstring
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKept, countNotKeptAttribute
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Formats.OSISXMLBible import OSIS_NOTE_ELEMENTS, OSIS_NOTE_WRAPPERS, OSIS_WORD_MARKERS, OSIS_NOTE_MARKER_RE, \
@@ -345,7 +346,7 @@ class ZefaniaXMLBible( Bible ):
                     revision = value
                 elif attrib == 'version':
                     version = value
-                else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in main element" )
+                else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in main element" ); countNotKeptAttribute( self.XMLTree, attrib )
             if name: self.name = name
             if status: self.status = status
             if revision: self.revision = revision
@@ -517,7 +518,7 @@ class ZefaniaXMLBible( Bible ):
                 bookName = value
             elif attrib=="bsname":
                 bookShortName = value
-            else: logging.error( f"Unprocessed {value!r} attribute ({attrib}) in book element" )
+            else: logging.error( f"Unprocessed {value!r} attribute ({attrib}) in book element" ); countNotKeptAttribute( book, attrib )
         if bookNumber and bookNumber.isdigit() and 1 <= int(bookNumber) <= 66:
             BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( int(bookNumber)
              )
@@ -581,7 +582,7 @@ class ZefaniaXMLBible( Bible ):
         for attrib,value in chapter.items():
             if attrib=="cnumber":
                 chapterNumber = value
-            else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in chapter element" )
+            else: logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in chapter element" ); countNotKeptAttribute( chapter, attrib )
         if not chapterNumber: logging.error( f"Missing 'cnumber' attribute in chapter element for {BBB}" )
         location = f"{BBB} {chapterNumber}"
 
@@ -591,7 +592,7 @@ class ZefaniaXMLBible( Bible ):
             if element.tag in (REMARK_TAG, XREF_TAG):
                 vRef = element.get( 'vref' )
                 if vRef: verseNotes[vRef].append( self.__convertNote( BBB, element, f"{element.tag} in {location}:{vRef}" ) )
-                else: logging.warning( f"Ignored {element.tag} without vref in {location}" )
+                else: logging.warning( f"Ignored {element.tag} without vref in {location}" ); countNotKept( 'captions and notes that don’t say which verse they belong to' )
 
         # A prologue in the first chapter is the book introduction (so it goes before the chapter number)
         if isFirstChapter:
@@ -609,6 +610,7 @@ class ZefaniaXMLBible( Bible ):
                 for attrib,value in element.items():
                     if attrib not in ('vref','type','count','mscope'):
                         logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in {sublocation}" )
+                        countNotKeptAttribute( element, attrib )
                 captionText = self.__convertMixedContent( BBB, element, sublocation, allowBreaks=False ).strip()
                 if not captionText:
                     logging.warning( f"Empty {sublocation}" ); continue
@@ -620,7 +622,7 @@ class ZefaniaXMLBible( Bible ):
             elif element.tag == PROLOG_TAG:
                 if not isFirstChapter: self.__addPrologue( BBB, thisBook, element, f"prologue in {location}", 'chapter' )
             elif element.tag in (REMARK_TAG, XREF_TAG): pass # Already handled above
-            elif element.tag == MEDIA_TAG: logging.warning( f"Ignored media element in {location}" )
+            elif element.tag == MEDIA_TAG: logging.warning( f"Ignored media element in {location}" ); countNotKept( 'media links' )
             else: logging.error( f"Expected to find {VERSE_TAG!r} but got {element.tag!r} in {location}" )
         for vRef in verseNotes: logging.warning( f"Lost {len(verseNotes[vRef])} chapter-level notes for missing verse {location}:{vRef}" )
     # end of ZefaniaXMLBible.__validateAndExtractChapter
@@ -663,7 +665,7 @@ class ZefaniaXMLBible( Bible ):
                 verseNumber = value
             elif attrib == 'enumber':
                 endVerseNumber = value
-            elif attrib not in ('aix','pfr','vg','ix'): logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in verse element" )
+            elif attrib not in ('aix','pfr','vg','ix'): logging.warning( f"Unprocessed {value!r} attribute ({attrib}) in verse element" ); countNotKeptAttribute( verse, attrib )
         if not verseNumber:
             logging.error( f"Missing vnumber in {location}" ); return
         location = f"{location}:{verseNumber}" # Get a better location description
@@ -741,6 +743,7 @@ class ZefaniaXMLBible( Bible ):
         if element.tag == BREAK_TAG: return ' '
         if element.tag == MEDIA_TAG:
             logging.warning( f"Ignored media element in {location}" )
+            countNotKept( 'media links' )
             return ''
         logging.error( f"Unexpected {element.tag!r} element in {location} (keeping its text)" )
         return self.__convertMixedContent( BBB, element, location, allowBreaks=False, nested=nested )

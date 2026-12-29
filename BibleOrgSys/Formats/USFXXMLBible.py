@@ -47,6 +47,7 @@ import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKept, countNotKeptAttribute, countNotKeptElement
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
@@ -333,6 +334,7 @@ class USFXXMLBible( Bible ):
                     self.schemaLocation = value
                 else:
                     logging.warning( f"fv6g Unprocessed {attrib} attribute ({value}) in {location}" )
+                    countNotKeptAttribute( self.XMLTree, attrib )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             BBB = C = V = None
             for element in self.XMLTree:
@@ -360,6 +362,7 @@ class USFXXMLBible( Bible ):
                             #logging.warning( f"gfw2 Unprocessed {attrib} attribute ({value}) in {sublocation}" )
                 else:
                     logging.warning( f"dbw1 Unprocessed {element.tag} element after {BBB} {C}:{V} in {sublocation}" )
+                    countNotKeptElement( element )
                     #self.addPriorityError( 1, c, v, f"Unprocessed {element.tag} element" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
 
@@ -423,9 +426,11 @@ class USFXXMLBible( Bible ):
         for attrib,value in bookElement.items():
             if attrib != 'id':
                 logging.warning( f"bce3 Unprocessed {attrib} attribute ({value}) in {self.name} USFX {bookCode} book" )
+                countNotKeptAttribute( bookElement, attrib )
         try: BBB = bos_books_codes_py.usfm_abbrev_to_bos_book_code( bookCode )
         except (KeyError, TypeError):
             logging.critical( f"USFXXMLBible.loadBook: Skipped a book with an unknown {bookCode!r} book code in {self.name}" )
+            countNotKept( 'books with an unknown book code' )
             return
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f"USFXXMLBible.loadBook: Loading {BBB} from {self.name}…" )

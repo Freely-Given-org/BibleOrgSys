@@ -48,10 +48,11 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.InputOutput.ESFMFile import ESFMFile
 from BibleOrgSys.Bible import Bible, BibleBook
 import usfm_markers_py
+from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ESFMBibleBook"
 PROGRAM_NAME = "ESFM Bible book handler"
 PROGRAM_VERSION = '0.55'
@@ -534,6 +535,7 @@ class ESFMBibleBook( BibleBook ):
                 else: # No newline marker matched the start of this unknown marker, so drop this line -- it'll just cause more problems later on
                     loadErrors.append( f"{self.BBB} {C}:{V} Dropped bad ESFM line with {marker=} {text=}" )
                     logging.critical( f"Dropped bad '{self.workName}' ESFM line at {self.BBB} {C}:{V} with {marker=} {text=}" )
+                    countNotKept( 'badly formed lines' )
         if lastMarker: doAddLine( lastMarker, lastText ) # Process the final line
 
         if not originalBook.lines: # There were no lines!!!
@@ -561,6 +563,7 @@ class ESFMBibleBook( BibleBook ):
         #if debugging: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, self._rawLines ); assert False, "We want to stop here"
 
         self.lookForAuxiliaryFilenames()
+        self.collectNotKeptCounts() # In case we're being run by another process
     # end of ESFMBibleBook.load
 
 

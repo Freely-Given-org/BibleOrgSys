@@ -32,12 +32,13 @@ import multiprocessing
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKeptAttribute, countNotKeptElement
 from BibleOrgSys.Reference.ISO_639_3_Languages import ISO_639_3_Languages
 from BibleOrgSys.Bible import Bible, BibleBook
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "LEBXMLBible"
 PROGRAM_NAME = "LEB XML Bible format handler"
 PROGRAM_VERSION = '0.32'
@@ -446,6 +447,7 @@ class LEBXMLBible( Bible ):
                 elif element.tag == 'book': self.processBook( element, bookList, loadErrors )
                 else:
                     logging.error( f"v4g7 Unprocessed {location!r} element ({element.tag}) in {element.text}" )
+                    countNotKeptElement( element )
                     loadErrors.append( f"Unprocessed {location!r} element ({element.tag}) in {element.text}(v4g7)" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
 
@@ -536,6 +538,7 @@ class LEBXMLBible( Bible ):
                 bookID = value
             else:
                 logging.warning( f"mf82 Unprocessed {attrib} attribute ({value}) in {location}" )
+                countNotKeptAttribute( bookElement, attrib )
                 loadErrors.append( f"Unprocessed {attrib} attribute ({value}) in {location} (mf82)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         # The book IDs seem to be OSIS (or SBL) style
@@ -591,6 +594,7 @@ class LEBXMLBible( Bible ):
                 self.processParagraph( subelement, thisBook, loadErrors )
             else:
                 logging.error( f"kg63 Unprocessed {location!r} subelement ({subelement.tag}) in {subelement.text}" )
+                countNotKeptElement( subelement )
                 loadErrors.append( f"Unprocessed {location!r} subelement ({subelement.tag}) in {subelement.text}(kg63)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 assert False, "We want to stop here"
@@ -615,6 +619,7 @@ class LEBXMLBible( Bible ):
                 chapterID = value
             else:
                 logging.warning( f"sw34 Unprocessed {attrib} attribute ({value}) in {location}" )
+                countNotKeptAttribute( chapterElement, attrib )
                 loadErrors.append( f"Unprocessed {attrib} attribute ({value}) in {location} (sw34)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         bits = chapterID.split( ' ' )
@@ -637,6 +642,7 @@ class LEBXMLBible( Bible ):
                         self.processNote( sub2element, thisBook, loadErrors )
                     else:
                         logging.error( f"jk42 Unprocessed {location!r} sub2element ({sub2element.tag}) in {sub2element.text}" )
+                        countNotKeptElement( sub2element )
                         loadErrors.append( f"Unprocessed {location!r} sub2element ({sub2element.tag}) in {sub2element.text}(jk42)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             elif subelement.tag == 'p':
@@ -658,6 +664,7 @@ class LEBXMLBible( Bible ):
                 self.processBlock( subelement, thisBook, loadErrors )
             else:
                 logging.error( f"mas9 Unprocessed {location!r} subelement ({subelement.tag}) in {subelement.text}" )
+                countNotKeptElement( subelement )
                 loadErrors.append( f"Unprocessed {location!r} subelement ({subelement.tag}) in {subelement.text}(mas9)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, f"We want to stop here with unprocessed XML {BBB} {self.state['C']}:{self.state['V']} {subelement.tag=}"
                 assert False, f"We want to stop here with unprocessed XML {BBB} {self.state['C']}:{self.state['V']} {subelement.tag=}"
@@ -684,6 +691,7 @@ class LEBXMLBible( Bible ):
                 self.processParagraph( subelement, thisBook, loadErrors, indentedBlock=True )
             else:
                 logging.error( f"mas9 Unprocessed {location!r} subelement ({subelement.tag}) in {subelement.text}" )
+                countNotKeptElement( subelement )
                 loadErrors.append( f"Unprocessed {location!r} subelement ({subelement.tag}) in {subelement.text}(mas9)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, f"We want to stop here with unprocessed XML {self.state['C']}:{self.state['V']} {subelement.tag=}"
                 assert False, f"We want to stop here with unprocessed XML {self.state['C']}:{self.state['V']} {subelement.tag=}"
@@ -730,6 +738,7 @@ class LEBXMLBible( Bible ):
                         verseID = value
                     else:
                         logging.warning( f"kq73 Unprocessed {attrib} attribute ({value}) in {location}" )
+                        countNotKeptAttribute( subelement, attrib )
                         loadErrors.append( f"Unprocessed {attrib} attribute ({value}) in {location} (kq73)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 bits = verseID.split( ' ' )
@@ -828,6 +837,7 @@ class LEBXMLBible( Bible ):
                         self.appendToLastLEBLine( f"{' ' if hadOutstandingSpace else ''}{tail}", thisBook )
             else:
                 logging.error( f"bvd3 Unprocessed {location!r} subelement ({subelement.tag}) in {subelement.text}" )
+                countNotKeptElement( subelement )
                 loadErrors.append( f"Unprocessed {location!r} subelement ({subelement.tag}) in {subelement.text}(bvd3)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 assert False, "We want to stop here"
@@ -872,6 +882,7 @@ class LEBXMLBible( Bible ):
                                 verseID = value
                             else:
                                 logging.warning( f"kq73 Unprocessed {attrib} attribute ({value}) in {location}" )
+                                countNotKeptAttribute( sub2element, attrib )
                                 loadErrors.append( f"Unprocessed {attrib} attribute ({value}) in {location} (kq73)" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         bits = verseID.split( ' ' )
@@ -1022,6 +1033,7 @@ class LEBXMLBible( Bible ):
                                 self.appendToLastLEBLine( f"{' ' if hadOutstandingSpace else ''}{tail}", thisBook )
                     else:
                         logging.error( f"hsg3 Unprocessed {location!r} sub2element ({sub2element.tag}) in {sub2element.text}" )
+                        countNotKeptElement( sub2element )
                         loadErrors.append( f"Unprocessed {location!r} sub2element ({sub2element.tag}) in {sub2element.text}(hsg3)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         assert False, "We want to stop here"
@@ -1036,6 +1048,7 @@ class LEBXMLBible( Bible ):
                                 self.appendToLastLEBLine( f"{' ' if hadOutstandingSpace else ''}{tail}", thisBook )
             else:
                 logging.error( f"lfg3 Unprocessed {location!r} subelement ({subelement.tag}) in {subelement.text}" )
+                countNotKeptElement( subelement )
                 loadErrors.append( f"Unprocessed {location!r} subelement ({subelement.tag}) in {subelement.text}(lfg3)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 assert False, "We want to stop here"
@@ -1090,6 +1103,7 @@ class LEBXMLBible( Bible ):
                                 self.appendToLastLEBLine( f"{' ' if hadOutstandingSpace else ''}{tail}", thisBook )
                     else:
                         logging.error( f"nfg4 Unprocessed {location!r} sub3element ({sub2element.tag}) in {sub2element.text}" )
+                        countNotKeptElement( sub2element )
                         loadErrors.append( f"Unprocessed {location!r} sub3element ({sub2element.tag}) in {sub2element.text}(nfg4)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         assert False, "We want to stop here"
@@ -1110,6 +1124,7 @@ class LEBXMLBible( Bible ):
                         reference = value
                     else:
                         logging.warning( f"h6k8 Unprocessed {attrib} attribute ({value}) in {location}" )
+                        countNotKeptAttribute( subelement, attrib )
                         loadErrors.append( f"Unprocessed {attrib} attribute ({value}) in {location} (h6k8)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 logging.warning( f"Not using cite {reference=}" ) # Because it's just a different format of the actual cite text field
@@ -1156,6 +1171,7 @@ class LEBXMLBible( Bible ):
                                 superfluousTitle = value
                             else:
                                 logging.warning( f"b4s6 Unprocessed {attrib} attribute ({value}) in {location}" )
+                                countNotKeptAttribute( subelement, attrib )
                                 loadErrors.append( f"Unprocessed {attrib} attribute ({value}) in {location} (b4s6)" )
                                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                                 assert False, "We want to stop here"
@@ -1164,6 +1180,7 @@ class LEBXMLBible( Bible ):
                         self.appendToLastLEBLine( f'\\+jmp {sub2element.text}|link-href="{ref}"\\+jmp*', thisBook )
                     else:
                         logging.error( f"nfg4 Unprocessed {location!r} sub3element ({sub2element.tag}) in {sub2element.text}" )
+                        countNotKeptElement( sub2element )
                         loadErrors.append( f"Unprocessed {location!r} sub3element ({sub2element.tag}) in {sub2element.text}(nfg4)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                         assert False, "We want to stop here"
@@ -1207,6 +1224,7 @@ class LEBXMLBible( Bible ):
                 self.appendToLastLEBLine( '  ', thisBook ) # Double em-space
             else:
                 logging.error( f"fvc3 Unprocessed {location!r} sub2element ({subelement.tag}) in {subelement.text}" )
+                countNotKeptElement( subelement )
                 loadErrors.append( f"Unprocessed {location!r} sub2element ({subelement.tag}) in {subelement.text}(fvc3)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 assert False, "We want to stop here"
@@ -1242,6 +1260,7 @@ class LEBXMLBible( Bible ):
                 spanStyle = value
             else:
                 logging.warning( f"c45g Unprocessed {attrib} attribute ({value}) in {location}" )
+                countNotKeptAttribute( spanElement, attrib )
                 loadErrors.append( f"Unprocessed {attrib} attribute ({value}) in {location} (c45g)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         assert spanStyle
@@ -1256,6 +1275,7 @@ class LEBXMLBible( Bible ):
                 self.processNote( subelement, thisBook, loadErrors )
             else:
                 logging.error( f"kj21 Unprocessed {location!r} subelement ({subelement.tag}) in {subelement.text}" )
+                countNotKeptElement( subelement )
                 loadErrors.append( f"Unprocessed {location!r} subelement ({subelement.tag}) in {subelement.text}(kj21)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 assert False, "We want to stop here"

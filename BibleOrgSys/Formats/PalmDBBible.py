@@ -49,11 +49,12 @@ import bos_books_codes_py
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-25' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "PDBBible"
 PROGRAM_NAME = "PDB Bible format handler"
 PROGRAM_VERSION = '0.70'
@@ -560,7 +561,7 @@ class PalmDBBible( Bible ):
                     for problem in problems: logError( f"{BBB} {C}:{V} {problem}" )
             addHeadings() # in case there's any after the last verse
             self.stashBook( thisBook )
-        if numDoubledTitles: logging.warning( f"PalmDBBible: Dropped the second copy of {numDoubledTitles} Psalm titles" )
+        if numDoubledTitles: logging.warning( f"PalmDBBible: Dropped the second copy of {numDoubledTitles} Psalm titles" ); countNotKept( 'second copies of Psalm titles', numDoubledTitles )
         finish()
     # end of PalmDBBible.load
 # end of PalmDBBible class

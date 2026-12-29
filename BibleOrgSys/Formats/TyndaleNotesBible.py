@@ -34,11 +34,12 @@ from xml.etree.ElementTree import ElementTree, ParseError
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.NotKept import countNotKept, countNotKeptAttribute
 from BibleOrgSys.Bible import Bible, BibleBook
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-11-16' # by RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "TyndaleNotesBible"
 PROGRAM_NAME = "Tyndale Bible Notes handler"
 PROGRAM_VERSION = '0.22'
@@ -222,6 +223,7 @@ class TyndaleNotesBible( Bible ):
                     self.releaseVersion = value
                 else:
                     logging.warning( f"fv6g Unprocessed {attrib} attribute ({value}) in {topLocation}" )
+                    countNotKeptAttribute( self.XMLTree, attrib )
                     loadErrors.append( f"Unprocessed {attrib} attribute ({value}) in {topLocation} (fv6g)" )
                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             assert self.releaseVersion == '1.25'
@@ -261,6 +263,7 @@ class TyndaleNotesBible( Bible ):
                         assert value == 'TyndaleOpenStudyNotes'
                     else:
                         logging.warning( f"fv6g Unprocessed {attrib} attribute ({value}) in {topLocation}" )
+                        countNotKeptAttribute( element, attrib )
                         loadErrors.append( f"Unprocessed {attrib} attribute ({value}) in {topLocation} (fv6g)" )
                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                 assert name
@@ -354,8 +357,10 @@ class TyndaleNotesBible( Bible ):
                                 elif attrib == 'ts': # Not exactly sure what this is
                                     ts = value # Things like 'sn-text -1v -5'
                                     # TODO: We're losing this whatever it is
+                                    countNotKeptAttribute( bodyelement, attrib )
                                 else:
                                     logging.warning( f"fv6g Unprocessed {attrib} attribute ({value}) in {bodyLocation}" )
+                                    countNotKeptAttribute( bodyelement, attrib )
                                     loadErrors.append( f"Unprocessed {attrib} attribute ({value}) in {bodyLocation} (fv6g)" )
                                     if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
                             # So we want to extract this as an HTML paragraph
@@ -372,6 +377,7 @@ class TyndaleNotesBible( Bible ):
                                     thisBook.appendToLastLine( f' {htmlSegment}' )
                                 elif pClass.startswith( 'sn-list-' ):
                                     # TODO: We're losing the list number here
+                                    countNotKept( 'levels of list items' )
                                     thisBook.addLine( 'li', htmlSegment )
                                 else: assert False, "We want to stop here"
                             elif self.abbreviation == 'TTN':

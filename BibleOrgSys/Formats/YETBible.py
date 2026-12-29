@@ -90,6 +90,7 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Formats.theWordBible import _findBookNumber, makeTheWordBookNameMap
 from BibleOrgSys.Internals.InlineMarkup import cleanVerseText, removeOptionalLineBreaks, simplifyStudyNotes, replaceCharacterMarkers, replaceTableCellMarkers
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
+from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
@@ -212,7 +213,9 @@ def decodeYETText( encodedText:str, italicMarker:str, notes:dict[str,str]|None=N
             else:
                 linkTargets.append( decodeYETTarget( tag ) )
                 if linkTargets[-1]: lines[-1][1] += '\\+xt '
-                elif not tag.startswith( 'tlid:' ): problems.append( f"Unknown {tag!r} tag" )
+                else:
+                    countNotKept( 'link targets' )
+                    if not tag.startswith( 'tlid:' ): problems.append( f"Unknown {tag!r} tag" )
         elif code == '/': # End of tag
             if linkTargets and (target := linkTargets.pop()): lines[-1][1] += f'|{target}\\+xt*'
         elif code == '@': pass # Just means that there's codes in the text
@@ -227,7 +230,9 @@ def decodeYETText( encodedText:str, italicMarker:str, notes:dict[str,str]|None=N
         elif code == '5': lines[-1][1] += closeMarker( 'wj' )
         elif code == '9': lines[-1][1] += openMarker( italicMarker )
         elif code == '7': lines[-1][1] += closeMarker( italicMarker )
-        else: problems.append( f"Unknown '@{code}' code" )
+        else:
+            countNotKept( f'‘@{code}’ codes' )
+            problems.append( f"Unknown '@{code}' code" )
     lines[-1][1] += encodedText[lastIndex:]
     lines[-1][1] += closeAll()
     if len(lines) > 1 and not lines[0][1].strip(): lines.pop( 0 )
@@ -405,6 +410,7 @@ class YETBible( Bible ):
                 elif lineType in ('book_name',*numFields) and len(bits) >= numFields.get( lineType, 3 ):
                     BBB = getBBBFromYETNumber( int( bits[1] ) ) if bits[1].isdigit() else None
                     if BBB is None:
+                        countNotKept( 'lines with unknown book numbers' )
                         logError( f"Line {lineNumber}: unknown book number {bits[1]!r}" )
                         lastHeading = None
                         continue
@@ -413,16 +419,21 @@ class YETBible( Bible ):
                         continue
                     try: C, V = int( bits[2] ), int( bits[3] )
                     except ValueError:
+                        countNotKept( 'lines with bad references' )
                         logError( f"Line {lineNumber}: bad reference {BBB} {bits[2]}:{bits[3]}" )
                         continue
                     if lineType == 'verse':
-                        if (C,V) in bookVerses.setdefault( BBB, {} ): logError( f"Line {lineNumber}: duplicate verse {BBB} {C}:{V}" )
+                        if (C,V) in bookVerses.setdefault( BBB, {} ):
+                            countNotKept( 'verses with a duplicate number' )
+                            logError( f"Line {lineNumber}: duplicate verse {BBB} {C}:{V}" )
                         else: bookVerses[BBB][(C,V)] = bits[4]
                     elif lineType == 'pericope':
                         lastHeading = bits[4], []
                         verseHeadings.setdefault( (BBB,C,V), [] ).append( lastHeading )
                     else: verseNotes.setdefault( (BBB,C,V), {} )[f'{lineType[0]}{bits[4]}'] = bits[5]
-                else: logError( f"Line {lineNumber}: unknown line {line[:60]!r}" )
+                else:
+                    countNotKept( 'lines that BibleOrgSys doesn’t recognise' )
+                    logError( f"Line {lineNumber}: unknown line {line[:60]!r}" )
 
         self.abbreviation = info.get( 'shortName' ) or self.abbreviation
         self.name = info.get( 'longName' ) or info.get( 'shortName' ) or self.givenName
