@@ -39,7 +39,7 @@ Books may also appear directly under <bible> without a <testament> wrapper.
 Book numbers follow the standard Zefania/1-based Bible book numbering.
 """
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BebliaBible"
 PROGRAM_NAME = "Beblia XML Bible format handler"
 PROGRAM_VERSION = '0.02'
@@ -386,6 +386,7 @@ def createBebliaXMLFile( BibleObject, outputFolderpath:Path|str|None=None, contr
         for metaKey in ('Beblia','Generic'):
             meta = BibleObject.suppliedMetadata.get(metaKey, {}) or {}
             language = language or str(meta.get('language') or meta.get('Language') or '')
+    language = language or BibleObject.getMetadata().shortLanguageCode
 
     vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Exporting to Beblia XML as {outputFilepath}…" )
 

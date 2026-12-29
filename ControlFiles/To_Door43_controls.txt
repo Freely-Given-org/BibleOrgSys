@@ -15,11 +15,11 @@ LanguageCode = __PROJECT_NAME__
 PublicationCode = GENERIC
 
 # The following values are copied into the output file
-Door43Language = en
+Door43Language = __LANGUAGE_CODE__
 Door43Publisher = __PUBLISHER__
-Door43Rights = Copyright (C) 2020 __NAME__
+Door43Rights = __RIGHTS__
 Door43Contributors =
-Door43Source = __NAME__
+Door43Source = __SOURCE__
 Door43Coverage = People around the world
 
 # Allowed values are byBible, byTestament, or byBook
@@ -31,10 +31,10 @@ Door43HumanReadable = All
 
 # This section only applies if byBible is selected above
 Door43OutputFilename = __PROJECT_NAME____Door43_Bible.txt
-Door43Title = __PROJECT_NAME___ Bible
-Door43BibleName = __PROJECT_NAME___ Bible
+Door43Title = __PROJECT_NAME__
+Door43BibleName = __PROJECT_NAME__
 Door43Subject =
-Door43Description =
+Door43Description = __DESCRIPTION__
 Door43Identifier =
 LogFilename = To_Door43_logfile.txt
 

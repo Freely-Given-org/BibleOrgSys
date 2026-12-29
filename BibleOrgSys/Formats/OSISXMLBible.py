@@ -65,7 +65,7 @@ from bible_organisational_system import parseOsis, parseReferenceTarget
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
 PROGRAM_VERSION = '0.88'
@@ -4048,12 +4048,11 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
         getBookNameFunction = BibleObject.getAssumedBookName # from BibleOrgSys.Formats.USFMBible (which gets it from BibleOrgSys.Formats.USFMBibleBook)
 
     ignoredMarkers, unhandledMarkers, unhandledBooks = set(), set(), []
+    metadata = BibleObject.getMetadata()
 
     # Let's write a Sword locale while we're at it — might be useful if we make a Sword module from this OSIS file
-    try: xlg = controlDict['xmlLanguage']
-    except KeyError: xlg = 'eng'
-    try: ln = controlDict['LanguageName']
-    except KeyError: ln = 'eng'
+    xlg = controlDict.get( 'xmlLanguage' ) or metadata.shortLanguageCode or 'und' # Undetermined
+    ln = controlDict.get( 'LanguageName' ) or metadata.getSetting( 'LanguageName' ) or xlg
     from BibleOrgSys.Formats.SwordBible import getSwordLocaleBookName, writeSwordLocale # Here because not every OSIS user needs the Sword modules
     writeSwordLocale( BibleObject, xlg, ln, BOS,
                 getBookNameFunction if getBookNameFunction == BOS.getBookName else lambda BBB: getSwordLocaleBookName( BibleObject, BBB ), # Not the long \toc1 names
@@ -4083,10 +4082,15 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
         except KeyError: tit = 'Bible'
         writerObject.writeLineOpenClose( 'title', MLWriter.escape_characters(tit) )
         writerObject.writeLineOpenClose( 'creator', "BibleWriter.py", ('role',"encoder") )
+        if metadata.description: writerObject.writeLineOpenClose( 'description', MLWriter.escape_characters(metadata.description) )
+        for publisher in metadata.getContributors( 'publisher' ): writerObject.writeLineOpenClose( 'publisher', MLWriter.escape_characters(publisher) )
         writerObject.writeLineOpenClose( 'type',  "Bible", ('type',"OSIS") )
         try: idr = controlDict['Identifier']
         except KeyError: idr = 'XXX'
         writerObject.writeLineOpenClose( 'identifier', MLWriter.escape_characters(idr), ('type',"OSIS") )
+        if source := metadata.getSetting( 'Source' ): writerObject.writeLineOpenClose( 'source', MLWriter.escape_characters(source) )
+        if metadata.languageCode: writerObject.writeLineOpenClose( 'language', MLWriter.escape_characters(metadata.shortLanguageCode), ('type',"IETF") )
+        if metadata.rightsStatement: writerObject.writeLineOpenClose( 'rights', MLWriter.escape_characters(metadata.rightsStatement) )
         writerObject.writeLineOpenClose( 'scope', "dunno" )
         writerObject.writeLineOpenClose( 'refSystem', "Bible" )
         writerObject.writeLineClose( 'work' )
@@ -4724,8 +4728,6 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
             xw.setHumanReadable( 'All' ) # Can be set to 'All', 'Header', or 'None' — one output file went from None/Header=4.7MB to All=5.7MB
             xw.start()
             xw.writeLineOpen( 'osis', [('xmlns',OSISNameSpace), ('xmlns:xsi',"http://www.w3.org/2001/XMLSchema-instance"), ('xsi:schemaLocation',OSISNameSpace+' '+OSISSchemaLocation)] )
-            try: xlg = controlDict['xmlLanguage']
-            except KeyError: xlg = 'eng'
             try: oIDw = makeOSISWorkName( controlDict['osisIDWork'] )
             except KeyError: oIDw = 'Bible'
             xw.writeLineOpen( 'osisText', [('osisRefWork','Bible' ), ('xml:lang',xlg), ('osisIDWork',oIDw)] )
@@ -4754,7 +4756,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
         xw.setHumanReadable( 'All' ) # Can be set to 'All', 'Header', or 'None' — one output file went from None/Header=4.7MB to All=5.7MB
         xw.start()
         xw.writeLineOpen( 'osis', [('xmlns',OSISNameSpace), ('xmlns:xsi',"http://www.w3.org/2001/XMLSchema-instance"), ('xsi:schemaLocation',OSISNameSpace+' '+OSISSchemaLocation)] )
-        xw.writeLineOpen( 'osisText', [('osisRefWork',"Bible" ), ('xml:lang',controlDict.get( 'xmlLanguage', 'eng' )), ('osisIDWork',makeOSISWorkName( controlDict.get( 'osisIDWork', 'Bible' ) ))] )
+        xw.writeLineOpen( 'osisText', [('osisRefWork',"Bible" ), ('xml:lang',xlg), ('osisIDWork',makeOSISWorkName( controlDict.get( 'osisIDWork', 'Bible' ) ))] )
         xw.setSectionName( 'Header' )
         writeHeader( xw )
         xw.setSectionName( 'Main' )

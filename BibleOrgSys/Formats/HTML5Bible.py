@@ -43,7 +43,7 @@ import usfm_markers_py
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "HTML5Bible"
 PROGRAM_NAME = "HTML5 Bible exporter"
 PROGRAM_VERSION = '0.03'
@@ -478,6 +478,11 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
 
     ignoredMarkers, unhandledMarkers = set(), set()
 
+    # So that browsers choose suitable fonts, etc., and set out Hebrew and Arabic, etc., from the right
+    htmlAttributes = []
+    if languageCode := BibleObject.getMetadata().shortLanguageCode: htmlAttributes.append( ('lang',languageCode) )
+    if BibleObject.getExportSetting( 'RightToLeft' ).lower() in ('true','1','yes','t','y'): htmlAttributes.append( ('dir','rtl') )
+
 
     def writeHeader( writerObject, myBBB:BookCode ) -> None:
         """
@@ -661,7 +666,7 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
         xw.setHumanReadable()
         xw.start( noAutoXML=True )
         xw.writeLineText( '<!DOCTYPE html>', noTextCheck=True )
-        xw.writeLineOpen( 'html' )
+        xw.writeLineOpen( 'html', htmlAttributes )
         writeHeader( xw, 'home' )
         writeFooter( xw )
         xw.writeLineClose( 'html' )
@@ -676,8 +681,10 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
         xw.setHumanReadable()
         xw.start( noAutoXML=True )
         xw.writeLineText( '<!DOCTYPE html>', noTextCheck=True )
-        xw.writeLineOpen( 'html' )
+        xw.writeLineOpen( 'html', htmlAttributes )
         writeHeader( xw, 'about' )
+        for text in (BibleObject.getExportSetting( 'Description' ), BibleObject.getExportSetting( 'Copyright' )):
+            if text: xw.writeLineOpenClose( 'p', BibleOrgSysGlobals.makeSafeXML( text ) )
         xw.writeLineOpenClose( 'p', 'These pages were created by the BibleWriter module of the Open Scriptures Bible Organisational System.' )
         writeFooter( xw )
         xw.writeLineClose( 'html' )
@@ -945,6 +952,13 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
             )
             ignoredMarkers.update(ignored)
             unhandledMarkers.update(unhandled)
+            if htmlAttributes: # Rust writes a plain <html> element
+                htmlElement = f"<html {' '.join( f'{name}=\"{value}\"' for name,value in htmlAttributes )}>"
+                for filename in filenameDict.values():
+                    filepath = os.path.join( WEBoutputFolder, filename )
+                    if not os.path.isfile( filepath ): continue # e.g., if that book failed
+                    with open( filepath, 'rt', encoding='utf-8', newline='' ) as htmlFile: htmlText = htmlFile.read()
+                    with open( filepath, 'wt', encoding='utf-8', newline='' ) as htmlFile: htmlFile.write( htmlText.replace( '<html>', htmlElement, 1 ) )
             writeHomePage()
             writeAboutPage()
             if ignoredMarkers:
@@ -984,7 +998,7 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
             xw.setHumanReadable()
             xw.start( noAutoXML=True )
             xw.writeLineText( '<!DOCTYPE html>', noTextCheck=True )
-            xw.writeLineOpen( 'html' )
+            xw.writeLineOpen( 'html', htmlAttributes )
             if BibleOrgSysGlobals.debugFlag: writeHTML5Book( xw, BBB, bookData, html5Globals ) # Halts on errors
             else:
                 try: writeHTML5Book( xw, BBB, bookData, html5Globals )

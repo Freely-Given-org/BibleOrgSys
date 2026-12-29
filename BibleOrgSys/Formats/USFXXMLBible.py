@@ -60,7 +60,7 @@ import usfm_markers_py
 from usfm_markers_py import USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFXBible"
 PROGRAM_NAME = "USFX XML Bible handler"
 PROGRAM_VERSION = '0.43'
@@ -882,7 +882,7 @@ def createUSFXXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
     #xw.start( lineEndings='w', writeBOM=True ) # Try to imitate Haiola output as closely as possible
     xw.start()
     xw.writeLineOpen( 'usfx', [('xmlns:xsi',"http://www.w3.org/2001/XMLSchema-instance"), ('xsi:noNamespaceSchemaLocation',"usfx-2013-08-05.xsd")] )
-    languageCode = BibleObject.getSetting( 'ISOLanguageCode' )
+    languageCode = BibleObject.getExportSetting( 'ISOLanguageCode' )
     #if languageCode is None and 'Language' in BibleObject.settingsDict and len(BibleObject.settingsDict['Language'])==3:
         #languageCode = BibleObject.settingsDict['Language']
     if languageCode: xw.writeLineOpenClose( 'languageCode', languageCode )

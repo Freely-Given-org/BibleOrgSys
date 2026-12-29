@@ -15,8 +15,8 @@ LanguageCode = __PROJECT_NAME__
 PublicationCode = GENERIC
 
 # The following values are copied into the output file
-xmlLanguage = en
-LanguageName = __PROJECT_NAME__
+xmlLanguage = __LANGUAGE_CODE__
+LanguageName = __LANGUAGE_NAME__
 osisIDWork = __PROJECT_ABBREVIATION__
 osisWork = __PROJECT_NAME__
 
@@ -32,7 +32,7 @@ osisHumanReadable = All
 
 # This section only applies if byBible is selected above
 osisOutputFilename = __PROJECT_NAME___OSIS_Bible.xml
-Title = __PROJECT_NAME__ Bible
+Title = __PROJECT_NAME__
 Identifier = __PROJECT_NAME__
 LogFilename = To_OSIS_logfile.txt
 

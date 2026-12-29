@@ -15,11 +15,11 @@ LanguageCode = __PROJECT_NAME__
 PublicationCode = GENERIC
 
 # The following values are copied into the output file
-OpenSongLanguage = en
+OpenSongLanguage = __LANGUAGE_CODE__
 OpenSongPublisher = __PUBLISHER__
-OpenSongRights = Copyright (C) 2020 __NAME__
+OpenSongRights = __RIGHTS__
 OpenSongContributors =
-OpenSongSource = __NAME__
+OpenSongSource = __SOURCE__
 OpenSongCoverage = People around the world
 
 # Allowed values are byBible, byTestament, or byBook
@@ -31,10 +31,10 @@ OpenSongHumanReadable = All
 
 # This section only applies if byBible is selected above
 OpenSongOutputFilename = __PROJECT_NAME___OpenSong_Bible.xml
-OpenSongTitle = __PROJECT_NAME__ Bible
-OpenSongBibleName = __PROJECT_NAME__ Bible
+OpenSongTitle = __PROJECT_NAME__
+OpenSongBibleName = __PROJECT_NAME__
 OpenSongSubject =
-OpenSongDescription =
+OpenSongDescription = __DESCRIPTION__
 OpenSongIdentifier =
 LogFilename = To_OpenSong_logfile.txt
 

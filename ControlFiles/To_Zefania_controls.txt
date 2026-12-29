@@ -15,11 +15,11 @@ LanguageCode = __PROJECT_NAME__
 PublicationCode = GENERIC
 
 # The following values are copied into the output file
-ZefaniaLanguage = en
+ZefaniaLanguage = __LANGUAGE_CODE__
 ZefaniaPublisher = __PUBLISHER__
-ZefaniaRights = Copyright (C) 2020 __NAME__
+ZefaniaRights = __RIGHTS__
 ZefaniaContributors =
-ZefaniaSource = __NAME__
+ZefaniaSource = __SOURCE__
 ZefaniaCoverage = People around the world
 
 # Allowed values are byBible, byTestament, or byBook
@@ -31,10 +31,10 @@ ZefaniaHumanReadable = All
 
 # This section only applies if byBible is selected above
 ZefaniaOutputFilename = __PROJECT_NAME___Zefania_Bible.xml
-ZefaniaTitle = __PROJECT_NAME__ Bible
-ZefaniaBibleName = __PROJECT_NAME__ Bible
+ZefaniaTitle = __PROJECT_NAME__
+ZefaniaBibleName = __PROJECT_NAME__
 ZefaniaSubject =
-ZefaniaDescription =
+ZefaniaDescription = __DESCRIPTION__
 ZefaniaIdentifier =
 LogFilename = To_Zefania_logfile.txt
 

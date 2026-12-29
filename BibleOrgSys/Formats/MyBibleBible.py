@@ -71,6 +71,7 @@ NOTE that MyBible can put different parts of the translation into different data
     This code does not (yet?) handle combining multiple MyBible databases into one InternalBible,
         i.e., you can only have the text module OR the footnote module, but not both together.
 """
+import html
 import logging
 import os
 import sqlite3
@@ -90,7 +91,7 @@ from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisational
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MyBibleBible"
 PROGRAM_NAME = "MyBible Bible format handler"
 PROGRAM_VERSION = '0.37'
@@ -1376,12 +1377,15 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
     cursor.execute( exeStr, ('chapter_string', chapterString) )
 
     language = self.getSetting( 'MyBibleLanguage' )
-    if not language: language = 'en'
+    if not language: language = self.getMetadata().shortLanguageCode or 'en'
     cursor.execute( exeStr, ('language', language) )
 
-    ISOLanguageCode = self.getSetting( 'ISOLanguageCode' )
+    ISOLanguageCode = self.getExportSetting( 'ISOLanguageCode' )
     if not ISOLanguageCode: ISOLanguageCode = 'eng'
     cursor.execute( exeStr, ('language_iso639-2b', ISOLanguageCode) )
+
+    detailedInfo = self.getSetting( 'detailed_info' ) or html.escape( self.getExportSetting( 'Comments' ), quote=False ) # Can contain HTML
+    if detailedInfo: cursor.execute( exeStr, ('detailed_info', detailedInfo) )
 
     cursor.execute( exeStr, ('russian_numbering', 'false') )
 
@@ -1389,8 +1393,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
     if not Strong: Strong = 'false' # Updated below if we find USFM 3 Strong's numbers
     cursor.execute( exeStr, ('strong_numbers', Strong) )
 
-    rightToLeft = self.getSetting( 'RightToLeft' )
-    if not rightToLeft: rightToLeft = 'false'
+    rightToLeft = 'true' if self.getExportSetting( 'RightToLeft' ).lower() in ('true','1','yes','t','y') else 'false'
     cursor.execute( exeStr, ('right_to_left', rightToLeft) )
     conn.commit() # save (commit) the changes
 

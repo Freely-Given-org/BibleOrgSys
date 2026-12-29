@@ -33,7 +33,7 @@ The writer composes the verses as for theWord and then converts the tags to RTF.
     Book introductions, footnotes and cross-references go into a companion commentary module (see ESwordCommentary.py).
 """
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "e-SwordBible"
 PROGRAM_NAME = "e-Sword Bible format handler"
 PROGRAM_VERSION = '0.44'
@@ -822,12 +822,12 @@ def createESwordBibleModule( self, outputFolder, controlDict ) -> bool:
                 if value: return value
         return None
     title = getText( self.getSetting('Title'), self.getSetting('FullName'), self.name, self.shortName, self.abbreviation, sourceStem, self.getAName() )
-    rightToLeft = self.getSetting( 'RightToLeft' )
+    rightToLeft = self.getExportSetting( 'RightToLeft' )
     details = {
         'Description': getText( self.getSetting('Description'), self.getSetting('description'), title ),
         'Abbreviation': getText( self.abbreviation, self.getSetting('Abbreviation'), self.getSetting('WorkAbbreviation'), self.shortName, sourceStem, self.getAName() ),
-        'Comments': getText( self.getSetting('Comments') ),
-        'Version': getText( self.getSetting('Version') ),
+        'Comments': getText( self.getExportSetting('Comments') ),
+        'Version': getText( self.getExportSetting('Version') ),
         'Font': getText( self.getSetting('Font') ) or 'DEFAULT',
         'RightToLeft': bool( rightToLeft and str(rightToLeft).lower() not in ('0','false','no','f','n') ),
         'OT': testament in ('OT','BOTH'),

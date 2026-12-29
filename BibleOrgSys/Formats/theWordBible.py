@@ -72,7 +72,7 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "theWordBible"
 PROGRAM_NAME = "theWord Bible format handler"
 PROGRAM_VERSION = '0.67'
@@ -1520,7 +1520,11 @@ def createTheWordModule( self, outputFolder, controlDict ) -> bool:
         for keyName, fieldContents in ( ('title',self.getSetting('FullName')), ('title',self.name),
                                         ('short.title',self.abbreviation), ('short.title',self.shortName), ('short.title',self.name),
                                         ('lang',self.getSetting('ISOLanguageCode')), ('lang',self.getSetting('Language')),
+                                        ('lang',self.getExportSetting('ISOLanguageCode')),
                                         ('description',self.getSetting('Description')), ('description',info.get('title')),
+                                        ('r2l','1' if self.getExportSetting('RightToLeft').lower() in ('true','1','yes','t','y') else ''),
+                                        ('author',self.getExportSetting('Author')), ('publisher',self.getExportSetting('Publisher')),
+                                        ('about',self.getExportSetting('Comments')), ('source',self.getExportSetting('Source')),
                                         ('publish.date',datetime.now().strftime('%Y')), ):
             if keyName not in info and fieldContents and isinstance( fieldContents, str ):
                 if keyName == 'lang' and not re.fullmatch( r'[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]+)*', fieldContents ): continue

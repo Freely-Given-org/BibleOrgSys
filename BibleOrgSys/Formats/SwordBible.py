@@ -46,7 +46,7 @@ from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisational
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "SwordBible"
 PROGRAM_NAME = "Sword Bible format handler"
 PROGRAM_VERSION = '0.44'
@@ -968,6 +968,59 @@ def writeSwordLocale( BibleObject, name, description, BibleOrganisationalSystem,
 # end of SwordBible.writeSwordLocale
 
 
+def getSwordDistributionLicence( rightsStatement:str ) -> str:
+    """
+    Returns the DistributionLicense for a Sword conf file, e.g., 'Public Domain' or 'Creative Commons: BY-SA 4.0'.
+
+    See https://wiki.crosswire.org/DevTools:conf_Files.
+    """
+    text = rightsStatement.lower()
+    if re.search( r'\bcc[ -]?0\b|creative commons zero', text ): return 'Creative Commons: CC0'
+    if 'creative commons' in text or re.search( r'\bcc[ -]by\b', text ):
+        conditions = [abbreviation for abbreviation,pattern in ( ('BY',r'\bby\b|attribution'), ('NC',r'\bnc\b|non-?commercial'),
+                                    ('ND',r'\bnd\b|no[ -]?deriv'), ('SA',r'\bsa\b|share[ -]?alike') ) if re.search( pattern, text )]
+        version = re.search( r'\b([1-4]\.0)\b', text )
+        if conditions[:1] == ['BY']: return f"Creative Commons: {'-'.join( conditions )}{f' {version.group(1)}' if version else ''}"
+    if re.search( r'(?<!not )(?<!not in )(?<!not in the )public domain|domaine public|dominio público|gemeinfrei', text ): return 'Public Domain'
+    return 'Copyrighted'
+# end of SwordBible.getSwordDistributionLicence
+
+
+SWORD_CONF_RIGHTS_FIELDS = ( 'Copyright', 'CopyrightHolder', 'CopyrightDate', 'CopyrightNotes', 'CopyrightContactEmail', 'ShortCopyright', 'DistributionLicense' )
+
+def addMetadataToSwordConf( confText:str, BibleObject ) -> str:
+    """
+    Returns the contents of a Sword conf (settings) file with what we know about the Bible,
+        i.e., its abbreviation, description, language, text direction, source, copyright, and licence.
+
+    Any copyright information in the sample conf file is replaced, because it can't be right for every Bible.
+    (Also used by the Bible Drop Box.)
+    """
+    metadata = BibleObject.getMetadata()
+    rightsStatement, source = metadata.rightsStatement, metadata.getSetting( 'Source' )
+    fields = { 'About':metadata.getSetting( 'Comments' ) or metadata.name or BibleObject.getAName(),
+                'Direction':'RtoL' if metadata.scriptDirection=='RTL' else 'LtoR',
+                'Copyright':rightsStatement, 'DistributionLicense':getSwordDistributionLicence( rightsStatement ) }
+    if metadata.name: fields['Description'] = metadata.name
+    if metadata.abbreviation: fields['Abbreviation'] = metadata.abbreviation
+    if metadata.shortLanguageCode: fields['Lang'] = metadata.shortLanguageCode
+    if source: fields['TextSource'] = source
+    if re.fullmatch( r'\d+(?:\.\d+){0,3}', metadata.version ): fields['Version'] = metadata.version # Sword only allows numbers
+    fields = { name:' '.join( str( value ).split() ) for name,value in fields.items() } # Each one must be on one line
+
+    newLines, doneFields = [], set()
+    for line in confText.rstrip( '\n' ).split( '\n' ):
+        name = line.partition( '=' )[0]
+        if name in SWORD_CONF_RIGHTS_FIELDS and name not in fields: continue
+        if name in fields:
+            if name not in doneFields and fields[name]: newLines.append( f'{name}={fields[name]}' )
+            doneFields.add( name )
+        else: newLines.append( line )
+    newLines += [f'{name}={value}' for name,value in fields.items() if value and name not in doneFields]
+    return '\n'.join( newLines ) + '\n'
+# end of SwordBible.addMetadataToSwordConf
+
+
 def createSwordModule( BibleObject, outputFolderpath:Path, controlDict:dict, defaultControlFolderpath:Path, validationSchema:str|None=None ) -> tuple|bool:
     """
     Using settings from the given control file,
@@ -1024,10 +1077,9 @@ def createSwordModule( BibleObject, outputFolderpath:Path, controlDict:dict, def
                                                 versificationName=versificationMatch.group(1) if versificationMatch else None )
 
     # Let's write a Sword locale while we're at it (now that we know which books it has)
-    try: xL = controlDict['xmlLanguage']
-    except KeyError: xL = 'eng'
-    try: lN = controlDict['LanguageName']
-    except KeyError: lN = 'eng'
+    metadata = BibleObject.getMetadata()
+    xL = controlDict.get( 'xmlLanguage' ) or metadata.shortLanguageCode or 'und' # Undetermined
+    lN = controlDict.get( 'LanguageName' ) or metadata.getSetting( 'LanguageName' ) or xL
     writeSwordLocale( BibleObject, xL, lN, BOS, getBookNameFunction, os.path.join( outputFolderpath, 'SwLocale-utf8.conf' ),
                         getSwordSubstitutions( OSISText, versificationName ) )
 
@@ -1039,6 +1091,7 @@ def createSwordModule( BibleObject, outputFolderpath:Path, controlDict:dict, def
         logger.info( f"toSwordModule: Skipped {counts['skippedVerses']} verses in books only partly in the {versificationName} versification" )
 
     # Make the conf (settings) file
+    confText = addMetadataToSwordConf( confText, BibleObject )
     confText = confText.replace( '__ADJUSTED_PROJECT_NAME__', moduleName ).replace( '__PROJECT_NAME__', BibleObject.projectName or moduleName ) \
                         .replace( '__EMAIL__', 'Unknown' ).replace( '__NAME__', 'Unknown' ).replace( '__VERSION__', BW_PROGRAM_VERSION ) \
                         .replace( '__ABBREVIATION__', BibleObject.getSetting( 'Name' ) or 'NONE' ) \
