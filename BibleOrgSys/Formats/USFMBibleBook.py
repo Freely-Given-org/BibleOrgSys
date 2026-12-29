@@ -47,6 +47,7 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.InputOutput.USFMFile import USFMFile
 from BibleOrgSys.Bible import Bible, BibleBook
 import usfm_markers_py
+from bible_organisational_system import WordLinks
 from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Reference.BookCode import BookCode
 
@@ -347,7 +348,9 @@ class USFMBibleBook( BibleBook ):
                 # unfoldingWord uses braces to indicate added text
                 # but they often open and close on different lines so try to automagically fix that
                 if text.count('{') > text.count('}'): text = f'{text}\\add*'
-                elif text.count('}') > text.count('{'): text = f'\\add {text}'
+                elif text.count('}') > text.count('{'):
+                    numberLength = match.end() if marker=='v' and (match := re.match( r'\d\S*\s+', text )) else 0
+                    text = f'{text[:numberLength]}\\add {text[numberLength:]}'
                 text = text.replace( '{', '\\add ' ).replace( '}', '\\add*' )
             elif self.workName == 'T4T':
                 text = text.replace( '<', '◄' ).replace( '>', '►' ) # Not sure why these angle brackets occur occasionally
@@ -516,7 +519,7 @@ class USFMBibleBook( BibleBook ):
                     fnPrint( debuggingThisFunction, f"  findInternalStarts( {marker!r}, {text!r}, level={variables['level']}, aText='{variables['text']}', aWords='{variables['words']}' )…" )
                 assert marker not in ('zaln-s','zaln-e')
 
-                for numFound in range( 99 ):
+                for numFound in range( 9_999 ): # There can be a lot if a long verse is all in one line
                     if (debuggingThisFunction) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 5:
                         dPrint( 'Never', debuggingThisFunction, f"    findInternalStarts: Loop {numFound} with text='{text}'" )
                     ixAlignmentStart = text.find( '\\zaln-s |' )
@@ -780,6 +783,7 @@ class USFMBibleBook( BibleBook ):
                 loadErrors.append( f"{self.BBB} {problemC}:{problemV} {problem}" )
                 logging.error( f"{problem} in {self.workName} {self.BBB} {problemC}:{problemV}" )
                 self.addPriorityError( 40, problemC, problemV, problem )
+            self._wordLinks = WordLinks.fromLines( originalBook.lines ) or None
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "USFMBibleBook.load():", type(originalBook), type(originalBook.lines), len(originalBook.lines), originalBook.lines[0] )
         for marker,text in originalBook.lines: # Always process a line behind in case we have to combine lines
             if marker:

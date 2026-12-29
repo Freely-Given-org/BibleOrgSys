@@ -121,6 +121,9 @@ fn bible_organisational_system(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<crate::annotation_bindings::PyStrongsNumber>()?;
     m.add_class::<crate::annotation_bindings::PyBibleWord>()?;
     m.add_class::<crate::annotation_bindings::PyBookAnnotations>()?;
+    m.add_class::<crate::annotation_bindings::PyWordLinks>()?;
+    m.add_class::<crate::annotation_bindings::PyWordLink>()?;
+    m.add_class::<crate::annotation_bindings::PySourceWord>()?;
     m.add_class::<PyInternalBibleBookSectionIndex>()?;
     m.add_class::<PySectionIndexIter>()?;
 

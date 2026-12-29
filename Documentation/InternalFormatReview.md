@@ -1,7 +1,7 @@
 # What the BOS internal format loses, and how to extend it
 
 Review done 29-12-2026 against BOS 0.16.5 and the 55 public Bible Drop Box (BDB) demos.
-The sections below describe BOS 0.16.5 as reviewed. Most of [section A](#a-fix-now-no-redesign) has been fixed since then (see [Progress](#progress)). So has F, along with version numbers in saved files, and the first part of B ([step 3](#step-3-words-attributes-and-strongs-numbers-29-12-2026)). The rest of the redesign hasn't been started.
+The sections below describe BOS 0.16.5 as reviewed. Most of [section A](#a-fix-now-no-redesign) has been fixed since then (see [Progress](#progress)). So has F, along with version numbers in saved files, and the first two parts of B ([step 3](#step-3-words-attributes-and-strongs-numbers-29-12-2026) and [step 4](#step-4-links-to-original-language-words-29-12-2026)). The rest of the redesign hasn't been started.
 
 ## Progress
 
@@ -15,7 +15,7 @@ The sections below describe BOS 0.16.5 as reviewed. Most of [section A](#a-fix-n
 | A4 | WLC word IDs are kept as `x-id`, and words in readings keep their attributes |
 | A5 | `pubnumber`, `altnumber`, `<ref loc>`, `osisRef` (in the text), `tgt`, note `category`, figure attributes, `rmac` and Robinson morphology are converted to USFM 3 markers and attributes |
 | A6 | Sword words are `\w` with attributes. Strong's numbers with no text of their own are still `\str` |
-| A7 | USFM3, ESFM and USX exports log a warning that alignments were left out |
+| A7 | USFM3, ESFM and USX exports logged a warning that alignments were left out, until step 4 added them |
 | `\vp` | The HTML5, BibleDoor, plain text, ODF and PhotoBible exports show published verse numbers again. In these and in the EPUB, Markdown and TeX exports, a number at the start of a verse replaces the verse number, and one in the middle is shown in brackets (except in PhotoBible) |
 | D | `toEPUB` removes all of `¦25551+25552`, and DC word tables are found |
 
@@ -61,12 +61,42 @@ What's different from the design in B, or not done yet:
 - Only words from `\w` fields are included. Bare Strong's numbers (`\str`, e.g., from MyBible) and ESFM `¦N` word numbers aren't yet.
 - Hebrew prefixes and suffixes are separated for Strong's numbers, but there are no morpheme parts yet.
 
+### Step 4: links to original language words (29-12-2026)
+
+`book.getWordLinks()`, `getWordLinks( C )` and `getWordLinks( C, V )` return the unfoldingWord alignments. Each link has the `words` from step 3 and the `sourceWords` they translate. Any number of words can be linked to any number of source words, and they can be separated, like *sent* and *away* in *sent him away*.
+
+```python
+for link in bible.books['RUT'].getWordLinks( 1, 1 ):
+    print( [word.text for word in link.words], [(source.text, source.lemma, source.strongsNumbers) for source in link.sourceWords] )
+```
+
+- **The alignments are exported again**, in USFM3, ESFM, USX, Pickled Bibles, BOS JSON and the fast `.BOSBible` format. The ESFM and USX loaders read them too.
+- **Tested on whole Bibles.** ULT, UST, HI-IRV and TA-IRV were exported and loaded again in all six formats, and all 1,226,568 links were the same (1,524,636 `\zaln-s` markers, because nested ones make a single link). ULT Ruth has the same 1,248. In USFM3, the order of all the milestones and words was also the same as in the source, except in UST 2 Samuel 23:8, where one alignment starts in the middle of another. BOS treats that as a single link.
+- **The wrong words are never linked.** Each link has a check of its words. If they can't be found, the link is left out and an export logs an error. That didn't happen in any of these Bibles.
+- **Saved files still work both ways.** Earlier versions of BOS can load the new files, but without the links.
+- Loading the first eight books of the ULT takes 9% longer and 11% more memory. Aligned USFM3 exports are nearly three times as big.
+
+The code is in [word_links.rs](../Rust/bos-internals/src/word_links.rs), with tests in [test_WordLinks.py](../Tests/test_WordLinks.py).
+
+The round trips also found some faults. These have been fixed:
+
+- If a long verse was all in one line (which BOS exports always do), the USFM loader ignored any alignments after about the 49th.
+- In the ULT and UST, if a verse had more closing braces than opening ones, the extra `\add` went in front of the verse number, e.g., `\v \add 37` in ULT Jeremiah 48:37.
+- `PickledBible.loadBooks()` didn't load Bibles with only one or two books.
+- Words couldn't be placed if there was an empty character field at the start of the line (36 words in HI-IRV Luke 12:33, and 30 in Matthew).
+
+What's different from the design in B, or not done yet:
+
+- Links don't have a type, status, confidence or origin yet, because they all come from the same place. ESFM word numbers (step 5) will need them.
+- Source words aren't looked up in the UHB or UGNT yet. They do have the word and its occurrence number, which is enough to find it.
+- `book.uWalignments` is still there, because `analyseUWalignments` uses it. It joins some alignments from different verses if verses start in the middle of a line, e.g., in HI-IRV Job and Psalms. `getWordLinks()` doesn't.
+
 ### Still to do from A and D
 
 - Exports that need the ordinary verse number for references (e.g., VPL, Accordance, Zefania and Drupal) leave out `\vp` published verse numbers.
 - `osisRef` targets inside OSIS notes are still dropped.
 - Exports other than USFM, ESFM and USX3 drop the reference targets, and the OSIS export doesn't write `x-morph`.
-- `livenESFMWordLinks` still links only to the first of several word numbers, since one HTML link can only have one target. It needs link groups (B).
+- `livenESFMWordLinks` still links only to the first of several word numbers, since one HTML link can only have one target. It needs the ESFM word numbers to be links (step 5).
 - `\va` and `\ca` stay in the text, rather than becoming extras.
 
 ### Decisions made
@@ -305,7 +335,7 @@ Do the same for exporters. It's cheap, and it will show which gaps matter most.
 | 1 (done) | A1–A5 | Small | Wrong output today |
 | 2 (done) | F, and a version number in saved files | Small | Measures the rest, and makes later changes safe |
 | 3 (done) | B: words, attributes and Strong's, fed by `\w` | Large | Everything else depends on it |
-| 4 | B: link groups, fed by `\zaln-s` and exported again | Medium | Biggest measured loss, and easy to check by round trip |
+| 4 (done) | B: link groups, fed by `\zaln-s` and exported again | Medium | Biggest measured loss, and easy to check by round trip |
 | 5 | D: ESFM words, tables, then `\add` subtypes | Medium | Second source for the same structures |
 | 6 | A6, WLC, STEP, Enhanced USX moved to the new layer | Medium | Removes the old stores |
 | 7 | C and E | Medium | Independent of each other |

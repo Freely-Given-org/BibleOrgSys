@@ -104,6 +104,7 @@ pub mod published_numbers;
 pub mod rkyv_with;
 pub mod serialization;
 pub mod strongs;
+pub mod word_links;
 pub mod xml_file;
 pub mod export;
 

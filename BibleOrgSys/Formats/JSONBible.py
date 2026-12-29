@@ -33,6 +33,12 @@ A book file looks like:
     and extras only if there are any,
     and each CVIndex entry is [ C, V, entryIndex, entryCount, context ] with entryIndex into processedLines.
 
+If the Bible has unfoldingWord alignments, the book file also has:
+      "sourceWords": [ { "x-strong": "H7225", "x-content": "רֵאשִׁ֖ית", … }, … ],
+      "wordLinks": [ [ [ [ 25, 0, 2 ], [ 25, 7, 16 ] ], [ 0 ] ], … ]
+    where each link is [ words, indexes into sourceWords ],
+    and each word is [ entryIndex, start, end ] with entryIndex into processedLines, and start and end being character indexes into its cleanText.
+
     createBOSJSONBible( BibleObject, outputFolder, sourceURL=None, licenceString=None, zipOnly=False )
 """
 from datetime import datetime
@@ -98,6 +104,15 @@ def _bookDict( BBB:str, bookObject ) -> dict:
     CVIndex = getattr( bookObject, '_CVIndex', None )
     result['CVIndex'] = [ [ C, V, indexEntry.entryIndex, indexEntry.entryCount, indexEntry.getContextList() ]
                             for (C,V),indexEntry in CVIndex.items() ] if CVIndex is not None else []
+    if getattr( bookObject, '_wordLinks', None ):
+        sourceWordIndexes:dict[tuple,int] = {}
+        wordLinks = []
+        for link in bookObject.getWordLinks():
+            words = [ [word.entryIndex, *word.span] for word in link.words if word.span ]
+            if words: wordLinks.append( [ words, [ sourceWordIndexes.setdefault( tuple( sourceWord.attributes.items() ), len(sourceWordIndexes) )
+                                                    for sourceWord in link.sourceWords ] ] )
+        result['sourceWords'] = [ dict( attributes ) for attributes in sourceWordIndexes ]
+        result['wordLinks'] = wordLinks
     return result
 # end of JSONBible._bookDict
 

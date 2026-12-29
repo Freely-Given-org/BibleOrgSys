@@ -64,6 +64,7 @@ from bible_organisational_system import InternalBibleEntryList, InternalBibleEnt
 from BibleOrgSys.Bible import Bible
 from BibleOrgSys.Reference.BookCode import BookCode
 from BibleOrgSys.BibleWriter import PROGRAM_VERSION as BW_PROGRAM_VERSION
+from BibleOrgSys.Internals.ExportHelpers import getAlignedTexts
 from BibleOrgSys.Internals.InlineMarkup import getSourceMarker
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 import bos_books_codes_py
@@ -841,8 +842,9 @@ def createESFMFiles( BibleObject, outputFolderpath:Path ) -> bool:
         idText = f'{USFMAbbreviation.upper()} — BibleOrgSys ESFM export v{BW_PROGRAM_VERSION}'
         ESFMText = f'ESFM {ESFM_EXPORT_VERSION} {BBB}'
         lines = []
-        for processedBibleEntry in bookObject._processedLines:
-            pseudoMarker, fullText = processedBibleEntry.getMarker(), processedBibleEntry.getFullText()
+        alignedTexts = getAlignedTexts( bookObject, 'toESFM' )
+        for lineIndex,processedBibleEntry in enumerate( bookObject._processedLines ):
+            pseudoMarker, fullText = processedBibleEntry.getMarker(), alignedTexts.get( lineIndex ) or processedBibleEntry.getFullText()
             if '¬' in pseudoMarker or pseudoMarker in BOS_CUSTOM_NESTING_MARKERS or pseudoMarker in ('c#','vp#','v=',) \
             or (pseudoMarker=='iot' and processedBibleEntry.isAdded()):
                 continue # Just ignore added markers -- they're not part of ESFM

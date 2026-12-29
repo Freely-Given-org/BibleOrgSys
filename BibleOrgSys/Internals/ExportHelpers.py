@@ -13,6 +13,8 @@ Helpers for export formats that are more limited than our internal Bibles:
     getVerseEndIndexes() and splitOffPreviousVerse() are for verses that continue after a section heading
         (e.g., Song of Songs 1:4), because our internal ¬v end marker comes before that heading.
 
+    getAlignedTexts() and getAlignmentMilestones() are for formats that can store unfoldingWord alignments.
+
 CHANGELOG:
     2026-12-26 First version
 """
@@ -105,6 +107,43 @@ def getPublishedChapterNumber( processedLines:Sequence[InternalBibleEntry], chap
         if entry.getMarker() != 'c~': break
     return ''
 # end of ExportHelpers.getPublishedChapterNumber
+
+
+def getAlignedTexts( bookObject, exporterName:str ) -> dict[int,str]:
+    """
+    Returns the USFM text (like getFullText()) of the lines with words that are linked to original language words,
+        but with the unfoldingWord alignment milestones back in it.
+
+    The dictionary keys are the indexes of the lines.
+    """
+    if not bookObject._wordLinks: return {}
+    texts, problemIndexes = bookObject.getAnnotations().getAlignedTexts( bookObject._processedLines )
+    if problemIndexes: logging.error( f"{exporterName}: Some word alignments were left out of {len(problemIndexes):,} line(s) of {bookObject.BBB} because the words don't match" )
+    _checkForLostAlignments( bookObject, exporterName )
+    return texts
+# end of ExportHelpers.getAlignedTexts
+
+
+def getAlignmentMilestones( bookObject, exporterName:str ) -> dict[int,dict[int,tuple[str,str]]]:
+    """
+    Returns the unfoldingWord alignment milestones for the lines with words that are linked to original language words.
+
+    The dictionary keys are the indexes of the lines,
+        then the number of the word in the line (counting the words with attributes from zero, but not the ones in notes),
+        and then we have the USFM milestones to go before and after that word.
+    """
+    if not bookObject._wordLinks: return {}
+    milestones = bookObject.getAnnotations().getAlignmentMilestones( bookObject._processedLines )
+    _checkForLostAlignments( bookObject, exporterName )
+    return { lineIndex:{ wordNumber:(starts,ends) for wordNumber,starts,ends in lineMilestones } for lineIndex,lineMilestones in milestones.items() }
+# end of ExportHelpers.getAlignmentMilestones
+
+
+def _checkForLostAlignments( bookObject, exporterName:str ) -> None:
+    """ This shouldn't happen, but we need to know if it ever does. """
+    if (numLost := bookObject.getAnnotations().getNumLostLinks( bookObject._processedLines )):
+        logging.error( f"{exporterName}: {numLost:,} word alignments were left out of {bookObject.BBB} because their words couldn't be found" )
+# end of ExportHelpers._checkForLostAlignments
 
 
 def getVerseEndIndexes( processedLines:Iterable[InternalBibleEntry] ) -> set[int]:

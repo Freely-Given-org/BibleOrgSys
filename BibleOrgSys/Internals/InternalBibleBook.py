@@ -53,6 +53,7 @@ CHANGELOG:
     2026-10-30 Retrieve ranges starting inside a verse bridge and include each stored span only once.
     2026-12-18 appendToLastLine() can be told that it's adding to the same word (e.g., the large letter in OSIS WLC DEU 6:4)
 """
+import json
 import os
 from pathlib import Path
 import logging
@@ -63,7 +64,7 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, LARGE_DUMMY_VALUE
 from bible_organisational_system import InternalBibleEntryList, InternalBibleEntry, InternalBibleExtra, InternalBibleExtraList, \
                                             getSmallLeadingInt
-from bible_organisational_system import InternalBibleBookCVIndex, InternalBibleBookSectionIndex, BibleWord, BookAnnotations
+from bible_organisational_system import InternalBibleBookCVIndex, InternalBibleBookSectionIndex, BibleWord, BookAnnotations, WordLink, WordLinks
 from BibleOrgSys.Internals.NotKept import takeNotKeptCounts, tidyDescription
 from BibleOrgSys.Reference.BibleReferences import BibleAnchorReference
 from BibleOrgSys.Reference.VerseReferences import SimpleVerseKey
@@ -154,6 +155,7 @@ BOS_END_MARKERS = [ f'¬{marker}' for marker in BOS_NESTING_MARKERS]
 #BOS_MARKERS = BOS_CUSTOM_CONTENT_MARKERS + BOS_ALL_CUSTOM_NESTING_MARKERS + BOS_END_MARKERS
 
 # "EXTRA" here means footnote type fields that are not part of the main line of text.
+WORD_LINKS_FILENAME_SUFFIX = '.WordLinks.json' # Goes with a .bin file
 BOS_EXTRA_TYPES = ( 'fn', 'en', 'xr', 'fig', 'str', 'sem', 'ww', 'vp', )
 BOS_EXTRA_MARKERS = ( 'f', 'fe', 'x', 'fig', 'str', 'sem', 'ww', 'vp', )
 """
@@ -197,6 +199,17 @@ def hasClosingPunctuation( text:str ) -> bool:
                 return True
     return False
 # end of hasClosingPunctuation
+
+
+def wordLinksToJSON( wordLinks:WordLinks ) -> str:
+    """ For saving the word links. (Use bookObject.getWordLinks() if you want something that's easy to understand.) """
+    return json.dumps( wordLinks.getState(), ensure_ascii=False, separators=(',',':') )
+# end of wordLinksToJSON function
+
+def wordLinksFromJSON( jsonString:str ) -> WordLinks:
+    """ The opposite of wordLinksToJSON. """
+    return WordLinks( *json.loads( jsonString ) )
+# end of wordLinksFromJSON function
 
 
 def cleanUWalignments( workAbbreviation:str, BBB:BookCode, originalAlignments:list[tuple[str,str,str,str,str]] ) \
@@ -990,6 +1003,7 @@ class InternalBibleBook:
             assert not self._processedFlag # Can only do it once
 
         if self.objectTypeString == 'OSIS': self.reorderRawOsisLines()
+        self.takeWordLinks( self._rawLines ) # The USFM loader has already done it
 
         objectTypeMap = {
             'USFM2': ObjectType.Usfm2,
@@ -1115,12 +1129,52 @@ class InternalBibleBook:
 
         The first call takes longer, because that's when the words are found.
         """
-        if not self._processedFlag: self.processLines()
-        if self._annotations is None: self._annotations = BookAnnotations( self._processedLines, self.BBB )
-        return self._annotations.getWords( self._processedLines, None if C is None else str(C), None if V is None else str(V) )
+        return self.getAnnotations().getWords( self._processedLines, None if C is None else str(C), None if V is None else str(V) )
     # end of InternalBibleBook.getWords
 
-    _annotations = None # Only made when needed (by getWords)
+
+    def getWordLinks( self, C:str|int|None=None, V:str|int|None=None ) -> 'list[WordLink]':
+        """
+        Returns the links from words to original language words in the book, or in a chapter, or in a verse.
+            (Currently, these only come from unfoldingWord alignments.)
+
+        Each link has: index, words (as returned by getWords), and sourceWords.
+            Any number of words can be linked to any number of source words,
+                and the words can be separated, e.g., 'sent' and 'away' in 'sent him away'.
+        Each source word has: text, lemma, rawStrongs, strongsNumbers, prefixes, morphology, morphologyScheme,
+                            occurrence, occurrences, reference, and attributes.
+
+        The first call takes longer, because that's when the words are found.
+        """
+        return self.getAnnotations().getWordLinks( self._processedLines, None if C is None else str(C), None if V is None else str(V) )
+    # end of InternalBibleBook.getWordLinks
+
+
+    def getAnnotations( self ) -> BookAnnotations:
+        """ Returns the information about words and links. (It's usually easier to use getWords or getWordLinks.) """
+        if not self._processedFlag: self.processLines()
+        if self._annotations is None: self._annotations = BookAnnotations( self._processedLines, self.BBB, self._wordLinks )
+        return self._annotations
+    # end of InternalBibleBook.getAnnotations
+
+
+    def takeWordLinks( self, lines:list[tuple[str,str]] ) -> None:
+        """
+        If the lines have unfoldingWord alignment milestones in them, saves the links and removes the milestones from the lines (in place).
+        """
+        if not any( text and '\\zaln-' in text for _marker,text in lines ): return
+
+        from BibleOrgSys.Formats.USFMBibleBook import checkAlignmentMarkers, LEFTOVER_ALIGNMENT_RE
+        for C,V,problem in checkAlignmentMarkers( lines, repair=BibleOrgSysGlobals.missionCriticalFlag ):
+            logging.error( f"{problem} in {self.workName} {self.BBB} {C}:{V}" )
+            self.addPriorityError( 40, C, V, problem )
+        self._wordLinks = WordLinks.fromLines( lines ) or None
+        lines[:] = [(marker, LEFTOVER_ALIGNMENT_RE.sub( '', text ) if text and '\\zaln-' in text else text) for marker,text in lines]
+    # end of InternalBibleBook.takeWordLinks
+
+
+    _annotations:BookAnnotations|None = None # Only made when needed (by getAnnotations)
+    _wordLinks:WordLinks|None = None # Only set if there are some
 
     def __getstate__( self ) -> dict:
         """ The annotations aren't pickled, because they can be made again. """
@@ -1133,12 +1187,17 @@ class InternalBibleBook:
     def saveFast(self, filepath:str) -> bool:
         """
         Saves the processed lines and indexes to a fast .BOSBible file using Rust.
+
+        Any word links go into a separate file, so that earlier versions can still load the main one.
         """
         from bible_organisational_system import saveBookFast
         try:
             cv_index = self._CVIndex if self._indexedCVFlag else None
             section_index = self._SectionIndex if self._indexedSectionsFlag else None
             saveBookFast(filepath, self.workName, self.BBB, self._processedLines, cv_index, section_index)
+            linksFilepath = Path(filepath).with_suffix(WORD_LINKS_FILENAME_SUFFIX)
+            if self._wordLinks: linksFilepath.write_text(wordLinksToJSON(self._wordLinks), encoding='utf-8')
+            else: linksFilepath.unlink(missing_ok=True) # In case there's one from last time
             return True
         except Exception as e:
             logging.error(f"InternalBibleBook.saveFast failed for {self.BBB}: {e}")
@@ -1155,6 +1214,9 @@ class InternalBibleBook:
             results = loadBookFast(filepath)
             self._processedLines = results['entries']
             self._processedFlag = True
+            linksFilepath = Path(filepath).with_suffix(WORD_LINKS_FILENAME_SUFFIX)
+            self._wordLinks = wordLinksFromJSON(linksFilepath.read_text(encoding='utf-8')) if linksFilepath.is_file() else None
+            self._annotations = None
             if 'cv_index' in results:
                 self._CVIndex = results['cv_index']
                 self._indexedCVFlag = True
