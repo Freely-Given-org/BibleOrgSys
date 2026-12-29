@@ -21,6 +21,7 @@ use crate::companion_links::TARGET_LINKS;
 use crate::entry::InternalBibleEntry;
 use crate::entry_lists::InternalBibleEntryList;
 use crate::esfm;
+use crate::notes::{is_note, parse_target};
 use crate::processing::{clean_note_text, clean_text, close_character_markers_in_note, NOTE_RE, WORD_FIELD_RE};
 use crate::strongs::Strongs;
 use crate::word_tables::Morpheme;
@@ -38,6 +39,11 @@ pub struct WordAttributes {
 }
 
 impl WordAttributes {
+    /// For attributes that have already been separated (and skips any empty ones)
+    pub fn from_pairs<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Self {
+        Self { pairs: pairs.into_iter().filter(|(_, value)| !value.trim().is_empty()).map(|(name, value)| (name.into(), value.trim().into())).collect() }
+    }
+
     /// Handles strings like `lemma="grace" strong="H2580"`, or just `grace` (which is a lemma)
     pub fn parse(text: &str) -> Self {
         static ATTRIBUTE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"([A-Za-z][\w:-]*)\s*=\s*"([^"]*)""#).unwrap());
@@ -141,6 +147,14 @@ pub enum SpanKind {
     Parallelism,
     /// A letter in a Hebrew text that shows a section break
     Section,
+    /// Text that refers to somewhere in the Bible, e.g., `\ref 6:8|MIC 6:8\ref*`
+    Reference,
+    /// Text that refers to anything else, e.g., a web page
+    Link,
+    /// The words of a speaker, which can go on for several lines
+    Speech,
+    /// The place where a picture goes
+    Picture,
 }
 
 /// The two forms of a word in a Hebrew text
@@ -152,23 +166,34 @@ pub enum Reading {
     Qere,
 }
 
-/// Part of a line that has something to say about it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Part of a line (or of several lines) that has something to say about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextSpan {
     pub kind: SpanKind,
     /// e.g., `reworded`, or an empty string if it wasn't given
     pub subtype: &'static str,
     /// Did the translators mark it as less certain?
     pub is_uncertain: bool,
+    /// The target of a reference or link, the name of the speaker, or the caption of a picture
+    pub value: Option<Box<str>>,
+    /// Only for pictures and speeches
+    pub attributes: Option<Box<WordAttributes>>,
     entry: u32,
+    end_entry: u32,
+    note: u32,
     start: u32, // Counts characters (not UTF-8 bytes) in the clean text, and doesn't include the code
-    end: u32,
+    end: u32, // in the last line
 }
 
 impl TextSpan {
     /// The index of the entry (line) that it's in
     pub fn entry_index(&self) -> usize { self.entry as usize }
-    /// Where it starts and ends in the clean text (in characters)
+    /// The index of the entry that it finishes in
+    pub fn end_entry_index(&self) -> usize { self.end_entry as usize }
+    /// If it's in a note, the index of the note in the extras of the entry
+    pub fn note_index(&self) -> Option<usize> { (self.note != NONE).then_some(self.note as usize) }
+    /// Where it starts and ends in the clean text of the line or note (in characters).
+    ///     If there's more than one line, the end is in the last line.
     pub fn span(&self) -> (usize, usize) { (self.start as usize, self.end as usize) }
 }
 
@@ -222,6 +247,7 @@ pub struct BookAnnotations {
     readings: HashMap<u32, Reading>,
     bare_numbers: HashSet<u32>, // Words that came from a Strong's number by itself
     spans: Vec<TextSpan>,
+    long_spans: Vec<usize>, // The indexes of the ones that go on for more than one line
     is_esfm: bool,
     word_table_filename: Option<Box<str>>,
     source_ids: HashMap<u32, CompactString>, // The word IDs that were in the source, e.g., 01xeN
@@ -238,6 +264,15 @@ struct Builder {
     attribute_indexes: HashMap<Arc<WordAttributes>, u32>,
     row_indexes: HashMap<Box<[u32]>, u32>,
     target_indexes: HashMap<Box<[CompactString]>, u32>,
+    open_speeches: Vec<OpenSpeech>,
+}
+
+/// The start of a quotation, e.g., `\qt-s |sid="q1" who="Pilate"\*`
+struct OpenSpeech {
+    marker: CompactString, // e.g., qt or qt2
+    attributes: WordAttributes,
+    entry: u32,
+    start: u32,
 }
 
 /// A word in the adjusted text of a line
@@ -268,6 +303,28 @@ fn word_before(adjusted: &[char], number_index: usize) -> Range<usize> {
     while start < end && !adjusted[start].is_alphanumeric() { start += 1; }
     if start == end { number_index..number_index } else { start..end }
 }
+
+/// Finds where parts of the adjusted text are in the clean text (in characters). The parts mustn't overlap.
+pub(crate) fn place_in_clean_text(entry: &InternalBibleEntry, parts: &[Range<usize>]) -> Option<Vec<(usize, usize)>> {
+    let marker = if entry.marker().ends_with('~') { entry.original_marker() } else { entry.marker() };
+    marked_spans(&clean_text(&mark_parts(entry.adjusted_text(), parts), marker), entry.clean_text())
+}
+
+/// The parts are byte ranges
+fn mark_parts(text: &str, parts: &[Range<usize>]) -> String {
+    let mut marked = String::with_capacity(text.len() + 6 * parts.len());
+    let mut last = 0;
+    for part in parts {
+        marked.push_str(&text[last..part.start]);
+        marked.push(WORD_START); marked.push_str(&text[part.clone()]); marked.push(WORD_END);
+        last = part.end;
+    }
+    marked.push_str(&text[last..]);
+    marked
+}
+
+/// Converts an index in characters to one in bytes
+pub(crate) fn byte_index(text: &str, char_index: usize) -> usize { text.char_indices().nth(char_index).map_or(text.len(), |(index, _)| index) }
 
 /// Finds the marked parts of a text (in characters), where `marked` should be the same as `clean` without the marks.
 fn marked_spans(marked: &str, clean: &str) -> Option<Vec<(usize, usize)>> {
@@ -436,7 +493,8 @@ impl Builder {
     fn add_spans(&mut self, entry_index: usize, entry: &InternalBibleEntry, is_esfm: bool) {
         let clean = entry.clean_text();
         let mut add = |kind, subtype, is_uncertain, start: usize, end: usize| {
-            self.annotations.spans.push(TextSpan { kind, subtype, is_uncertain, entry: entry_index as u32, start: start as u32, end: end as u32 });
+            self.annotations.spans.push(TextSpan { kind, subtype, is_uncertain, value: None, attributes: None,
+                entry: entry_index as u32, end_entry: entry_index as u32, note: NONE, start: start as u32, end: end as u32 });
         };
         if is_esfm && let Some(subtype) = esfm::line_subtype(clean) && !entry.adjusted_text().starts_with('\\') {
             let start = 1 + clean.chars().skip(1).take_while(|c| c.is_whitespace()).count();
@@ -456,6 +514,87 @@ impl Builder {
             let text: String = clean.chars().skip(start).take(end - start).collect();
             let (subtype, is_uncertain, code_length) = if is_esfm { esfm::added_subtype(&text) } else { ("", false, 0) };
             add(SpanKind::Added, subtype, is_uncertain, start + code_length, end);
+        }
+    }
+
+    fn add_span(&mut self, kind: SpanKind, subtype: &'static str, value: &str, attributes: Option<WordAttributes>, entry_index: usize, note: u32, (start, end): (usize, usize)) {
+        self.annotations.spans.push(TextSpan { kind, subtype, is_uncertain: false, value: (!value.is_empty()).then(|| value.into()), attributes: attributes.map(Box::new),
+            entry: entry_index as u32, end_entry: entry_index as u32, note, start: start as u32, end: end as u32 });
+    }
+
+    /// References and links in the text and in notes, e.g., `\ref 6:8|MIC 6:8\ref*` and `\jmp here|link-href="https://x.org"\jmp*`
+    fn add_references(&mut self, entry_index: usize, entry: &InternalBibleEntry) {
+        static REFERENCE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\\+?(ref|xt|jmp) ([^\\|]*)\|([^\\]*)\\\+?(?:ref|xt|jmp)\*").unwrap());
+        static TARGET_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?:link-href|loc)="([^"]*)""#).unwrap());
+        if !entry.original_text().contains('|') { return; }
+        let find = |text: &str| -> (Vec<Range<usize>>, Vec<(SpanKind, String)>) {
+            REFERENCE_RE.captures_iter(text).map(|caps| {
+                let target = TARGET_RE.captures(&caps[3]).map_or(caps[3].trim(), |target| target.get(1).unwrap().as_str());
+                let kind = if &caps[1] == "jmp" && parse_target(target).is_none() { SpanKind::Link } else { SpanKind::Reference };
+                (caps.get(2).unwrap().range(), (kind, target.to_string()))
+            }).unzip()
+        };
+        let (parts, found) = find(entry.adjusted_text());
+        if !parts.is_empty() {
+            for ((kind, target), span) in found.iter().zip(place_in_clean_text(entry, &parts).unwrap_or_default()) {
+                self.add_span(*kind, "", target, None, entry_index, NONE, span);
+            }
+        }
+        for (note_index, note) in entry.extras().into_iter().flat_map(|extras| extras.iter()).enumerate().filter(|(_, extra)| is_note(extra)) {
+            let (parts, found) = find(note.note_text());
+            if parts.is_empty() { continue; }
+            let spans = marked_spans(&clean_note_text(&mark_parts(note.note_text(), &parts)), note.clean_note_text());
+            for ((kind, target), span) in found.iter().zip(spans.unwrap_or_default()) {
+                self.add_span(*kind, "", target, None, entry_index, note_index as u32, span);
+            }
+        }
+    }
+
+    /// Quotations that have the name of the speaker, and the words of Jesus
+    fn add_speeches(&mut self, entry_index: usize, entry: &InternalBibleEntry) {
+        static MILESTONE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\(qt[1-5]?)-([se])\s*(?:\|([^\\]*))?\\\* *").unwrap());
+        static JESUS_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\\+?wj (.*?)\\\+?wj\*").unwrap());
+        let adjusted = entry.adjusted_text();
+        if adjusted.contains(r"wj*") {
+            let parts: Vec<_> = JESUS_RE.captures_iter(adjusted).map(|caps| caps.get(1).unwrap().range()).collect();
+            for span in place_in_clean_text(entry, &parts).unwrap_or_default() { self.add_span(SpanKind::Speech, "wordsOfJesus", "Jesus", None, entry_index, NONE, span); }
+        }
+        if !adjusted.contains(r"\qt") || !adjusted.contains(r"\*") { return; }
+        for caps in MILESTONE_RE.captures_iter(adjusted) {
+            let whole = caps.get(0).unwrap();
+            let is_start = &caps[2] == "s";
+            let place = if is_start { whole.end() } else { whole.start() };
+            let Some((position, _)) = place_in_clean_text(entry, &[place..place]).and_then(|spans| spans.first().copied()) else { continue; };
+            let text = caps.get(3).map_or("", |attributes| attributes.as_str()).trim();
+            let mut attributes = WordAttributes::parse(text);
+            if is_start {
+                if !text.contains('=') { attributes = WordAttributes::from_pairs([("who", text)]); } // It's the default attribute
+                self.open_speeches.push(OpenSpeech { marker: caps[1].into(), attributes, entry: entry_index as u32, start: position as u32 });
+                continue;
+            }
+            let id = attributes.get("eid");
+            let Some(index) = self.open_speeches.iter().rposition(|speech| speech.marker == caps[1] && (id.is_none() || speech.attributes.get("sid").is_none_or(|sid| Some(sid) == id))) else { continue; };
+            let speech = self.open_speeches.remove(index);
+            self.annotations.spans.push(TextSpan { kind: SpanKind::Speech, subtype: "", is_uncertain: false, value: speech.attributes.get("who").map(Into::into),
+                attributes: Some(Box::new(speech.attributes)), entry: speech.entry, end_entry: entry_index as u32, note: NONE, start: speech.start, end: position as u32 });
+        }
+    }
+
+    fn add_pictures(&mut self, entry_index: usize, entry: &InternalBibleEntry) {
+        for figure in entry.extras().into_iter().flat_map(|extras| extras.iter()).filter(|extra| extra.extra_type() == ExtraType::Figure) {
+            let text = figure.note_text();
+            let (caption, attributes) = match text.split_once('|') {
+                Some((caption, attributes)) if attributes.contains("=\"") => (caption, WordAttributes::parse(attributes)),
+                _ => { // The names are the ones from USFM 3
+                    let fields: Vec<&str> = text.split('|').collect();
+                    let caption = fields.get(5).copied().unwrap_or(if fields.len() < 2 { text } else { "" });
+                    (caption, WordAttributes::from_pairs(["alt", "src", "size", "loc", "copy", "caption", "ref"].into_iter().zip(fields.iter().copied().filter(|_| fields.len() > 1)).filter(|(name, _)| *name != "caption")))
+                }
+            };
+            let place = byte_index(entry.adjusted_text(), figure.index());
+            // If there's something unusual after the picture, then at least we know which line it's in
+            let span = place_in_clean_text(entry, &[place..place]).and_then(|spans| spans.first().copied()).unwrap_or_else(|| { let end = entry.clean_text().chars().count(); (end, end) });
+            self.add_span(SpanKind::Picture, "", caption.trim(), Some(attributes), entry_index, NONE, span);
         }
     }
 }
@@ -492,7 +631,12 @@ impl BookAnnotations {
                 }
             }
             builder.add_spans(entry_index, entry, is_esfm);
+            builder.add_references(entry_index, entry);
+            builder.add_speeches(entry_index, entry);
+            builder.add_pictures(entry_index, entry);
         }
+        builder.annotations.spans.sort_by_key(|span| (span.entry, span.note.wrapping_add(1), span.start)); // The ones in notes are after the others
+        builder.annotations.long_spans = (0..builder.annotations.spans.len()).filter(|index| { let span = &builder.annotations.spans[*index]; span.end_entry > span.entry }).collect();
         builder.annotations.is_esfm = is_esfm;
         builder.annotations
     }
@@ -570,7 +714,7 @@ impl BookAnnotations {
     }
 
     /// Returns the ranges of entries that are in a chapter, or in a verse (which can be part of a verse range, e.g., 3 is in 3-4)
-    fn entry_ranges(&self, chapter: &str, verse: Option<&str>) -> impl Iterator<Item = (u32, u32)> {
+    pub fn entry_ranges(&self, chapter: &str, verse: Option<&str>) -> impl Iterator<Item = (u32, u32)> {
         self.verses.iter().enumerate().filter(move |(_, (_, c, v))| c == chapter && verse.is_none_or(|verse| is_in_verse(verse, v)))
             .map(|(index, (first, _, _))| (*first, self.verses.get(index + 1).map_or(NONE, |(next, _, _)| *next)))
     }
@@ -581,10 +725,38 @@ impl BookAnnotations {
             .flat_map(|(first, next)| self.words.partition_point(|word| word.entry < first)..self.words.partition_point(|word| word.entry < next)).collect()
     }
 
-    /// Returns the indexes of the spans in a chapter, or in a verse
+    /// Returns the indexes of the spans in a chapter, or in a verse (even if they started before it)
     pub fn span_indexes(&self, chapter: &str, verse: Option<&str>) -> Vec<usize> {
-        self.entry_ranges(chapter, verse)
-            .flat_map(|(first, next)| self.spans.partition_point(|span| span.entry < first)..self.spans.partition_point(|span| span.entry < next)).collect()
+        let mut indexes: Vec<usize> = self.entry_ranges(chapter, verse).flat_map(|(first, next)| {
+            let continued = self.long_spans.iter().copied().filter(move |index| { let span = &self.spans[*index]; span.entry < first && (span.end_entry, span.end) > (first, 0) });
+            continued.chain(self.spans.partition_point(|span| span.entry < first)..self.spans.partition_point(|span| span.entry < next))
+        }).collect();
+        indexes.sort_unstable();
+        indexes.dedup();
+        indexes
+    }
+
+    /// Returns the indexes of the references and links in a note
+    pub fn spans_of_note(&self, entry_index: usize, note_index: usize) -> impl Iterator<Item = usize> {
+        let first = self.spans.partition_point(|span| span.entry_index() < entry_index);
+        (first..self.spans.len()).take_while(move |index| self.spans[*index].entry_index() == entry_index).filter(move |index| self.spans[*index].note_index() == Some(note_index))
+    }
+
+    /// The text of the span, which can be from several lines (but not their headings)
+    pub fn span_text(&self, span: &TextSpan, entries: &InternalBibleEntryList) -> String {
+        let part = |text: &str, start: usize, end: usize| -> String { text.chars().skip(start).take(end - start).collect() };
+        let (start, end) = span.span();
+        let Some(entry) = entries.get(span.entry_index()) else { return String::new(); };
+        let text = if span.kind == SpanKind::Picture { span.value.as_deref().unwrap_or("").to_string() }
+        else if let Some(note_index) = span.note_index() { part(entry.extras().and_then(|extras| extras.iter().nth(note_index)).map_or("", |note| note.clean_note_text()), start, end) }
+        else if span.end_entry == span.entry { part(entry.clean_text(), start, end) }
+        else {
+            let mut parts = vec![part(entry.clean_text(), start, usize::MAX)];
+            parts.extend(entries.iter().take(span.end_entry_index()).skip(span.entry_index() + 1).filter(|entry| entry.marker().ends_with('~')).map(|entry| entry.clean_text().to_string()));
+            parts.push(part(entries.get(span.end_entry_index()).map_or("", |entry| entry.clean_text()), 0, end));
+            parts.iter().map(|text| text.trim()).filter(|text| !text.is_empty()).collect::<Vec<_>>().join(" ")
+        };
+        esfm::remove_word_numbers(&text).into_owned()
     }
 }
 
@@ -719,6 +891,29 @@ mod tests {
         assert_eq!(annotations.attributes(&annotations.words()[1]).iter().collect::<Vec<_>>(), [("x-lexical-links", "SDBH:x")]);
         assert_eq!(annotations.phrase(&[0, 1, 2, 3, 5], &entries), "Now, it was so It");
         assert_eq!(annotations.phrase(&[0, 2, 3, 4], &entries), "Now & was so & Note");
+    }
+
+    #[test]
+    fn references_speeches_and_pictures() {
+        let (entries, annotations) = make(&[
+            ("c", "1"), ("s1", r"Heading \ref Mic 6:8|MIC 6:8\ref*"), ("p", ""),
+            ("v", r#"1 He \add said\add*, \qt-s |sid="q1" who="Pilate"\*“What is \nd truth\nd*?”\qt-e |eid="q1"\* See \jmp here|link-href="https://x.org"\jmp*\f + \fr 1:1 \ft See \xt Gen 1:2|GEN 1:2\xt* and \+ref Mic 6:9|MIC 6:9\+ref*.\f* now."#),
+            ("q1", r"\wj Go,\wj* he said, \qt2-s |Bob\*“Hello"), ("s1", "Not said"), ("q1", ""),
+            ("v", r#"2 there\fig A cat|src="cat.jpg" size="col" ref="1:2"\fig* now"#), ("q2", r"again.”\qt2-e\* End\fig Dog|dog.jpg|span|||Two dogs|1:4\fig*"),
+        ], "MRK");
+        let describe = |indexes: Vec<usize>| -> Vec<String> {
+            indexes.into_iter().map(|index| {
+                let span = &annotations.spans()[index];
+                format!("{:?}{} {:?} {}", span.kind, if span.note_index().is_some() { " note" } else { "" }, annotations.span_text(span, &entries), span.value.as_deref().unwrap_or("-"))
+            }).collect()
+        };
+        assert_eq!(describe((0..annotations.spans().len()).collect()), [
+            r#"Reference "Mic 6:8" MIC 6:8"#, r#"Added "said" -"#, r#"Speech "“What is truth?”" Pilate"#, r#"Link "here" https://x.org"#,
+            r#"Reference note "Gen 1:2" GEN 1:2"#, r#"Reference note "Mic 6:9" MIC 6:9"#, r#"Speech "Go," Jesus"#, r#"Speech "“Hello there now again.”" Bob"#,
+            r#"Picture "A cat" A cat"#, r#"Picture "Two dogs" Two dogs"#]);
+        assert_eq!(describe(annotations.span_indexes("1", Some("2"))).len(), 3); // Including the speech from the verse before
+        let picture = annotations.spans().last().unwrap();
+        assert_eq!(picture.attributes.as_ref().unwrap().iter().collect::<Vec<_>>(), [("alt", "Dog"), ("src", "dog.jpg"), ("size", "span"), ("ref", "1:4")]);
     }
 
     #[test]

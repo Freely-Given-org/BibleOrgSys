@@ -56,6 +56,7 @@ CHANGELOG:
     2026-10-12 Add complete native and mapped passage retrieval APIs.
     2026-12-29 Count the information that isn't kept when a Bible is loaded, and put a version number in saved Bibles
     2026-12-29 Show what our exports can't keep in the check results
+    2026-12-29 Add getMetadata() which has the same record for every format
     2026-10-22 Add explicit partial-passage retrieval for reviewed absent counterparts.
     2026-12-28 Rename the ntFinished, etc. parameters of doExtensiveChecks() to ntFilled, etc. and add originalOrLiteral
 """
@@ -968,6 +969,22 @@ class InternalBible(BibleVersificationMixin):
                 if settingName in self.suppliedMetadata[metadataType]:
                     return self.suppliedMetadata[metadataType][settingName]
     # end of InternalBible.getSetting
+
+
+    def getMetadata( self ) -> BibleMetadata:
+        """
+        Returns a record of what we know about this Bible, e.g., names, languages, rights, contributors, and dates.
+
+        It's the same for every format, and each value has an origin that says where it came from, e.g.,
+            bible.getMetadata().name
+            bible.getMetadata().getContributors( 'publisher' )
+        See Internals/BibleMetadata.py for the details.
+
+        It's made each time from self.suppliedMetadata, etc. (which aren't changed).
+        """
+        from BibleOrgSys.Internals.BibleMetadata import makeBibleMetadata
+        return makeBibleMetadata( self )
+    # end of InternalBible.getMetadata
 
 
     def getAssumedBookName( self, BBB:BookCode ):

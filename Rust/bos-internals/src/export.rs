@@ -12,7 +12,7 @@ use crate::entry::InternalBibleEntry;
 use crate::entry_lists::InternalBibleEntryList;
 use crate::bos_markers::ExtraType;
 use crate::error::BosError;
-use crate::inline_markup::{remove_optional_line_breaks, remove_milestones_and_attributes, remove_milestones_and_attributes_with_extras};
+use crate::inline_markup::{Keep, remove_optional_line_breaks, remove_milestones_and_attributes, remove_milestones_and_attributes_with_extras};
 use crate::published_numbers::{published_chapter_number, with_published_verse_numbers};
 use rayon::prelude::*;
 use regex::Regex;
@@ -47,7 +47,7 @@ fn plain_text_with_alternate_numbers(entry: &InternalBibleEntry) -> Cow<'_, str>
     // The same as the marker removal when making the clean text in processing::line_fix_and_move_extras_out
     static MARKER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\(?:t[hc][rc]?[0-9]+-[0-9]+|\+?[a-z0-9]+)(?:\*| )?").unwrap());
     let bracketed_text = ALTERNATE_NUMBER_RE.replace_all(adjusted_text, "(${1})");
-    let bracketed_text = remove_milestones_and_attributes(&bracketed_text, false);
+    let bracketed_text = remove_milestones_and_attributes(&bracketed_text, Keep::Nothing);
     let bracketed_text = remove_optional_line_breaks(&bracketed_text);
     Cow::Owned(MARKER_RE.replace_all(bracketed_text.trim_start(), "").into_owned())
 }
@@ -981,8 +981,8 @@ pub fn export_to_html5(
                 let marker = entry.marker();
                 // Milestones and attributes aren't part of the text that people read
                 let (new_text, new_extras) = match entry.extras() {
-                    Some(extras) => remove_milestones_and_attributes_with_extras(entry.adjusted_text(), extras),
-                    None => (remove_milestones_and_attributes(entry.adjusted_text(), true), None),
+                    Some(extras) => remove_milestones_and_attributes_with_extras(entry.adjusted_text(), extras, Keep::Words),
+                    None => (remove_milestones_and_attributes(entry.adjusted_text(), Keep::Words), None),
                 };
                 let text = new_text.as_ref();
                 let extras = new_extras.as_ref().or(entry.extras());

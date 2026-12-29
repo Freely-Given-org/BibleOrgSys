@@ -10,7 +10,7 @@ use regex::Regex;
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
-use crate::inline_markup::{remove_milestones_and_attributes, remove_note_category, remove_reference_markers, remove_optional_line_breaks};
+use crate::inline_markup::{Keep, remove_milestones_and_attributes, remove_note_category, remove_reference_markers, remove_optional_line_breaks};
 use crate::bos_markers::{ExtraType, is_end_marker};
 use crate::entry::{InternalBibleEntry, InternalBibleExtra};
 use crate::entry_extras::InternalBibleExtraList;
@@ -160,7 +160,7 @@ pub(crate) fn main_word_fields(text: &str) -> Vec<std::ops::Range<usize>> {
 /// Makes the clean text from the adjusted text by removing all the markers (and anything else that's not part of the text)
 pub(crate) fn clean_text(adjusted_text: &str, marker: &str) -> String {
     let readable_text = remove_non_text_fields(adjusted_text, marker);
-    let text = remove_milestones_and_attributes(&readable_text, false);
+    let text = remove_milestones_and_attributes(&readable_text, Keep::Nothing);
     // Custom ESFM markers such as \z2hilite exceed six characters. Consume the
     // complete marker name so its tail cannot become part of a word or word ID.
     // Table cells that span several columns, e.g., \tc1-2, also have a hyphen and a second number.
@@ -170,7 +170,9 @@ pub(crate) fn clean_text(adjusted_text: &str, marker: &str) -> String {
 
 /// Makes the clean text of a footnote or cross-reference
 pub(crate) fn clean_note_text(note: &str) -> String {
-    remove_reference_markers(&remove_note_category(note)).replace(r"\ft ", "").replace(r"\xt ", "").replace(r"\fqa ", "")
+    static TARGET_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\\+?(?:xt|jmp) ([^\\|]*)\|[^\\]*\\\+?(?:xt|jmp)\*").unwrap());
+    let note = if note.contains('|') { TARGET_RE.replace_all(note, "$1") } else { Cow::Borrowed(note) }; // e.g., \xt Gen 1:2|GEN 1:2\xt*
+    remove_reference_markers(&remove_note_category(&note)).replace(r"\ft ", "").replace(r"\xt ", "").replace(r"\fqa ", "")
 }
 
 /// Port of Python `_processLineFix`.

@@ -98,6 +98,7 @@ pub mod marker_ids;
 pub mod ml_writer;
 pub mod nesting;
 pub mod note_origins;
+pub mod notes;
 pub mod osis;
 pub mod osis_not_kept;
 pub mod parsing;

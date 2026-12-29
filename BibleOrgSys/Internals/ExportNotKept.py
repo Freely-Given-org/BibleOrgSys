@@ -111,8 +111,8 @@ NOT_KEPT_BY_EXPORT = {
         'toOSISXML','toZefaniaXML','toHaggaiXML','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote','toSwordModule','totheWord',
         'toMySword','toESword','toMyBible','toSwordSearcher','toDrupalBible','toAccordance','toYET','toOnlineBible','toTeX',),
     'reference links': ('toUSFM2','toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toBibleDoor','toEasyWorshipBible','toUSX2XML',
-        'toUSFXXML','toOSISXML','toZefaniaXML','toHaggaiXML','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote','toSwordModule',
-        'totheWord','toMySword','toESword','toMyBible','toSwordSearcher','toDrupalBible','toAccordance','toYET','toOnlineBible','toTeX',),
+        'toUSFXXML','toZefaniaXML','toHaggaiXML','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote','totheWord','toMySword','toESword',
+        'toMyBible','toSwordSearcher','toDrupalBible','toAccordance','toYET','toOnlineBible','toTeX',),
     'speakers of quotations': ('toUSFM2','toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toBibleDoor','toEasyWorshipBible','toUSX2XML',
         'toUSFXXML','toOSISXML','toZefaniaXML','toHaggaiXML','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote','toSwordModule',
         'totheWord','toMySword','toESword','toMyBible','toSwordSearcher','toDrupalBible','toAccordance','toYET','toOnlineBible','toTeX',),
@@ -305,7 +305,7 @@ def countInformation( bookObject ) -> Counter[str]:
     if bookObject.getAnnotations().isESFM:
         for span in bookObject.getSpans():
             if span.kind == 'parallelism': counts['kinds of parallel lines'] += 1
-            elif span.subtype or span.isUncertain: counts['kinds of added words'] += 1
+            elif span.kind == 'added' and (span.subtype or span.isUncertain): counts['kinds of added words'] += 1
     return +counts # Removes any zeroes
 # end of ExportNotKept.countInformation
 

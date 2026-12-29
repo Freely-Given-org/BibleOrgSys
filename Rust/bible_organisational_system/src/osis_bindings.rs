@@ -23,6 +23,16 @@ pub fn py_parse_osis<'py>(
     }
     dict.set_item("metadata", metadata_dict)?;
     dict.set_item("otherWorks", results.other_works)?;
+    let mut header_fields = Vec::new();
+    for field in results.header_fields {
+        let field_dict = PyDict::new(py);
+        field_dict.set_item("work", field.work)?;
+        field_dict.set_item("tag", field.tag)?;
+        field_dict.set_item("text", field.text)?;
+        field_dict.set_item("attributes", field.attributes.into_iter().collect::<std::collections::HashMap<_, _>>())?;
+        header_fields.push(field_dict);
+    }
+    dict.set_item("headerFields", header_fields)?;
 
     // Books
     let books_dict = PyDict::new(py);

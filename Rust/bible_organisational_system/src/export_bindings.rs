@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use crate::cv_index_bindings::PyInternalBibleEntryList;
 use crate::extras_bindings::PyInternalBibleExtraList;
-use bos_internals::inline_markup::{remove_milestones_and_attributes, remove_milestones_and_attributes_with_extras};
+use bos_internals::inline_markup::{Keep, remove_milestones_and_attributes, remove_milestones_and_attributes_with_extras};
 use bos_internals::export::{export_to_text, export_to_html5};
 use bos_internals::published_numbers::with_published_verse_numbers;
 use std::borrow::Cow;
@@ -126,15 +126,20 @@ pub fn py_export_to_html5<'py>(
 
 /// Remove milestones and attributes (except those of word fields) from the text of a line and from inside its notes,
 ///     and adjust the indexes of the extras to suit.
+///
+/// Normally only the text of references is left, but keepReferences leaves them with their targets, e.g., `\ref 6:8|MIC 6:8\ref*`.
 #[pyfunction]
-#[pyo3(name = "removeMilestonesAndAttributes", signature = (text, extras=None))]
+#[pyo3(name = "removeMilestonesAndAttributes", signature = (text, extras=None, keepReferences=false))]
+#[allow(non_snake_case)]
 pub fn py_remove_milestones_and_attributes<'py>(
     py: Python<'py>,
     text: &str,
     extras: Option<Bound<'py, PyInternalBibleExtraList>>,
+    keepReferences: bool,
 ) -> PyResult<(String, Option<Bound<'py, PyInternalBibleExtraList>>)> {
-    let Some(extras) = extras else { return Ok((remove_milestones_and_attributes(text, true).into_owned(), None)); };
-    let (new_text, new_extras) = remove_milestones_and_attributes_with_extras(text, &extras.borrow().inner);
+    let keep = if keepReferences { Keep::WordsAndReferences } else { Keep::Words };
+    let Some(extras) = extras else { return Ok((remove_milestones_and_attributes(text, keep).into_owned(), None)); };
+    let (new_text, new_extras) = remove_milestones_and_attributes_with_extras(text, &extras.borrow().inner, keep);
     let new_extras = match new_extras {
         Some(inner) => Bound::new(py, PyInternalBibleExtraList { inner })?,
         None => extras,

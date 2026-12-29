@@ -46,6 +46,7 @@ __all__ = [
     "validateWithLint",
     "parseStrongsNumbers",
     "removeESFMCodes",
+    "parseReferenceTarget",
     "getEntriesWithoutTableLinks",
     "DiscoveryFlags",
     "CheckOptions",
@@ -75,6 +76,7 @@ __all__ = [
     "SourceMorpheme",
     "WordTable",
     "TextSpan",
+    "BibleNote",
     "InternalBibleBookSectionIndex",
     "PySectionIndexIter",
     "ObjectType",
@@ -95,10 +97,12 @@ def exportToText(books_dict: dict, output_path_str: str, column_width: int) -> s
 def exportToHtml5(books_dict: dict, output_path_str: str, bible_name: str, book_order: list[str], book_names_dict: dict, filename_dict_py: dict, control_dict_py: dict, program_name: str, program_version: str, today_str: str, xref_callback: t.Any | None) -> tuple[set, set]:
     """Python-accessible wrapper for `export_to_html5`."""
 
-def removeMilestonesAndAttributes(text: str, extras: InternalBibleExtraList | None = None) -> tuple[str, InternalBibleExtraList | None]:
+def removeMilestonesAndAttributes(text: str, extras: InternalBibleExtraList | None = None, keepReferences: bool = False) -> tuple[str, InternalBibleExtraList | None]:
     """
     Remove milestones and attributes (except those of word fields) from the text of a line and from inside its notes,
     and adjust the indexes of the extras to suit.
+    
+    Normally only the text of references is left, but keepReferences leaves them with their targets, e.g., `\ref 6:8|MIC 6:8\ref*`.
     """
 
 def withPublishedVerseNumbers(entries: InternalBibleEntryList) -> InternalBibleEntryList:
@@ -232,6 +236,12 @@ def parseStrongsNumbers(value: str, default_language: str = "") -> list[StrongsN
 
 def removeESFMCodes(text: str) -> str:
     """Removes the ESFM codes (word numbers, and the characters for the kinds of added words and parallel lines) from the USFM of one line."""
+
+def parseReferenceTarget(target: str) -> tuple[t.Any, t.Any] | None:
+    """
+    Returns the first and last verses of a USFM or USX target, e.g., `MIC 6:8-9` gives (('MIC','6','8'),('MIC','6','9')).
+    The verse is an empty string for a whole chapter. Returns None if we don't understand it.
+    """
 
 def getEntriesWithoutTableLinks(entries: InternalBibleEntryList) -> InternalBibleEntryList | None:
     """
@@ -1506,8 +1516,14 @@ class BookAnnotations:
     def getWordLinks(self, entries: InternalBibleEntryList, chapter: str | None = None, verse: str | None = None) -> list[WordLink]:
         """Gets the links in the book, or in a chapter, or in a verse."""
 
-    def getSpans(self, entries: InternalBibleEntryList, chapter: str | None = None, verse: str | None = None) -> list[TextSpan]:
-        """Gets the added words, parallel lines, and Hebrew section letters in the book, or in a chapter, or in a verse."""
+    def getSpans(self, entries: InternalBibleEntryList, chapter: str | None = None, verse: str | None = None, kind: str | None = None) -> list[TextSpan]:
+        """
+        Gets the added words, parallel lines, Hebrew section letters, references, links, speeches, and pictures
+        (or only one kind of them) in the book, or in a chapter, or in a verse.
+        """
+
+    def getNotes(self, entries: InternalBibleEntryList, chapter: str | None = None, verse: str | None = None) -> list[BibleNote]:
+        """Gets the footnotes, endnotes, and cross-references in the book, or in a chapter, or in a verse."""
 
     def getNumLostLinks(self, entries: InternalBibleEntryList) -> int:
         """The number of runs of linked words that we couldn't find in the book (which should be zero)"""
@@ -1738,10 +1754,14 @@ class WordTable:
 
 @t.final
 class TextSpan:
-    """Part of a line that has something to say about it, i.e., some added words, or a line of poetry that's parallel to the one before it."""
+    """Part of a line (or for a speech, it can be several lines) that has something to say about it, e.g., some added words, or a reference."""
     @property
     def kind(self) -> str:
-        """'added' (from `\add` fields), 'parallelism' (only from ESFM), or 'section' (a letter in a Hebrew text that shows a section break)"""
+        """
+        'added' (from `\add` fields), 'parallelism' (only from ESFM), 'section' (a letter in a Hebrew text that shows a section break),
+        'reference' (to somewhere in the Bible, but only if the source says exactly where), 'link' (to anything else, e.g., a web page),
+        'speech' (the words of a speaker), or 'picture' (the place where one goes).
+        """
 
     @property
     def subtype(self) -> str:
@@ -1752,6 +1772,7 @@ class TextSpan:
         'impliedInfo', 'owner', 'elidedInfo', 'changedPerson', 'updatedMeasure', 'negated', 'directObject', 'article', or 'copula'.
         For 'parallelism': 'synonymous', 'antithetic', 'synthetic', or 'swappedClauses'.
         For 'section': 'open' (פ, petuhah), 'closed' (ס, setumah), or 'invertedNun' (׆).
+        For 'speech': 'wordsOfJesus' if they're marked with `\wj`.
         """
 
     @property
@@ -1768,15 +1789,101 @@ class TextSpan:
 
     @property
     def text(self) -> str:
-        """The text without any ESFM codes"""
+        """The text without any ESFM codes (or for a picture, its caption)"""
+
+    @property
+    def target(self) -> str:
+        """What a reference (e.g., 'MIC 6:8-9') or link (e.g., a web address) refers to, or an empty string for anything else"""
+
+    @property
+    def who(self) -> str:
+        """The speaker (or an empty string if it's not a speech, or if it isn't known)"""
 
     @property
     def entryIndex(self) -> int:
         """The index of its line in the entries of the book"""
 
     @property
+    def endEntryIndex(self) -> int:
+        """The index of the line where it ends (which is the same as entryIndex for everything except for longer speeches)"""
+
+    @property
+    def noteIndex(self) -> int | None:
+        """If it's inside a footnote, etc., this is the index of the note in the extras of the entry (otherwise None)"""
+
+    @property
     def span(self) -> tuple[int, int]:
-        """Where it is in the clean text (not including the code at the start)"""
+        """
+        Where it is in the clean text of the line or note (not including the code at the start of added words).
+        If it's in several lines, the second number is for the last line.
+        """
+
+    def __repr__(self) -> str:
+        ...
+
+    @property
+    def targetRange(self) -> tuple[tuple[str, str, str], tuple[str, str, str]] | None:
+        """
+        The first and last verses of a reference (which are often the same), as (BBB,C,V) where V is an empty string for a whole chapter.
+        
+        Returns None if it's not a reference, or if we don't understand its target.
+        """
+
+    @property
+    def attributes(self) -> dict:
+        """For pictures (with the USFM 3 names, e.g., 'src', 'size', 'loc', 'copy', and 'ref') and speeches. It's empty for anything else."""
+
+
+@t.final
+class BibleNote:
+    """A footnote, endnote, or cross-reference"""
+    @property
+    def C(self) -> str:
+        ...
+
+    @property
+    def V(self) -> str:
+        ...
+
+    @property
+    def position(self) -> int | None:
+        """Where the note goes in the clean text of the line (or None if we can't tell)"""
+
+    @property
+    def references(self) -> list[TextSpan]:
+        """Any references or links that have a target"""
+
+    @property
+    def marker(self) -> str:
+        """'f' (footnote), 'fe' (endnote), or 'x' (cross-reference), or for study notes: 'ef', 'efe', or 'ex'"""
+
+    @property
+    def caller(self) -> str:
+        """e.g., '+', '-', or 'a'"""
+
+    @property
+    def category(self) -> str:
+        """The category of a study note, e.g., 'People' (or an empty string)"""
+
+    @property
+    def origin(self) -> str:
+        """The verse that the note says it's about, e.g., '1:3' (or an empty string)"""
+
+    @property
+    def parts(self) -> list[tuple[str, str]]:
+        """The marker and the text of each part (except for the origin and the category), e.g., [('fk','truth:'),('ft','See')]"""
+
+    @property
+    def text(self) -> str:
+        """All the parts together, without any formatting"""
+
+    @property
+    def entryIndex(self) -> int:
+        """The index of its line in the entries of the book"""
+
+    @property
+    def noteIndex(self) -> int:
+        """The index of the note in the extras of the entry"""
 
     def __repr__(self) -> str:
         ...
