@@ -582,7 +582,10 @@ class InternalBibleExtra:
         """Get the note text (older Python name, same as getFullText)."""
 
     def getCleanText(self) -> str:
-        """Get the clean note text (Python compat)."""
+        """Get the clean note text, i.e., without any markers or ESFM word numbers (Python compat)."""
+
+    def getTextWithWordNumbers(self) -> str:
+        """Get the clean note text including any ESFM word numbers, e.g., `Nod¦1621+1623`."""
 
     def withIndex(self, index: int) -> t.Self:
         """Make a copy with a different index into the adjusted text."""
@@ -931,14 +934,13 @@ class InternalBibleEntry:
         """Get the adjusted text"""
 
     def getCleanText(self, remove_esfm_underlines: bool = False) -> str:
-        """Get the clean text, optionally removing ESFM underlines"""
+        """Get the clean text (without any notes, formatting, or ESFM word numbers), optionally removing ESFM underlines"""
 
     def getTextWithWordNumbers(self) -> str:
         """
         Get the clean text including any ESFM word numbers, e.g., `Nod¦1621+1623`.
         
-        Use this (not `getCleanText()`) if you need the word numbers,
-        because the clean text won't always have them.
+        Use this (not `getCleanText()`) if you need the word numbers in the text.
         (`book.getWords()` and `book.getWordLinks()` give them already separated from the words.)
         """
 

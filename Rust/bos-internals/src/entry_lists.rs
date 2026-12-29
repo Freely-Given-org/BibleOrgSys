@@ -160,6 +160,12 @@ impl InternalBibleEntryList {
         self.data_mut().iter_mut()
     }
 
+    /// Older versions of BOS left the ESFM word numbers in the clean text, so this is used after loading saved entries.
+    pub fn remove_word_numbers_from_clean_text(&mut self) {
+        if !self.data.iter().any(InternalBibleEntry::has_word_numbers_in_clean_text) { return; } // So that shared entries aren't copied
+        for entry in self.iter_mut() { entry.remove_word_numbers_from_clean_text(); }
+    }
+
     /// Get a slice of entries as a new list.
     pub fn slice(&self, start: usize, end: usize) -> Self {
         let end = end.min(self.data.len());

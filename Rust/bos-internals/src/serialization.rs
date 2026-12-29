@@ -78,6 +78,7 @@ pub fn load_bos_bible<P: AsRef<Path>+Clone>(path: P) -> Result<BOSBibleFile, Bos
             entry.convert_extras_byte_indexes_to_char_indexes();
         }
     }
+    deserialized.entries.remove_word_numbers_from_clean_text();
     
     Ok(deserialized)
 }

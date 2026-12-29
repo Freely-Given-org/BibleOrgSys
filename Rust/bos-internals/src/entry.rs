@@ -4,13 +4,16 @@
 //! - `InternalBibleExtra` - Footnotes, cross-references, figures, and other annotations
 //! - `InternalBibleEntry` - A single line/entry of Bible text
 
+use std::borrow::Cow;
 use rkyv::with::Map;
 
 use crate::bos_markers::{ExtraType, custom_content, custom_nesting, is_end_marker};
 use crate::entry_extras::InternalBibleExtraList;
 use crate::error::ValidationError;
+use crate::esfm::{NUMBER_MARK, remove_word_numbers};
 use crate::have_strict_checking_flag;
 use crate::marker_ids::MarkerId;
+use crate::processing::{clean_note_text_with_word_numbers, clean_text_with_word_numbers};
 use crate::rkyv_with::{BoxStrAsString, MarkerAsString, U32AsUsize};
 
 /// Represents an "extra" element that was extracted from the main text flow.
@@ -84,7 +87,7 @@ impl InternalBibleExtra {
             extra_type,
             index: Self::index_to_u32(index),
             note_text: note_text.into(),
-            clean_note_text: clean_note_text.into(),
+            clean_note_text: remove_word_numbers(clean_note_text).into(),
         })
     }
 
@@ -107,7 +110,7 @@ impl InternalBibleExtra {
             extra_type,
             index: Self::index_to_u32(index),
             note_text: note_text.as_ref().into(),
-            clean_note_text: clean_note_text.as_ref().into(),
+            clean_note_text: remove_word_numbers(clean_note_text.as_ref()).into(),
         }
     }
 
@@ -149,10 +152,15 @@ impl InternalBibleExtra {
         &self.note_text
     }
 
-    /// Get the clean note text without USFM markers.
+    /// Get the clean note text without USFM markers (or ESFM word numbers).
     #[inline]
     pub fn clean_note_text(&self) -> &str {
         &self.clean_note_text
+    }
+
+    /// Get the clean note text including any ESFM word numbers.
+    pub fn text_with_word_numbers(&self) -> Cow<'_, str> {
+        with_word_numbers(&self.note_text, &self.clean_note_text, clean_note_text_with_word_numbers)
     }
 
     /// Get the clean text (alias for `clean_note_text`).
@@ -228,6 +236,23 @@ pub struct InternalBibleEntry {
     clean_text: Option<Box<str>>, // None if the same as adjusted_text (no cleaning needed)
 }
 
+/// The clean text is only stored if it's different from the adjusted text, and it never has any ESFM word numbers.
+fn stored_clean_text(clean_text: &str, adjusted_text: &str) -> Option<Box<str>> {
+    let clean_text = match remove_word_numbers(clean_text) {
+        Cow::Owned(text) => Cow::Owned(text.trim().to_string()),
+        unchanged => unchanged,
+    };
+    (clean_text != adjusted_text).then(|| clean_text.into())
+}
+
+/// Makes the text again from the one that still has the formatting,
+///     but if that doesn't agree with the clean text (so someone must have changed it), then we can't know where the numbers go.
+fn with_word_numbers<'a>(formatted_text: &str, clean_text: &'a str, clean: impl Fn(&str) -> String) -> Cow<'a, str> {
+    if !formatted_text.contains(NUMBER_MARK) { return Cow::Borrowed(clean_text); }
+    let text = clean(formatted_text);
+    if remove_word_numbers(&text).trim() == clean_text.trim() { Cow::Owned(text.trim().to_string()) } else { Cow::Borrowed(clean_text) }
+}
+
 impl InternalBibleEntry {
     /// Create a new regular entry with all fields.
     ///
@@ -275,14 +300,14 @@ impl InternalBibleEntry {
 
         // We try to save memory here by not storing multiple identical copies of strings
         //  We don't store the adjusted_text if it's identical to the original text (as it is much of the time, i.e., for verses without notes, xrefs, figs)
-        //  nor do we store the clean_text if it's identical to the original text (as it is much of the time, i.e., for plain text verses)
+        //  nor do we store the clean_text if it's identical to the adjusted text (as it is much of the time, i.e., for plain text verses)
         Ok(Self {
             marker: MarkerId::intern(marker),
             original_marker: Some(MarkerId::intern(original_marker.as_ref())),
             original_text: original_text.into(),
             adjusted_text: if adjusted_text==original_text {assert!(extras.is_none()); None} else {Some(adjusted_text.into())},
             extras,
-            clean_text: if clean_text==original_text {None} else {Some(clean_text.into())},
+            clean_text: stored_clean_text(clean_text, adjusted_text),
         })
     }
 
@@ -318,7 +343,7 @@ impl InternalBibleEntry {
             original_text: original_text.into(),
             adjusted_text: if adjusted_text==original_text {None} else {Some(adjusted_text.into())},
             extras,
-            clean_text: if clean_text==adjusted_text {None} else {Some(clean_text.into())},
+            clean_text: stored_clean_text(clean_text, adjusted_text),
         }
     }
 
@@ -371,7 +396,7 @@ impl InternalBibleEntry {
             original_text: text.as_ref().into(),
             adjusted_text: None,
             extras: None,
-            clean_text: None,
+            clean_text: stored_clean_text(text.as_ref(), text.as_ref()),
         }
     }
 
@@ -415,7 +440,7 @@ impl InternalBibleEntry {
     //     self.adjusted_text.as_deref()
     // }
 
-    /// Get the clean text (notes and formatting removed).
+    /// Get the clean text (notes, formatting, and ESFM word numbers removed).
     #[inline]
     pub fn clean_text(&self) -> &str {
         self.clean_text.as_deref().unwrap_or_else(|| self.adjusted_text())
@@ -423,11 +448,25 @@ impl InternalBibleEntry {
 
     /// Get the clean text including any ESFM word numbers, e.g., `Nod¦1621+1623`.
     ///
-    /// Use this (not the clean text) if the word numbers are needed,
-    ///     because the clean text won't always have them.
-    #[inline]
-    pub fn text_with_word_numbers(&self) -> &str {
-        self.clean_text()
+    /// They're not in the clean text, so they come from the adjusted text.
+    pub fn text_with_word_numbers(&self) -> Cow<'_, str> {
+        with_word_numbers(self.adjusted_text(), self.clean_text(), |text| clean_text_with_word_numbers(text, self.processing_marker()))
+    }
+
+    /// The marker that was used for making the clean text, i.e., the original one for the continued part of verses and chapters.
+    pub(crate) fn processing_marker(&self) -> &str {
+        if self.marker().ends_with('~') { self.original_marker() } else { self.marker() }
+    }
+
+    /// Before BOS 0.24, the clean text still had the word numbers, so this is used for entries that were saved by older versions.
+    pub(crate) fn has_word_numbers_in_clean_text(&self) -> bool {
+        self.clean_text().contains(NUMBER_MARK) || self.extras.as_ref().is_some_and(|extras| extras.iter().any(|extra| extra.clean_note_text.contains(NUMBER_MARK)))
+    }
+    pub(crate) fn remove_word_numbers_from_clean_text(&mut self) {
+        self.clean_text = stored_clean_text(self.clean_text(), self.adjusted_text());
+        for extra in self.extras.iter_mut().flat_map(|extras| extras.iter_mut()) {
+            if let Cow::Owned(text) = remove_word_numbers(&extra.clean_note_text) { extra.clean_note_text = text.into(); }
+        }
     }
 
     /// Get the clean text with ESFM underlines converted to spaces.
@@ -552,6 +591,31 @@ mod tests {
         // These are stored in their hundreds of thousands, so we don't want them to grow accidentally
         assert_eq!(std::mem::size_of::<InternalBibleEntry>(), 72);
         assert_eq!(std::mem::size_of::<InternalBibleExtra>(), 40);
+    }
+
+    #[test]
+    fn test_word_numbers() {
+        let note = InternalBibleExtra::new(ExtraType::Footnote, 10, r"+ \ft See¦7", "+ See¦7").unwrap();
+        assert_eq!((note.clean_note_text(), &*note.text_with_word_numbers()), ("+ See", "+ See¦7"));
+        let mut entry = InternalBibleEntry::new("v~", "v", r"The \nd Lord¦5+6\nd*\f + \ft See¦7\f* ¦8", r"The \nd Lord¦5+6\nd* ¦8", Some(InternalBibleExtraList::from_vec(vec![note])), "The Lord¦5+6 ¦8").unwrap();
+        assert_eq!((entry.clean_text(), &*entry.text_with_word_numbers()), ("The Lord", "The Lord¦5+6 ¦8"));
+        assert!(!entry.has_word_numbers_in_clean_text());
+
+        // This is what older versions saved
+        let new_entry = entry.clone();
+        entry.clean_text = Some("The Lord¦5+6 ¦8".into());
+        for extra in entry.extras.as_mut().unwrap().iter_mut() { extra.clean_note_text = "+ See¦7".into(); }
+        assert!(entry.has_word_numbers_in_clean_text());
+        let mut list = crate::entry_lists::InternalBibleEntryList::from_vec(vec![entry]);
+        list.remove_word_numbers_from_clean_text();
+        assert_eq!(list.get(0), Some(&new_entry));
+
+        let simple = InternalBibleEntry::simple("v~", "Lord¦5");
+        assert_eq!((simple.clean_text(), &*simple.text_with_word_numbers()), ("Lord", "Lord¦5"));
+        // If the clean text was changed, then we don't know where the numbers go
+        let changed = InternalBibleEntry::new("v~", "v", "Lord¦5", "Lord¦5", None, "God").unwrap();
+        assert_eq!(changed.text_with_word_numbers(), "God");
+        assert_eq!(InternalBibleEntry::simple("v~", "a¦b").clean_text(), "a¦b");
     }
 
     #[test]

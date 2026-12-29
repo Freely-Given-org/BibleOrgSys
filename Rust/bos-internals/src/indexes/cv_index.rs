@@ -426,6 +426,9 @@ impl InternalBibleBookCVIndex {
         index
     }
 
+    /// Older versions of BOS left the ESFM word numbers in the clean text, so this is used after loading a saved index.
+    pub fn remove_word_numbers_from_clean_text(&mut self) { self.line_entries.remove_word_numbers_from_clean_text(); }
+
     /// Make index entries with the same context share one copy of it.
     ///
     /// The contexts are already shared when an index is built,
