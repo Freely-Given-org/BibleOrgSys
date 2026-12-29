@@ -52,6 +52,16 @@ class ESFMWordsTestCase(unittest.TestCase):
         bible.loadBooks()
         return bible
 
+    def test_text_with_word_numbers( self ) -> None:
+        """ This is what programs that need the numbers in the text should use """
+        book = self.load().books['RUT']
+        texts = [entry.getTextWithWordNumbers() for entry in book._processedLines if entry.getMarker() == 'v~']
+        self.assertIn( 'men¦2+3', texts[0] )
+        self.assertIn( 'Yahweh¦5', texts[0] )
+        self.assertNotIn( '\\', texts[0] ) # No formatting
+        self.assertNotIn( 'Or,', texts[0] ) # No notes
+        self.assertEqual( texts[-1], '≈“Go¦4”' )
+
     def describe( self, book:InternalBibleBook ) -> tuple[list,list,list]:
         """ Everything that we get from the ESFM codes """
         return ( [(word.C,word.V,word.text,word.tableRows,word.span,word.noteIndex) for word in book.getWords()],

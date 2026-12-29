@@ -933,6 +933,15 @@ class InternalBibleEntry:
     def getCleanText(self, remove_esfm_underlines: bool = False) -> str:
         """Get the clean text, optionally removing ESFM underlines"""
 
+    def getTextWithWordNumbers(self) -> str:
+        """
+        Get the clean text including any ESFM word numbers, e.g., `Nod¦1621+1623`.
+        
+        Use this (not `getCleanText()`) if you need the word numbers,
+        because the clean text won't always have them.
+        (`book.getWords()` and `book.getWordLinks()` give them already separated from the words.)
+        """
+
     def getExtras(self) -> InternalBibleExtraList | None:
         """Get the extras"""
 
