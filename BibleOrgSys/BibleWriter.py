@@ -118,7 +118,7 @@ from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisational
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
 PROGRAM_VERSION = '1.1.2'
@@ -307,12 +307,21 @@ class BibleWriter( InternalBible ):
 
     def __adjustControlDict( self, existingControlDict:dict ) -> None:
         """
-        Do some global name replacements in the given control dictionary.
+        Do some global name replacements in the given control dictionary,
+            including using what we know about this Bible, e.g., its language and copyright.
         """
         if self.doExtraChecking: assert isinstance( existingControlDict, dict )
         if not existingControlDict: logger.warning( "adjustControlDict: The control dictionary is empty!" )
+        replacements:dict[str,str] = {}
+        if any( '__' in value for value in existingControlDict.values() ):
+            metadata = self.getMetadata()
+            replacements = { '__LANGUAGE_CODE__':metadata.shortLanguageCode or 'und', # Undetermined
+                            '__LANGUAGE_NAME__':metadata.languageName or self.projectName,
+                            '__PUBLISHER__':metadata.getSetting( 'Publisher' ), '__RIGHTS__':metadata.rightsStatement,
+                            '__SOURCE__':metadata.getSetting( 'Source' ), '__DESCRIPTION__':metadata.description, }
         for entry in existingControlDict:
-            existingControlDict[entry] = existingControlDict[entry] \
+            if existingControlDict[entry] in replacements: existingControlDict[entry] = replacements[existingControlDict[entry]]
+            else: existingControlDict[entry] = existingControlDict[entry] \
                 .replace( '__PROJECT_NAME__', self.projectName ) \
                 .replace( '__PROJECT_ABBREVIATION__', self.getAName( abbrevFirst=True ) )
                 #.replace( '__PROJECT_NAME__', BibleOrgSysGlobals.makeSafeFilename( self.projectName.replace( ' ', '_' ) ) )

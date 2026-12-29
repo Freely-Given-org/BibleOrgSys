@@ -83,7 +83,7 @@ import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBible"
 PROGRAM_NAME = "Internal Bible handler"
 PROGRAM_VERSION = '1.00'
@@ -597,7 +597,7 @@ class InternalBible(BibleVersificationMixin):
                     if '=' not in line:
                         logging.warning( f"loadMetadataTextFile: Missing equals sign from metadata line (ignored): {line!r}" )
                     else: # Seems like a field=something type line
-                        if line.count( '=' ) > 1:
+                        if line.count( '=' ) > 1 and '://' not in line: # Links often have equal signs in them
                             logging.warning( f"loadMetadataTextFile: Surprised to find multiple equal signs in line: {line!r}" )
                         bits = line.split( '=', 1 )
                         assert len(bits) == 2
@@ -615,7 +615,7 @@ class InternalBible(BibleVersificationMixin):
                     else: continuedFlag = False
                     fieldContents += line
                     if not continuedFlag:
-                        logging.warning( f"loadMetadataTextFile: Metadata lines result in a blank entry for {fieldName!r}" )
+                        if not fieldContents: logging.warning( f"loadMetadataTextFile: Metadata lines result in a blank entry for {fieldName!r}" )
                         saveMetadataField( fieldName, fieldContents )
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
                 vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  {lineCount} non-blank lines read from uploaded metadata file" )
@@ -985,6 +985,20 @@ class InternalBible(BibleVersificationMixin):
         from BibleOrgSys.Internals.BibleMetadata import makeBibleMetadata
         return makeBibleMetadata( self )
     # end of InternalBible.getMetadata
+
+
+    def getExportSetting( self, settingName:str ) -> str:
+        """
+        Returns the value of a setting for an exporter (or an empty string), e.g., 'Language', 'RightToLeft', or 'Copyright'.
+
+        Uses the setting with exactly that name if there is one,
+            else finds it in our standard metadata record,
+                e.g., a CopyrightNotice and/or a Licence for 'Copyright', and the letters in the text for 'RightToLeft'.
+        """
+        value = self.getSetting( settingName )
+        if value is not None and str( value ).strip(): return str( value ).strip()
+        return self.getMetadata().getSetting( settingName )
+    # end of InternalBible.getExportSetting
 
 
     def getAssumedBookName( self, BBB:BookCode ):

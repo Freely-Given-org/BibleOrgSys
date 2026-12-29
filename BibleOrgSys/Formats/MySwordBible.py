@@ -39,7 +39,7 @@ e.g.,
     And God calleth to the expanse `Heavens;' and there is an evening, and there is a morning--day second.<CM>
 """
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MySwordBible"
 PROGRAM_NAME = "MySword Bible format handler"
 PROGRAM_VERSION = '0.38'
@@ -430,21 +430,21 @@ def createMySwordModule( self, outputFolder, controlDict ) -> bool:
         return None
     title = getText( self.getSetting('Title'), self.getSetting('FullName'), self.name, self.shortName, self.abbreviation, sourceStem, self.getAName() )
     abbreviation = getText( self.abbreviation, self.getSetting('Abbreviation'), self.getSetting('WorkAbbreviation'), self.shortName, sourceStem, self.getAName() )
-    language = getText( self.getSetting('Language'), self.getSetting('ISOLanguageCode') )
+    language = getText( self.getSetting('Language'), self.getExportSetting('ISOLanguageCode') )
     if language and not re.fullmatch( r'[A-Za-z]{2,3}', language ): language = None
-    rightToLeft = self.getSetting( 'RightToLeft' )
+    rightToLeft = self.getExportSetting( 'RightToLeft' )
     details = {
         'Title': title,
         'Abbreviation': abbreviation,
-        'Description': getText( self.getSetting('Description'), self.getSetting('description'), title ),
-        'Comments': getText( self.getSetting('Comments') ),
-        'Version': getText( self.getSetting('Version') ),
+        'Description': getText( self.getSetting('Description'), self.getSetting('description'), self.getExportSetting('Description'), title ),
+        'Comments': getText( self.getExportSetting('Comments') ),
+        'Version': getText( self.getExportSetting('Version') ),
         'VersionDate': getText( self.getSetting('VersionDate') ),
         'PublishDate': getText( self.getSetting('PublishDate') ),
-        'Publisher': getText( self.getSetting('Publisher') ),
-        'Author': getText( self.getSetting('Author') ),
-        'Creator': getText( self.getSetting('Creator') ),
-        'Source': getText( self.getSetting('Source') ),
+        'Publisher': getText( self.getExportSetting('Publisher') ),
+        'Author': getText( self.getExportSetting('Author') ),
+        'Creator': getText( self.getExportSetting('Creator') ),
+        'Source': getText( self.getExportSetting('Source') ),
         'Language': language,
         'RightToLeft': bool( rightToLeft and str(rightToLeft).lower() not in ('0','false','no','f','n') ),
         'OT': testament in ('OT','BOTH'),

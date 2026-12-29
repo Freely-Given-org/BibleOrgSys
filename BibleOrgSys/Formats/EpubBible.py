@@ -47,7 +47,7 @@ import usfm_markers_py
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "EpubBible"
 PROGRAM_NAME = "EPub Bible format handler"
 PROGRAM_VERSION = '0.22'
@@ -253,7 +253,7 @@ def createEpubBible( BibleObject, outputFolderpath:Path, controlDict:dict ) -> b
 
     def getMetadata( controlName:str, *settingsNames:str ) -> str:
         """ Get the value from the control file, else from the Bible's own metadata. """
-        for value in (controlDict.get( controlName ), *(BibleObject.settingsDict.get( name ) for name in settingsNames)):
+        for value in (controlDict.get( controlName ), *(BibleObject.getExportSetting( name ) for name in settingsNames)):
             if value and str( value ).strip(): return str( value ).strip()
         return ''
     # end of createEpubBible.getMetadata
@@ -264,15 +264,15 @@ def createEpubBible( BibleObject, outputFolderpath:Path, controlDict:dict ) -> b
     # end of createEpubBible.escape
 
     title = getMetadata( 'EPUBTitle' ) or BibleObject.getAName() or 'Bible'
-    language = getMetadata( 'EPUBLanguage', 'ISOLanguageCode' ).replace( '_', '-' )
+    language = (getMetadata( 'EPUBLanguage' ) or BibleObject.getMetadata().shortLanguageCode).replace( '_', '-' )
     if not re.fullmatch( r'[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*', language ):
         logging.warning( f"toEPUB: No valid language code (got {language!r}) so using 'und' (undetermined) -- can be set with EPUBLanguage in the control file" )
         language = 'und'
     direction = 'rtl' if language.split( '-' )[0].lower() in EPUB_RTL_LANGUAGES else 'ltr'
     publisher = getMetadata( 'EPUBPublisher', 'Publisher' )
-    rights = getMetadata( 'EPUBRights', 'Rights', 'Copyright' )
+    rights = getMetadata( 'EPUBRights', 'Rights' )
     # The default identifier stays the same each time, so that e-readers recognise an updated version of the same Bible
-    identifier = getMetadata( 'EPUBIdentifier' ) or uuid.uuid5( EPUB_NAMESPACE_UUID, f'{BibleObject.abbreviation}|{title}|{language}' ).urn
+    identifier = getMetadata( 'EPUBIdentifier' ) or uuid.uuid5( EPUB_NAMESPACE_UUID, f"{BibleObject.abbreviation}|{title}|{getMetadata( 'EPUBLanguage', 'ISOLanguageCode' ).replace( '_', '-' ) or 'und'}" ).urn
 
     def makeXHTMLPage( pageTitle:str, body:str ) -> str:
         return f'''<?xml version="1.0" encoding="utf-8"?>
@@ -622,8 +622,8 @@ def createEpubBible( BibleObject, outputFolderpath:Path, controlDict:dict ) -> b
 '''
 
     metadataLines = [f'<dc:identifier id="uid">{escape(identifier)}</dc:identifier>', f'<dc:title>{escape(title)}</dc:title>', f'<dc:language>{language}</dc:language>']
-    for tag,value in ( ('publisher',publisher), ('rights',rights), ('contributor',getMetadata( 'EPUBContributors' )), ('source',getMetadata( 'EPUBSource' )),
-                        ('description',getMetadata( 'EPUBDescription' )), ('subject',getMetadata( 'EPUBSubject' )) ):
+    for tag,value in ( ('publisher',publisher), ('rights',rights), ('contributor',getMetadata( 'EPUBContributors' )), ('source',getMetadata( 'EPUBSource', 'Source' )),
+                        ('description',getMetadata( 'EPUBDescription', 'Description' )), ('subject',getMetadata( 'EPUBSubject' )) ):
         if value: metadataLines.append( f'<dc:{tag}>{escape(value)}</dc:{tag}>' )
     metadataLines.append( f'<meta property="dcterms:modified">{now:%Y-%m-%dT%H:%M:%SZ}</meta>' )
     manifestLines = ['<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>',

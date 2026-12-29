@@ -15,8 +15,8 @@ LanguageCode = __PROJECT_NAME__
 PublicationCode = GENERIC
 
 # The following values are copied into the output file
-xmlLanguage = en
-LanguageName = __PROJECT_NAME__
+xmlLanguage = __LANGUAGE_CODE__
+LanguageName = __LANGUAGE_NAME__
 usfxIDWork = __PROJECT_NAME__
 usfxWork = __PROJECT_NAME__
 
@@ -32,7 +32,7 @@ usfxHumanReadable = All
 
 # This section only applies if byBible is selected above
 usfxOutputFilename = __PROJECT_NAME___USFX_Bible.xml
-Title = __PROJECT_NAME__ Bible
+Title = __PROJECT_NAME__
 Identifier = __PROJECT_NAME__
 LogFilename = To_USFX_logfile.txt
 

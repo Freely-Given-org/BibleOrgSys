@@ -26,7 +26,7 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by RJH
 SHORT_PROGRAM_NAME = "BibleMetadata"
 PROGRAM_NAME = "Bible Metadata record"
 PROGRAM_VERSION = '0.10'
@@ -108,6 +108,50 @@ class BibleMetadata:
     @property
     def versification( self ) -> str: return self._first( self.versifications )
 
+    @property
+    def shortLanguageCode( self ) -> str:
+        """
+        Returns the shortest code for the language, e.g., 'fr' for French, but 'mbt' for Matigsalug.
+            (That's what's wanted for xml:lang, etc.)
+        """
+        code, hyphen, theRest = self.languageCode.replace( '_', '-' ).partition( '-' )
+        if len(code)==3 and code.isalpha():
+            from BibleOrgSys.Reference.ISO_639_3_Languages import ISO_639_3_Languages
+            isoLanguages = ISO_639_3_Languages().loadData()
+            if isoLanguages.isValidLanguageCode( code.lower() ): code = isoLanguages.getPart1Code( code.lower() ) or code.lower()
+        return f'{code}{hyphen}{theRest}'
+
+    @property
+    def rightsStatement( self ) -> str:
+        """
+        Returns the copyright notice(s) followed by the licence, e.g., 'Copyright © 2020 Someone. Creative Commons Attribution 4.0'.
+        """
+        statements:list[str] = []
+        for item in [rights for rights in self.rights if rights.role!='short'] + self.licences:
+            if not any( item.value.rstrip( '.' ) in statement for statement in statements ): statements.append( item.value )
+        return ' '.join( statement if n==len(statements) or statement[-1] in '.!?' else f'{statement}.' for n,statement in enumerate( statements, start=1 ) )
+
+    def getSetting( self, settingName:str ) -> str:
+        """
+        Returns the value for one of the names that our exporters use for settings, or an empty string if we don't know it.
+        """
+        if settingName in ('Copyright','Rights'): return self.rightsStatement
+        if settingName == 'Description': return self.description
+        if settingName == 'Comments': # Everything that a reader might want to know
+            return ' '.join( text if text[-1] in '.!?' else f'{text}.' for text in (self.description,self.rightsStatement) if text )
+        if settingName == 'RightToLeft': return { 'RTL':'true', 'LTR':'false' }.get( self.scriptDirection, '' )
+        if settingName == 'Language': return self.shortLanguageCode
+        if settingName == 'ISOLanguageCode': return self.languageCode
+        if settingName == 'LanguageName': return self.languageName
+        if settingName == 'Version': return self.version
+        if settingName == 'Source': return next( (source.title for source in self.sources if source.role=='source' and source.title), '' )
+        if settingName in ('Author','Creator','Publisher'):
+            people = self.getContributors( settingName.lower() )
+            if not people and settingName == 'Author': people = self.getContributors( 'translator' )
+            return '; '.join( people )
+        raise ValueError( f"BibleMetadata.getSetting: Unknown setting name {settingName!r}" )
+    # end of BibleMetadata.getSetting
+
     def getContributors( self, role:str ) -> list[str]:
         """ e.g., getContributors( 'publisher' ) """
         return [contributor.value for contributor in self.contributors if contributor.role==role]
@@ -137,7 +181,7 @@ KNOWN_FIELDS:dict[str,tuple[str,str]] = {
         'longname':('names',''), 'translation':('names',''), 'projectname':('names','project'), 'shortname':('names','short'), 'shorttitle':('names','short'),
         'bibleshortname':('names','short'),
     'abbreviation':('abbreviations',''), 'workabbreviation':('abbreviations',''), 'abbr':('abbreviations',''),
-    'description':('descriptions',''), 'detailedinfo':('descriptions','comments'), 'comments':('descriptions','comments'), 'about':('descriptions','comments'),
+    'description':('descriptions',''), 'workdescription':('descriptions',''), 'detailedinfo':('descriptions','comments'), 'comments':('descriptions','comments'), 'about':('descriptions','comments'),
         'note':('descriptions','comments'), 'information':('descriptions','comments'),
     'version':('versions',''), 'revision':('versions','revision'),
     'language':('language',''), 'languagename':('languageNames',''), 'lang':('language',''), 'lgid':('language',''),
@@ -145,12 +189,12 @@ KNOWN_FIELDS:dict[str,tuple[str,str]] = {
     'script':('scripts',''),
     'righttoleft':('rightToLeft',''), 'lefttoright':('leftToRight',''), 'r2l':('rightToLeft',''), 'direction':('scriptDirections',''), 'scriptdirection':('scriptDirections',''),
     'versification':('versifications',''), 'versificationsystem':('versifications',''),
-    'copyright':('rights',''), 'copyrightlong':('rights',''), 'copyrightshort':('rights','short'), 'rights':('rights',''),
+    'copyrightnotice':('rights',''), 'copyright':('rights',''), 'copyrightlong':('rights',''), 'copyrightshort':('rights','short'), 'rights':('rights',''),
     'licence':('licences',''), 'license':('licences',''),
     'creator':('contributors','creator'), 'author':('contributors','author'), 'translator':('contributors','translator'), 'editor':('contributors','editor'),
         'publisher':('contributors','publisher'), 'contributor':('contributors','contributor'), 'contributors':('contributors','contributor'),
     'date':('dates',''), 'publishdate':('dates','published'), 'yearlong':('dates','published'), 'yearshort':('dates','published'), 'year':('dates','published'),
-        'versiondate':('dates','version'), 'creationdate':('dates','created'),
+        'copyrightdate':('dates','copyright'), 'versiondate':('dates','version'), 'creationdate':('dates','created'),
     'identifier':('identifiers',''), 'guid':('identifiers','GUID'), 'paratextregistryid':('identifiers','Paratext registry'), 'url':('identifiers','URL'),
     'source':('sources',''),
     }

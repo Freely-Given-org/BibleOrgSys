@@ -32,7 +32,7 @@ Book HTML is typically fragment HTML, e.g.
 See sample modules at https://github.com/BibleQuote/BibleQuote-Modules
 """
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleQuoteBible"
 PROGRAM_NAME = "BibleQuote Bible format handler"
 PROGRAM_VERSION = '0.02'
@@ -518,6 +518,7 @@ def createBibleQuoteModule( BibleObject, outputFolderpath:Path|str|None=None, co
         for metaKey in ('BibleQuote','Generic'):
             meta = BibleObject.suppliedMetadata.get(metaKey, {}) or {}
             copyrightText = copyrightText or str(meta.get('Copyright') or meta.get('copyright') or '')
+    copyrightText = ' '.join( (copyrightText or BibleObject.getExportSetting( 'Copyright' )).split() ) # On one line
 
     # Collect books in order
     bookEntries = []
@@ -547,9 +548,9 @@ def createBibleQuoteModule( BibleObject, outputFolderpath:Path|str|None=None, co
         ini.write(f"BibleShortName = {bibleShortName}\n")
         ini.write(f"Copyright = {copyrightText}\n\n")
         ini.write("Bible = Y\n")
-        ini.write("OldTestament = Y\n")
-        ini.write("NewTestament = Y\n")
-        ini.write("Apocrypha = N\n")
+        for fieldName,isIncluded in ( ('OldTestament',bos_books_codes_py.is_old_testament_nr), ('NewTestament',bos_books_codes_py.is_new_testament_nr),
+                                        ('Apocrypha',bos_books_codes_py.is_deuterocanon_nr) ):
+            ini.write( f"{fieldName} = {'Y' if any( isIncluded( bookEntry[1] ) for bookEntry in bookEntries ) else 'N'}\n" )
         ini.write("StrongNumbers = N\n\n")
         ini.write("DefaultEncoding = utf-8\n\n")
         ini.write("ChapterSign = <h4>\n")
@@ -574,7 +575,7 @@ def createBibleQuoteModule( BibleObject, outputFolderpath:Path|str|None=None, co
     # Write a simple index page for browsing the module as a website
     indexPath = outputFolderpath.joinpath('index.html')
     with open(indexPath, 'wt', encoding='utf-8') as idx:
-        idx.write('<!DOCTYPE html>\n<html lang="en">\n<head>\n')
+        idx.write(f'<!DOCTYPE html>\n<html lang="{BibleObject.getMetadata().shortLanguageCode or "und"}">\n<head>\n')
         idx.write(f'  <meta charset="utf-8" />\n  <title>{_escHtml(bibleName)}</title>\n')
         idx.write('  <meta name="viewport" content="width=device-width, initial-scale=1" />\n')
         idx.write('  <style>body{font-family:system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem;line-height:1.5}h1{margin-bottom:.2rem}ul{columns:16rem;column-gap:2rem}li{margin:.2rem 0}</style>\n')

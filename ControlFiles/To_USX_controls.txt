@@ -15,11 +15,11 @@ LanguageCode = __PROJECT_NAME__
 PublicationCode = GENERIC
 
 # The following values are copied into the output file
-USXLanguage = en
+USXLanguage = __LANGUAGE_CODE__
 USXPublisher = __PUBLISHER__
-USXRights = Copyright (C) 2020 __NAME__
+USXRights = __RIGHTS__
 USXContributors =
-USXSource = __NAME__
+USXSource = __SOURCE__
 USXCoverage = People around the world
 
 # Allowed values are byBible, byTestament, or byBook
@@ -31,10 +31,10 @@ USXHumanReadable = All
 
 # This section only applies if byBible is selected above
 USXOutputFilename = __PROJECT_NAME___USX_Bible.xml
-USXTitle = __PROJECT_NAME__ Bible
-USXBibleName = __PROJECT_NAME__ Bible
+USXTitle = __PROJECT_NAME__
+USXBibleName = __PROJECT_NAME__
 USXSubject =
-USXDescription =
+USXDescription = __DESCRIPTION__
 USXIdentifier =
 LogFilename = To_USX_logfile.txt
 

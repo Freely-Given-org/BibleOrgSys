@@ -35,7 +35,7 @@ from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "SoftProjectorBible"
 PROGRAM_NAME = "SoftProjector Bible exporter"
 PROGRAM_VERSION = '0.02'
@@ -81,9 +81,9 @@ def createSoftProjectorBible( BibleObject, outputFolderpath:Path ) -> bool:
 
     title = BibleObject.name or BibleObject.shortName or name
     abbreviation = BibleObject.abbreviation or name
-    information = BibleObject.getSetting( 'Copyright' ) or BibleObject.getSetting( 'Rights' ) or BibleObject.getSetting( 'Information' ) or ''
+    information = BibleObject.getSetting( 'Copyright' ) or BibleObject.getSetting( 'Rights' ) or BibleObject.getSetting( 'Information' ) or BibleObject.getExportSetting( 'Copyright' )
     information = str(information).replace( '\r\n', '\n' ).replace( '\r', '\n' ).replace( '\n', '@%' )
-    rightToLeft = BibleObject.getSetting( 'RightToLeft' )
+    rightToLeft = BibleObject.getExportSetting( 'RightToLeft' )
     rightToLeftText = '1' if rightToLeft and str(rightToLeft).lower() not in ('0','false','no','f','n','') else ''
 
     numVerses = 0

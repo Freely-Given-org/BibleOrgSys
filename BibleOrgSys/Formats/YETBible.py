@@ -94,7 +94,7 @@ from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "YETBible"
 PROGRAM_NAME = "YET Bible format handler"
 PROGRAM_VERSION = '0.22'
@@ -725,9 +725,9 @@ def createYETBible( BibleObject, outputFolderpath:Path ) -> bool:
 
     name = cleanField( BibleObject.abbreviation or BibleObject.shortName or BibleObject.name ) or 'Bible'
     infoLines = [f'info\tshortName\t{name}', f'info\tlongName\t{cleanField( BibleObject.name or BibleObject.getAName() ) or name}']
-    description = cleanField( BibleObject.getSetting( 'Description' ) or BibleObject.getSetting( 'Copyright' ) or BibleObject.getSetting( 'Rights' ) )
+    description = cleanField( BibleObject.getExportSetting( 'Description' ) or BibleObject.getExportSetting( 'Copyright' ) )
     if description: infoLines.append( f'info\tdescription\t{description}' )
-    language = cleanField( BibleObject.getSetting( 'Language' ) or BibleObject.getSetting( 'ISOLanguageCode' ) )
+    language = cleanField( BibleObject.getMetadata().shortLanguageCode )
     if re.fullmatch( '[a-z]{2,3}', language ): infoLines.append( f"info\tlocale\t{'in' if language in ('id','ind') else language}" ) # The app uses the old code for Indonesian
 
     filename = BibleOrgSysGlobals.makeSafeFilename( f'{name}.yet' )

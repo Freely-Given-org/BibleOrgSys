@@ -15,11 +15,11 @@ LanguageCode = __PROJECT_NAME__
 PublicationCode = GENERIC
 
 # The following values are copied into the output file
-HaggaiLanguage = en
+HaggaiLanguage = __LANGUAGE_CODE__
 HaggaiPublisher = __PUBLISHER__
-HaggaiRights = Copyright (C) 2020 __NAME__
+HaggaiRights = __RIGHTS__
 HaggaiContributors =
-HaggaiSource = __NAME__
+HaggaiSource = __SOURCE__
 HaggaiCoverage = People around the world
 
 # Allowed values are byBible, byTestament, or byBook
@@ -31,10 +31,10 @@ HaggaiHumanReadable = All
 
 # This section only applies if byBible is selected above
 HaggaiOutputFilename = __PROJECT_NAME___Haggai_Bible.xml
-HaggaiTitle = __PROJECT_NAME__ Bible
-HaggaiBibleName = __PROJECT_NAME__ Bible
+HaggaiTitle = __PROJECT_NAME__
+HaggaiBibleName = __PROJECT_NAME__
 HaggaiSubject =
-HaggaiDescription =
+HaggaiDescription = __DESCRIPTION__
 HaggaiIdentifier =
 LogFilename = To_Haggai_logfile.txt
 

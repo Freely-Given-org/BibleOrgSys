@@ -15,12 +15,12 @@ LanguageCode = __PROJECT_NAME__
 PublicationCode = GENERIC
 
 # The following values are copied into the output file
-HTML5Language = en
+HTML5Language = __LANGUAGE_CODE__
 HTML5Suffix = html
 HTML5Publisher = __PUBLISHER__
-HTML5Rights = Copyright (C) 2020 __NAME__
+HTML5Rights = __RIGHTS__
 HTML5Contributors =
-HTML5Source = __NAME__
+HTML5Source = __SOURCE__
 HTML5Coverage = People around the world
 
 # Allowed values are byBible, byTestament, byBook, or byChapter
@@ -32,7 +32,7 @@ HTML5HumanReadable = All
 
 # This section only applies if byBible is selected above
 #HTML5OutputFilename = __PROJECT_NAME____BOOKCODE___BibleBook.__SUFFIX___
-HTML5Title = __PROJECT_NAME__ BibleBook
+HTML5Title = __PROJECT_NAME__
 #HTML5BibleName = __PROJECT_NAME__ BibleBook
 #HTML5Subject =
 #HTML5Description =
