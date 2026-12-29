@@ -34,6 +34,7 @@ import zipfile
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import vPrint, dPrint
+from BibleOrgSys.Internals.ExportHelpers import getPublishedChapterNumber
 from BibleOrgSys.Internals.InlineMarkup import USFM_OPTIONAL_LINE_BREAK_RE, removeMilestonesAndAttributes, advancePrechapterV
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BookCode import BookCode
@@ -531,7 +532,7 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
                     C, V = adjText, '0'
                     if heldTitle: textBuffer += (' ' if textBuffer else '') + heldTitle; heldTitle = '' # There was no following verse
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
-                    myFile.write( f"\n\nChapter {adjText}" )
+                    myFile.write( f"\n\nChapter {getPublishedChapterNumber( internalBibleBookData, entryIndex ) or adjText}" )
                 elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
                     gotVP = adjText # Just remember it for now
                 elif marker == 'v':
@@ -542,7 +543,7 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                     if heldTitle: myFile.write( f"\n\n{heldTitle}\n" ); heldTitle = ''
                     myFile.write( f"\n{adjText} " )
-                elif marker in ('p',): # Drop out these fields
+                elif marker in ('p','cp'): # Drop out these fields (The published chapter number was already written with the chapter)
                     ignoredMarkers.add( marker )
                 elif marker == 'tr': # Make a GFM table (using the first row as the header)
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''

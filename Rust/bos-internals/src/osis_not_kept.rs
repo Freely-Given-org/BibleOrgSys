@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::osis::{collect_book_divs, header_key, is_milestone, has_content, reference_target, seg_marker, Elem};
+use crate::osis::{collect_book_divs, header_key, is_milestone, published_chapter_number, has_content, reference_target, seg_marker, Elem};
 
 /// Description -> count
 pub type NotKeptCounts = BTreeMap<String, usize>;
@@ -195,6 +195,7 @@ impl Counter {
             ("chapter" | "verse", "n") => {
                 let id = el.attr("osisID").or(el.attr("sID")).or(el.attr("eID")).unwrap_or("");
                 if id.rsplit('.').next() == Some(value) { return true; }
+                if el.tag == "chapter" && published_chapter_number(el, "").is_some() { return true; }
                 format!("{} numbers that differ from the {} IDs", el.tag, el.tag)
             }
             ("div", "osisID") if el.get("type") == Some("book") => return true,

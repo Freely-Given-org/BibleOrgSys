@@ -230,7 +230,11 @@ impl Book {
     fn append(&mut self, additional: &str) {
         if additional.is_empty() { return; }
         if self.lines.is_empty() { self.add_line("p", ""); } // Shouldn't happen
-        let (marker, text) = self.lines.last_mut().unwrap();
+        let mut line_index = self.lines.len() - 1;
+        if line_index > 0 && self.lines[line_index].0 == "cp" && self.lines[line_index - 1].0 == "c" {
+            line_index -= 1; // Anything after the chapter number (e.g., an alternate one) isn't part of the published chapter number
+        }
+        let (marker, text) = &mut self.lines[line_index];
         if let (Some(last), Some(first)) = (text.chars().last(), additional.chars().next())
         && !" *“‘(⌊—/־".contains(last) && !" .,?!;:”’\u{2003})⌋/\\|־".contains(first)
         && marker == "v" && text.chars().all(|c| c.is_ascii_digit()) {
@@ -778,6 +782,12 @@ fn id_line_text(abbreviation: &str) -> String {
             abbreviation.to_uppercase(), env!("CARGO_PKG_VERSION"))
 }
 
+/// The number (or letter) in the `n` attribute of a chapter, if it's different from the one in the ID, i.e., what USFM has in `\cp`
+/// (Some files have something like "Psalm 1" there, which is a label, not a number.)
+pub(crate) fn published_chapter_number<'e>(el: &'e Elem, chapter_number: &str) -> Option<&'e str> {
+    el.attr("n").map(str::trim).filter(|number| !number.is_empty() && *number != chapter_number && !number.contains(char::is_whitespace))
+}
+
 /// Converts one book div (in the same way as Python's validateAndExtractBookDiv)
 struct BookConverter<'a> {
     cx: &'a Context,
@@ -801,6 +811,11 @@ impl<'a> BookConverter<'a> {
         book.add_line("h", abbreviation);
         self.books.push(book);
         self.bbb = bbb.to_string();
+    }
+
+    fn start_chapter(&mut self, chapter_number: &str, el: &Elem) {
+        self.book().add_line("c", chapter_number);
+        if let Some(published_number) = published_chapter_number(el, chapter_number) { self.book().add_line("cp", published_number); }
     }
 
     /// Handles a chapter element and updates the chapter milestone
@@ -834,7 +849,7 @@ impl<'a> BookConverter<'a> {
             self.vm.clear();
         }
         let chapter_number = bits.get(1).copied().unwrap_or("");
-        self.book().add_line("c", chapter_number);
+        self.start_chapter(chapter_number, el);
     }
 
     fn verse(&mut self, el: &Elem) {
@@ -1048,7 +1063,7 @@ impl<'a> BookConverter<'a> {
         self.chapter(el);
         if !is_container { return; }
         let chapter_number = el.attr("osisID").and_then(|id| id.split('.').nth(1)).unwrap_or("").to_string();
-        self.book().add_line("c", &chapter_number);
+        self.start_chapter(&chapter_number, el);
         for sub in &el.children { self.element(sub); }
     }
 

@@ -61,7 +61,7 @@ import multiprocessing
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, BOOKLIST_OT39, BOOKLIST_NT27
 from BibleOrgSys.Internals.NotKept import countNotKept, removeAndCount, removeAndCountTags
-from BibleOrgSys.Internals.InlineMarkup import USFM_TABLE_CELL_RE, getStrongsNumbers, removeMilestonesAndAttributes, removeOptionalLineBreaks, simplifyStudyNotes
+from BibleOrgSys.Internals.InlineMarkup import USFM_TABLE_CELL_RE, getStrongsLanguage, getStrongsNumbers, removeMilestonesAndAttributes, removeOptionalLineBreaks, simplifyStudyNotes
 from bible_organisational_system import InternalBibleEntry
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 import usfm_markers_py
@@ -401,7 +401,7 @@ def theWordHandleIntroduction( BBB:BookCode, bookData, ourGlobals ):
 USFM_WORD_FIELD_RE = re.compile( r'\\(\+?)w (.*?)\\\1w\*', re.DOTALL )
 NON_GLOSSARY_ATTRIBUTE_RE = re.compile( r'\b(?:strong|srcloc|x-[\w-]+)\s*=' ) # These are used for tagging or aligning ordinary words
 
-def convertUSFMWordFields( line:str, outputFormat:str ) -> tuple[str,bool]:
+def convertUSFMWordFields( line:str, outputFormat:str, defaultLanguage:str='' ) -> tuple[str,bool]:
     """
     Convert USFM 3 word-level fields like \\w Paul|strong="G3972"\\w* (or \\+w … \\+w*)
         into the given module format, keeping the word and any Strong's numbers:
@@ -410,7 +410,7 @@ def convertUSFMWordFields( line:str, outputFormat:str ) -> tuple[str,bool]:
     For theWord, \\w fields that seem to be glossary entries are kept (without attributes) and later shown in bold,
         but not words that are only tagged or aligned, e.g., \\w Paul|x-occurrence="1" x-occurrences="1"\\w*
     Other attributes (lemma, morphology, etc.) are dropped,
-        as are Strong's numbers without an H or G prefix, and any letter suffixes (e.g., H1254a → H1254).
+        as are Strong's numbers without an H or G prefix (unless there's a default language), and any letter suffixes (e.g., H1254a → H1254).
 
     Returns the converted line and whether any Strong's numbers were included.
     """
@@ -419,7 +419,7 @@ def convertUSFMWordFields( line:str, outputFormat:str ) -> tuple[str,bool]:
     def convertField( match ) -> str:
         nonlocal foundStrongs
         word, _, attributes = match.group(2).partition( '|' )
-        numbers = [(prefix,number) for prefix,number in getStrongsNumbers( attributes ) if prefix in ('H','G')]
+        numbers = [(prefix,number) for prefix,number in getStrongsNumbers( attributes, defaultLanguage ) if prefix in ('H','G')]
         if numbers: foundStrongs = True
         elif outputFormat == 'theWord' and not NON_GLOSSARY_ATTRIBUTE_RE.search( attributes ): # Keep plain (e.g., glossary) \\w fields, which theWord shows in bold
             return f'\\{match.group(1)}w {word}\\{match.group(1)}w*'
@@ -540,7 +540,7 @@ def theWordAdjustLine( BBB:BookCode, C:str, V:str, originalLine:str, ourGlobals=
 
     # theWord lines are HTML-like, so protect any angle brackets in the text
     line = simplifyStudyNotes( removeOptionalLineBreaks( originalLine ) ).replace( '<', '&lt;' ).replace( '>', '&gt;' )
-    line, _foundStrongs = convertUSFMWordFields( line, 'theWord' ) # USFM 3 \\w fields, e.g., with Strong's numbers
+    line, _foundStrongs = convertUSFMWordFields( line, 'theWord', getStrongsLanguage( BBB ) ) # USFM 3 \\w fields, e.g., with Strong's numbers
 
     if '\\x ' in line: # Handle cross-references
         # Here is a sample of a verse including cross-references:

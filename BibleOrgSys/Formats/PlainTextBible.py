@@ -27,6 +27,7 @@ import zipfile
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import vPrint
+from BibleOrgSys.Internals.ExportHelpers import getPublishedChapterNumber
 from BibleOrgSys.Internals.InlineMarkup import MULTIPLE_SPACES_RE, removeMilestonesAndAttributes, removeOptionalLineBreaks
 from BibleOrgSys.Reference.BookCode import BookCode
 from bible_organisational_system import withPublishedVerseNumbers
@@ -122,7 +123,7 @@ def createPlainTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
                 except UnicodeEncodeError: # why does this fail on Windows???
                     logger.critical( "toText.writeTextFile: Unable to write BOM to file" )
             gotVP = None
-            for entry in internalBibleBookData:
+            for entryIndex,entry in enumerate( internalBibleBookData ):
                 marker, text = entry.getMarker(), plainTextWithAlternateNumbers( entry ) # Clean text has no notes or character formatting
                 if marker.startswith('¬') or marker in ('c#','v='):
                     continue # silent ignore some of our added markers
@@ -142,7 +143,7 @@ def createPlainTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
                 elif marker == 'c':
                     C = text
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
-                    myFile.write( f"\n\nChapter {text}" )
+                    myFile.write( f"\n\nChapter {getPublishedChapterNumber( internalBibleBookData, entryIndex ) or text}" )
                 elif marker == 'c~': # Anything after the chapter number, e.g., an alternate chapter number like "(4)"
                     if text: myFile.write( f" {text}" )
                 elif marker == 'vp#': # This precedes a v field and has the verse number to be printed

@@ -24,9 +24,11 @@ These are kept in the full and adjusted texts of InternalBibleEntry (so that the
 """
 import re
 
+from bible_organisational_system import parseStrongsNumbers
 from bible_organisational_system import removeMilestonesAndAttributes # Also used from here by other modules
 
 from BibleOrgSys import BibleOrgSysGlobals
+import bos_books_codes_py
 import usfm_markers_py
 
 
@@ -41,9 +43,17 @@ PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 USFM_MILESTONE_RE = re.compile( r'\\([a-z][a-z0-9-]*)\s*(?:\|([^\\]*))?\\\*' )
 
 STRONGS_ATTRIBUTE_RE = re.compile( r'(?<![\w-])strong="([^"]*)"' ) # But not x-strong
-STRONGS_NUMBER_RE = re.compile( r'(?<![A-Za-z0-9])([HGA]?)([0-9]+)[a-z]?(?![A-Za-z0-9])', re.IGNORECASE )
 
-def getStrongsNumbers( attributes:str ) -> list[tuple[str,int]]:
+def getStrongsLanguage( BBB:str ) -> str:
+    """
+    Returns 'H' for Old Testament books, 'G' for the New Testament, or else an empty string,
+        for Strong's numbers that don't say if they're Hebrew or Greek, e.g., strong="c/1254 a" in OSHB texts.
+    """
+    return 'H' if bos_books_codes_py.is_old_testament_nr( BBB ) else 'G' if bos_books_codes_py.is_new_testament_nr( BBB ) else ''
+# end of getStrongsLanguage
+
+
+def getStrongsNumbers( attributes:str, defaultLanguage:str='' ) -> list[tuple[str,int]]:
     """
     Get the Strong's numbers from the attributes of a word, e.g., lemma="grace" strong="H1234"
 
@@ -55,17 +65,14 @@ def getStrongsNumbers( attributes:str ) -> list[tuple[str,int]]:
     unfoldingWord Greek numbers always have five digits, but the last one is an extension, e.g., G09760 is G976.
         If it's not zero, e.g., G41775, then it's a word that doesn't have a real Strong's number.
 
-    Returns a list of 2-tuples with the prefix (H, G, or A, or empty if there wasn't one) and the number.
+    The default language (see getStrongsLanguage) is for numbers that don't have a letter in front.
+
+    Returns a list of 2-tuples with the prefix (H, G, or A, or the default language if there wasn't one) and the number.
+
+    (Use InternalBibleBook.getWords() if you also need the letter suffixes, etc.)
     """
     if not (match := STRONGS_ATTRIBUTE_RE.search( attributes )): return []
-    results = []
-    for prefix,digits in STRONGS_NUMBER_RE.findall( match.group(1) ):
-        prefix = prefix.upper()
-        if prefix == 'G' and len(digits) == 5:
-            if digits[-1] != '0': continue
-            digits = digits[:-1]
-        if int(digits): results.append( (prefix, int(digits)) )
-    return results
+    return [(strongsNumber.language, strongsNumber.number) for strongsNumber in parseStrongsNumbers( match.group(1), defaultLanguage )]
 # end of getStrongsNumbers
 
 

@@ -63,7 +63,7 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, LARGE_DUMMY_VALUE
 from bible_organisational_system import InternalBibleEntryList, InternalBibleEntry, InternalBibleExtra, InternalBibleExtraList, \
                                             getSmallLeadingInt
-from bible_organisational_system import InternalBibleBookCVIndex, InternalBibleBookSectionIndex
+from bible_organisational_system import InternalBibleBookCVIndex, InternalBibleBookSectionIndex, BibleWord, BookAnnotations
 from BibleOrgSys.Internals.NotKept import takeNotKeptCounts, tidyDescription
 from BibleOrgSys.Reference.BibleReferences import BibleAnchorReference
 from BibleOrgSys.Reference.VerseReferences import SimpleVerseKey
@@ -666,7 +666,10 @@ class InternalBibleBook:
             if additionalText: assert '\n' not in additionalText and '\r' not in additionalText
             if expectedLastMarker: assert isinstance( expectedLastMarker, str )
 
-        marker, text = self._rawLines[-1] # Get the current existing line
+        lineIndex = len(self._rawLines) - 1
+        if lineIndex and self._rawLines[lineIndex][0]=='cp' and self._rawLines[lineIndex-1][0]=='c':
+            lineIndex -= 1 # Anything after the chapter number (e.g., an alternate one) isn't part of the published chapter number
+        marker, text = self._rawLines[lineIndex] # Get the current existing line
         insertSpace = False
         if not joinWord and text and text[-1] not in ' *“‘(⌊—/־' \
         and additionalText[0] not in ' .,?!;:”’ )⌋/\\|־': # '|' starts \w attributes, e.g., from OSIS; Hebrew maqqef joins words
@@ -687,7 +690,7 @@ class InternalBibleBook:
         #if marker in ('v','c') and ' ' not in text: text += ' ' # Put a space after the verse or chapter number
         text = f"{text}{' ' if insertSpace else ''}{additionalText}"
         if forceDebugHere: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  newText for {marker=} is {text=}" )
-        self._rawLines[-1] = (marker, text)
+        self._rawLines[lineIndex] = (marker, text)
     # end of InternalBibleBook.appendToLastLine
 
 
@@ -1096,6 +1099,35 @@ class InternalBibleBook:
 
         self._indexedCVFlag = True
     # end of InternalBibleBook.makeBookCVIndex
+
+
+    def getWords( self, C:str|int|None=None, V:str|int|None=None ) -> 'list[BibleWord]':
+        """
+        Returns the words that have attributes (e.g., lemmas or Strong's numbers) in the book, or in a chapter, or in a verse.
+            If the verse is part of a verse range (e.g., 3-4), then all the words of the range are returned.
+
+        This includes words in footnotes and cross-references (word.noteIndex isn't None),
+            which come after the other words of the same line.
+
+        Each word has: index, C, V, text, entryIndex, noteIndex, span, sourceID, lemma, gloss, sourcePosition,
+                            rawStrongs, strongsNumbers, prefixes, morphology, morphologyScheme, and attributes.
+            text is the same as the entry's getCleanText()[span[0]:span[1]] (or the note's getCleanText() for words in notes).
+
+        The first call takes longer, because that's when the words are found.
+        """
+        if not self._processedFlag: self.processLines()
+        if self._annotations is None: self._annotations = BookAnnotations( self._processedLines, self.BBB )
+        return self._annotations.getWords( self._processedLines, None if C is None else str(C), None if V is None else str(V) )
+    # end of InternalBibleBook.getWords
+
+    _annotations = None # Only made when needed (by getWords)
+
+    def __getstate__( self ) -> dict:
+        """ The annotations aren't pickled, because they can be made again. """
+        state = self.__dict__.copy()
+        state.pop( '_annotations', None )
+        return state
+    # end of InternalBibleBook.__getstate__
 
 
     def saveFast(self, filepath:str) -> bool:

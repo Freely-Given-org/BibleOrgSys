@@ -373,10 +373,6 @@ pub fn get_added_units(
         if marker == "c" {
             chapter = text.split_whitespace().next().unwrap_or(text).to_string();
             verse = "0".to_string();
-        } else if marker == "cp" {
-            let cp_chapter = text.split_whitespace().next().unwrap_or(text).to_string();
-            chapter = cp_chapter.trim_matches(|c| c == '(' || c == ')').to_string();
-            verse = "0".to_string();
         } else if marker == "v" {
             if text.is_empty() {
                 info.added_unit_errors.push(format!("{} Missing USFM verse number after v{}", bos_book_code, verse));

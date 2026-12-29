@@ -940,6 +940,7 @@ class InternalBible(BibleVersificationMixin):
             try: return self.suppliedMetadata['File'][settingName]
             except KeyError: pass
             for metadataType in self.suppliedMetadata:
+                if metadataType == 'OSISOtherWorks': continue # These are dictionaries about other works, e.g., 'Strong' for a lexicon
                 if settingName in self.suppliedMetadata[metadataType]:
                     return self.suppliedMetadata[metadataType][settingName]
     # end of InternalBible.getSetting

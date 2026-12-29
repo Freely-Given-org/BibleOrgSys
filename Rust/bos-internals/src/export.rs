@@ -13,7 +13,7 @@ use crate::entry_lists::InternalBibleEntryList;
 use crate::bos_markers::ExtraType;
 use crate::error::BosError;
 use crate::inline_markup::{remove_optional_line_breaks, remove_milestones_and_attributes, remove_milestones_and_attributes_with_extras};
-use crate::published_numbers::with_published_verse_numbers;
+use crate::published_numbers::{published_chapter_number, with_published_verse_numbers};
 use rayon::prelude::*;
 use regex::Regex;
 use std::sync::LazyLock;
@@ -85,7 +85,7 @@ pub fn export_to_text(
             let mut got_vp: Option<String> = None;
 
             let entry_list = with_published_verse_numbers(entry_list);
-            for entry in entry_list.iter() {
+            for (entry_index, entry) in entry_list.iter().enumerate() {
                 let marker = entry.marker();
                 let plain_text = plain_text_with_alternate_numbers(entry);
                 let text = plain_text.as_ref();
@@ -133,7 +133,7 @@ pub fn export_to_text(
                         content.push_str(&text_buffer);
                         text_buffer.clear();
                     }
-                    content.push_str(&format!("\n\nChapter {}", text));
+                    content.push_str(&format!("\n\nChapter {}", published_chapter_number(&entry_list, entry_index).unwrap_or(text)));
                 } else if marker == "c~" { // Anything after the chapter number, e.g., an alternate chapter number like "(4)"
                     if !text.is_empty() {
                         content.push(' ');
@@ -1056,6 +1056,7 @@ pub fn export_to_html5(
                         let _ = writer.write_line_open_close("h1", text, Some(&[("class", &class_name)]));
                     }
                 } else if marker == "c" {
+                    c = text.to_string(); // Verse IDs need this one, not any published chapter number
                     v = "0".to_string();
                     if have_open_verse {
                         let _ = writer.write_line_close("span");
@@ -1069,13 +1070,12 @@ pub fn export_to_html5(
                         got_chapter_text = Some(format_html_verse_text(bbb, &c, &v, text, extras, &mut globals));
                     }
                 } else if marker == "c#" {
-                    c = text.to_string();
                     if !have_open_paragraph {
                         close_blocks!();
                         let _ = writer.write_line_open("p", Some(&[("class", "unknownParagraph")]), None);
                         have_open_paragraph = true;
                     }
-                    let _ = writer.write_line_open_close("span", text, Some(&[("class", "chapterNumber"), ("id", &format!("CT{}", text))]));
+                    let _ = writer.write_line_open_close("span", text, Some(&[("class", "chapterNumber"), ("id", &format!("CT{}", c))]));
                     let _ = writer.write_line_open_close("span", "&nbsp;", Some(&[("class", "chapterNumberPostspace")]));
                     if let Some(chapter_text) = got_chapter_text.take() {
                         let _ = writer.write_line_open_close("span", &format!("{chapter_text} "), Some(&[("class", "chapterText")]));

@@ -87,6 +87,7 @@ fn bible_organisational_system(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(py_escape_characters, m)?)?;
     m.add_function(wrap_pyfunction!(py_validate_well_formedness, m)?)?;
     m.add_function(wrap_pyfunction!(py_validate_with_lint, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::annotation_bindings::py_parse_strongs_numbers, m)?)?;
 
     m.add_class::<PyDiscoveryFlags>()?;
     m.add_class::<PyCheckOptions>()?;
@@ -115,6 +116,11 @@ fn bible_organisational_system(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
     // Section index types
     m.add_class::<PySectionIndexEntry>()?;
+
+    // Word types
+    m.add_class::<crate::annotation_bindings::PyStrongsNumber>()?;
+    m.add_class::<crate::annotation_bindings::PyBibleWord>()?;
+    m.add_class::<crate::annotation_bindings::PyBookAnnotations>()?;
     m.add_class::<PyInternalBibleBookSectionIndex>()?;
     m.add_class::<PySectionIndexIter>()?;
 
