@@ -115,9 +115,10 @@ def _warnAboutEmDashRanges( parseFunction ):
 
 
 BOOKLESS_REFERENCE_RE = re.compile( r'\d+(?:[:.]\d|[a-z]?\s*$|[a-z]?\s*[-–,;])' ) # e.g., 8:0 or 15 or 3-5 but not 1 Chr
+MORE_BOOK_NAME_WORDS_RE = re.compile( r'(?: [^\W\d_]+)+(?= \d)' ) # e.g., the last part of Song of Solomon 1:1
 
 
-LAST_MODIFIED_DATE = '2026-12-20' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleReferences"
 PROGRAM_NAME = "Bible References handler"
 PROGRAM_VERSION = '0.39'
@@ -860,7 +861,9 @@ class BibleReferenceList( BibleReferenceBase ):
         if defaultBBB and BOOKLESS_REFERENCE_RE.match( adjustedReferenceString ): # No book name, so use the one we were given
             BBB, status = defaultBBB, 2 # Start getting the chapter number
             spaceCount = 1 if self.punctuationDict['spaceAllowedAfterBCS']=='Y' else 0 # Avoid space warnings since there's no book name
+        nameEndIndex = 0
         for nn, char in enumerate(adjustedReferenceString):
+            if nn < nameEndIndex: continue # We've already used the rest of the book name
             nnn = referenceString.find( char, nn ) # Best guess of where this char might be in the original reference string (which we will display to users in error messages)
             if nnn!=nn: # Well the character wasn't exactly where we expected it
                 assert adjustedReferenceString != referenceString # but this can happen if we messed with the string
@@ -888,6 +891,9 @@ class BibleReferenceList( BibleReferenceBase ):
                         bookNameOrAbbreviation += char
                     else: # we have a valid bookname
                         status = 2 # Start getting the chapter number
+                        if (match := MORE_BOOK_NAME_WORDS_RE.match( adjustedReferenceString, nn )) \
+                        and self.getBBBFromText( longerName := bookNameOrAbbreviation + match.group() ) == BBB: # e.g., Song of Solomon (not just Song)
+                            bookNameOrAbbreviation, nameEndIndex = longerName, match.end() + 1 # Also skip the space
                     continue
                 elif 'punctuationAfterBookAbbreviation' in self.punctuationDict and char in self.punctuationDict['punctuationAfterBookAbbreviation']:
                     BBB = self.getBBBFromText( bookNameOrAbbreviation )

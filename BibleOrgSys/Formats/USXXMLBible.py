@@ -52,7 +52,7 @@ from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
 from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleHandler"
 PROGRAM_NAME = "USX XML Bible handler"
 PROGRAM_VERSION = '0.56'
@@ -741,18 +741,19 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                     adjText = adjText.replace( endCharMarker, '</char>' )
             if '|' in adjText: # Put any USFM attributes into the opening tags
                 adjText = _moveAttributes( adjText )
-            if '\\z' in adjText:
+            if '\\z' in adjText or '\\+z' in adjText:
                 # Handle custom (character) markers
                 while True:
-                    matchOpen = re.search( r'\\z([\w\d]+?) ', adjText )
+                    matchOpen = re.search( r'\\(\+?)z([\w\d]+?) ', adjText )
                     if not matchOpen: break
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Matched custom marker open '{matchOpen.group(0)}'" )
                     # adjText = adjText[:matchOpen.start(0)] + f'<char style="z{matchOpen.group(1)}"CLOSED_BIT>' + adjText[matchOpen.end(0):]
-                    adjText = f'{adjText[:matchOpen.start(0)]}<char style="z{matchOpen.group(1)}">{adjText[matchOpen.end(0):]}'
+                    adjText = f'{adjText[:matchOpen.start(0)]}<char style="z{matchOpen.group(2)}">{adjText[matchOpen.end(0):]}'
                     # haveOpenChar = True
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "adjText", adjText )
-                    matchClose = re.search( rf'\\z{matchOpen.group(1)}\*', adjText )
-                    if matchClose:
+                    matchClose = re.search( rf'\\{re.escape( matchOpen.group(1) )}z{matchOpen.group(2)}\*', adjText )
+                    if not matchClose: adjText += '</char>' # Standalone ones, e.g., \\z1, are for the rest of the line
+                    else:
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Matched custom marker close '{matchClose.group(0)}'" )
                         adjText = f'{adjText[:matchClose.start(0)]}</char>{adjText[matchClose.end(0):]}'
                         # if haveOpenChar:
@@ -1806,7 +1807,7 @@ def createUSX2XMLFiles( BibleObject, outputFolderpath:Path, controlDict:dict, va
         gotVP = None
         for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
             marker, originalMarker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getOriginalMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
-            text, extras = removeMilestonesAndAttributes( text, extras ) # This format doesn't have them
+            text, extras = removeMilestonesAndAttributes( text, extras, keepCustomMarkers=True ) # This format doesn't have them
             if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker == 'v=' \
             or (marker=='iot' and processedBibleEntry.isAdded()):
                 continue # Just ignore added markers — not needed here

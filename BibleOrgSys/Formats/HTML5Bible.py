@@ -176,6 +176,7 @@ def escapeNoteText( noteText:str ) -> str:
 def formatHTMLVerseText( BBB:BookCode, C:str, V:str, givenText:str, extras:InternalBibleExtraList, ourGlobals:dict ):
     """
     Format character codes within the text into HTML
+        (just with the text of any links, whereas the Rust version makes them live)
 
     Called by createHTML5Files and createBibleDoorCHTMLFiles
     """
@@ -744,7 +745,7 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
                     logger.error( f"toHTML5: didn't expect {marker} field with paragraph still open at {BBB} {C}:{V}" )
                     writerObject.writeLineClose( 'p' ); haveOpenParagraph = False
                 tClass = 'mainTitle' if marker in ('mt1','mt2','mt3','mt4',) else 'introductionMainTitle'
-                if text: writerObject.writeLineOpenClose( 'h1', text, ('class',tClass+marker[2]) )
+                if text or extras: writerObject.writeLineOpenClose( 'h1', formatHTMLVerseText( BBB, C, V, text, extras, ourGlobals ), ('class',tClass+marker[2]), noTextCheck=True ) # e.g., OET-LV Yō\\sup ʼēl\\sup*
             elif marker in ('is1','is2',):
                 if haveOpenParagraph: writerObject.writeLineClose( 'p' ); haveOpenParagraph = False
                 #if not haveOpenParagraph:

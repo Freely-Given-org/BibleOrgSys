@@ -222,6 +222,9 @@ NOT_KEPT_BY_EXPORT = {
         'toMyBible','toSwordSearcher','toDrupalBible','toYET','toOnlineBible',),
     'superscripts': ('toText','toVPL','toSPB','toEasyWorshipBible','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote','toMyBible',
         'toSwordSearcher','toDrupalBible','toYET','toOnlineBible',),
+    'custom markers': ('toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toEasyWorshipBible','toZefaniaXML','toHaggaiXML','toOpenSongXML',
+        'toRoundtripXML','toBebliaXML','toBibleQuote','totheWord','toMySword','toESword','toMyBible','toSwordSearcher','toDrupalBible','toAccordance',
+        'toYET','toOnlineBible','toTeX',),
     'ESFM word numbers': ('toUSFM2','toUSFM3','toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toBibleDoor','toEasyWorshipBible',
         'toUSX2XML','toUSXXML','toUSFXXML','toOSISXML','toZefaniaXML','toHaggaiXML','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote',
         'toSwordModule','totheWord','toMySword','toESword','toMyBible','toSwordSearcher','toDrupalBible','toAccordance','toYET','toOnlineBible',
@@ -274,6 +277,7 @@ WORD_ATTRIBUTE_REGEX = re.compile( r'([\w-]+)="[^"]' ) # Ignores empty ones
 GLOSS_REGEX = re.compile( r'\\\+?rb [^\\|]*\|[^\\]' )
 LINK_REGEX = re.compile( r'\blink-href="[^"]|\\\+?jmp [^\\|]*\|[^\\="]*\\' )
 SPEAKER_REGEX = re.compile( r'\\qt[1-5]?-s [^\\]*\bwho="[^"]' )
+CUSTOM_MARKER_REGEX = re.compile( r'\\\+?z[a-z0-9]*[ \n]' ) # e.g., \\z1 or \\zuntr DOM\\zuntr* (but not milestones like \\zaln-s)
 ESFM_WORD_NUMBER_REGEX = re.compile( '¦[1-9]' )
 
 
@@ -303,7 +307,7 @@ def countInformation( bookObject ) -> Counter[str]:
         if not names and '=' not in attributes and attributes.strip(): names = ['lemma'] # It's the default one
         for name in names:
             if name not in WORD_ALIGNMENT_ATTRIBUTES: counts[WORD_ATTRIBUTE_DESCRIPTIONS.get( name, 'other information about words' )] += 1
-    for description,regex in ( ('glosses',GLOSS_REGEX), ('links',LINK_REGEX), ('speakers of quotations',SPEAKER_REGEX), ('ESFM word numbers',ESFM_WORD_NUMBER_REGEX) ):
+    for description,regex in ( ('glosses',GLOSS_REGEX), ('links',LINK_REGEX), ('speakers of quotations',SPEAKER_REGEX), ('ESFM word numbers',ESFM_WORD_NUMBER_REGEX), ('custom markers',CUSTOM_MARKER_REGEX) ):
         counts[description] += len( regex.findall( allText ) )
     counts['word alignments'] += len( bookObject._wordLinks or () )
     if bookObject.getAnnotations().isESFM:

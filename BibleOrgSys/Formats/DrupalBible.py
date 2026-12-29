@@ -81,7 +81,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUC
 from BibleOrgSys.Formats.VPLBible import guessBookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "DrupalBible"
 PROGRAM_NAME = "DrupalBible Bible format handler"
 PROGRAM_VERSION = '0.16'
@@ -351,7 +351,7 @@ def createDrupalBible( BibleObject, outputFolderpath:Path ) -> bool:
             shortName = BibleObject.abbreviation
         if shortName is None: shortName = fullName
         shortName = shortName[:5] # Maximum of five characters
-        writer.write( f"{shortName}|{fullName}|{'en'}\n\n" )
+        writer.write( f"{shortName}|{fullName}|{BibleObject.getMetadata().shortLanguageCode or 'en'}\n\n" )
     # end of createDrupalBible.writeDrupalBibleHeader
 
 

@@ -49,11 +49,12 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.InputOutput.ESFMFile import ESFMFile
 from BibleOrgSys.Bible import Bible, BibleBook
 import usfm_markers_py
+from BibleOrgSys.Internals.InlineMarkup import VERSE_CHARACTER_MARKER_RE
 from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ESFMBibleBook"
 PROGRAM_NAME = "ESFM Bible book handler"
 PROGRAM_VERSION = '0.56'
@@ -431,7 +432,8 @@ class ESFMBibleBook( BibleBook ):
 
             if '_' in text:
                 # Should this code be somewhere more general, e.g., in InternalBibleBook.py ???
-                leftCount, rightCount = text.count( '_ ' ), text.count( ' _' )
+                textWithoutMarkers = VERSE_CHARACTER_MARKER_RE.sub( '', text ) # The space after a marker isn't in the text, e.g., talantons\\add _of_silver\\add*
+                leftCount, rightCount = textWithoutMarkers.count( '_ ' ), textWithoutMarkers.count( ' _' )
                 if leftCount > rightCount:
                     loadErrors.append( f"{self.BBB} {C}:{V} Too many '_ ' sequences in {marker} text: {text}" )
                     logging.warning( f"Too many '_ ' sequences in {marker} line after {self.BBB} {C}:{V} at beginning of line with text: {text!r}" )

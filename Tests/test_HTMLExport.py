@@ -57,6 +57,25 @@ class HTMLExportTestCase(unittest.TestCase):
         self.assertIn( '<table><tr><th>Day</th><th class="tableCellRight">Count</th></tr>'
                        '<tr><td>One</td><td class="tableCellRight"><span class="emphasis">1</span></td></tr></table>', compactHTML )
 
+    def test_HTML5Links(self) -> None:
+        sourceFolder = self.tempFolder.joinpath( 'linkSource' )
+        sourceFolder.mkdir()
+        sourceFolder.joinpath( '01GENTEST.SFM' ).write_text( '\\id GEN\n\\mt1 Genesis\n\\ip Intro: see \\jmp Selah|link-href="https://a.org/Selah"\\jmp* for more.\n'
+            '\\io1 Outline \\jmp part|link-href="https://a.org/io"\\jmp* 1:1\n\\c 1\n\\ms1 Major \\em one\\em*\n\\sp The \\nd Lord\\nd*\n\\p\n'
+            '\\v 1 One\\f + \\fr 1:1 \\ft See \\jmp the "best" notes|link-href="http://b.org/?x=1&y=2"\\jmp*.\\f* two \\jmp bad|link-href="javascript:alert(1)"\\jmp* three\\f + \\ft Last\\f* end.\n',
+            encoding='utf-8' )
+        bible = USFMBible( sourceFolder, givenAbbreviation='TEST' )
+        bible.load()
+        outputFolder = self.tempFolder.joinpath( 'linkHTML' )
+        self.assertTrue( bible.toHTML5( outputFolder ) )
+        html = next( outputFolder.joinpath( 'Website' ).glob( '*GEN.html' ) ).read_text( encoding='utf-8' )
+        for expected in ( 'Intro: see <a class="link" href="https://a.org/Selah">Selah</a> for more.', 'Outline <span class="link">part</span> <a class="CVReference" href="#C1V1">1:1</a>',
+                          'Major <span class="emphasis">one</span>', 'The <span class="divineName">Lord</span>',
+                          'title="See the &quot;best&quot; notes."', 'See <a class="link" href="http://b.org/?x=1&amp;y=2">the &quot;best&quot; notes</a>.',
+                          'two <span class="link">bad</span> three<a class="footnoteLinkSymbol"' ): # The second note is still in the right place
+            self.assertIn( expected, html )
+        for unexpected in ( 'link-href', 'javascript', '\\', '\x1c', '\x1d', '\x1f' ): self.assertNotIn( unexpected, html )
+
     def test_HTML5TableWithVerse(self) -> None:
         sourceFolder = self.tempFolder.joinpath( 'tableSource' )
         sourceFolder.mkdir()

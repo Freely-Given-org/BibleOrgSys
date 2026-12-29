@@ -14,7 +14,8 @@
 
 """
 Functions for handling USFM3 milestones, e.g., \\qt-s |who="Pilate"\\* or \\vid|MRK 4:26\\*,
-    and attributes, e.g., the |lang="ro" in \\wl word|lang="ro"\\wl*
+    attributes, e.g., the |lang="ro" in \\wl word|lang="ro"\\wl*,
+    and custom markers, e.g., \\z1 or \\zuntr DOM\\zuntr* (where just the markers are removed, not the text inside them),
     inside lines of Bible text.
 
 These are kept in the full and adjusted texts of InternalBibleEntry (so that they can be exported again),
@@ -32,7 +33,7 @@ import bos_books_codes_py
 import usfm_markers_py
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InlineMarkup"
 PROGRAM_NAME = "USFM inline markup functions"
 PROGRAM_VERSION = '0.16'
@@ -178,7 +179,7 @@ def convertUSFMCharacterMarkersToXML( text:str ) -> tuple[str,list[str]]:
     Converts USFM character markers (including nested ones, e.g., \\bd Shim’on \\+add (Simeon)\\+add* and Levi\\bd*)
         to USX/USFX XML, e.g., <char style="bd">Shim’on <char style="add">(Simeon)</char> and Levi</char>.
 
-    A non-nested opening marker closes any open character styles (as in USFM),
+    A non-nested opening marker (except for custom \\z… markers that get closed) closes any open character styles (as in USFM),
         and any that aren't closed by their own closing markers get closed="false".
     Other markers (e.g., \\ft in a footnote) are left as they are,
         but they close any open character styles, so that the XML elements always nest properly.
@@ -217,7 +218,8 @@ def convertUSFMCharacterMarkersToXML( text:str ) -> tuple[str,list[str]]:
             while len(openStack) > stackIndex+1: closeTop( explicit=False )
             closeTop( explicit=True )
         else: # An opening marker
-            if not plus: closeAll() # A non-nested marker closes any open ones
+            isCustomField = name.startswith( 'z' ) and f'\\{name}*' in text[match.end():] # e.g., \\add \\z1hilite horses\\z1hilite*\\add*
+            if not plus and not isCustomField: closeAll() # A non-nested marker closes any open ones
             openStack.append( (name, len(pieces)) )
             pieces.append( '' ) # Filled in when it's closed
     pieces.append( text[lastIndex:] )

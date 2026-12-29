@@ -43,7 +43,7 @@ import bos_books_codes_py
 import usfm_markers_py
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFM2Bible"
 PROGRAM_NAME = "USFM2 Bible handler"
 PROGRAM_VERSION = '0.93'
@@ -154,7 +154,7 @@ def createUSFM2Files( BibleObject, outputFolderpath:Path, removeVerseBridges:boo
             vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Adjusting USFM2 output…" )
         for processedBibleEntry in internalBibleBookData:
             pseudoMarker, fullText = processedBibleEntry.getMarker(), processedBibleEntry.getFullText()
-            fullText, _ = removeMilestonesAndAttributes( fullText ) # USFM2 doesn't have them
+            fullText, _ = removeMilestonesAndAttributes( fullText, keepCustomMarkers=True ) # USFM2 doesn't have them
             if '\\fig ' in fullText: fullText = USFM_FIGURE_RE.sub( lambda match: f"\\fig {'|'.join( getFigureFields( match.group(1) ) )}\\fig*", fullText )
             fullText = USFM3_CHARACTER_MARKER_RE.sub( lambda match: f'\\{match.group(1)}tl{match.group(3)}' if match.group(2)=='wl' else '', fullText ) # or these either
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, pseudoMarker, repr(fullText) )

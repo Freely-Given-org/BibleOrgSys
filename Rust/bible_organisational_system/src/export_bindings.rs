@@ -124,20 +124,22 @@ pub fn py_export_to_html5<'py>(
     Ok((py_ignored, py_unhandled))
 }
 
-/// Remove milestones and attributes (except those of word fields) from the text of a line and from inside its notes,
+/// Remove milestones, attributes (except those of word fields), and custom markers from the text of a line and from inside its notes,
 ///     and adjust the indexes of the extras to suit.
 ///
 /// Normally only the text of references is left, but keepReferences leaves them with their targets, e.g., `\ref 6:8|MIC 6:8\ref*`.
+/// Custom markers, e.g., `\zuntr DOM\zuntr*`, are for formats that have a place for them, so keepCustomMarkers leaves those.
 #[pyfunction]
-#[pyo3(name = "removeMilestonesAndAttributes", signature = (text, extras=None, keepReferences=false))]
+#[pyo3(name = "removeMilestonesAndAttributes", signature = (text, extras=None, keepReferences=false, keepCustomMarkers=false))]
 #[allow(non_snake_case)]
 pub fn py_remove_milestones_and_attributes<'py>(
     py: Python<'py>,
     text: &str,
     extras: Option<Bound<'py, PyInternalBibleExtraList>>,
     keepReferences: bool,
+    keepCustomMarkers: bool,
 ) -> PyResult<(String, Option<Bound<'py, PyInternalBibleExtraList>>)> {
-    let keep = if keepReferences { Keep::WordsAndReferences } else { Keep::Words };
+    let keep = Keep { references: keepReferences, custom_markers: keepCustomMarkers, ..Keep::WORDS };
     let Some(extras) = extras else { return Ok((remove_milestones_and_attributes(text, keep).into_owned(), None)); };
     let (new_text, new_extras) = remove_milestones_and_attributes_with_extras(text, &extras.borrow().inner, keep);
     let new_extras = match new_extras {

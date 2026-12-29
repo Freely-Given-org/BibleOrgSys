@@ -4512,7 +4512,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
         verseEndIndexes = getVerseEndIndexes( bkData._processedLines )
         for lineIndex,processedBibleEntry in enumerate( bkData._processedLines ): # Process internal Bible data lines
             marker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
-            text, extras = removeMilestonesAndAttributes( text, extras, keepReferences=True )
+            text, extras = removeMilestonesAndAttributes( text, extras, keepReferences=True, keepCustomMarkers=True )
             if marker != 'tr' and openStack and openStack[-1][1] == 'table': closeTop() # USFM tables don't have end markers
             if marker in USFM_PRECHAPTER_MARKERS:
                 if BibleObject.doExtraChecking:
