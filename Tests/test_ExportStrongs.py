@@ -85,6 +85,17 @@ class ExportStrongsTestCase( unittest.TestCase ):
         self.assertIn( '\\w In the|strong="H3117"\\w*\\f + \\ft Or, those\\f* \\w days|strong="H3117"\\w*.', self.export( bible, 'toUSFM3', '.usfm' ) )
 
 
+    def test_custom_markers( self ) -> None:
+        """ Standalone ones, e.g., \\z1 aren't fields that other fields can be nested in """
+        bible = self.load( '\\v 1 \\z1 In¦1 the¦1 \\z1hilite days¦1\\z1hilite* went¦4 \\add to Yahweh¦5\\add*.\n', isESFM=True )
+        self.checkConsistent( getBibleWithStrongsNumbers( bible ) )
+        self.assertIn( '\\z1 \\w In the|strong="H3117"\\w* \\z1hilite \\+w days|strong="H3117"\\+w*\\z1hilite* \\w went|strong="H3212"\\w* \\add to \\+w Yahweh|strong="H3068"\\+w*\\add*.',
+                        self.export( bible, 'toUSFM3', '.usfm' ) )
+        haggai = self.export( bible, 'toHaggaiXML', '.xml' )
+        self.assertIn( '<GRAM str="3212">went</GRAM>', haggai )
+        self.assertNotIn( '\\', haggai )
+
+
     def test_missing_word_table( self ) -> None:
         bible = self.load( ESFM_TEXT, isESFM=True )
         self.folder.joinpath( 'source', 'X_OT_word_table.tsv' ).unlink()

@@ -41,10 +41,10 @@ from bible_organisational_system import InternalBibleEntry, InternalBibleEntryLi
 from BibleOrgSys.Internals.InlineMarkup import getStrongsLanguage
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ExportStrongs"
 PROGRAM_NAME = "BOS Strong's numbers export helper"
-PROGRAM_VERSION = '0.01'
+PROGRAM_VERSION = '0.02'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -76,9 +76,13 @@ def _joinNumbers( strongsNumbers ) -> str:
     """ Returns the value for a strong attribute, e.g., 'H1254a' or 'G3756,G3361' """
     return ','.join( map( str, strongsNumbers ) )
 
-def getOpenFields( text:str ) -> list[str]:
-    """ Returns the markers of any character fields that are still open at the end of this text, e.g., ['wj','+nd'] """
-    text = NOTE_RE.sub( '', text )
+def getOpenFields( text:str, index:int ) -> list[str]:
+    """
+    Returns the markers of any character fields that are still open at this index into the text, e.g., ['wj','+nd']
+
+    Custom \\z… markers might be standalone ones, so they're only fields if they get closed later in the text.
+    """
+    text, textAfter = NOTE_RE.sub( '', text[:index] ), text[index:]
     openMarkers:list[str] = []
     for match in MARKER_RE.finditer( text ):
         plus, marker, closed = match.groups()
@@ -86,10 +90,10 @@ def getOpenFields( text:str ) -> list[str]:
             for index in range( len(openMarkers)-1, -1, -1 ):
                 if openMarkers[index].removeprefix( '+' ) == marker: del openMarkers[index:]; break
         elif not marker.startswith( ('tc','th') ) and text[match.end():match.end()+1] == ' ': openMarkers.append( plus + marker ) # Table cells aren't closed
-    return openMarkers
+    return [marker for marker in openMarkers if not marker.removeprefix( '+' ).startswith( 'z' ) or f'\\{marker}*' in textAfter]
 
-def _makeField( textBefore:str, word:str, strongs:str ) -> str:
-    plus = '+' if getOpenFields( textBefore ) else '' # Fields inside other fields have to be nested ones
+def _makeField( text:str, start:int, word:str, strongs:str ) -> str:
+    plus = '+' if getOpenFields( text, start ) else '' # Fields inside other fields have to be nested ones
     return f'\\{plus}w {word}|strong="{strongs}"\\{plus}w*'
 
 def _cleanExtraText( extra ) -> str:
@@ -162,7 +166,7 @@ def _addTableNumbers( bookObject ) -> dict[int,InternalBibleEntry]:
         pieces, lastIndex = [], 0
         for start,end,rows in originalPhrases:
             if (strongs := strongsDict.get( rows )):
-                pieces += (original[lastIndex:start], _makeField( original[:start], original[start:end], strongs ))
+                pieces += (original[lastIndex:start], _makeField( original, start, original[start:end], strongs ))
                 lastIndex = end
         if not pieces: continue
         pieces.append( original[lastIndex:] )
@@ -282,7 +286,7 @@ def _addBareNumbers( bookObject ) -> dict[int,InternalBibleEntry]:
         # Make the new original text, and then put any notes, etc. back into it
         pieces, lastIndex = [], 0
         for strongs,match,_adjustedMatch in phrases:
-            pieces += (markedOriginal[lastIndex:match.start()], _makeField( markedOriginal[:match.start()], match['word'], strongs ), match['tail'])
+            pieces += (markedOriginal[lastIndex:match.start()], _makeField( markedOriginal, match.start(), match['word'], strongs ), match['tail'])
             lastIndex = match.end()
         pieces.append( markedOriginal[lastIndex:] )
         usedNumbers = { index for _strongs,match,_adjustedMatch in phrases

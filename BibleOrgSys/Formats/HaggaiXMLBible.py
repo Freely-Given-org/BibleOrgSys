@@ -881,7 +881,7 @@ def createHaggaiXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, v
                 wordStart = extraIndex - len(word)
                 if strongsNumbers and word and wordStart >= ix and text[wordStart:extraIndex] == word and 'GRAM' in HAGGAI_MARKUP['allowed'][context]:
                     # GRAM can't be inside STYLE, so any formatting is closed before it, put inside it, and opened again after it
-                    openFields = getOpenFields( text[:wordStart] )
+                    openFields = getOpenFields( text, wordStart )
                     openings = ''.join( f'\\{field} ' for field in openFields )
                     closings = ''.join( f'\\{field}*' for field in reversed( openFields ) )
                     number = ' '.join( str( number ) for _language,number in strongsNumbers )
