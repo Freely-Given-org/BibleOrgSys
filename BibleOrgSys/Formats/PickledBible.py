@@ -46,7 +46,7 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Internals.InternalBible import InternalBible
-from BibleOrgSys.Internals.InternalBibleBook import InternalBibleBook
+from BibleOrgSys.Internals.InternalBibleBook import InternalBibleBook, wordLinksFromJSON, wordLinksToJSON
 from bible_organisational_system import InternalBibleEntryList
 from bible_organisational_system import InternalBibleBookCVIndex, InternalBibleBookSectionIndex
 from BibleOrgSys.Reference.BookCode import BookCode
@@ -230,6 +230,12 @@ def createPickledBible( BibleObject:Bible, outputFolder=None, metadataDict:dict[
                         typeAsString = str(attributeType)
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "here4: typeAsString =", repr(typeAsString) )
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'attrib', attributeName, typeAsString )
+                        if attributeName == '_annotations': continue # They can be made again
+                        if attributeName == '_wordLinks': # Saved as a string, because then earlier versions can still load the file
+                            if attributeValue:
+                                pickle.dump( '_wordLinksJSON', pickleOutputFile, pickle.HIGHEST_PROTOCOL )
+                                pickle.dump( wordLinksToJSON( attributeValue ), pickleOutputFile, pickle.HIGHEST_PROTOCOL )
+                            continue
                         if '__' not in attributeName and 'method' not in typeAsString:
                             if (dataLevel==1 and attributeName in ('sourceFolder','sourceFilename','sourceFilepath',
                                                         '_processedFlag','_processedLines',
@@ -361,6 +367,8 @@ def _loadObjectAttributes( pickleFileObject, BibleObject ) -> int:
         # dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"attribute: {attributeName} = {attributeValue if attributeName!='discoveryResults' else '…'}" )
         if attributeName == '_versificationState':
             BibleObject._restoreVersificationState(attributeValue)
+        elif attributeName == '_wordLinksJSON':
+            BibleObject._wordLinks = wordLinksFromJSON( attributeValue )
         else:
             setattr( BibleObject, attributeName, attributeValue )
         loadedCount += 1
@@ -773,8 +781,8 @@ class PickledBible( Bible ):
             logging.critical( "PickledBible.loadBooks() failed" )
             return
 
-        if len( self.pickleVersionData['bookList'] ) > 2:
-            if BibleOrgSysGlobals.maxProcesses > 1 \
+        if self.pickleVersionData['bookList']:
+            if BibleOrgSysGlobals.maxProcesses > 1 and len( self.pickleVersionData['bookList'] ) > 2 \
             and not BibleOrgSysGlobals.alreadyMultiprocessing: # Get our subprocesses ready and waiting for work
                 # Load all the books as quickly as possible
                 #parameters = [BBB for BBB,filename in self.pickleVersionData['bookList']] # Can only pass a single parameter to map

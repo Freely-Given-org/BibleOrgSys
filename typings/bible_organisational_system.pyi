@@ -65,6 +65,9 @@ __all__ = [
     "StrongsNumber",
     "BibleWord",
     "BookAnnotations",
+    "WordLinks",
+    "WordLink",
+    "SourceWord",
     "InternalBibleBookSectionIndex",
     "PySectionIndexIter",
     "ObjectType",
@@ -1426,7 +1429,7 @@ class BibleWord:
 @t.final
 class BookAnnotations:
     """Information about the words in a book, which is worked out from its entries."""
-    def __init__(self, entries: InternalBibleEntryList, bos_book_code: str) -> None:
+    def __init__(self, entries: InternalBibleEntryList, bos_book_code: str, word_links: WordLinks | None = None) -> None:
         ...
 
     def __len__(self) -> int:
@@ -1437,7 +1440,123 @@ class BookAnnotations:
         """The number of different sets of attributes (as each one is only stored once)"""
 
     def getWords(self, entries: InternalBibleEntryList, chapter: str | None = None, verse: str | None = None) -> list[BibleWord]:
-        """Gets the words in the book, or in a chapter, or in a verse. (The entries must be the ones that this was made from.)"""
+        """Gets the words in the book, or in a chapter, or in a verse."""
+
+    def getWordLinks(self, entries: InternalBibleEntryList, chapter: str | None = None, verse: str | None = None) -> list[WordLink]:
+        """Gets the links in the book, or in a chapter, or in a verse."""
+
+    def getNumLostLinks(self, entries: InternalBibleEntryList) -> int:
+        """The number of runs of linked words that we couldn't find in the book (which should be zero)"""
+
+    def getAlignedTexts(self, entries: InternalBibleEntryList) -> tuple[dict[int, str], list[int]]:
+        """
+        Gets the USFM of each line that has linked words, with the alignment milestones back in it, by the index of the line.
+        
+        Also returns the indexes of any lines where that wasn't possible.
+        """
+
+    def getAlignmentMilestones(self, entries: InternalBibleEntryList) -> dict[int, list[tuple[int, str, str]]]:
+        """Gets the alignment milestones for each line that needs them, by the index of the line."""
+
+
+@t.final
+class WordLinks:
+    """
+    The links from the words of a book to original language words, e.g., from unfoldingWord alignments.
+    
+    This is only what was in the source. Use the getWordLinks function of the book to get the words.
+    """
+    def __init__(self, sources: list[str], links: list[list[int]], runs: list[t.Any]) -> None:
+        """Only for loading saved links (see getState)"""
+
+    def __getnewargs__(self) -> tuple[list[str], list[list[int]], list[t.Any]]:
+        ...
+
+    def getState(self) -> tuple[list[str], list[list[int]], list[t.Any]]:
+        """
+        Returns everything as basic Python types, ready to be saved: the attributes of the source words, the source words of each link,
+        and (link, first word, last word, hash of the words) for each run of words.
+        """
+
+    @staticmethod
+    def fromLines(lines: list[tuple[str | None, str | None]]) -> WordLinks:
+        """Finds the links in (marker,text) lines that still have the alignment milestones in them"""
+
+    def __len__(self) -> int:
+        """The number of links"""
+
+    def __repr__(self) -> str:
+        ...
+
+
+@t.final
+class WordLink:
+    """Some words that translate some original language words."""
+    @property
+    def index(self) -> int:
+        """The link's index in the book"""
+
+    @property
+    def words(self) -> list[BibleWord]:
+        """The words in this book (which might be separated by other words, or be in more than one line)"""
+
+    @property
+    def sourceWords(self) -> list[SourceWord]:
+        """The original language words"""
+
+    def __repr__(self) -> str:
+        ...
+
+
+@t.final
+class SourceWord:
+    """A word in the original language that has been linked to"""
+    @property
+    def text(self) -> str | None:
+        """The Hebrew, Aramaic, or Greek word itself (or None)"""
+
+    @property
+    def occurrence(self) -> int | None:
+        """Which one it is, if the word is more than once in the verse (starting from one)"""
+
+    @property
+    def occurrences(self) -> int | None:
+        """How many times the word is in the verse"""
+
+    @property
+    def reference(self) -> str | None:
+        """The chapter and verse that it's in, e.g., '1:3', but this is usually None because it's only needed for verse ranges"""
+
+    @property
+    def lemma(self) -> str | None:
+        ...
+
+    @property
+    def rawStrongs(self) -> str | None:
+        """The Strong's attribute exactly as it was in the source, e.g., 'c:H1961' (or None)"""
+
+    @property
+    def strongsNumbers(self) -> list[StrongsNumber]:
+        ...
+
+    @property
+    def prefixes(self) -> list[str]:
+        ...
+
+    @property
+    def morphology(self) -> str | None:
+        ...
+
+    @property
+    def morphologyScheme(self) -> str:
+        ...
+
+    @property
+    def attributes(self) -> dict:
+        """All the attributes exactly as they were in the source"""
+
+    def __repr__(self) -> str:
+        ...
 
 
 @t.final

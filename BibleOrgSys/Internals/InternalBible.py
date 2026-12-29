@@ -3006,6 +3006,7 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
         copiedSelf = copy.deepcopy( self )
         for BBB,bookObject in copiedSelf.books.items():
             internalBibleBookData = copy.copy( bookObject._processedLines )
+            bookObject._wordLinks = bookObject._annotations = None # These need the \\w fields
             bookObject._processedLines = InternalBibleEntryList() # Contains more-processed tuples which contain the actual Bible text -- see below
             for processedBibleEntry in internalBibleBookData:
                 fullText = processedBibleEntry[2] # toUSFM3() only uses marker and fullText

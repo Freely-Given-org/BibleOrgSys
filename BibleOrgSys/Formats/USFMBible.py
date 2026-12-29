@@ -34,6 +34,7 @@ from BibleOrgSys.Formats.USFMBibleBook import USFMBibleBook
 from BibleOrgSys.Bible import Bible
 from BibleOrgSys.Reference.BookCode import BookCode
 from BibleOrgSys.BibleWriter import PROGRAM_VERSION as BW_PROGRAM_VERSION
+from BibleOrgSys.Internals.ExportHelpers import getAlignedTexts
 from BibleOrgSys.Internals.InlineMarkup import getSourceMarker
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Misc.NoisyReplaceFunctions import noisyRegExDeleteAll
@@ -707,8 +708,9 @@ def createUSFM3Files( BibleObject, outputFolderpath:Path, removeVerseBridges:boo
         vBridgeStartInt = vBridgeEndInt = None # For printing missing (bridged) verse numbers
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Adjusting USFM3 output…" )
-        for processedBibleEntry in internalBibleBookData:
-            pseudoMarker, fullText = processedBibleEntry.getMarker(), processedBibleEntry.getFullText()
+        alignedTexts = getAlignedTexts( bookObject, 'toUSFM3' )
+        for lineIndex,processedBibleEntry in enumerate( internalBibleBookData ):
+            pseudoMarker, fullText = processedBibleEntry.getMarker(), alignedTexts.get( lineIndex ) or processedBibleEntry.getFullText()
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, pseudoMarker, repr(fullText) )
             #if (not bookUSFM) and pseudoMarker!='id': # We need to create an initial id line
                 #bookUSFM += f'\\id {USFMAbbreviation.upper()} — BibleOrgSys USFM3 export v{BW_PROGRAM_VERSION}'

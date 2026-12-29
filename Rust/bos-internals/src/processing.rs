@@ -151,6 +151,12 @@ pub(crate) static NOTE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\\f .*?\\f\*|\\fe .*?\\fe\*|\\x .*?\\x\*|\\ef .*?\\ef\*|\\efe .*?\\efe\*|\\ex .*?\\ex\*").unwrap()
 });
 
+/// Finds the word fields with attributes in the original text of a line, except for the ones inside notes
+pub(crate) fn main_word_fields(text: &str) -> Vec<std::ops::Range<usize>> {
+    let notes: Vec<_> = NOTE_RE.find_iter(text).map(|note| note.range()).collect();
+    WORD_FIELD_RE.find_iter(text).map(|field| field.range()).filter(|field| !notes.iter().any(|note| note.contains(&field.start))).collect()
+}
+
 /// Makes the clean text from the adjusted text by removing all the markers (and anything else that's not part of the text)
 pub(crate) fn clean_text(adjusted_text: &str, marker: &str) -> String {
     let readable_text = remove_non_text_fields(adjusted_text, marker);

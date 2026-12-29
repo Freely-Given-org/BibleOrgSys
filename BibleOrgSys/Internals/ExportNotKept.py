@@ -96,10 +96,10 @@ NOT_KEPT_BY_EXPORT = {
     'other information about words': ('toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toEasyWorshipBible','toUSX2XML','toUSFXXML',
         'toOSISXML','toZefaniaXML','toHaggaiXML','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote','toSwordModule','totheWord',
         'toMySword','toESword','toMyBible','toSwordSearcher','toDrupalBible','toAccordance','toYET','toOnlineBible','toTeX',),
-    'word alignments': ('toPickledBible','toBOSJSONBible','toBOSBCV','toPseudoUSFM','toUSFM2','toUSFM3','toESFM','toText','toVPL','toSPB',
-        'toMarkdown','toHTML5','toEPUB','toBibleDoor','toEasyWorshipBible','toUSX2XML','toUSXXML','toUSFXXML','toOSISXML','toZefaniaXML',
-        'toHaggaiXML','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote','toSwordModule','totheWord','toMySword','toESword','toMyBible',
-        'toSwordSearcher','toDrupalBible','toAccordance','toYET','toOnlineBible','toTeX',),
+    'word alignments': ('toBOSBCV','toPseudoUSFM','toUSFM2','toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toBibleDoor',
+        'toEasyWorshipBible','toUSX2XML','toUSFXXML','toOSISXML','toZefaniaXML','toHaggaiXML','toOpenSongXML','toRoundtripXML','toBebliaXML',
+        'toBibleQuote','toSwordModule','totheWord','toMySword','toESword','toMyBible','toSwordSearcher','toDrupalBible','toAccordance','toYET',
+        'toOnlineBible','toTeX',),
     'glosses': ('toUSFM2','toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toBibleDoor','toEasyWorshipBible','toUSX2XML','toUSFXXML',
         'toOSISXML','toZefaniaXML','toHaggaiXML','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote','toSwordModule','totheWord',
         'toMySword','toESword','toMyBible','toSwordSearcher','toDrupalBible','toAccordance','toYET','toOnlineBible','toTeX',),
@@ -285,7 +285,7 @@ def countInformation( bookObject ) -> Counter[str]:
             if name not in WORD_ALIGNMENT_ATTRIBUTES: counts[WORD_ATTRIBUTE_DESCRIPTIONS.get( name, 'other information about words' )] += 1
     for description,regex in ( ('glosses',GLOSS_REGEX), ('links',LINK_REGEX), ('speakers of quotations',SPEAKER_REGEX), ('ESFM word numbers',ESFM_WORD_NUMBER_REGEX) ):
         counts[description] += len( regex.findall( allText ) )
-    counts['word alignments'] += len( getattr( bookObject, 'uWalignments', None ) or () )
+    counts['word alignments'] += len( bookObject._wordLinks or () )
     return +counts # Removes any zeroes
 # end of ExportNotKept.countInformation
 

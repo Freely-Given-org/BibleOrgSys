@@ -214,12 +214,6 @@ class PreservedInformationTestCase( unittest.TestCase ):
         bible.loadESFMWordFile( 'X_DC_word_table.tsv' )
         self.assertEqual( len(bible.ESFMWordTables['X_DC_word_table.tsv']), 2 )
 
-    def test_warning_about_alignments(self) -> None:
-        bible = USFMBible( self.makeFolder( 'aligned', '41-MAT.usfm', '\\id MAT\n\\usfm 3.0\n\\c 1\n\\p\n\\v 1 \\zaln-s |x-strong="G09760" x-lemma="βίβλος" x-morph="Gr,N,,,,,NFS," x-occurrence="1" x-occurrences="1" x-content="βίβλος"\\*\\w Book|x-occurrence="1" x-occurrences="1"\\w*\\zaln-e\\*.\n' ), givenAbbreviation='TST' )
-        bible.load()
-        with self.assertLogs( level='WARNING' ) as logs: self.export( 'toUSFM3', '*.usfm', bible )
-        self.assertTrue( any( 'alignments in 1 book(s) (MAT)' in message for message in logs.output ), logs.output )
-
 
 if __name__ == '__main__':
     unittest.main()

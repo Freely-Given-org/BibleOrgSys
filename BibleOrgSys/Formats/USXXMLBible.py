@@ -39,7 +39,7 @@ from BibleOrgSys.InputOutput.USXFilenames import USXFilenames
 from BibleOrgSys.InputOutput.MLWriter import getXMLSyntaxError, MLWriter
 from BibleOrgSys.Formats.USXXMLBibleBook import USXXMLBibleBook
 from BibleOrgSys.Bible import Bible
-from BibleOrgSys.Internals.ExportHelpers import getPublishedChapterNumber, getVerseEndIndexes
+from BibleOrgSys.Internals.ExportHelpers import getAlignmentMilestones, getPublishedChapterNumber, getVerseEndIndexes
 from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, USFM_OPTIONAL_LINE_BREAK_RE, USFM_TABLE_CELL_RE, parseAttributes, convertUSFMCharacterMarkersToXML, \
                             removeMilestonesAndAttributes, advancePrechapterV, \
                             FOOTNOTE_CONTENT_MARKER_OPENERS as USX2_FOOTNOTE_CONTENT_MARKER_OPENERS, FOOTNOTE_CONTENT_MARKER_CLOSERS as USX2_FOOTNOTE_CONTENT_MARKER_CLOSERS # Includes \xt
@@ -792,12 +792,14 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
         # end of toUSXXML._handleInternalTextMarkersForUSX
 
 
-        def _handleNotesAndExtras( text:str, extras, noteMarkers:list[str] ) -> str:
+        def _handleNotesAndExtras( text:str, extras, noteMarkers:list[str], alignmentMilestones:dict[int,tuple[str,str]] ) -> str:
             """
             Integrate notes into the text again.
 
             noteMarkers is a list of the original markers of the notes, e.g., ['f','ef'],
                 because study notes are stored with the ordinary ones.
+
+            alignmentMilestones has the USFM milestones to go before and after some of the words (by the number of the word in the line).
             """
 
             def _processXRef( USXxref:str ) -> str:
@@ -1040,7 +1042,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             # Main code for _handleNotesAndExtras
             adjText = text
             if extras:
-                offset = noteCount = 0
+                offset = noteCount = wordCount = 0
                 for extra in extras: # do any footnotes and cross-references
                     extraType, extraIndex, extraText, cleanExtraText = extra
                     adjIndex = extraIndex - offset
@@ -1087,10 +1089,14 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                         #   so we need to recreate the field here, e.g., 'And|strong="H1121"' gives <char style="w" strong="H1121">And</char>
                         # NOTE: The index points to the end of the word (which is already in the text, and has already been escaped)
                         word, _bar, attributes = extraText.partition( '|' )
+                        startMilestones, endMilestones = alignmentMilestones.get( wordCount, ('','') )
+                        wordCount += 1
                         word = MLWriter.escape_characters( word )
                         wordStart = adjIndex - len(word)
                         if word and wordStart >= 0 and adjText[wordStart:adjIndex] == word:
                             extra = f'<char style="w"{_getAttributeString( "w", MLWriter.escape_characters( attributes ) )}>{word}</char>'
+                            if startMilestones: extra = f'{USFM_MILESTONE_RE.sub( _convertMilestone, MLWriter.escape_characters( startMilestones ) )}{extra}'
+                            if endMilestones: extra = f'{extra}{USFM_MILESTONE_RE.sub( _convertMilestone, endMilestones )}'
                             adjText = f'{adjText[:wordStart]}{extra}{adjText[adjIndex:]}'
                             offset -= len(extra) - len(word)
                         else: # Better to lose the attributes than to put them into the Bible text
@@ -1223,6 +1229,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
 
         # Blank lines and headings inside a verse can give extra end markers for the same verse, so find the real ends
         lastVerseEndIndexes = getVerseEndIndexes( bkData._processedLines )
+        alignmentMilestones = getAlignmentMilestones( bkData, 'toUSXXML' )
 
         for lineIndex,processedBibleEntry in enumerate( bkData._processedLines ): # Process internal Bible data lines
             # lastMarker = marker
@@ -1256,7 +1263,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             escapedText, adjustedExtras = (text, extras) if text is None and extras is None \
                                         else MLWriter.escape_characters_with_extras( text, extras, checkFirst=self.doExtraChecking)
             noteMarkers = USFM_NOTE_OPENER_RE.findall( processedBibleEntry.getOriginalText() or '' ) if extras else []
-            adjText = _handleNotesAndExtras( escapedText, adjustedExtras, noteMarkers )
+            adjText = _handleNotesAndExtras( escapedText, adjustedExtras, noteMarkers, alignmentMilestones.get( lineIndex, {} ) )
             nextEntry = bkData._processedLines[lineIndex+1] if marker in ('c','v') and lineIndex+1 < len(bkData._processedLines) else None
             numberAttributes = [] # for c and v
             if nextEntry is not None and nextEntry.getMarker() == f'{marker}~':

@@ -1,7 +1,7 @@
-//! Information about words (and later, about spans of text and links between texts) that's kept beside the entries of a book,
+//! Information about words (and later, about spans of text) that's kept beside the entries of a book,
 //!     rather than inside them.
 //!
-//! See Documentation/InternalFormatReview.md for the design.
+//! See Documentation/InternalFormatReview.md for the design, and word_links.rs for the links to words in other texts.
 //!
 //! The words come from USFM `\w` fields, which is what the importers convert words with attributes to.
 //! They're worked out from the entries whenever they're needed, so they're not in saved files.
@@ -46,6 +46,8 @@ impl WordAttributes {
     fn first_of(&self, names: &[&str]) -> Option<&str> {
         names.iter().find_map(|name| self.iter().find(|(n, _)| n == name)).map(|(_, value)| value).filter(|value| !value.is_empty())
     }
+
+    pub fn get(&self, name: &str) -> Option<&str> { self.first_of(&[name]) }
 
     fn take(&mut self, name: &str) -> Option<Box<str>> {
         let index = self.pairs.iter().position(|(n, _)| n == name)?;
@@ -183,10 +185,13 @@ impl Builder {
                 _ => position += 1,
             }
         }
-        let is_same = spans.len() == words.len()
-            && marked.chars().filter(|c| !matches!(*c, WORD_START | WORD_END)).collect::<String>().trim_end() == clean.trim_end(); // A note at the end can leave a space
+        // Empty fields at the beginning, and notes at the end, can leave extra spaces
+        let unmarked: String = marked.chars().filter(|c| !matches!(*c, WORD_START | WORD_END)).collect();
+        let num_leading_spaces = |text: &str| text.chars().take_while(|c| c.is_whitespace()).count();
+        let (num_extra, num_expected) = (num_leading_spaces(&unmarked), num_leading_spaces(clean));
+        let is_same = spans.len() == words.len() && unmarked.trim() == clean.trim() && spans.iter().all(|(start, _)| *start >= num_extra);
         for (index, (word, attributes)) in words.iter().enumerate() {
-            self.add_word(entry_index, note_index, word, attributes, is_same.then(|| spans[index]));
+            self.add_word(entry_index, note_index, word, attributes, is_same.then(|| (spans[index].0 - num_extra + num_expected, spans[index].1 - num_extra + num_expected)));
         }
     }
 }
@@ -301,6 +306,9 @@ mod tests {
         assert_eq!(annotations.word_indexes("1", Some("3")), [4, 5]);
         assert_eq!(annotations.word_indexes("1", Some("5")), [0usize; 0]);
         assert_eq!(annotations.word_indexes("2", None), [0usize; 0]);
+
+        let (entries, annotations) = make(&[("c", "1"), ("p", ""), ("v", r#"1 \it \+wj \+wj* \w Sell|x="1"\w* it\it* \f + \ft Note\f*"#)], "LUK");
+        assert_eq!(describe(&entries, &annotations), ["1:1 Sell "]);
     }
 
     #[test]
