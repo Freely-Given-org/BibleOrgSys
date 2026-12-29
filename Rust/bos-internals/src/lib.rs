@@ -88,6 +88,7 @@ pub mod entry;
 pub mod entry_lists;
 pub mod entry_extras;
 pub mod error;
+pub mod esfm;
 pub mod indexes;
 pub mod inline_markup;
 pub mod io;
@@ -105,6 +106,7 @@ pub mod rkyv_with;
 pub mod serialization;
 pub mod strongs;
 pub mod word_links;
+pub mod word_tables;
 pub mod xml_file;
 pub mod export;
 
