@@ -61,7 +61,7 @@ from BibleOrgSys.Internals.MalformedXML import keepWellFormedBooks
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
 import bos_books_codes_py
-from bible_organisational_system import parseOsis
+from bible_organisational_system import parseOsis, parseReferenceTarget
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
@@ -628,6 +628,9 @@ class OSISXMLBible( Bible ):
             (loadedBooks[0] if severalFiles and loadedBooks else self).countNotKept( description, count )
         if 'metadata' in results: self.suppliedMetadata['OSIS'].update( results['metadata'] )
         if results.get( 'otherWorks' ): self.suppliedMetadata.setdefault( 'OSISOtherWorks', {} ).update( results['otherWorks'] )
+        if results.get( 'headerFields' ):
+            allFields = self.suppliedMetadata.setdefault( 'OSISHeader', {} ).setdefault( 'Fields', [] )
+            allFields.extend( field for field in results['headerFields'] if field not in allFields ) # If there are several files, they usually have much the same header
         return bookList
     # end of OSISXMLBible.__loadFileQuickly
 
@@ -3914,6 +3917,20 @@ USFM_TABLE_CELL_RE = re.compile( r'\\(t[hc])([rc]?)\d+(?:-\d+)? ?' ) # e.g., \th
 USFM_CHARACTER_MARKER_RE = re.compile( r'\\(\+?)([a-z][a-z0-9]*)(\*|\s|$)' )
 
 
+def getOSISRefFromTarget( target:str ) -> str|None:
+    """
+    Convert the target of a USFM reference, e.g., MIC 6:8-9 becomes Mic.6.8-Mic.6.9
+        (or None if we don't understand it, e.g., it might be a web address).
+    """
+    if (places := parseReferenceTarget( target )) is None: return None
+    osisIDs = []
+    for BBB,C,V in places:
+        if not (abbreviation := bos_books_codes_py.bos_to_osis_book_code( BBB )): return None
+        osisIDs.append( f'{abbreviation}.{C}.{V.rstrip("abcdefghijklmnopqrstuvwxyz")}'.rstrip( '.' ) )
+    return osisIDs[0] if osisIDs[0]==osisIDs[1] else '-'.join( osisIDs )
+# end of getOSISRefFromTarget
+
+
 def convertUSFMCharacterMarkersToOSIS( text:str, context:str='p', location:str='', defaultLanguage:str='' ) -> str:
     """
     Convert the USFM character markers (including nested \\+ markers) in the (already XML-escaped) text
@@ -3925,7 +3942,7 @@ def convertUSFMCharacterMarkersToOSIS( text:str, context:str='p', location:str='
         become <seg type="x-MARKER"> elements, so their text isn't lost.
     A closing marker without an opening one (e.g., \\wj spanning verses) is opened at the start of the text,
         and any unclosed markers are closed at the end.
-    USFM attributes (after |) are dropped, except for lemma, strong and gloss on word markers.
+    USFM attributes (after |) are dropped, except for lemma, strong and gloss on word markers, and the targets of references.
     """
     if '\\' not in text: return text
     if '\\*' in text: text = USFM_MILESTONE_RE.sub( '', text ) # OSIS milestones don't carry the same information
@@ -3942,7 +3959,7 @@ def convertUSFMCharacterMarkersToOSIS( text:str, context:str='p', location:str='
         else: openString, closeString = f'<seg type="x-{marker}">', '</seg>'
         tag = openString[1:].split( ' ', 1 )[0].split( '>', 1 )[0]
         if tag in OSIS_DISALLOWED_CHILDREN.get( parent, () ):
-            if 'seg' in OSIS_DISALLOWED_CHILDREN[parent]: tag, openString, closeString = parent, '', '' # Just keep the text
+            if 'seg' in OSIS_DISALLOWED_CHILDREN[parent] or (marker=='ref' and parent=='reference'): tag, openString, closeString = parent, '', '' # Just keep the text
             else: tag, openString, closeString = 'seg', f'<seg type="x-{marker}">', '</seg>'
         return tag, openString, closeString
 
@@ -3962,6 +3979,9 @@ def convertUSFMCharacterMarkersToOSIS( text:str, context:str='p', location:str='
                 OSISAttributes = (f' lemma="{" ".join(lemmas)}"' if lemmas else '') \
                                 + (f' gloss="{attribDict["gloss"]}"' if 'gloss' in attribDict else '')
                 output[openIndex] = f'<w{OSISAttributes}>'
+            elif osisRef := getOSISRefFromTarget( attributes ):
+                if marker=='ref' and not closeString and openStack: openIndex = openStack[-1][3] # Put it on the containing field, e.g., \\rq
+                if output[openIndex] == '<reference>': output[openIndex] = f'<reference osisRef="{osisRef}">'
         output.append( closeString )
 
     ix = 0
@@ -4194,12 +4214,21 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
 
                 def addReferences( refText:str ) -> None:
                     """ Add the \\xt (target) references, keeping any surrounding spaces and punctuation outside the reference element """
-                    if '|' in refText: refText = refText.split( '|', 1 )[0] # Drop any USFM attributes, e.g., link-href
+                    if '<reference ' in refText: # Leave any that already have a target
+                        for ix,piece in enumerate( re.split( r'(<reference .*?</reference>)', refText ) ):
+                            if ix % 2: OSISnote.append( piece )
+                            elif piece: addReferences( piece )
+                        return
+                    osisRef = None
+                    if '|' in refText: # Drop any other USFM attributes, e.g., link-href
+                        refText, target = refText.split( '|', 1 )
+                        osisRef = getOSISRefFromTarget( target )
                     stripped = refText.rstrip( ' ,;.' )
                     finalPunct = refText[len(stripped):]
                     leadingSpace = stripped[:len(stripped)-len(stripped.lstrip())]
                     stripped = stripped.lstrip()
-                    osisRef = BRL.parseToOSIS( stripped, toOSISGlobals['verseRef'], defaultBBB=BBB ) if stripped and '<' not in stripped else None # A reference without a book name is to this book
+                    if not stripped or '<' in stripped: osisRef = None
+                    elif not osisRef: osisRef = BRL.parseToOSIS( stripped, toOSISGlobals['verseRef'], defaultBBB=BBB ) # A reference without a book name is to this book
                     OSISnote.append( f'{leadingSpace}<reference osisRef="{osisRef}">{stripped}</reference>{finalPunct}' if osisRef else refText )
 
                 openStack:list[tuple[str,str,bool,bool]] = [] # (USFMMarker, OSISCloseString, textIsReferences, isWrapper)
@@ -4479,7 +4508,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
         verseEndIndexes = getVerseEndIndexes( bkData._processedLines )
         for lineIndex,processedBibleEntry in enumerate( bkData._processedLines ): # Process internal Bible data lines
             marker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
-            text, extras = removeMilestonesAndAttributes( text, extras )
+            text, extras = removeMilestonesAndAttributes( text, extras, keepReferences=True )
             if marker != 'tr' and openStack and openStack[-1][1] == 'table': closeTop() # USFM tables don't have end markers
             if marker in USFM_PRECHAPTER_MARKERS:
                 if BibleObject.doExtraChecking:

@@ -1,7 +1,7 @@
 # What the BOS internal format loses, and how to extend it
 
 Review done 29-12-2026 against BOS 0.16.5 and the 55 public Bible Drop Box (BDB) demos.
-The sections below describe BOS 0.16.5 as reviewed. Most of [section A](#a-fix-now-no-redesign) has been fixed since then (see [Progress](#progress)). So has F, along with version numbers in saved files, the first two parts of B ([step 3](#step-3-words-attributes-and-strongs-numbers-29-12-2026) and [step 4](#step-4-links-to-original-language-words-29-12-2026)), most of D ([step 5](#step-5-esfm-words-word-tables-and-added-words-29-12-2026)), and the other word stores ([step 6](#step-6-the-other-word-stores-29-12-2026)). C and E haven't been started.
+The sections below describe BOS 0.16.5 as reviewed. Most of [section A](#a-fix-now-no-redesign) has been fixed since then (see [Progress](#progress)). So has F, along with version numbers in saved files, the first two parts of B ([step 3](#step-3-words-attributes-and-strongs-numbers-29-12-2026) and [step 4](#step-4-links-to-original-language-words-29-12-2026)), most of D ([step 5](#step-5-esfm-words-word-tables-and-added-words-29-12-2026)), and the other word stores ([step 6](#step-6-the-other-word-stores-29-12-2026)), and most of C, and E ([step 7](#step-7-notes-references-speakers-pictures-and-metadata-29-12-2026)).
 
 ## Progress
 
@@ -178,11 +178,68 @@ Not done:
 - STEP's ketiv readings are still only text in footnotes, and its edition differences in spelling and word order aren't kept.
 - The source words of Enhanced Resources only have an ID. BOS doesn't load the word tables from `BHS` and `GNT`.
 
+### Step 7: notes, references, speakers, pictures and metadata (29-12-2026)
+
+**Formatting, notes and references (C).** `getNotes()` is new, and `getSpans()` has four more kinds:
+
+```python
+for note in book.getNotes( 1, 1 ): # A chapter and verse are optional
+    print( note.marker, note.caller, note.origin, note.text ) # f + 1:1 truth: See Gen 1:2 or fact.
+    print( note.parts ) # [('fk', 'truth:'), ('ft', 'See'), ('xt', 'Gen 1:2'), …]
+    print( [reference.targetRange for reference in note.references] )
+for speech in book.getSpans( kind='speech' ):
+    print( speech.C, speech.V, speech.who, speech.text ) # 1 1 Pilate “What is truth?”
+```
+
+- **Notes** have their marker, caller, category, origin reference and parts, along with their place in the clean text. Study notes (`\ef`, `\efe` and `\ex`) keep their own markers.
+- **`reference`** is text with a target, from `\ref`, `\xt …|…` or `\jmp`, including inside notes. `targetRange` gives the first and last verses, e.g., `(('MIC','6','8'), ('MIC','6','9'))`.
+- **`link`** is a `\jmp` to anything else, e.g., a web page.
+- **`speech`** has the speaker's name from `\qt-s`, and can go on for several lines. `\wj` gives the subtype `wordsOfJesus`, with each line separate.
+- **`picture`** has the place, caption and details of each `\fig`, with the USFM 3 names for both styles.
+- **OSIS files** now keep the targets of references inside notes when they're loaded, and OSIS exports write all the targets. For example, the export of Jonah from the Russian CARS Bible went from no `osisRef` targets to 63.
+
+**Metadata (E).** `bible.getMetadata()` returns the same record for every format. It has names, abbreviations, descriptions, versions, languages, script, direction, versification, rights, licences, contributors with roles, dates, identifiers and source works. See [BibleMetadata.py](../BibleOrgSys/Internals/BibleMetadata.py).
+
+```python
+metadata = bible.getMetadata()
+print( metadata.name, metadata.languageCode, metadata.scriptDirection ) # The best values
+print( metadata.getContributors( 'translator' ) )
+print( metadata.contributors[0].origin ) # e.g., OSIS: contributor
+```
+
+- Each value has its origin. Information that the user supplied in a separate file comes first.
+- `suppliedMetadata`, `settingsDict` and `getSetting()` work as before.
+- OSIS headers are now kept in full, in `suppliedMetadata['OSISHeader']`. Before, only the last contributor, date, etc. was kept, without its role.
+- DBL system IDs are now kept.
+- The `manifest.yaml` file beside unfoldingWord USFM files is used, e.g., the ULT's contributors, licence and source texts.
+- If the source doesn't give the script direction, it's worked out from the text.
+
+Tested on real files:
+
+| | References with targets | Notes |
+|---|---:|---:|
+| Russian CARS Bible (OSIS) | 36,671 | 19,981 |
+| Tagalog 1978 Bible (OSIS) | 30,147 | 27,577 |
+| Kapingamarangi USX (Mark and Ruth) | 374 | 117 |
+
+- Finding all of the references and notes in a whole Bible takes less than 0.2 seconds.
+- Exports of UHB, ULT, OET-RV and USX samples haven't changed, except for the extra targets in OSIS. The OSIS samples I exported are still valid.
+- I looked at the metadata records from 16 real files in 15 formats.
+
+Not done:
+
+- `\xt` references without a target (e.g., `\xt Gen 1:2`) stay as the text of the note. Reading them needs the book names of that language.
+- `\sp` lines aren't speeches, because USFM doesn't say where the speech ends.
+- `<q who>` for speakers other than Jesus isn't loaded. In the OSIS files here, the only other value is `unknown`.
+- `\ts` and `\s5` markers are still removed on loading, and are counted as not kept.
+- Comments that cover more than one chapter (e-Sword commentaries), theWord variants, `<sync>` and Scripture Burrito audio aren't loaded.
+- The people in Paratext's project user list aren't in the metadata record, because that list is about permissions, not credit.
+- No export uses the new metadata record yet.
+
 ### Still to do from A and D
 
 - Exports that need the ordinary verse number for references (e.g., VPL, Accordance, Zefania and Drupal) leave out `\vp` published verse numbers.
-- `osisRef` targets inside OSIS notes are still dropped.
-- Exports other than USFM, ESFM and USX3 drop the reference targets, and the OSIS export doesn't write `x-morph`.
+- Exports other than USFM, ESFM, USX3 and OSIS drop the reference targets, and the OSIS export doesn't write `x-morph`.
 - `livenESFMWordLinks` links only to the first of several word numbers. That's what the ESFM spec says to do for a single hyperlink, so there's nothing to fix. Use `getWordLinks()` to get all of them.
 - `\va` and `\ca` stay in the text, rather than becoming extras.
 
@@ -427,7 +484,7 @@ Do the same for exporters. It's cheap, and it will show which gaps matter most.
 | 4 (done) | B: link groups, fed by `\zaln-s` and exported again | Medium | Biggest measured loss, and easy to check by round trip |
 | 5 (done) | D: ESFM words, tables, then `\add` subtypes | Medium | Second source for the same structures |
 | 6 (done) | A6, WLC, STEP, Enhanced USX moved to the new layer | Medium | Removes the old stores |
-| 7 | C and E | Medium | Independent of each other |
+| 7 (done, except for the parts listed above) | C and E | Medium | Independent of each other |
 
 Useful tests for steps 3 to 5:
 

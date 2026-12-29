@@ -109,8 +109,8 @@ class ImporterTests( unittest.TestCase ):
         self.assertEqual( list( bible.books ), ['RUT','JNA'] )
         self.assertEqual( bible.books['RUT'].notKeptCounts, {'‘POS’ attributes of ‘w’ elements':2} )
         self.assertEqual( bible.books['JNA'].notKeptCounts, {'‘POS’ attributes of ‘w’ elements':1} )
-        self.assertEqual( bible.getNotKeptCounts(), {'‘POS’ attributes of ‘w’ elements':3, '‘lang’ attributes of ‘osisText’ elements':1} )
-        self.assertEqual( bible.getNotKeptSummary( 1 ), 'Not kept: 3 ‘POS’ attributes of ‘w’ elements, and 1 other kind of information' )
+        self.assertEqual( bible.getNotKeptCounts(), {'‘POS’ attributes of ‘w’ elements':3} )
+        self.assertEqual( bible.getNotKeptSummary( 1 ), 'Not kept: 3 ‘POS’ attributes of ‘w’ elements' )
 
     def test_Zefania( self ) -> None:
         bible = self.load( ZefaniaXMLBible( self.makeFolder( test_xml=ZEFANIA ), 'test.xml' ) )

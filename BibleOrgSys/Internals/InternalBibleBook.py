@@ -64,7 +64,7 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, LARGE_DUMMY_VALUE
 from bible_organisational_system import InternalBibleEntryList, InternalBibleEntry, InternalBibleExtra, InternalBibleExtraList, \
                                             getSmallLeadingInt
-from bible_organisational_system import InternalBibleBookCVIndex, InternalBibleBookSectionIndex, BibleWord, BookAnnotations, TextSpan, WordLink, WordLinks
+from bible_organisational_system import InternalBibleBookCVIndex, InternalBibleBookSectionIndex, BibleNote, BibleWord, BookAnnotations, TextSpan, WordLink, WordLinks
 from BibleOrgSys.Internals.NotKept import takeNotKeptCounts, tidyDescription
 from BibleOrgSys.Reference.BibleReferences import BibleAnchorReference
 from BibleOrgSys.Reference.VerseReferences import SimpleVerseKey
@@ -1008,20 +1008,45 @@ class InternalBibleBook:
     # end of InternalBibleBook.getWordLinks
 
 
-    def getSpans( self, C:str|int|None=None, V:str|int|None=None ) -> 'list[TextSpan]':
+    def getSpans( self, C:str|int|None=None, V:str|int|None=None, kind:str|None=None ) -> 'list[TextSpan]':
         """
-        Returns the added words (kind='added'), and for ESFM, also the lines (or verses) which are marked as being parallel
-                to the one before (kind='parallelism') in the book, or in a chapter, or in a verse.
-            For Hebrew texts, also returns the letters that show section breaks (kind='section').
-            (Added words inside footnotes and cross-references aren't included.)
+        Returns the parts of the text that we have some extra information about, in the book, or in a chapter, or in a verse.
+            If kind is given, only returns that kind.
 
-        Each span has: kind, subtype, isUncertain, C, V, text, entryIndex, and span.
-            subtype says why something was added, e.g., 'reworded', but only for ESFM (otherwise it's an empty string),
-                or for a section, it's 'open' (פ), 'closed' (ס), or 'invertedNun' (׆).
+        Each span has: kind, subtype, isUncertain, C, V, text, entryIndex, endEntryIndex, noteIndex, and span.
             span is where the text is in the entry's getCleanText(), but text doesn't have any ESFM codes in it.
+        The kinds are:
+            'added':       Added words (except for any inside footnotes and cross-references).
+                            For ESFM, subtype says why they were added, e.g., 'reworded' (otherwise it's an empty string).
+            'parallelism': ESFM lines (or verses) which are marked as being parallel to the one before.
+            'section':     The letters in Hebrew texts that show section breaks.
+                            The subtype is 'open' (פ), 'closed' (ס), or 'invertedNun' (׆).
+            'reference':   Text that refers to another part of the Bible, if the source gave its target, e.g., 'MIC 6:8-9'.
+                            targetRange gives the first and last verses, e.g., (('MIC','6','8'),('MIC','6','9')).
+                            These include the ones inside notes, which have a noteIndex.
+            'link':        Text that refers to something else (including inside notes), e.g., target is 'https://FreelyGiven.org'.
+            'speech':      The words of a speaker, which can be several lines (from entryIndex to endEntryIndex).
+                            who is the name of the speaker (if known).
+                            For words marked as being the words of Jesus, the subtype is 'wordsOfJesus' (and each line is separate).
+            'picture':     Where a picture goes. text is its caption, and attributes has 'src', etc. (with the USFM 3 names).
         """
-        return self.getAnnotations().getSpans( self._processedLines, None if C is None else str(C), None if V is None else str(V) )
+        return self.getAnnotations().getSpans( self._processedLines, None if C is None else str(C), None if V is None else str(V), kind )
     # end of InternalBibleBook.getSpans
+
+
+    def getNotes( self, C:str|int|None=None, V:str|int|None=None ) -> 'list[BibleNote]':
+        """
+        Returns the footnotes, endnotes, and cross-references in the book, or in a chapter, or in a verse.
+
+        Each note has: marker, caller, category, origin, parts, text, C, V, position, references, entryIndex, and noteIndex.
+            marker is 'f', 'fe', or 'x', or for study notes, 'ef', 'efe', or 'ex'.
+            origin is the verse that the note says that it's about, e.g., '1:3'.
+            parts has the marker and text of each of the other parts, e.g., [('fk','truth:'),('ft','Or fact')].
+            position is where the note goes in the entry's getCleanText().
+            references are the spans (see getSpans) for any references or links with targets.
+        """
+        return self.getAnnotations().getNotes( self._processedLines, None if C is None else str(C), None if V is None else str(V) )
+    # end of InternalBibleBook.getNotes
 
 
     def getUWalignments( self ) -> 'list[tuple[str,str,list[tuple[str,str,str,str,int,int,str|None]],str,list[tuple[str,int,int]]]]':

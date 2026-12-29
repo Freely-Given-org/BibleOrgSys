@@ -1,5 +1,5 @@
 //! Python bindings for the words of a book, their Strong's numbers, and their links to original language words,
-//!     and for the added words and parallel lines.
+//!     and for the added words, parallel lines, references, speakers, pictures, and notes.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -7,6 +7,7 @@ use std::sync::{Arc, OnceLock};
 use bos_internals::annotations::{BookAnnotations, Reading, SpanKind, WordAttributes};
 use bos_internals::companion_links;
 use bos_internals::esfm;
+use bos_internals::notes::{self, Place};
 use bos_internals::strongs::{Strongs, StrongsNumber};
 use bos_internals::word_links::{PlacedLinks, Run, WordLinks};
 use bos_internals::word_tables::{chapter_verse, Morpheme, TableWord, WordTable};
@@ -393,11 +394,13 @@ impl PySourceWord {
     }
 }
 
-/// Part of a line that has something to say about it, i.e., some added words, or a line of poetry that's parallel to the one before it.
+/// Part of a line (or for a speech, it can be several lines) that has something to say about it, e.g., some added words, or a reference.
 #[pyclass(name = "TextSpan", module = "bible_organisational_system", frozen, skip_from_py_object)]
 #[derive(Debug, Clone)]
 pub struct PyTextSpan {
-    /// 'added' (from `\add` fields), 'parallelism' (only from ESFM), or 'section' (a letter in a Hebrew text that shows a section break)
+    /// 'added' (from `\add` fields), 'parallelism' (only from ESFM), 'section' (a letter in a Hebrew text that shows a section break),
+    ///     'reference' (to somewhere in the Bible, but only if the source says exactly where), 'link' (to anything else, e.g., a web page),
+    ///     'speech' (the words of a speaker), or 'picture' (the place where one goes).
     #[pyo3(get)]
     kind: &'static str,
     /// This is an empty string if we don't know, e.g., only ESFM says why something was added.
@@ -406,6 +409,7 @@ pub struct PyTextSpan {
     ///     'impliedInfo', 'owner', 'elidedInfo', 'changedPerson', 'updatedMeasure', 'negated', 'directObject', 'article', or 'copula'.
     /// For 'parallelism': 'synonymous', 'antithetic', 'synthetic', or 'swappedClauses'.
     /// For 'section': 'open' (פ, petuhah), 'closed' (ס, setumah), or 'invertedNun' (׆).
+    /// For 'speech': 'wordsOfJesus' if they're marked with `\wj`.
     #[pyo3(get)]
     subtype: &'static str,
     /// Did the translators mark it as less certain?
@@ -415,24 +419,123 @@ pub struct PyTextSpan {
     chapter: String,
     #[pyo3(get, name = "V")]
     verse: String,
-    /// The text without any ESFM codes
+    /// The text without any ESFM codes (or for a picture, its caption)
     #[pyo3(get)]
     text: String,
+    /// What a reference (e.g., 'MIC 6:8-9') or link (e.g., a web address) refers to, or an empty string for anything else
+    #[pyo3(get)]
+    target: String,
+    /// The speaker (or an empty string if it's not a speech, or if it isn't known)
+    #[pyo3(get)]
+    who: String,
     /// The index of its line in the entries of the book
     #[pyo3(get, name = "entryIndex")]
     entry_index: usize,
-    /// Where it is in the clean text (not including the code at the start)
+    /// The index of the line where it ends (which is the same as entryIndex for everything except for longer speeches)
+    #[pyo3(get, name = "endEntryIndex")]
+    end_entry_index: usize,
+    /// If it's inside a footnote, etc., this is the index of the note in the extras of the entry (otherwise None)
+    #[pyo3(get, name = "noteIndex")]
+    note_index: Option<usize>,
+    /// Where it is in the clean text of the line or note (not including the code at the start of added words).
+    ///     If it's in several lines, the second number is for the last line.
     #[pyo3(get)]
     span: (usize, usize),
+    attributes: Option<Box<WordAttributes>>,
 }
 
 #[pymethods]
 impl PyTextSpan {
     fn __repr__(&self) -> String {
         let subtype = format!("{}{}", if self.is_uncertain { "?" } else { "" }, self.subtype);
-        format!("TextSpan({}:{} {}{}{subtype} {:?})", self.chapter, self.verse, self.kind, if subtype.is_empty() { "" } else { " " }, self.text)
+        let value = if self.target.is_empty() { &self.who } else { &self.target };
+        format!("TextSpan({}:{} {}{}{subtype} {:?}{}{value})", self.chapter, self.verse, self.kind, if subtype.is_empty() { "" } else { " " }, self.text, if value.is_empty() { "" } else { " → " })
+    }
+
+    /// The first and last verses of a reference (which are often the same), as (BBB,C,V) where V is an empty string for a whole chapter.
+    ///
+    /// Returns None if it's not a reference, or if we don't understand its target.
+    #[getter(targetRange)]
+    fn target_range(&self) -> Option<(PyPlace, PyPlace)> {
+        if self.kind == "reference" { py_parse_reference_target(&self.target) } else { None }
+    }
+
+    /// For pictures (with the USFM 3 names, e.g., 'src', 'size', 'loc', 'copy', and 'ref') and speeches. It's empty for anything else.
+    #[getter]
+    fn attributes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        self.attributes.as_deref().map_or_else(|| Ok(PyDict::new(py)), |attributes| attributes_dict(py, attributes))
     }
 }
+
+type PyPlace = (&'static str, String, String);
+
+/// Returns the first and last verses of a USFM or USX target, e.g., `MIC 6:8-9` gives (('MIC','6','8'),('MIC','6','9')).
+///     The verse is an empty string for a whole chapter. Returns None if we don't understand it.
+#[pyfunction]
+#[pyo3(name = "parseReferenceTarget")]
+pub fn py_parse_reference_target(target: &str) -> Option<(PyPlace, PyPlace)> {
+    let owned = |(bbb, c, v): Place| (bbb, c.to_string(), v.to_string());
+    notes::parse_target(target).map(|(start, end)| (owned(start), owned(end)))
+}
+
+/// A footnote, endnote, or cross-reference
+#[pyclass(name = "BibleNote", module = "bible_organisational_system", frozen, skip_from_py_object)]
+#[derive(Debug, Clone)]
+pub struct PyBibleNote {
+    inner: notes::Note,
+    #[pyo3(get, name = "C")]
+    chapter: String,
+    #[pyo3(get, name = "V")]
+    verse: String,
+    /// Where the note goes in the clean text of the line (or None if we can't tell)
+    #[pyo3(get)]
+    position: Option<usize>,
+    /// Any references or links that have a target
+    #[pyo3(get)]
+    references: Vec<PyTextSpan>,
+}
+
+#[pymethods]
+impl PyBibleNote {
+    /// 'f' (footnote), 'fe' (endnote), or 'x' (cross-reference), or for study notes: 'ef', 'efe', or 'ex'
+    #[getter]
+    fn marker(&self) -> &'static str { self.inner.marker }
+
+    /// e.g., '+', '-', or 'a'
+    #[getter]
+    fn caller(&self) -> &str { &self.inner.caller }
+
+    /// The category of a study note, e.g., 'People' (or an empty string)
+    #[getter]
+    fn category(&self) -> &str { &self.inner.category }
+
+    /// The verse that the note says it's about, e.g., '1:3' (or an empty string)
+    #[getter]
+    fn origin(&self) -> &str { &self.inner.origin }
+
+    /// The marker and the text of each part (except for the origin and the category), e.g., [('fk','truth:'),('ft','See')]
+    #[getter]
+    fn parts(&self) -> Vec<(String, String)> { self.inner.parts.iter().map(|(marker, text)| (marker.to_string(), text.clone())).collect() }
+
+    /// All the parts together, without any formatting
+    #[getter]
+    fn text(&self) -> &str { &self.inner.text }
+
+    /// The index of its line in the entries of the book
+    #[getter(entryIndex)]
+    fn entry_index(&self) -> usize { self.inner.entry_index }
+
+    /// The index of the note in the extras of the entry
+    #[getter(noteIndex)]
+    fn note_index(&self) -> usize { self.inner.note_index }
+
+    fn __repr__(&self) -> String { format!("BibleNote({}:{} {} {:?})", self.chapter, self.verse, self.inner.marker, self.inner.text) }
+}
+
+const SPAN_KINDS: [(SpanKind, &str); 7] = [
+    (SpanKind::Added, "added"), (SpanKind::Parallelism, "parallelism"), (SpanKind::Section, "section"), (SpanKind::Reference, "reference"),
+    (SpanKind::Link, "link"), (SpanKind::Speech, "speech"), (SpanKind::Picture, "picture"),
+];
 
 /// Removes the ESFM codes (word numbers, and the characters for the kinds of added words and parallel lines) from the USFM of one line.
 #[pyfunction]
@@ -516,6 +619,27 @@ impl PyBookAnnotations {
             reading: match self.inner.reading(index) { None => "", Some(Reading::Ketiv) => "ketiv", Some(Reading::Qere) => "qere" },
             attributes: self.inner.attributes(word).clone(),
             default_language: self.inner.default_language(),
+        }
+    }
+
+    fn make_span(&self, index: usize, entries: &PyInternalBibleEntryList) -> PyTextSpan {
+        let span = &self.inner.spans()[index];
+        let (chapter, verse) = self.inner.chapter_verse(span.entry_index());
+        let value_if = |is_wanted: bool| span.value.as_deref().filter(|_| is_wanted).unwrap_or("").to_string();
+        PyTextSpan {
+            kind: SPAN_KINDS.iter().find(|(kind, _)| *kind == span.kind).unwrap().1,
+            subtype: span.subtype,
+            is_uncertain: span.is_uncertain,
+            chapter: chapter.to_string(),
+            verse: verse.to_string(),
+            text: self.inner.span_text(span, &entries.inner),
+            target: value_if(matches!(span.kind, SpanKind::Reference | SpanKind::Link)),
+            who: value_if(span.kind == SpanKind::Speech),
+            entry_index: span.entry_index(),
+            end_entry_index: span.end_entry_index(),
+            note_index: span.note_index(),
+            span: span.span(),
+            attributes: span.attributes.clone(),
         }
     }
 
@@ -614,24 +738,30 @@ impl PyBookAnnotations {
         result
     }
 
-    /// Gets the added words, parallel lines, and Hebrew section letters in the book, or in a chapter, or in a verse.
-    #[pyo3(name = "getSpans", signature = (entries, chapter = None, verse = None))]
-    fn get_spans(&self, entries: &PyInternalBibleEntryList, chapter: Option<&str>, verse: Option<&str>) -> Vec<PyTextSpan> {
+    /// Gets the added words, parallel lines, Hebrew section letters, references, links, speeches, and pictures
+    ///     (or only one kind of them) in the book, or in a chapter, or in a verse.
+    #[pyo3(name = "getSpans", signature = (entries, chapter = None, verse = None, kind = None))]
+    fn get_spans(&self, entries: &PyInternalBibleEntryList, chapter: Option<&str>, verse: Option<&str>, kind: Option<&str>) -> PyResult<Vec<PyTextSpan>> {
+        let kind = kind.map(|kind| SPAN_KINDS.iter().find(|(_, name)| *name == kind).map(|(kind, _)| *kind).ok_or_else(|| PyValueError::new_err(format!("Unknown kind of span: {kind:?}")))).transpose()?;
         let indexes = chapter.map_or_else(|| (0..self.inner.spans().len()).collect(), |chapter| self.inner.span_indexes(chapter, verse));
-        indexes.into_iter().map(|index| {
-            let span = &self.inner.spans()[index];
-            let (chapter, verse) = self.inner.chapter_verse(span.entry_index());
-            let (start, end) = span.span();
-            let text: String = entries.inner.get(span.entry_index()).map_or("", |entry| entry.clean_text()).chars().skip(start).take(end - start).collect();
-            PyTextSpan {
-                kind: match span.kind { SpanKind::Added => "added", SpanKind::Parallelism => "parallelism", SpanKind::Section => "section" },
-                subtype: span.subtype,
-                is_uncertain: span.is_uncertain,
+        Ok(indexes.into_iter().filter(|index| kind.is_none_or(|kind| self.inner.spans()[*index].kind == kind)).map(|index| self.make_span(index, entries)).collect())
+    }
+
+    /// Gets the footnotes, endnotes, and cross-references in the book, or in a chapter, or in a verse.
+    #[pyo3(name = "getNotes", signature = (entries, chapter = None, verse = None))]
+    fn get_notes(&self, entries: &PyInternalBibleEntryList, chapter: Option<&str>, verse: Option<&str>) -> Vec<PyBibleNote> {
+        let ranges = chapter.map_or_else(|| vec![(0, usize::MAX)], |chapter| self.inner.entry_ranges(chapter, verse).map(|(first, next)| (first as usize, next as usize)).collect());
+        ranges.into_iter().flat_map(|(first, next)| notes::notes(&entries.inner, first, next)).map(|mut note| {
+            if self.inner.is_esfm() {
+                for text in note.parts.iter_mut().map(|(_, text)| text).chain([&mut note.text]) { *text = esfm::remove_word_numbers(text).into_owned(); }
+            }
+            let (chapter, verse) = self.inner.chapter_verse(note.entry_index);
+            PyBibleNote {
                 chapter: chapter.to_string(),
                 verse: verse.to_string(),
-                text: esfm::remove_word_numbers(&text).into_owned(),
-                entry_index: span.entry_index(),
-                span: (start, end),
+                position: notes::position(&entries.inner, &note),
+                references: self.inner.spans_of_note(note.entry_index, note.note_index).map(|index| self.make_span(index, entries)).collect(),
+                inner: note,
             }
         }).collect()
     }

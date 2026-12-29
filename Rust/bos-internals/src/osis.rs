@@ -27,6 +27,8 @@ pub struct OsisParseResults {
     pub metadata: HashMap<String, String>,
     /// The same, but for any other works in the header (by name), e.g., the lexicon that the Strong's numbers refer to
     pub other_works: HashMap<String, HashMap<String, String>>,
+    /// Every field in the header (because there can be several of the same kind, e.g., contributors), starting with the ones about the Bible
+    pub header_fields: Vec<HeaderField>,
     /// (BBB, raw lines) in the order that they occur in the file
     pub books: Vec<(String, Vec<(String, String)>)>,
     /// (BBB, load errors), e.g., for elements that we don't know (although their text is still loaded)
@@ -43,6 +45,17 @@ const BOS_CUSTOM_CONTENT_MARKERS: [&str; 7] = ["c~", "c#", "v=", "v~", "XXXp~", 
 // --------------------------------------------------------------------------------------------
 // Element tree
 // --------------------------------------------------------------------------------------------
+
+/// One field from the header, e.g., `<contributor role="edt">A Person</contributor>`
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeaderField {
+    /// The name of the work that it's about, or an empty string if it's about the file itself, e.g., `revisionDesc`
+    pub work: String,
+    /// e.g., `contributor`, or `osisText` (which only has attributes)
+    pub tag: String,
+    pub text: String,
+    pub attributes: Vec<(String, String)>,
+}
 
 #[derive(Debug, Default)]
 pub(crate) struct Elem {
@@ -609,6 +622,7 @@ fn note(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
                 let mut reference_tail = sub.tail.as_deref().unwrap_or("").trim_start();
                 if ix + 1 == el.children.len() { reference_tail = reference_tail.trim_end(); } // else keep any space before the next element
                 let reference_type = sub.get("type");
+                let linked_text = |text: &str| reference_target(sub).filter(|_| !text.is_empty()).map_or_else(|| clean(text), |loc| format!("\\ref {}|{loc}\\ref*", clean(text)));
                 if !reference_text.is_empty() && reference_type.is_none() // Maybe we can infer the anchor reference
                 && vm.matches('.').count() == 2 { // Something like Gen.1.3
                     let mut anchor = vm.split_once('.').unwrap().1.to_string(); // Just get the verse reference like "1.3"
@@ -623,7 +637,7 @@ fn note(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
                         if !have_anchor { book.append(&format!("\\xo {anchor}")); }
                         have_anchor = true;
                         if reference_text.trim_end_matches(':').replace(':', ".") != anchor.trim().trim_end_matches(':').replace(':', ".") {
-                            book.append(&format!(" \\xt {}", clean(&reference_text)));
+                            book.append(&format!(" \\xt {}", linked_text(&reference_text)));
                         }
                         nested_reference_parts(cx, book, sub, vm);
                         append_tail(book, sub);
@@ -635,7 +649,7 @@ fn note(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
                         book.append(&format!("\\xo {} ", clean(&reference_text)));
                         have_anchor = true;
                     }
-                    ("crossReference", _) => book.append(&format!("\\xt {}", clean(&reference_text))),
+                    ("crossReference", _) => book.append(&format!("\\xt {}", linked_text(&reference_text))),
                     (_, Some("source")) => {
                         if !reference_text.ends_with(' ') { reference_text.push(' '); }
                         book.append(&format!("\\fr {}", clean(&reference_text)));
@@ -649,7 +663,7 @@ fn note(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
                             }
                         }
                     }
-                    _ => if !reference_text.is_empty() { book.append(&format!("\\xt {}", clean(&reference_text))); }
+                    _ => if !reference_text.is_empty() { book.append(&format!("\\xt {}", linked_text(&reference_text))); }
                 }
                 nested_reference_parts(cx, book, sub, vm);
                 if !reference_tail.is_empty() {
@@ -1149,6 +1163,24 @@ fn parse_header(header: &Elem, work_prefixes: &mut HashMap<String, String>) -> V
     works
 }
 
+/// Returns all the fields in the header, with the ones about the given work (the Bible) first
+fn header_fields(header: &Elem, bible_work: &str) -> Vec<HeaderField> {
+    fn text_of(el: &Elem) -> String {
+        let mut text = el.text.clone().unwrap_or_default();
+        for sub in &el.children { text.push(' '); text.push_str(&text_of(sub)); text.push(' '); text.push_str(sub.tail.as_deref().unwrap_or("")); }
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+    let field = |work: &str, el: &Elem| HeaderField { work: work.to_string(), tag: el.tag.clone(), text: text_of(el), attributes: el.attrs.clone() };
+    let mut fields = Vec::new();
+    for el in &header.children {
+        if el.tag == "work" { fields.extend(el.children.iter().map(|sub| field(el.get("osisWork").unwrap_or(""), sub))); }
+        else { fields.push(HeaderField { work: String::new(), ..field("", el) }); }
+    }
+    fields.retain(|field| !field.text.is_empty());
+    fields.sort_by_key(|field| if field.work == bible_work { 0 } else if field.work.is_empty() { 1 } else { 2 }); // It's a stable sort
+    fields
+}
+
 /// Front matter titles go into an FRT book
 fn convert_front_matter(cx: &Context, front: &Elem) -> Book {
     let mut book = Book::new("FRT");
@@ -1191,7 +1223,7 @@ pub fn parse_osis_str(content: &str) -> Result<OsisParseResults, BosError> {
     let text_element = if root.tag == "osisText" { &root }
                        else { root.children.iter().find(|el| el.tag == "osisText").ok_or_else(|| xml_error(&"no osisText element"))? };
 
-    let (mut metadata, mut other_works) = (HashMap::new(), HashMap::new());
+    let (mut metadata, mut other_works, mut all_fields) = (HashMap::new(), HashMap::new(), Vec::new());
     let mut work_prefixes = HashMap::new();
     let mut elements = text_element.children.iter().peekable();
     if let Some(header) = elements.next_if(|el| el.tag == "header") {
@@ -1199,7 +1231,10 @@ pub fn parse_osis_str(content: &str) -> Result<OsisParseResults, BosError> {
         if !works.is_empty() {
             // The header can also describe other works, e.g., lexicons, so the Bible is the one with the name given in the osisIDWork attribute (or else the first one)
             let bible_index = works.iter().position(|(name, _)| Some(name.as_str()) == text_element.get("osisIDWork")).unwrap_or(0);
-            metadata = works.remove(bible_index).1;
+            let (bible_work, bible_metadata) = works.remove(bible_index);
+            metadata = bible_metadata;
+            all_fields = header_fields(header, &bible_work);
+            all_fields.push(HeaderField { work: String::new(), tag: "osisText".into(), text: String::new(), attributes: text_element.attrs.clone() });
             other_works = works.into_iter().collect();
         }
     }
@@ -1224,6 +1259,7 @@ pub fn parse_osis_str(content: &str) -> Result<OsisParseResults, BosError> {
         load_errors: books.iter().filter(|book| !book.errors.is_empty()).map(|book| (book.bbb.clone(), book.errors.clone())).collect(),
         metadata,
         other_works,
+        header_fields: all_fields,
         not_kept_in_books,
         not_kept_outside_books: count_outside_books(text_element),
         books: books.into_iter().filter(|book| !book.lines.is_empty()).map(|book| (book.bbb, book.lines)).collect(),
@@ -1373,7 +1409,7 @@ mod tests {
     fn cross_reference_and_poetry() {
         let lines = lines_of(r#"<div type="book" osisID="Ps"><chapter osisID="Ps.1"/>
           <lg><l level="1"><verse sID="Ps.1.1" osisID="Ps.1.1"/>Blessed<note type="crossReference" osisRef="Ps.1.1"><reference osisRef="Prov.4.14">Prov 4:14</reference></note> is</l><l level="2">the one</l></lg></div>"#);
-        assert_eq!(&lines[3..], &[line("q1", ""), line("v", r"1 Blessed\x -\xo 1.1 \xt Prov 4:14\x* is"), line("q2", "the one")]);
+        assert_eq!(&lines[3..], &[line("q1", ""), line("v", r"1 Blessed\x -\xo 1.1 \xt \ref Prov 4:14|PRO 4:14\ref*\x* is"), line("q2", "the one")]);
     }
 
     #[test]
@@ -1414,7 +1450,7 @@ mod tests {
     #[test]
     fn untyped_note_with_source_is_a_footnote() {
         let lines = lines_of(r#"<div type="book" osisID="Gen"><chapter osisID="Gen.1"/><verse sID="Gen.1.1" osisID="Gen.1.1"/>God<note osisRef="Gen.1.1" osisID="Gen.1.1!footnote.1"><reference type="source" osisRef="Gen.1.1">1:1 </reference>See <reference osisRef="Exod.1.1">Exo 1:1</reference> also.</note></div>"#);
-        assert_eq!(lines.last().unwrap(), &line("v", r"1 God\f + \fr 1:1 \ft See \xt Exo 1:1\ft also.\f*"));
+        assert_eq!(lines.last().unwrap(), &line("v", r"1 God\f + \fr 1:1 \ft See \xt \ref Exo 1:1|EXO 1:1\ref*\ft also.\f*"));
     }
 
     #[test]

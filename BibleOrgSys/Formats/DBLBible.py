@@ -545,7 +545,7 @@ class DBLBible( Bible ):
                                     BibleOrgSysGlobals.checkXMLNoTail( sub2element, sub3location )
                                     systemId[sub2element.tag] = sub2element.text
                                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "systemId", systemId )
-                                pass # Xxxxxxxxxxxxx not stored
+                                self.suppliedMetadata['DBL'].setdefault( 'systemIds', [] ).append( systemId )
                                 #thisTag = thisTag + '-' + items[0][1]
                             else: BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sub2location )
                             #assert subelement.text # Seems we can have a blank descriptionLocal

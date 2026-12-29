@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::osis::{collect_book_divs, header_key, is_milestone, published_chapter_number, has_content, reference_target, seg_marker, Elem};
+use crate::osis::{collect_book_divs, is_milestone, published_chapter_number, has_content, reference_target, seg_marker, Elem};
 
 /// Description -> count
 pub type NotKeptCounts = BTreeMap<String, usize>;
@@ -37,14 +37,11 @@ pub(crate) fn count_in_book_div(div: &Elem) -> NotKeptCounts {
     counter.counts
 }
 
-/// Count what's not kept from outside of the book divs, i.e., from the header, front matter, etc.
+/// Count what's not kept from outside of the book divs, e.g., from the front matter.
 pub(crate) fn count_outside_books(text_element: &Elem) -> NotKeptCounts {
     let mut counter = Counter::default();
-    for (name, value) in &text_element.attrs {
-        if !value.is_empty() && !matches!(name.as_str(), "osisIDWork" | "osisRefWork" | "canonical") { counter.attribute(text_element, name); }
-    }
     let mut elements = text_element.children.iter().peekable();
-    if let Some(header) = elements.next_if(|el| el.tag == "header") { counter.header(header); }
+    elements.next_if(|el| el.tag == "header"); // See header_fields in osis.rs
     if let Some(front) = elements.next_if(|el| el.tag == "div" && el.get("type") == Some("front")) { counter.front_matter(front); }
     for el in elements { counter.outside_books(el); }
     counter.counts
@@ -67,32 +64,6 @@ impl Counter {
 
     fn lost_text_in(&mut self, el: &Elem) { self.count(&format!("pieces of text in ‘{}’ elements", el.tag), 1); }
     fn lost_text_after(&mut self, el: &Elem) { self.count(&format!("pieces of text after ‘{}’ elements", el.tag), 1); }
-
-    fn header(&mut self, header: &Elem) {
-        for el in &header.children {
-            match el.tag.as_str() {
-                "work" => {
-                    let mut seen: Vec<&str> = Vec::new();
-                    for sub in &el.children {
-                        match header_key(&sub.tag) {
-                            None => self.count(&format!("‘{}’ fields in the file header", sub.tag), 1),
-                            Some(_) if !has_content(&sub.text) => {}
-                            Some(key) => {
-                                if seen.contains(&key) { self.count(&format!("extra ‘{}’ fields in the file header", sub.tag), 1); }
-                                seen.push(key);
-                                for (name, value) in &sub.attrs {
-                                    if !value.is_empty() && !(key == "Rights" && name == "type") { self.attribute(sub, name); }
-                                }
-                                if !sub.children.is_empty() { self.lost_text_in(sub); } // Only the text before the first child is loaded
-                            }
-                        }
-                    }
-                }
-                "workPrefix" => {}
-                _ => self.count(&format!("‘{}’ fields in the file header", el.tag), 1), // e.g., revisionDesc
-            }
-        }
-    }
 
     /// Only the titles are loaded
     fn front_matter(&mut self, front: &Elem) {
@@ -221,7 +192,11 @@ impl Counter {
             // References
             ("reference", "osisRef") => {
                 if el.get("type") == Some("source") { return true; } // It's the verse that the note is about
-                let only_text_is_loaded = parent_tag == "note" || (parent_tag == "p" && !self.in_chapter);
+                let only_text_is_loaded = match parent_tag {
+                    "note" => parent.and_then(|note| note.get("type")) == Some("translation") || !has_content(&el.text),
+                    "p" => !self.in_chapter,
+                    _ => false,
+                };
                 if !only_text_is_loaded && reference_target(el).is_some() { return true; }
                 "targets of references".to_string()
             }
@@ -316,7 +291,8 @@ mod tests {
 
     #[test]
     fn word_and_note_information_is_counted() {
-        assert_eq!(counts_of(&in_verse(r#"<w lemma="1" POS="noun">One</w> <w POS="verb">two</w><note type="study" osisID="Gen.1.1!a">See <reference osisRef="Mic.6.8">Micah</reference></note>"#)),
+        assert_eq!(counts_of(&in_verse(r#"<w lemma="1" POS="noun">One</w> <w POS="verb">two</w><note type="study" osisID="Gen.1.1!a">See <reference osisRef="Mic.6.8">Micah</reference>
+            and <reference osisRef="Mic.6.8 Mic.7.1">twice</reference></note>"#)),
             [entry("note IDs", 1), entry("targets of references", 1), entry("types of notes (‘study’)", 1), entry("‘POS’ attributes of ‘w’ elements", 2)]);
     }
 
@@ -332,8 +308,8 @@ mod tests {
         let (outside, inside) = all_counts_of(&format!(r#"<div type="front"><div type="preface"><title>Kept</title><p>Lost</p></div></div>
             <div type="bookGroup"><title>Law</title>{}</div><div type="glossary"><p>Lost</p></div>"#, in_verse("kept")), "<creator>A</creator><creator>B</creator><date>2026</date>");
         assert_eq!(inside, []);
-        assert_eq!(outside, [entry("extra ‘creator’ fields in the file header", 1), entry("titles of groups of books", 1),
-            entry("‘date’ fields in the file header", 1), entry("‘glossary’ divisions outside of the books", 1),
-            entry("‘lang’ attributes of ‘osisText’ elements", 1), entry("‘p’ elements in the front matter", 1)]);
+        assert_eq!(outside, [entry("titles of groups of books", 1),
+            entry("‘glossary’ divisions outside of the books", 1),
+            entry("‘p’ elements in the front matter", 1)]);
     }
 }
