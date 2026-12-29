@@ -46,7 +46,7 @@ __all__ = [
     "validateWithLint",
     "parseStrongsNumbers",
     "removeESFMCodes",
-    "getEntriesWithoutESFMCodes",
+    "getEntriesWithoutTableLinks",
     "DiscoveryFlags",
     "CheckOptions",
     "InternalBibleExtra",
@@ -233,8 +233,13 @@ def parseStrongsNumbers(value: str, default_language: str = "") -> list[StrongsN
 def removeESFMCodes(text: str) -> str:
     """Removes the ESFM codes (word numbers, and the characters for the kinds of added words and parallel lines) from the USFM of one line."""
 
-def getEntriesWithoutESFMCodes(entries: InternalBibleEntryList) -> InternalBibleEntryList | None:
-    """Returns a copy of the entries as ordinary USFM, i.e., without any ESFM codes or control lines (like `\rem WORDTABLE`), or None if it's not ESFM."""
+def getEntriesWithoutTableLinks(entries: InternalBibleEntryList) -> InternalBibleEntryList | None:
+    """
+    Returns a copy of the entries for ordinary exports, i.e., without anything that needs a word table to make sense of it:
+    no ESFM codes or control lines (like `\rem WORDTABLE`), and no links from Enhanced Resources.
+    
+    Returns None if there wasn't anything like that.
+    """
 
 @t.final
 class DiscoveryFlags:
@@ -1366,7 +1371,12 @@ class StrongsNumber:
 
 @t.final
 class BibleWord:
-    """A word with attributes, e.g., a lemma or a Strong's number, or with an ESFM word number."""
+    """
+    A word with attributes, e.g., a lemma or a Strong's number, or with an ESFM word number.
+    
+    If a Strong's number was by itself after a word (e.g., from MyBible), it's the word straight before the number (even if it's for a phrase),
+    or if there wasn't one, the text is empty because the original word wasn't translated.
+    """
     @property
     def index(self) -> int:
         """The word's index in the book (which is its identity within the book)"""
@@ -1411,6 +1421,14 @@ class BibleWord:
         """
 
     @property
+    def targetIDs(self) -> list[str]:
+        """The IDs of the original language words in an Enhanced Resource, e.g., ['00800100100036'] (or an empty list)"""
+
+    @property
+    def reading(self) -> str:
+        """'ketiv' (what's written) or 'qere' (what's read instead) for words in a Hebrew text with two forms, otherwise an empty string"""
+
+    @property
     def lemma(self) -> str | None:
         ...
 
@@ -1443,8 +1461,12 @@ class BibleWord:
         """e.g., 'OSHM', 'robinson', or 'uW' (or an empty string if we can't tell)"""
 
     @property
+    def morphemes(self) -> list[SourceMorpheme]:
+        """The parts of a Hebrew or Aramaic word, but only if the source shows them (and there's more than one)"""
+
+    @property
     def attributes(self) -> dict:
-        """All the attributes (except for the word ID) exactly as they were in the source"""
+        """All the attributes (except for the word ID and the target IDs) exactly as they were in the source"""
 
     def __repr__(self) -> str:
         ...
@@ -1485,7 +1507,7 @@ class BookAnnotations:
         """Gets the links in the book, or in a chapter, or in a verse."""
 
     def getSpans(self, entries: InternalBibleEntryList, chapter: str | None = None, verse: str | None = None) -> list[TextSpan]:
-        """Gets the added words and parallel lines in the book, or in a chapter, or in a verse."""
+        """Gets the added words, parallel lines, and Hebrew section letters in the book, or in a chapter, or in a verse."""
 
     def getNumLostLinks(self, entries: InternalBibleEntryList) -> int:
         """The number of runs of linked words that we couldn't find in the book (which should be zero)"""
@@ -1540,11 +1562,15 @@ class WordLink:
 
     @property
     def origin(self) -> str:
-        """'alignment' (unfoldingWord) or 'wordTable' (ESFM word numbers)"""
+        """'alignment' (unfoldingWord), 'wordTable' (ESFM word numbers), or 'wordID' (Enhanced Resources)"""
 
     @property
     def words(self) -> list[BibleWord]:
         """The words in this book (which might be separated by other words, or be in more than one line)"""
+
+    @property
+    def text(self) -> str:
+        """The words along with any punctuation between them, but with ' & ' wherever they're separated by other words, e.g., 'sent & away'"""
 
     @property
     def sourceWords(self) -> list[SourceWord]:
@@ -1559,8 +1585,9 @@ class SourceWord:
     """
     A word in the original language that has been linked to
     
-    It either comes from an unfoldingWord alignment or from a row of a word table.
-    (If the word table couldn't be found, then nothing is known except for the number of the row.)
+    It either comes from an unfoldingWord alignment, or from a row of a word table
+    (but if the word table couldn't be found, then nothing is known except for the number of the row),
+    or from an Enhanced Resource (and then only the sourceID is known).
     """
     @property
     def text(self) -> str | None:
@@ -1588,7 +1615,7 @@ class SourceWord:
 
     @property
     def sourceID(self) -> str | None:
-        """The ID of the original word, e.g., '01xeN' (or None)"""
+        """The ID of the original word, e.g., '01xeN', or '00800100100036' in an Enhanced Resource (or None)"""
 
     @property
     def lemma(self) -> str | None:
@@ -1620,7 +1647,7 @@ class SourceWord:
 
     @property
     def morphemes(self) -> list[SourceMorpheme]:
-        """The parts of a Hebrew or Aramaic word, but only if they're in the word table"""
+        """The parts of a Hebrew or Aramaic word, but only if the source shows them"""
 
     @property
     def role(self) -> str | None:
@@ -1714,16 +1741,17 @@ class TextSpan:
     """Part of a line that has something to say about it, i.e., some added words, or a line of poetry that's parallel to the one before it."""
     @property
     def kind(self) -> str:
-        """'added' (from `\add` fields) or 'parallelism' (only from ESFM)"""
+        """'added' (from `\add` fields), 'parallelism' (only from ESFM), or 'section' (a letter in a Hebrew text that shows a section break)"""
 
     @property
     def subtype(self) -> str:
         """
-        This is only from ESFM, otherwise it's an empty string.
+        This is an empty string if we don't know, e.g., only ESFM says why something was added.
         
         For 'added': 'reworded', 'traditionalName', 'changedNumber', 'referent' (used instead of a pronoun), 'pronoun' (used instead of a referent),
         'impliedInfo', 'owner', 'elidedInfo', 'changedPerson', 'updatedMeasure', 'negated', 'directObject', 'article', or 'copula'.
         For 'parallelism': 'synonymous', 'antithetic', 'synthetic', or 'swappedClauses'.
+        For 'section': 'open' (פ, petuhah), 'closed' (ס, setumah), or 'invertedNun' (׆).
         """
 
     @property

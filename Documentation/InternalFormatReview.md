@@ -1,7 +1,7 @@
 # What the BOS internal format loses, and how to extend it
 
 Review done 29-12-2026 against BOS 0.16.5 and the 55 public Bible Drop Box (BDB) demos.
-The sections below describe BOS 0.16.5 as reviewed. Most of [section A](#a-fix-now-no-redesign) has been fixed since then (see [Progress](#progress)). So has F, along with version numbers in saved files, the first two parts of B ([step 3](#step-3-words-attributes-and-strongs-numbers-29-12-2026) and [step 4](#step-4-links-to-original-language-words-29-12-2026)), and most of D ([step 5](#step-5-esfm-words-word-tables-and-added-words-29-12-2026)). The rest of the redesign hasn't been started.
+The sections below describe BOS 0.16.5 as reviewed. Most of [section A](#a-fix-now-no-redesign) has been fixed since then (see [Progress](#progress)). So has F, along with version numbers in saved files, the first two parts of B ([step 3](#step-3-words-attributes-and-strongs-numbers-29-12-2026) and [step 4](#step-4-links-to-original-language-words-29-12-2026)), most of D ([step 5](#step-5-esfm-words-word-tables-and-added-words-29-12-2026)), and the other word stores ([step 6](#step-6-the-other-word-stores-29-12-2026)). C and E haven't been started.
 
 ## Progress
 
@@ -24,7 +24,7 @@ The regression tests are in [test_PreservedInformation.py](../Tests/test_Preserv
 ### Step 2: what isn't kept (29-12-2026)
 
 - **Importers.** They count what they can't store, for each book and for the file header. The counts are in the check results under `Loading`, which the BDB results page already knows how to show. `getNotKeptSummary()` gives one line, e.g., *Not kept: 418,537 lemmas, 2,032 targets of references*. See [NotKept.py](../BibleOrgSys/Internals/NotKept.py).
-- **Exporters.** The check results also have a line for each export that can't keep everything, under `Exporting`, e.g., *USFM2: 12 glosses, 3 links*. `getExportNotKeptSummary('toUSFM2')` gives one of them. See [ExportNotKept.py](../BibleOrgSys/Internals/ExportNotKept.py), which has a table of 59 kinds of information and the exports that lose them. The table was measured from real exports, and [test_ExportNotKept.py](../Tests/test_ExportNotKept.py) measures it again, so it fails if an exporter changes. ODF and PhotoBible aren't in the table, because they need other programs.
+- **Exporters.** The check results also have a line for each export that can't keep everything, under `Exporting`, e.g., *USFM2: 12 glosses, 3 links*. `getExportNotKeptSummary('toUSFM2')` gives one of them. See [ExportNotKept.py](../BibleOrgSys/Internals/ExportNotKept.py), which has a table of 62 kinds of information and the exports that lose them. The table was measured from real exports, and [test_ExportNotKept.py](../Tests/test_ExportNotKept.py) measures it again, so it fails if an exporter changes. ODF and PhotoBible aren't in the table, because they need other programs.
 - **Saved files.** Pickled Bibles now have a version number, and so can their Rust parts. Older files still load, and files from a later format give a clear error.
 
 Measuring the exports also found some faults. These have been fixed:
@@ -58,8 +58,7 @@ The code is in [annotations.rs](../Rust/bos-internals/src/annotations.rs) and [s
 What's different from the design in B, or not done yet:
 
 - The existing `ww` extras are still there, and the words are made from them, rather than the other way around. So there's no memory saving yet. That can come once the exporters use the new layer (step 6).
-- Only words from `\w` fields are included. Bare Strong's numbers (`\str`, e.g., from MyBible) and ESFM `¦N` word numbers aren't yet.
-- Hebrew prefixes and suffixes are separated for Strong's numbers, but there are no morpheme parts yet.
+- Only words from `\w` fields were included. Step 5 added ESFM word numbers, and step 6 added bare Strong's numbers and morpheme parts.
 
 ### Step 4: links to original language words (29-12-2026)
 
@@ -89,7 +88,7 @@ What's different from the design in B, or not done yet:
 
 - Links don't have a type, status or confidence. (Step 5 added their origin.)
 - Source words aren't looked up in the UHB or UGNT yet. They do have the word and its occurrence number, which is enough to find it.
-- `book.uWalignments` is still there, because `analyseUWalignments` uses it. It joins some alignments from different verses if verses start in the middle of a line, e.g., in HI-IRV Job and Psalms. `getWordLinks()` doesn't.
+- `book.uWalignments` was still there until step 6.
 
 ### Step 5: ESFM words, word tables and added words (29-12-2026)
 
@@ -135,6 +134,50 @@ What's different from the design in D, or not done yet:
 - Links don't have a status or confidence. The word tables have columns for that (`Probability`, `GlossStatus`), which are in `source.attributes`.
 - The OET scripts haven't been moved over yet. That has to happen before the clean text can lose its codes.
 
+### Step 6: the other word stores (29-12-2026)
+
+`getWords()`, `getWordLinks()` and `getSpans()` now cover every format that has information about words. There aren't any new functions to learn, only more in the results:
+
+| Source | Now |
+|---|---|
+| MyBible, and Sword or Pierce numbers without a word (`\str`) | The number belongs to the word just before it. If there isn't one (e.g., an untranslated article), the word's `text` is empty |
+| WLC and UHB variant readings | `word.reading` is `ketiv` or `qere`. The WLC marks them itself. In the UHB they come from notes that start with `Q` or `K` |
+| WLC and UHB section letters | `getSpans()` returns them as `section`, with the subtype `open` (פ), `closed` (ס) or `invertedNun` (׆) |
+| WLC, UHB, STEP and unfoldingWord morphemes | `word.morphemes` (or `sourceWord.morphemes`) has the text, Strong's number, morphology and gloss of each part, but only if there's more than one |
+| Enhanced Resources (Paratext) | `word.targetIDs` has the IDs of the original language words, and the lexical, image and other links are in `word.attributes`. `getWordLinks()` returns links with the origin `wordID` |
+
+The old stores:
+
+- **`book.uWalignments` has gone.** `book.getUWalignments()` makes the same kind of list from the links, and the alignment analysis uses it. The old code stopped with an error in 10 of the 18 groups of books that I tried from ULT, UST and HI-IRV. The new code did every book. The other differences are corrections to the old list: some phrases included the word before, and some alignments had the previous verse's number. Phrases also don't include the punctuation after them now, so the analysis no longer counts *God* and *God,* separately.
+- **`book.enhancedWordGroups` is worked out from the words**, so scripts that use it still work. It no longer has `xmlPath`, or words whose links are all empty (about 30 to 40 words each in the KJV+, NIV84+ and NRS89+).
+- **`ww` and `str` extras are still in the entries**, because that's how the words are saved. Only `getWords()` needs to read them now.
+- **Enhanced Resource links are saved** in Pickled Bibles and the fast format. They're also in BCV, Pseudo-USFM and ESFM exports, but not in USFM, USX or any other export, because they mean nothing without Paratext's word tables.
+
+Tested on real files:
+
+| | Words | Found |
+|---|---:|---|
+| WLC | 306,785 | 1,258 ketiv, 1,278 qere, 1,981 closed and 1,181 open sections, 146,751 words with morphemes |
+| UHB | 306,482 | 938 ketiv, 943 qere, 1,981 closed and 1,181 open sections, 145,944 words with morphemes |
+| Nine Enhanced Resources | 3.6 million | 2.8 million links. Apart from the empty links above, and the nested groups below, they're the same as in the old store |
+
+- Exports of the UHB, ULT Ruth, a USX Bible and the OET-RV haven't changed. WLC exports have `x-wType="x-qere"` on the qere words, like the `x-ketiv` that the source has.
+- All 1,226,568 unfoldingWord links are still the same after exporting and loading again.
+- The whole ESV16UK+ takes 3.9 seconds to load instead of 2.7, but uses 236 MB instead of 402 MB.
+
+This also found some faults, which have been fixed:
+
+- In USX, a verse number inside a character field was dropped, along with any unlinked words straight after it, so that verse was joined to the one before. In the BSB+, 859 verses and 86 words were lost this way, all in the words of Jesus. (There was an *Unprocessed verse subelement* error in the log.)
+- In Enhanced Resources, some words have one group of links inside another (e.g., 383 in the RSV52+). They were loaded as `\w \w In\w*\w*`. Now it's one word with all of the links.
+
+The code is in [companion_links.rs](../Rust/bos-internals/src/companion_links.rs), [annotations.rs](../Rust/bos-internals/src/annotations.rs) and [EnhancedUSX.py](../BibleOrgSys/Formats/EnhancedUSX.py), with tests in [test_Words.py](../Tests/test_Words.py) and [test_EnhancedLinks.py](../Tests/test_EnhancedLinks.py).
+
+Not done:
+
+- The UHB doesn't say exactly which words a note is about, so BOS takes the words before the note that have no vowels. The numbers of ketiv and qere words match in 831 of the 843 verses. Most of the others really are different (e.g., Ruth 3:12, where two words are read as one), but where the note has a whole phrase, only part of the ketiv might be marked (e.g., 2 Samuel 19:40).
+- STEP's ketiv readings are still only text in footnotes, and its edition differences in spelling and word order aren't kept.
+- The source words of Enhanced Resources only have an ID. BOS doesn't load the word tables from `BHS` and `GNT`.
+
 ### Still to do from A and D
 
 - Exports that need the ordinary verse number for references (e.g., VPL, Accordance, Zefania and Drupal) leave out `\vp` published verse numbers.
@@ -178,6 +221,8 @@ That gives four structural limits:
 It's also expensive. In UHB Genesis the adjusted text is 0.39 MB, but the `ww` strings are 1.49 MB, stored twice (`note_text` and `clean_note_text`), and are in `original_text` as well. Only 10,850 of the 20,612 strings are distinct.
 
 ### The five word stores
+
+(This is how it was in 0.16.5. See [step 6](#step-6-the-other-word-stores-29-12-2026).)
 
 | Store | Used for | Problem |
 |---|---|---|
@@ -381,7 +426,7 @@ Do the same for exporters. It's cheap, and it will show which gaps matter most.
 | 3 (done) | B: words, attributes and Strong's, fed by `\w` | Large | Everything else depends on it |
 | 4 (done) | B: link groups, fed by `\zaln-s` and exported again | Medium | Biggest measured loss, and easy to check by round trip |
 | 5 (done) | D: ESFM words, tables, then `\add` subtypes | Medium | Second source for the same structures |
-| 6 | A6, WLC, STEP, Enhanced USX moved to the new layer | Medium | Removes the old stores |
+| 6 (done) | A6, WLC, STEP, Enhanced USX moved to the new layer | Medium | Removes the old stores |
 | 7 | C and E | Medium | Independent of each other |
 
 Useful tests for steps 3 to 5:

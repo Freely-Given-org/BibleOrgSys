@@ -40,9 +40,10 @@ class AlignmentTestCase(unittest.TestCase):
             book.load( '16-NEH.usfm', folder )
         text = ' '.join( f'\\{marker} {text}' for marker,text in book._rawLines )
         self.assertNotIn( 'zaln', text )
-        alignments = [(V, [part.split('x-content="')[1].rstrip('"') for part in original.split('|')], [bit.split('|')[0] for bit in words.split('\\w ')[1:]])
-                        for _C,V,original,words in getattr( book, 'uWalignments', [] )]
-        return text, alignments, [error for error in book.checkResultsDictionary.get( 'Load Errors', [] ) if 'Expected v1' not in error]
+        loadErrors = [error for error in book.checkResultsDictionary.get( 'Load Errors', [] ) if 'Expected v1' not in error]
+        alignments = [(V, [originalWord[0] for originalWord in originalWords], [translatedWord[0] for translatedWord in translatedWords])
+                        for _C,V,originalWords,_translatedString,translatedWords in book.getUWalignments()]
+        return text, alignments, loadErrors
 
     def checkBoth( self, verses:str, words:str, normalAlignments:list, repairedAlignments:list, numErrors:int=1 ) -> None:
         """ The words must all be there (once) in both modes, but the alignments should only be deduced if it's mission critical. """

@@ -4,20 +4,26 @@
 //! See Documentation/InternalFormatReview.md for the design, and word_links.rs for the links to words in other texts.
 //!
 //! The words come from USFM `\w` fields, which is what the importers convert words with attributes to,
-//!     and from ESFM word numbers, which are rows of a word table (see esfm.rs and word_tables.rs).
+//!     from ESFM word numbers, which are rows of a word table (see esfm.rs and word_tables.rs),
+//!     and from Strong's numbers that are by themselves, which is how some formats (e.g., MyBible) put them after a word.
 //! They're worked out from the entries whenever they're needed, so they're not in saved files.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
+use std::borrow::Cow;
+use std::ops::Range;
 use std::sync::{Arc, LazyLock};
 use compact_str::CompactString;
 use regex::Regex;
 
 use crate::bos_markers::ExtraType;
+use crate::companion_links::TARGET_LINKS;
 use crate::entry::InternalBibleEntry;
 use crate::entry_lists::InternalBibleEntryList;
 use crate::esfm;
 use crate::processing::{clean_note_text, clean_text, close_character_markers_in_note, NOTE_RE, WORD_FIELD_RE};
 use crate::strongs::Strongs;
+use crate::word_tables::Morpheme;
 
 /// These private-use characters show where a word starts and ends while its text is being cleaned
 const WORD_START: char = '\u{F8F0}';
@@ -76,6 +82,33 @@ impl WordAttributes {
             _ => ("", value),
         })
     }
+
+    /// The parts of a Hebrew or Aramaic word (including its prefixes and suffixes), or an empty list if it only has one.
+    ///
+    /// The parts are separated in the word itself, e.g., `בְּ/רֵאשִׁ֖ית`, and in the attributes, e.g., `strong="b/7225" x-morph="OSHM:HR/Ncfsa"`.
+    pub fn morphemes(&self, word: &str) -> Vec<Morpheme> {
+        let word = self.get("x-morphemes").unwrap_or(word); // e.g., the STEP text doesn't have the parts separated
+        let Some((_, morphology)) = self.morphology() else { return Vec::new(); };
+        let is_separator = |c: char| matches!(c, '/' | '\u{2060}');
+        let is_uw = morphology.get(2..3) == Some(",");
+        let codes: Vec<&str> = morphology[if is_uw { 3 } else { usize::from(morphology.starts_with(['H', 'A'])) }..].split(if is_uw { ':' } else { '/' }).collect();
+        let texts: Vec<&str> = word.split(is_separator).collect();
+        if texts.len() < 2 || texts.len() != codes.len() || !word.chars().any(|c| ('\u{05D0}'..='\u{05EA}').contains(&c)) { return Vec::new(); }
+        let numbers = self.get("x-dstrong").or(self.raw_strongs()).unwrap_or("");
+        let numbers: Vec<&str> = numbers.split(if is_uw { ':' } else { '/' }).map(|number| number.trim_end_matches('+')).collect();
+        let glosses: Vec<&str> = self.gloss().map_or_else(Vec::new, |gloss| gloss.split('/').collect());
+        let num_parts = texts.len();
+        // The prefixes are first, and suffixes usually don't have a number
+        let main_index = numbers.iter().position(|number| Strongs::parse(number, 'H').numbers.len() == 1);
+        texts.into_iter().zip(codes).enumerate().map(|(index, (text, code))| Morpheme {
+            text: text.to_string(),
+            strongs: numbers.get(index).map_or(String::new(), |number| number.to_string()),
+            morphology: code.to_string(),
+            gloss: glosses.get(index).filter(|_| glosses.len() == num_parts).map_or(String::new(), |gloss| gloss.trim().to_string()),
+            lemma: self.lemma().filter(|_| main_index == Some(index)).map_or(String::new(), str::to_string),
+            source_id: String::new(),
+        }).collect()
+    }
 }
 
 /// A word with attributes. (Its index in `BookAnnotations::words()` is its identity within the book.)
@@ -106,6 +139,17 @@ pub enum SpanKind {
     Added,
     /// An ESFM line (or verse) that's marked with how it relates to the one before it
     Parallelism,
+    /// A letter in a Hebrew text that shows a section break
+    Section,
+}
+
+/// The two forms of a word in a Hebrew text
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reading {
+    /// What's written
+    Ketiv,
+    /// What's read aloud instead
+    Qere,
 }
 
 /// Part of a line that has something to say about it.
@@ -128,19 +172,55 @@ impl TextSpan {
     pub fn span(&self) -> (usize, usize) { (self.start as usize, self.end as usize) }
 }
 
-/// The words with ESFM word numbers
-#[derive(Debug, Clone, Default)]
-struct NumberedWords {
-    rows: Vec<Box<[u32]>>, // Each distinct list of rows is only stored once
+/// Groups of words that refer to the same things in another file
+#[derive(Debug, Clone)]
+pub struct WordGroups<T> {
+    references: Vec<Box<[T]>>, // Each distinct list is only stored once
     words: Vec<Vec<u32>>, // The words with each of those lists
-    word_rows: HashMap<u32, u32>, // The list for each word
-    joiners: HashMap<u32, char>,
+    word_groups: HashMap<u32, u32>, // The list for each word
+}
+
+impl<T> Default for WordGroups<T> {
+    fn default() -> Self { Self { references: Vec::new(), words: Vec::new(), word_groups: HashMap::new() } }
+}
+
+impl<T: Clone + Eq + Hash> WordGroups<T> {
+    fn add(&mut self, indexes: &mut HashMap<Box<[T]>, u32>, word_index: u32, references: Box<[T]>) {
+        let index = indexes.get(&references).copied().unwrap_or_else(|| {
+            let index = self.references.len() as u32;
+            self.references.push(references.clone());
+            self.words.push(Vec::new());
+            indexes.insert(references, index);
+            index
+        });
+        self.words[index as usize].push(word_index);
+        self.word_groups.insert(word_index, index);
+    }
+
+    /// The number of different lists
+    pub fn len(&self) -> usize { self.references.len() }
+    pub fn is_empty(&self) -> bool { self.references.is_empty() }
+    /// Returns what the group refers to, and the indexes of all its words
+    pub fn get(&self, index: usize) -> (&[T], &[u32]) { (&self.references[index], &self.words[index]) }
+    /// Returns what a word refers to (which is often nothing)
+    pub fn of_word(&self, word_index: usize) -> &[T] { self.word_groups.get(&(word_index as u32)).map_or(&[], |index| &self.references[*index as usize]) }
+    /// The indexes of the groups that these words are in, without any repeats
+    pub fn of_words(&self, word_indexes: &[usize]) -> Vec<usize> {
+        let mut result: Vec<usize> = word_indexes.iter().filter_map(|index| self.word_groups.get(&(*index as u32))).map(|index| *index as usize).collect();
+        result.sort_unstable();
+        result.dedup();
+        result
+    }
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct BookAnnotations {
     words: Vec<Word>,
-    numbered: NumberedWords,
+    rows: WordGroups<u32>, // From ESFM word numbers
+    targets: WordGroups<CompactString>, // From the word IDs in Enhanced Resources
+    joiners: HashMap<u32, char>,
+    readings: HashMap<u32, Reading>,
+    bare_numbers: HashSet<u32>, // Words that came from a Strong's number by itself
     spans: Vec<TextSpan>,
     is_esfm: bool,
     word_table_filename: Option<Box<str>>,
@@ -157,6 +237,36 @@ struct Builder {
     annotations: BookAnnotations,
     attribute_indexes: HashMap<Arc<WordAttributes>, u32>,
     row_indexes: HashMap<Box<[u32]>, u32>,
+    target_indexes: HashMap<Box<[CompactString]>, u32>,
+}
+
+/// A word in the adjusted text of a line
+struct FoundWord<'a> {
+    start: usize, // in characters
+    end: usize,
+    word: Cow<'a, str>,
+    attributes: Cow<'a, str>,
+    is_bare_number: bool,
+}
+
+const fn is_hebrew(c: char) -> bool {
+    matches!(c, '\u{0591}'..='\u{05BD}' | '\u{05BF}' | '\u{05C1}' | '\u{05C2}' | '\u{05C4}' | '\u{05C5}' | '\u{05C7}'..='\u{05F2}' | '\u{2060}')
+}
+const fn is_hebrew_vowel(c: char) -> bool { matches!(c, '\u{05B0}'..='\u{05BB}' | '\u{05C7}') }
+
+/// Finds the word straight before a Strong's number (with only punctuation or the end of some formatting between them)
+fn word_before(adjusted: &[char], number_index: usize) -> Range<usize> {
+    let is_word_char = |c: char| c.is_alphanumeric() || matches!(c, '\'' | '’' | '-' | '\u{0300}'..='\u{036F}') || is_hebrew(c);
+    let mut end = number_index;
+    while end > 0 {
+        let c = adjusted[end - 1];
+        if c == '*' && let Some(length) = adjusted[..end].iter().rev().position(|c| *c == '\\') { end -= length + 1; } // e.g., \nd*
+        else if c.is_whitespace() || is_word_char(c) || c == '\\' { break; }
+        else { end -= 1; }
+    }
+    let mut start = end - adjusted[..end].iter().rev().take_while(|c| is_word_char(**c)).count();
+    while start < end && !adjusted[start].is_alphanumeric() { start += 1; }
+    if start == end { number_index..number_index } else { start..end }
 }
 
 /// Finds the marked parts of a text (in characters), where `marked` should be the same as `clean` without the marks.
@@ -174,8 +284,8 @@ fn marked_spans(marked: &str, clean: &str) -> Option<Vec<(usize, usize)>> {
     let unmarked: String = marked.chars().filter(|c| !matches!(*c, WORD_START | WORD_END)).collect();
     let num_leading_spaces = |text: &str| text.chars().take_while(|c| c.is_whitespace()).count();
     let (num_extra, num_expected) = (num_leading_spaces(&unmarked), num_leading_spaces(clean));
-    if unmarked.trim() != clean.trim() || spans.iter().any(|(start, _)| *start < num_extra) { return None; }
-    Some(spans.into_iter().map(|(start, end)| (start - num_extra + num_expected, end - num_extra + num_expected)).collect())
+    if unmarked.trim() != clean.trim() || spans.iter().any(|(start, end)| *start < num_extra && start != end) { return None; }
+    Some(spans.into_iter().map(|(start, end)| (start.max(num_extra) - num_extra + num_expected, end.max(num_extra) - num_extra + num_expected)).collect())
 }
 
 impl Builder {
@@ -183,6 +293,15 @@ impl Builder {
         let mut attributes = WordAttributes::parse(attributes);
         let word_index = self.annotations.words.len() as u32;
         if let Some(id) = attributes.take("x-id") { self.annotations.source_ids.insert(word_index, (&*id).into()); }
+        if let Some(targets) = attributes.take(TARGET_LINKS) {
+            let targets: Box<[CompactString]> = targets.split(';').map(str::trim).filter(|target| !target.is_empty()).map(CompactString::from).collect();
+            if !targets.is_empty() { self.annotations.targets.add(&mut self.target_indexes, word_index, targets); }
+        }
+        match attributes.get("x-wType") {
+            Some("x-ketiv") => { self.annotations.readings.insert(word_index, Reading::Ketiv); }
+            Some("x-qere") => { self.annotations.readings.insert(word_index, Reading::Qere); }
+            _ => {}
+        }
         let attributes_index = self.attribute_indexes.get(&attributes).copied().unwrap_or_else(|| {
             let (index, attributes) = (self.annotations.attribute_sets.len() as u32, Arc::new(attributes));
             self.annotations.attribute_sets.push(attributes.clone());
@@ -196,26 +315,48 @@ impl Builder {
 
     fn add_text_words(&mut self, entry_index: usize, entry: &InternalBibleEntry) {
         let Some(extras) = entry.extras() else { return; };
-        let mut words = Vec::new(); // The word, its attributes, and where it ends in the adjusted text
-        for extra in extras.iter().filter(|extra| extra.extra_type() == ExtraType::WordWithAttributes) {
-            if let Some((word, attributes)) = extra.note_text().split_once('|') { words.push((word, attributes, extra.index())); }
+        static NUMBER_FIELD_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\str .*?\\str\*").unwrap());
+        if !extras.iter().any(|extra| matches!(extra.extra_type(), ExtraType::WordWithAttributes | ExtraType::Strongs)) { return; }
+        let adjusted: Vec<char> = entry.adjusted_text().chars().collect();
+        let mut words: Vec<FoundWord> = Vec::new();
+        for extra in extras.iter().filter(|extra| extra.index() <= adjusted.len()) {
+            let (index, last) = (extra.index(), words.last().map_or(0, |word| word.end));
+            if extra.extra_type() == ExtraType::WordWithAttributes && let Some((word, attributes)) = extra.note_text().split_once('|') {
+                let word = NUMBER_FIELD_RE.replace_all(word, "");
+                // The words are straight before the indexes in the adjusted text
+                let Some(start) = index.checked_sub(word.chars().count()) else { continue; };
+                while words.last().is_some_and(|word| word.is_bare_number && word.end > start) { words.pop(); } // The same number was also inside the word
+                if start < words.last().map_or(0, |word| word.end) { continue; }
+                words.push(FoundWord { start, end: index, word, attributes: attributes.into(), is_bare_number: false });
+            } else if extra.extra_type() == ExtraType::Strongs {
+                let number = extra.note_text().trim();
+                if Strongs::parse(number, self.annotations.default_language).numbers.is_empty() { continue; }
+                let mut place = word_before(&adjusted, index);
+                if let Some(word) = words.last_mut() && word.is_bare_number && place == (word.start..word.end) && !place.is_empty() { // e.g., 2 numbers after 1 word
+                    let numbers = format!("{},{number}\"", word.attributes.trim_end_matches('"'));
+                    word.attributes = numbers.into();
+                    continue;
+                }
+                if place.start < last { place = index..index; } // It must be for an original word that wasn't translated
+                let word: String = adjusted[place.clone()].iter().collect();
+                words.push(FoundWord { start: place.start, end: place.end, word: word.into(), attributes: format!("strong=\"{number}\"").into(), is_bare_number: true });
+            }
         }
         if words.is_empty() { return; }
 
-        // The words are straight before the indexes in the adjusted text
-        let adjusted: Vec<char> = entry.adjusted_text().chars().collect();
         let mut marked = String::with_capacity(adjusted.len() * 2);
         let mut last = 0;
-        for (word, _, end) in &words {
-            let Some(start) = end.checked_sub(word.chars().count()).filter(|start| *start >= last && *end <= adjusted.len()) else { continue; };
-            marked.extend(&adjusted[last..start]);
-            marked.push(WORD_START); marked.extend(&adjusted[start..*end]); marked.push(WORD_END);
-            last = *end;
+        for word in &words {
+            marked.extend(&adjusted[last..word.start]);
+            marked.push(WORD_START); marked.extend(&adjusted[word.start..word.end]); marked.push(WORD_END);
+            last = word.end;
         }
         marked.extend(&adjusted[last..]);
         // The processing used the original marker for the continued part of verses and chapters
         let marker = if entry.marker().ends_with('~') { entry.original_marker() } else { entry.marker() };
-        let words: Vec<(&str, &str)> = words.into_iter().map(|(word, attributes, _)| (word, attributes)).collect();
+        let first_index = self.annotations.words.len();
+        self.annotations.bare_numbers.extend(words.iter().enumerate().filter(|(_, word)| word.is_bare_number).map(|(index, _)| (first_index + index) as u32));
+        let words: Vec<(&str, &str)> = words.iter().map(|word| (&*word.word, &*word.attributes)).collect();
         self.add_words(entry_index, NONE, &words, &clean_text(&marked, marker), entry.clean_text());
     }
 
@@ -233,7 +374,43 @@ impl Builder {
                 .map(|caps| (caps.get(1).or(caps.get(3)).unwrap().as_str(), caps.get(2).or(caps.get(4)).unwrap().as_str())).collect();
             if words.is_empty() { continue; }
             let marked = WORD_FIELD_RE.replace_all(field, |caps: &regex::Captures| format!("{WORD_START}{}{WORD_END}", caps.get(1).or(caps.get(3)).unwrap().as_str()));
+            let first_index = self.annotations.words.len();
             self.add_words(entry_index, note_index as u32, &words, &clean_note_text(&close_character_markers_in_note(&marked)), note.clean_note_text());
+            if words.iter().any(|(word, _)| word.contains(is_hebrew)) { self.add_note_readings(entry_index, entry, note_index, first_index); }
+        }
+    }
+
+    /// In unfoldingWord's Hebrew Bible, a footnote like `Q \+w …\+w*` has the Qere of the word(s) before it
+    ///     (but the WLC tells us about each word, so it's already done).
+    fn add_note_readings(&mut self, entry_index: usize, entry: &InternalBibleEntry, note_index: usize, first_note_word: usize) {
+        let Some(extras) = entry.extras() else { return; };
+        let Some(note) = extras.iter().nth(note_index) else { return; };
+        let (reading, other) = match note.clean_note_text().split_whitespace().find(|part| *part != "+") {
+            Some("Q") => (Reading::Qere, Reading::Ketiv),
+            Some("K") => (Reading::Ketiv, Reading::Qere),
+            _ => return,
+        };
+        let readings = &mut self.annotations.readings;
+        readings.extend((first_note_word..self.annotations.words.len()).map(|index| (index as u32, reading)));
+
+        let first_word = self.annotations.words.partition_point(|word| (word.entry as usize) < entry_index);
+        let num_before = extras.iter().take(note_index).filter(|extra| extra.extra_type() == ExtraType::WordWithAttributes).count();
+        if num_before == 0 { return; }
+        // The Ketiv is usually (but not always) written without any vowels, and it can be more than one word
+        let clean: Vec<char> = entry.clean_text().chars().collect();
+        let spans: Vec<Option<(usize, usize)>> = self.annotations.words[first_word..first_word + num_before].iter().map(Word::span).collect();
+        let has_vowels = |index: usize| spans[index].is_none_or(|(start, end)| clean[start..end].iter().any(|c| is_hebrew_vowel(*c)));
+        let is_joined = |index: usize| index > 0 && matches!((spans[index - 1], spans[index]), (Some((_, end)), Some((start, _))) if clean.get(end..start) == Some(&['־']));
+        let mut last = num_before - 1;
+        if other == Reading::Ketiv { // The note comes after the whole phrase, e.g., after ל⁠גאול־לִ֔⁠י, but only the first word is the Ketiv
+            let mut index = last;
+            while has_vowels(index) && is_joined(index) { index -= 1; }
+            if !has_vowels(index) { last = index; }
+        }
+        for index in (0..=last).rev() {
+            let word_index = (first_word + index) as u32;
+            if spans[index].is_none() || index != last && (other == Reading::Qere || has_vowels(index) || readings.contains_key(&word_index)) { break; }
+            readings.insert(word_index, other);
         }
     }
 
@@ -250,18 +427,8 @@ impl Builder {
         for word in esfm::numbered_words(clean) {
             let word_index = self.annotations.words.len() as u32;
             self.add_word(entry_index, note_index, "", "", Some((word.span.start, word.span.end)));
-            let numbered = &mut self.annotations.numbered;
-            let rows: Box<[u32]> = word.rows.into();
-            let rows_index = self.row_indexes.get(&rows).copied().unwrap_or_else(|| {
-                let index = numbered.rows.len() as u32;
-                numbered.rows.push(rows.clone());
-                numbered.words.push(Vec::new());
-                self.row_indexes.insert(rows, index);
-                index
-            });
-            numbered.words[rows_index as usize].push(word_index);
-            numbered.word_rows.insert(word_index, rows_index);
-            if let Some(joiner) = word.joiner { numbered.joiners.insert(word_index, joiner); }
+            self.annotations.rows.add(&mut self.row_indexes, word_index, word.rows.into());
+            if let Some(joiner) = word.joiner { self.annotations.joiners.insert(word_index, joiner); }
         }
     }
 
@@ -274,6 +441,14 @@ impl Builder {
         if is_esfm && let Some(subtype) = esfm::line_subtype(clean) && !entry.adjusted_text().starts_with('\\') {
             let start = 1 + clean.chars().skip(1).take_while(|c| c.is_whitespace()).count();
             add(SpanKind::Parallelism, subtype, false, start, clean.chars().count());
+        }
+        if clean.contains(['פ', 'ס', '׆']) && clean.contains(is_hebrew_vowel) {
+            let is_letter = |c: Option<char>| c.is_some_and(is_hebrew);
+            let chars: Vec<char> = clean.chars().collect();
+            for (index, c) in chars.iter().enumerate() {
+                let subtype = match c { 'פ' => "open", 'ס' => "closed", '׆' => "invertedNun", _ => continue };
+                if !is_letter(index.checked_sub(1).map(|index| chars[index])) && !is_letter(chars.get(index + 1).copied()) { add(SpanKind::Section, subtype, false, index, index + 1); }
+            }
         }
         let Some(marked) = esfm::mark_added_fields(entry.adjusted_text(), WORD_START, WORD_END) else { return; };
         let marker = if entry.marker().ends_with('~') { entry.original_marker() } else { entry.marker() };
@@ -330,23 +505,18 @@ impl BookAnnotations {
     /// The file that the word numbers are rows of
     pub fn word_table_filename(&self) -> Option<&str> { self.word_table_filename.as_deref() }
 
-    /// Did the word come from an ESFM word number (rather than from a `\w` field)?
-    pub fn is_numbered(&self, word_index: usize) -> bool { self.numbered.word_rows.contains_key(&(word_index as u32)) }
-    /// The rows of the word table that the word refers to (which is empty if it didn't have a number)
-    pub fn table_rows(&self, word_index: usize) -> &[u32] { self.numbered.word_rows.get(&(word_index as u32)).map_or(&[], |index| &self.numbered.rows[*index as usize]) }
-    /// What joins the word to the next one: `_`, `=`, or `÷`
-    pub fn joiner(&self, word_index: usize) -> Option<char> { self.numbered.joiners.get(&(word_index as u32)).copied() }
-    /// The number of different lists of rows (which each make a link)
-    pub fn num_row_lists(&self) -> usize { self.numbered.rows.len() }
-    /// Returns the rows, and the indexes of all the words that refer to them
-    pub fn row_list(&self, index: usize) -> (&[u32], &[u32]) { (&self.numbered.rows[index], &self.numbered.words[index]) }
-    /// The indexes of the lists of rows for these words, without any repeats
-    pub fn row_lists_of_words(&self, word_indexes: &[usize]) -> Vec<usize> {
-        let mut result: Vec<usize> = word_indexes.iter().filter_map(|index| self.numbered.word_rows.get(&(*index as u32))).map(|index| *index as usize).collect();
-        result.sort_unstable();
-        result.dedup();
-        result
+    /// Did the word come from a `\w` field (rather than from an ESFM word number, or from a Strong's number by itself)?
+    pub fn is_field(&self, word_index: usize) -> bool {
+        self.rows.of_word(word_index).is_empty() && !self.bare_numbers.contains(&(word_index as u32))
     }
+    /// The groups of words that refer to the same row(s) of the ESFM word table
+    pub fn row_groups(&self) -> &WordGroups<u32> { &self.rows }
+    /// The groups of words that refer to the same word ID(s) in a word table for Enhanced Resources
+    pub fn target_groups(&self) -> &WordGroups<CompactString> { &self.targets }
+    /// What joins the word to the next one: `_`, `=`, or `÷`
+    pub fn joiner(&self, word_index: usize) -> Option<char> { self.joiners.get(&(word_index as u32)).copied() }
+    /// Is this what's written, or what's read? (It's None if there's only one form.)
+    pub fn reading(&self, word_index: usize) -> Option<Reading> { self.readings.get(&(word_index as u32)).copied() }
 
     /// In the same order as the text
     pub fn spans(&self) -> &[TextSpan] { &self.spans }
@@ -366,6 +536,31 @@ impl BookAnnotations {
             Some(note_index) => entry.extras().and_then(|extras| extras.iter().nth(note_index)).map_or("", |extra| extra.clean_note_text()),
         };
         text.chars().skip(start).take(end - start).collect()
+    }
+
+    /// The words along with any punctuation between them, but with ` & ` wherever they're separated by other words
+    pub fn phrase(&self, word_indexes: &[usize], entries: &InternalBibleEntryList) -> String {
+        let text_of = |word: &Word| -> &str {
+            let Some(entry) = entries.get(word.entry_index()) else { return ""; };
+            word.note_index().map_or(entry.clean_text(), |note_index| entry.extras().and_then(|extras| extras.iter().nth(note_index)).map_or("", |extra| extra.clean_note_text()))
+        };
+        let mut result = String::new();
+        for (index, word_index) in word_indexes.iter().enumerate() {
+            let word = &self.words[*word_index];
+            if let Some(last_index) = index.checked_sub(1).map(|index| word_indexes[index]) {
+                let last = &self.words[last_index];
+                // The words in the notes of a line come after its other words
+                let is_next = last_index < *word_index && if last.note == NONE { word.note == NONE && self.words[last_index + 1..*word_index].iter().all(|word| word.note != NONE) }
+                              else { word.note == last.note && word.entry == last.entry && last_index + 1 == *word_index };
+                match (last.span(), word.span()) {
+                    _ if !is_next => result.push_str(" & "),
+                    (Some((_, end)), Some((start, _))) if word.entry == last.entry && start >= end => result.extend(text_of(word).chars().skip(end).take(start - end)),
+                    _ => result.push(' '),
+                }
+            }
+            result.push_str(&self.word_text(*word_index, entries));
+        }
+        if self.is_esfm { esfm::remove_word_numbers(&result).into_owned() } else { result }
     }
 
     /// The chapter and verse of an entry (as `-1` and `0` for lines before chapter 1)
@@ -454,11 +649,11 @@ mod tests {
         ];
         let (entries, annotations) = make(&lines, "RUT");
         assert_eq!(annotations.word_table_filename(), Some("X_word_table.tsv"));
-        let words: Vec<_> = (0..annotations.words().len()).map(|index| (annotations.word_text(index, &entries), annotations.table_rows(index))).collect();
+        let words: Vec<_> = (0..annotations.words().len()).map(|index| (annotations.word_text(index, &entries), annotations.row_groups().of_word(index))).collect();
         let expected: [(&str, &[u32]); 7] = [("man's", &[3, 4]), ("Lord", &[5]), ("went", &[6]), ("Judah", &[5]), ("out", &[6]), ("See", &[7]), ("so", &[8])];
         assert_eq!(words, expected.map(|(word, rows)| (word.to_string(), rows)));
-        assert_eq!((annotations.num_row_lists(), annotations.row_list(1)), (5, (&[5u32][..], &[1u32, 3][..])));
-        assert_eq!(annotations.row_lists_of_words(&annotations.word_indexes("1", Some("1"))), [0, 1, 2, 3, 4]);
+        assert_eq!((annotations.row_groups().len(), annotations.row_groups().get(1)), (5, (&[5u32][..], &[1u32, 3][..])));
+        assert_eq!(annotations.row_groups().of_words(&annotations.word_indexes("1", Some("1"))), [0, 1, 2, 3, 4]);
 
         let describe = |entries: &InternalBibleEntryList, annotations: &BookAnnotations| -> Vec<String> {
             annotations.spans().iter().map(|span| {
@@ -474,6 +669,68 @@ mod tests {
         let (entries, annotations) = make(&lines[2..], "RUT");
         assert_eq!((annotations.words().len(), annotations.word_table_filename()), (0, None));
         assert_eq!(describe(&entries, &annotations), [" ?≈The man's", " !(Judah)", " wild", " ≈then"]);
+    }
+
+    #[test]
+    fn strongs_numbers_by_themselves() {
+        let words = |text: &str| {
+            let (entries, annotations) = make(&[("c", "1"), ("p", ""), ("v", text)], "GEN");
+            assert!((0..annotations.words().len()).all(|index| !annotations.is_field(index)));
+            describe(&entries, &annotations)
+        };
+        // The number after a space is for an original word that's not translated
+        assert_eq!(words(r"1 In the beginning\str 7225\str* \nd God\nd*\str 430\str* \add didn’t\add* create,\str 1254\str*\str 7 a\str* \str 853\str* the heaven\str 8064\str*."),
+            ["1:1 beginning H7225", "1:1 God H430", "1:1 create H1254+H7a", "1:1  H853", "1:1 heaven H8064"]);
+        assert_eq!(words(r"1 \str H1\str* word \str x\str*\f + \ft Note\f*"), ["1:1  H1"]);
+
+        // Some Bibles have the same number inside a word field
+        let (entries, annotations) = make(&[("c", "1"), ("p", ""), ("v", r#"1 The \w light\str G1\str*|strong="G1"\w* \w is|strong="G2"\w*\str G3\str*."#)], "MAT");
+        assert_eq!(describe(&entries, &annotations), ["1:1 light G1", "1:1 is G2", "1:1  G3"]);
+        assert_eq!([0, 1, 2].map(|index| annotations.is_field(index)), [true, true, false]);
+    }
+
+    #[test]
+    fn hebrew_readings_and_sections() {
+        let lines = [
+            ("c", "1"), ("p", ""),
+            ("v", r#"1 \w כִּי|strong="H1"\w* \w כי|strong="H2"\w* \w אם|strong="H3"\w*\f + \ft Q \+w כִּ֥י|strong="H4"\+w*\f* \w לֹא|strong="H5"\w* \f + \ft Q \+w ל֥וֹ|strong="H6"\+w*\f*\w אֶת|strong="H7"\w*׃ס"#),
+            ("v", r#"2 \w ספר|strong="H8" x-wType="x-ketiv"\w*\f + \fq ספר\fq* \fqa \+w סֵפֶר|strong="H9" x-wType="x-qere"\+w*\fqa*\f* \w אִם|strong="H1"\w*\f + \ft Or \+w אם|strong="H3"\+w*\f*׃ פ"#),
+            ("v", "3 The letter פ by itself"),
+        ];
+        let (_, annotations) = make(&lines, "RUT");
+        let readings: Vec<_> = (0..annotations.words().len()).map(|index| annotations.reading(index)).collect();
+        // (The words in the notes of a line are after its other words)
+        let (k, q) = (Some(Reading::Ketiv), Some(Reading::Qere));
+        assert_eq!(readings, [None, k, k, k, None, q, q, k, None, q, None]);
+        let sections: Vec<_> = annotations.spans().iter().map(|span| (span.kind, span.subtype)).collect();
+        assert_eq!(sections, [(SpanKind::Section, "closed"), (SpanKind::Section, "open")]);
+    }
+
+    #[test]
+    fn words_with_target_ids() {
+        let (entries, annotations) = make(&[
+            ("c", "1"), ("p", ""),
+            ("v", r#"1 \w Now|x-target-links="a"\w*, \w it|x-target-links="b;c" x-lexical-links="SDBH:x"\w* \w was|x-target-links="a"\w* \w so|strong="H1"\w*\f + \ft \+w Note|x-target-links="a"\+w*\f*"#),
+            ("q1", r#"“\w It|x-target-links="b;c"\w*"#),
+        ], "RUT");
+        let targets = annotations.target_groups();
+        let groups: Vec<_> = (0..targets.len()).map(|index| (targets.get(index).0.join("+"), targets.get(index).1.to_vec())).collect();
+        assert_eq!(groups, [("a".to_string(), vec![0, 2, 4]), ("b+c".to_string(), vec![1, 5])]);
+        assert_eq!(annotations.attributes(&annotations.words()[1]).iter().collect::<Vec<_>>(), [("x-lexical-links", "SDBH:x")]);
+        assert_eq!(annotations.phrase(&[0, 1, 2, 3, 5], &entries), "Now, it was so It");
+        assert_eq!(annotations.phrase(&[0, 2, 3, 4], &entries), "Now & was so & Note");
+    }
+
+    #[test]
+    fn morphemes() {
+        let describe = |attributes: &str, word: &str| WordAttributes::parse(attributes).morphemes(word).into_iter()
+            .map(|part| [part.text, part.strongs, part.morphology, part.lemma, part.gloss].join(" ").trim_end().to_string()).collect::<Vec<_>>();
+        assert_eq!(describe(r#"strong="b/7225" x-morph="OSHM:HR/Ncfsa""#, "בְּ/רֵאשִׁ֖ית"), ["בְּ b R", "רֵאשִׁ֖ית 7225 Ncfsa"]);
+        assert_eq!(describe(r#"lemma="אִשָּׁה" strong="c:H0802" x-morph="He,C:Ncfsc:Sp3ms""#, "וְ\u{2060}אִשְׁתּ֨\u{2060}וֹ"), ["וְ c C", "אִשְׁתּ֨ H0802 Ncfsc אִשָּׁה", "וֹ  Sp3ms"]);
+        assert_eq!(describe(r#"x-dstrong="H9003/H7225G" strong="H7225" x-morph="HR/Ncfsa" x-gloss="in/ beginning" x-morphemes="בְּ/רֵאשִׁ֖ית""#, "בְּרֵאשִׁ֖ית"), ["בְּ H9003 R  in", "רֵאשִׁ֖ית H7225G Ncfsa  beginning"]);
+        for (attributes, word) in [(r#"strong="G976" x-morph="N-NSF""#, "a/b"), (r#"strong="376" x-morph="OSHM:HNcmsa""#, "אִ֣ישׁ"), (r#"strong="H1""#, "אִ֣ישׁ"), (r#"x-morph="HC/Np""#, "אִ/י/שׁ")] {
+            assert_eq!(describe(attributes, word), [""; 0]);
+        }
     }
 
     #[test]

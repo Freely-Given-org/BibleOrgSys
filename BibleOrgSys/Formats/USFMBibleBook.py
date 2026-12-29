@@ -468,43 +468,6 @@ class USFMBibleBook( BibleBook ):
                 logging.critical( f"handleUWEncoding: exceeded maximum nesting levels ({givenMarker=} {givenText=} {variables['level']=} {variables['maxLevel']=}) got a problem at {self.BBB}_{C}:{V} with {variables['words']=}" )
 
 
-            def saveAlignment( C:str, V:str, textStr:str, wordsStr:str ) -> None:
-                """
-                A new alignment is a 4-tuple: C, V, (Heb/Grk) textStr, (translated) wordStr.
-
-                Normally a new alignment is just appended to the variables['saved'] list.
-
-                However, some alignments are discontiguous, i.e., the Heb/Grk words aren't side-by-side
-                    so we have to append this alignment (with a joiner ' & ') to a previously saved alignment in this case.
-                """
-                if (debuggingThisFunction) or BibleOrgSysGlobals.debugFlag:
-                    fnPrint( debuggingThisFunction, f"  saveAlignment( {C}:{V}, '{textStr}', '{wordsStr}' ) for {self.BBB} with {len(variables['saved'])} entries…" )
-                assert '\\w' not in textStr
-                assert wordsStr.count('\\w ') == wordsStr.count('\\w*')
-
-                for j,entry in enumerate( reversed( variables['saved'] ) ):
-                    oldC, oldV, oldTextStr, oldWordsStr = entry
-                    # if self.BBB=='NEH' and C=='1' and V=='1': dPrint( 'Quiet', debuggingThisFunction, f"saveAlignment() got previously saved {self.BBB} {oldC}:{oldV}, {oldTextStr}, {oldWordsStr}")
-                    if oldV != V or oldC != C: break
-                    # if self.BBB=='NEH' and C=='1' and V=='1': dPrint( 'Quiet', debuggingThisFunction, f"saveAlignment() still in same {self.BBB} verse {C}:{V} @ -{j}!" )
-                    if oldTextStr == textStr: # we have a discontiguous alignment
-                        ix = len(variables['saved']) - j - 1
-                        # if self.BBB=='NEH' and C=='1' and V=='1': dPrint( 'Quiet', debuggingThisFunction, f"saveAlignment() discontiguous still have same {self.BBB}_{C}:{V} original word @ {ix}!" )
-                        # if self.BBB=='NEH' and C=='1' and V=='1': dPrint( 'Quiet', debuggingThisFunction, "saveAlignment() discontiguous check:", variables['saved'][ix] )
-                        discard = variables['saved'].pop( ix ) # Remove old entry from list
-                        assert discard == entry
-                        # Append non-contiguous join to oldWordsStr and insert where we deleted
-                        #   We use a joiner ' & ' that can easily be detected
-                        # if self.BBB=='NEH' and C=='1' and V=='1': dPrint( 'Quiet', debuggingThisFunction, f"    saveAlignment: Combined {self.BBB}_{C}:{V} discontiguous will be: '{oldWordsStr} & {wordsStr}'" )
-                        variables['saved'].insert( ix, (C,V, textStr, f'{oldWordsStr} & {wordsStr}') )
-                        return
-
-                # if not appended: # Just add a normal new entry
-                variables['saved'].append( (C,V, textStr, wordsStr) )
-                # if self.BBB=='NEH' and C=='1' and V=='1': dPrint( 'Quiet', debuggingThisFunction, f"    saveAlignment: Appended new alignment 4-tuple to variables for {self.BBB}_{C}:{V} to get saved({len(variables['saved'])})={variables['saved']}" )
-            # end of saveAlignment helper function inside handleUWEncoding
-
-
             def findInternalStarts( marker:str, text:str, variables:dict[str,Any] ) -> tuple[str,str]:
                 """
                 Finds self-closed \\zaln-s alignment start markers that may occur inside the line.
@@ -547,7 +510,6 @@ class USFMBibleBook( BibleBook ):
                                                 else f' \\{marker} {text[:ixAlignmentEnd]}'
                         assert variables['words']
                         #dPrint( 'Quiet', debuggingThisFunction, "words1", variables['words'] )
-                        saveAlignment( C, V, variables['text'], variables['words'] )
                         # if marker=='v' or f'\\{marker}*' in text[:ixAlignmentEnd]: # the bit we're about to drop
                         #     marker = 'INLINE' # not totally sure that this is the right thing to do
                         # 9 below is len('\zaln-e\*')
@@ -636,7 +598,6 @@ class USFMBibleBook( BibleBook ):
                     assert variables['words']
                     assert variables['words'].count('\\w ') == variables['words'].count('\\w*')
                     #dPrint( 'Quiet', debuggingThisFunction, "words2", variables['words'] )
-                    saveAlignment( C, V, variables['text'], variables['words'] )
                     text = text[:ixEndMarkers] + text[ixEndMarkers+len(endMarkers):] # Could be punctuation or more on the end
                     variables['text'] = variables['words'] = ''
                     if (debuggingThisFunction) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 5:
@@ -698,7 +659,7 @@ class USFMBibleBook( BibleBook ):
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, dir(self.containerBibleObject) )
 
         # gotUWEncoding = False
-        # alignmentVariables = { 'level':0, 'maxLevel':0, 'text':'', 'words':'', 'saved':[] }
+        # alignmentVariables = { 'level':0, 'maxLevel':0, 'text':'', 'words':'' }
         # try:
         #     if self.containerBibleObject.uWencoded:
         #         gotUWEncoding = True
@@ -762,7 +723,7 @@ class USFMBibleBook( BibleBook ):
                     prevMarker, prevText = originalBook.lines[ix-1]
                     originalBook.lines[ix-1] = (prevMarker, f"{prevText.rstrip()}\\zaln-e\\*{originalBook.lines[ix][1]}")
                     del originalBook.lines[ix]
-        alignmentVariables = { 'level':0, 'maxLevel':0, 'text':'', 'words':'', 'saved':[] }
+        alignmentVariables = { 'level':0, 'maxLevel':0, 'text':'', 'words':'' }
 
         # Do some important cleaning up before we save the data
         C, V = '-1', '-1' # So first/id line starts at -1:0
@@ -793,14 +754,6 @@ class USFMBibleBook( BibleBook ):
             if DEBUGGING_THIS_MODULE and gotUWEncoding:
                 dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'''\n'{self.workName}' {self.BBB} USFMBible.load() loop for line {marker}='{text}' for alignment level = {alignmentVariables['level']} (Max so far = {alignmentVariables['maxLevel']})
     Alignment text = {alignmentVariables['text']!r}{chr(10) if alignmentVariables['text'] else ''}    Alignment words = {alignmentVariables['words']!r}''' )
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"    Alignments ({len(alignmentVariables['saved'])}) = {alignmentVariables['saved']}" )
-                dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"    Num saved alignments = {len(alignmentVariables['saved']):,}:" )
-                if len(alignmentVariables['saved']) >= 3:
-                    dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"      Saved -3 is {alignmentVariables['saved'][-3][0]}:{alignmentVariables['saved'][-3][1]} with {alignmentVariables['saved'][-3][2]}='{alignmentVariables['saved'][-3][3]}'" )
-                if len(alignmentVariables['saved']) >= 2:
-                    dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"      Saved -2 is {alignmentVariables['saved'][-2][0]}:{alignmentVariables['saved'][-2][1]} with {alignmentVariables['saved'][-2][2]}='{alignmentVariables['saved'][-2][3]}'" )
-                if len(alignmentVariables['saved']) >= 1:
-                    dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"      Saved -1 is {alignmentVariables['saved'][-1][0]}:{alignmentVariables['saved'][-1][1]} with {alignmentVariables['saved'][-1][2]}='{alignmentVariables['saved'][-1][3]}'" )
 
             # Check for lines like:
             #   \w='480|x-occurrence="1" x-occurrences="1"\w*\w th|x-occurrence="1" x-occurrences="1"\w*' after ULT KI1 6:1
@@ -1063,20 +1016,11 @@ class USFMBibleBook( BibleBook ):
         if lastMarker: doAddLine( lastMarker, lastText ) # Process the final line
         # if marker: print("2", marker, text);doAddLine( marker, text ) # Process the final line
 
-        if gotUWEncoding or alignmentVariables['saved']:
+        if gotUWEncoding:
             assert alignmentVariables['level'] == 0 # no left-overs
             assert not alignmentVariables['text'] # no left-overs
             assert not alignmentVariables['words'] # no left-overs
-            if alignmentVariables['saved']:
-                self.uWalignments = alignmentVariables['saved']
-                self.containerBibleObject.uWencoded = True
-                if DEBUGGING_THIS_MODULE:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"\n\nGot {len(self.uWalignments):,} alignments for '{self.workName}' {self.BBB}" )
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  Alignments max level was {alignmentVariables['maxLevel']}" )
-                    #for j, (C,V,text,words) in enumerate( self.uWalignments, start=1 ):
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{j} {self.BBB}_{C}:{V} '{text}'\n    = {words}" )
-                        #if j > 8: break
-            #if self.BBB == 'GEN': assert False, "We want to stop here"
+
         if loadErrors: self.checkResultsDictionary['Load Errors'] = loadErrors
         #if debugging: dPrint( 'Quiet', DEBUGGING_THIS_MODULE, self._rawLines ); assert False, "We want to stop here"
         self.collectNotKeptCounts() # In case we're being run by another process

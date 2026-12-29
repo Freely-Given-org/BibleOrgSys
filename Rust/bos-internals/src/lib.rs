@@ -81,6 +81,7 @@
 pub mod annotations;
 pub mod chapter_verse;
 pub mod checking;
+pub mod companion_links;
 pub mod discovery;
 pub mod discovery_filenames;
 pub mod format_discovery;

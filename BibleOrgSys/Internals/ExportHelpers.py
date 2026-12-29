@@ -7,7 +7,8 @@ Helpers for export formats that are more limited than our internal Bibles:
         so a Bible with only the Greek versions of Daniel and/or Esther (e.g., Brenton's Septuagint)
         can put them where Daniel and Esther would usually go.
 
-    getBibleWithoutESFMCodes() is for every format except ESFM (and our own ones), so they don't have the word numbers and other codes in them.
+    getBibleWithoutTableLinks() is for every format except ESFM (and our own ones), so they don't have word numbers
+        and other codes in them that only make sense with a word table.
 
     joinLetteredVerses() is for formats that only allow plain numbers for verses,
         so verses like 50a and 50b (after verse 50) can be included at the end of verse 50.
@@ -26,7 +27,7 @@ import logging
 import re
 from collections.abc import Iterable, Iterator, Sequence
 
-from bible_organisational_system import InternalBibleEntry, getEntriesWithoutESFMCodes
+from bible_organisational_system import InternalBibleEntry, getEntriesWithoutTableLinks
 
 
 
@@ -66,11 +67,12 @@ def getBibleWithHebrewCanonBooks( BibleObject, exporterName:str, greekBooks:Iter
 # end of ExportHelpers.getBibleWithHebrewCanonBooks
 
 
-def getBibleWithoutESFMCodes( BibleObject ):
+def getBibleWithoutTableLinks( BibleObject ):
     """
     If any of the books are ESFM, returns a shallow copy of the Bible without the ESFM codes in those books, i.e.,
         the word numbers (e.g., ¦123), the characters that show the kinds of added words and parallel lines (e.g., \\add ≈),
         and the ESFM control lines (e.g., \\rem WORDTABLE).
+    Similarly for Paratext's Enhanced Resources, but without the links to their word tables, dictionaries, etc. (e.g., x-target-links).
     Otherwise just returns the given Bible.
 
     The given Bible is never changed.
@@ -78,7 +80,7 @@ def getBibleWithoutESFMCodes( BibleObject ):
     newBooks = {}
     for BBB,bookObject in BibleObject.books.items():
         if not bookObject._processedFlag: bookObject.processLines()
-        if (newEntries := getEntriesWithoutESFMCodes( bookObject._processedLines )) is None: continue
+        if (newEntries := getEntriesWithoutTableLinks( bookObject._processedLines )) is None: continue
         newBook = newBooks[BBB] = copy.copy( bookObject )
         newBook._processedLines, newBook._annotations = newEntries, None
         newBook._indexedSectionsFlag = False
@@ -90,7 +92,7 @@ def getBibleWithoutESFMCodes( BibleObject ):
     newBible = copy.copy( BibleObject )
     newBible.books = { BBB:newBooks.get( BBB, bookObject ) for BBB,bookObject in BibleObject.books.items() }
     return newBible
-# end of ExportHelpers.getBibleWithoutESFMCodes
+# end of ExportHelpers.getBibleWithoutTableLinks
 
 
 LETTERED_VERSE_RE = re.compile( r'(\d+)[A-Za-z]+' )

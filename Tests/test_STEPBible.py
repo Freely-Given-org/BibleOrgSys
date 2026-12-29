@@ -92,6 +92,13 @@ class STEPBibleTestCase(unittest.TestCase):
                           '\\w Βίβλος|lemma="βίβλος" strong="G976" x-morph="N-NSF" x-gloss="[The] book"\\w*' ):
             with self.subTest( expected=expected ): self.assertIn( expected, text )
 
+    def test_words(self) -> None:
+        book = STEPBibleFileCheck( self.sourceFolder, autoLoadBooks=True ).books['GEN']
+        first, second = book.getWords( 1, 1 )[:2]
+        self.assertEqual( [(part.text,part.rawStrongs,part.morphology,part.gloss) for part in first.morphemes],
+                            [('בְּ','H9003','R','in'), ('רֵאשִׁ֖ית','H7225G','Ncfsa','beginning')] )
+        self.assertEqual( second.morphemes, [] ) # It only has one part
+
     def test_options(self) -> None:
         """ Use the Hebrew numbers and a different Greek edition. """
         bible = STEPBible( self.sourceFolder, GreekEdition='TR', useHebrewNumbers=True )
