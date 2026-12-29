@@ -573,7 +573,9 @@ pub fn do_check_sfms(
                     }
                 } else {
                     let closure = bos_markers::get_marker_closure_type(int_marker);
-                    if closure != bos_markers::MarkerClosureType::Never {
+                    let is_standalone = int_marker.trim_start_matches('+').starts_with('z') // e.g., \z1
+                        && !text[cap.get(0).unwrap().end()..].contains(&format!("\\{int_marker}*"));
+                    if closure != bos_markers::MarkerClosureType::Never && !is_standalone {
                         hierarchy.push(int_marker);
                     }
                 }

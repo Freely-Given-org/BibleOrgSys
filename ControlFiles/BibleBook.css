@@ -283,7 +283,7 @@ nav ul li {
   span.listKey { font-weight:bold; }
   span.listValue {}
   span.listTotal { font-weight:bold; }
-  span.link {}
+  span.link, a.link {}
   span.crossReferenceTarget {}
   span.indexEntry {}
   th.tableCellRight, td.tableCellRight { text-align:right; }

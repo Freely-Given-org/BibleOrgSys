@@ -42,6 +42,7 @@ from BibleOrgSys.Formats import SwordResources # import SwordType, SwordInterfac
                       # Normally it wouldn't be a problem, but we adjust SwordType in DemoTests to test both modes
 import bos_books_codes_py
 from BibleOrgSys.BibleWriter import PROGRAM_VERSION as BW_PROGRAM_VERSION
+from BibleOrgSys.Internals.InlineMarkup import VERSE_CHARACTER_MARKER_RE
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BookCode import BookCode
 
@@ -869,6 +870,7 @@ def getSwordLocaleBookName( BibleObject, BBB:BookCode ) -> str|None:
     """
     try: shortName = BibleObject.books[BBB].getField( 'h' ) or BibleObject.getShortTOCName( BBB )
     except (KeyError, AttributeError): shortName = None
+    if shortName: shortName = VERSE_CHARACTER_MARKER_RE.sub( '', shortName ) # e.g., OET-LV Yō\\sup ʼēl\\sup*
     return shortName.strip() if shortName and shortName.strip() else BibleObject.getAssumedBookName( BBB ) # from BibleOrgSys.Formats.USFMBible (which gets it from BibleOrgSys.Formats.USFMBibleBook)
 # end of SwordBible.getSwordLocaleBookName
 

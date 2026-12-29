@@ -116,6 +116,7 @@ SAMPLES = {
     'emphasised words': styled( 'em' ),
     'small capitals': styled( 'sc' ),
     'superscripts': styled( 'sup' ),
+    'custom markers': (makeText( '\\zone word\\zone*' ), makeText( '\\ztwo word\\ztwo*' )),
     }
 
 ESFM_HEADER = HEADER.replace( '\\h ', '\\ide UTF-8\n\\rem ESFM v0.7 MRK\n\\rem WORDTABLE words.tsv\n\\h ' )

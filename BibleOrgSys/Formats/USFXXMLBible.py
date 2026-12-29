@@ -796,7 +796,7 @@ def createUSFXXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
         gotVP = None
         for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
             marker, originalMarker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getOriginalMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
-            text, extras = removeMilestonesAndAttributes( text, extras ) # This format doesn't have them
+            text, extras = removeMilestonesAndAttributes( text, extras, keepCustomMarkers=True ) # This format doesn't have them
             if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=' or marker=='c#' \
             or (marker=='iot' and processedBibleEntry.isAdded()):
                 continue # Just ignore added markers — not needed here

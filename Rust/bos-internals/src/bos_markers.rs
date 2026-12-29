@@ -478,6 +478,7 @@ pub fn get_processed_marker_content_type(marker: &str) -> MarkerContentType {
 /// Get the closure type for a USFM marker.
 ///
 /// The '+' of a nested character marker, e.g., `+add`, is ignored.
+/// Custom `z…` markers might be closed, e.g., `\zuntr DOM\zuntr*`, or stand alone, e.g., `\z1`.
 pub fn get_marker_closure_type(marker: &str) -> MarkerClosureType {
     let raw = normalize_marker(marker.strip_prefix('+').unwrap_or(marker));
     match raw {
@@ -485,6 +486,7 @@ pub fn get_marker_closure_type(marker: &str) -> MarkerClosureType {
         _ => match usfm_markers::get_marker_closure_type(raw) { // From the markers table
             Some('A') => MarkerClosureType::Always,
             Some('O') => MarkerClosureType::Optional,
+            None if raw.starts_with('z') && !raw.ends_with("-s") && !raw.ends_with("-e") => MarkerClosureType::Optional,
             _ => MarkerClosureType::Never, // Including self-closing milestones
         },
     }

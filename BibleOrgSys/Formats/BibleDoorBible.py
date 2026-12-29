@@ -44,7 +44,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_M
                             USFM_ALL_SECTION_HEADING_MARKERS, USFM_ALL_TITLE_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleDoorBible"
 PROGRAM_NAME = "BibleDoor Bible exporter"
 PROGRAM_VERSION = '0.03'
@@ -176,7 +176,7 @@ def createBibleDoorTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
         pendingChapterText = '' # A chapter number that comes after a heading waits for the next paragraph (e.g., before Psalm \d)
         for processedBibleEntry in internalBibleBookData:
             pseudoMarker, fullText, cleanText = processedBibleEntry.getMarker(), processedBibleEntry.getFullText(), processedBibleEntry.getCleanText()
-            fullText, _ = removeMilestonesAndAttributes( fullText )
+            fullText, _ = removeMilestonesAndAttributes( fullText, keepCustomMarkers=True )
             if '¬' in pseudoMarker or pseudoMarker in BOS_CUSTOM_NESTING_MARKERS: continue # Just ignore most added markers — not needed here
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{C}:{V} {pseudoMarker}={cleanText}" )
             if pseudoMarker == 'c' and not cleanText.isdigit(): # e.g., '20\\k' from a mistake in the file
@@ -712,7 +712,7 @@ def createBibleDoorCHTMLFiles( BibleObject, outputFolderpath:Path ) -> bool:
         lastC = '0'
         for dataLine in bookData:
             marker, text, extras = dataLine.getMarker(), dataLine.getAdjustedText(), dataLine.getExtras()
-            text, extras = removeMilestonesAndAttributes( text, extras )
+            text, extras = removeMilestonesAndAttributes( text, extras, keepCustomMarkers=True )
             marker = marker.replace( '¬', '~' ) # Encodes cleaner in JSON
             if marker == 'c':
                 C = text

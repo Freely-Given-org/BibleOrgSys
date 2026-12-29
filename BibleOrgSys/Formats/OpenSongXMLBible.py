@@ -66,7 +66,7 @@ import bos_books_codes_py
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Internals.NotKept import countNotKeptAttribute
-from BibleOrgSys.Internals.InlineMarkup import MULTIPLE_SPACES_RE
+from BibleOrgSys.Internals.InlineMarkup import MULTIPLE_SPACES_RE, VERSE_CHARACTER_MARKER_RE
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BibleBooksNames import BibleBooksNamesSystems
@@ -76,7 +76,7 @@ from BibleOrgSys.InputOutput.MLWriter import MLWriter
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OpenSongBible"
 PROGRAM_NAME = "OpenSong XML Bible format handler"
 PROGRAM_VERSION = '0.41'
@@ -288,7 +288,7 @@ def createOpenSongXML( BibleObject, outputFolder:Path, controlDict:dict, validat
         assumedNames = bkData.getAssumedBookNames()
         bookName = (bkData.getField( 'h' ) or bkData.getField( 'toc2' ) or (assumedNames[0] if assumedNames else None)
                     or bos_books_codes_py.get_english_name_nr( BBB ) or BBB).strip()
-        writerObject.writeLineOpen( 'b', ('n',BibleOrgSysGlobals.makeSafeXML( bookName )) )
+        writerObject.writeLineOpen( 'b', ('n',BibleOrgSysGlobals.makeSafeXML( VERSE_CHARACTER_MARKER_RE.sub( '', bookName ) )) ) # e.g., OET-LV Yō\sup ʼēl\sup*
         for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
             marker, text = processedBibleEntry.getMarker(), processedBibleEntry.getCleanText()
             if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker in ('v=','c#','vp#','c~','cp','ca','va'):

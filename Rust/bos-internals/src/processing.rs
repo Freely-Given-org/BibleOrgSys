@@ -166,7 +166,7 @@ pub(crate) fn clean_text(adjusted_text: &str, marker: &str) -> String {
 /// The same as the clean text, but still with any ESFM word numbers, e.g., `Nod¦1621+1623`
 pub(crate) fn clean_text_with_word_numbers(adjusted_text: &str, marker: &str) -> String {
     let readable_text = remove_non_text_fields(adjusted_text, marker);
-    let text = remove_milestones_and_attributes(&readable_text, Keep::Nothing);
+    let text = remove_milestones_and_attributes(&readable_text, Keep::NOTHING);
     // Custom ESFM markers such as \z2hilite exceed six characters. Consume the
     // complete marker name so its tail cannot become part of a word or word ID.
     // Table cells that span several columns, e.g., \tc1-2, also have a hyphen and a second number.

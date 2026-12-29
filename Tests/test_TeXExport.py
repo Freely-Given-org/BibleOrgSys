@@ -29,9 +29,8 @@ class TeXExportTestCase(unittest.TestCase):
         bible = USFMBible( sourceFolder, givenAbbreviation='TEST' )
         bible.load()
         cls.outputFolder = cls.tempFolder.joinpath( 'out' )
-        with cls().assertLogs( 'TeXBible', level='WARNING' ) as logContext:
+        with cls().assertNoLogs( 'TeXBible', level='WARNING' ): # Custom markers, e.g., \\zz, don't need a warning
             cls.result = bible.toTeX( str(cls.outputFolder) )
-        cls.logOutput = logContext.output
         cls.texLines = cls.outputFolder.joinpath( '00-PSA_BOS-BibleWriter.tex' ).read_text( encoding='utf-8' ).splitlines()
 
     @classmethod
@@ -60,10 +59,6 @@ class TeXExportTestCase(unittest.TestCase):
         self.assertIn( '\\verseNumber{4}custom \\BibleFigure{A caption} end.', ''.join( self.texLines ) )
         self.assertLess( self.texLines.index( '\\BibleTitlePageEnd' ), self.texLines.index( '\\BibleText' ) )
         self.assertLess( self.texLines.index( '\\BibleTextEnd' ), self.texLines.index( '\\BibleBookEnd' ) )
-
-    def test_warnings(self) -> None:
-        self.assertEqual( [line for line in self.logOutput if 'know how to encode' in line or 'lost text' in line], [] )
-        self.assertTrue( any( "Unhandled markers were {'zz'}" in line for line in self.logOutput ) ) # Only reported once
 
     @unittest.skipUnless( shutil.which( 'xelatex' ), "xelatex isn't installed" )
     def test_xelatex(self) -> None:

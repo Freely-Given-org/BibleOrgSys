@@ -97,12 +97,13 @@ def exportToText(books_dict: dict, output_path_str: str, column_width: int) -> s
 def exportToHtml5(books_dict: dict, output_path_str: str, bible_name: str, book_order: list[str], book_names_dict: dict, filename_dict_py: dict, control_dict_py: dict, program_name: str, program_version: str, today_str: str, xref_callback: t.Any | None) -> tuple[set, set]:
     """Python-accessible wrapper for `export_to_html5`."""
 
-def removeMilestonesAndAttributes(text: str, extras: InternalBibleExtraList | None = None, keepReferences: bool = False) -> tuple[str, InternalBibleExtraList | None]:
+def removeMilestonesAndAttributes(text: str, extras: InternalBibleExtraList | None = None, keepReferences: bool = False, keepCustomMarkers: bool = False) -> tuple[str, InternalBibleExtraList | None]:
     """
-    Remove milestones and attributes (except those of word fields) from the text of a line and from inside its notes,
+    Remove milestones, attributes (except those of word fields), and custom markers from the text of a line and from inside its notes,
     and adjust the indexes of the extras to suit.
     
     Normally only the text of references is left, but keepReferences leaves them with their targets, e.g., `\ref 6:8|MIC 6:8\ref*`.
+    Custom markers, e.g., `\zuntr DOM\zuntr*`, are for formats that have a place for them, so keepCustomMarkers leaves those.
     """
 
 def withPublishedVerseNumbers(entries: InternalBibleEntryList) -> InternalBibleEntryList:

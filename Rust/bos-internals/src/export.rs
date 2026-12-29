@@ -47,7 +47,7 @@ fn plain_text_with_alternate_numbers(entry: &InternalBibleEntry) -> Cow<'_, str>
     // The same as the marker removal when making the clean text in processing::line_fix_and_move_extras_out
     static MARKER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\(?:t[hc][rc]?[0-9]+-[0-9]+|\+?[a-z0-9]+)(?:\*| )?").unwrap());
     let bracketed_text = ALTERNATE_NUMBER_RE.replace_all(adjusted_text, "(${1})");
-    let bracketed_text = remove_milestones_and_attributes(&bracketed_text, Keep::Nothing);
+    let bracketed_text = remove_milestones_and_attributes(&bracketed_text, Keep::NOTHING);
     let bracketed_text = remove_optional_line_breaks(&bracketed_text);
     Cow::Owned(MARKER_RE.replace_all(bracketed_text.trim_start(), "").into_owned())
 }
@@ -275,6 +275,45 @@ fn escape_note_text(note_text: &str) -> Cow<'_, str> {
     })
 }
 
+/// Change any links to web or email addresses, e.g., `\jmp Song 25|link-href="https://…"\jmp*`, to `\x1d` target `\x1f` text `\x1c`
+///     (so they survive while the text is formatted) ready for finish_links or remove_links.
+///
+/// Other links, e.g., to `prj:RUT GEN 2:1`, are left with just their text, because a browser can't follow them
+///     (and `javascript:` ones aren't safe to put on a web page).
+fn mark_links(text: &str) -> Cow<'_, str> {
+    // Allows other character markers inside the link
+    static LINK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\\+?jmp ((?:[^|\\]|\\\+?[a-ik-z][a-z0-9]*[ *])*)\|([^\\|]*)\\\+?jmp\*").unwrap());
+    static HREF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"link-href=(?:"|&quot;)(.*?)(?:"|&quot;)"#).unwrap()); // Notes are already escaped
+    static ATTRIBUTE_NAME_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"^\s*[a-z][a-z0-9-]*=(?:"|&quot;)"#).unwrap());
+    if !text.contains("jmp ") { return Cow::Borrowed(text); }
+    LINK_RE.replace_all(text, |caps: &regex::Captures| {
+        let (link_text, attributes) = (&caps[1], &caps[2]);
+        let target = match HREF_RE.captures(attributes) {
+            Some(href) => href.get(1).unwrap().as_str().trim(),
+            None if ATTRIBUTE_NAME_RE.is_match(attributes) => "",
+            None => attributes.trim(), // The default attribute is link-href
+        };
+        let lowercase_target = target.to_lowercase();
+        if ["http://", "https://", "mailto:"].iter().any(|start| lowercase_target.starts_with(start))
+        && !link_text.trim().is_empty() && !link_text.contains("<a ") { // HTML doesn't allow a link (e.g., a note caller) inside another one
+            format!("\u{1d}{}\u{1f}{link_text}\u{1c}", escape_note_text(target))
+        } else {
+            format!("\\jmp {link_text}\\jmp*")
+        }
+    })
+}
+static MARKED_LINK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new("\u{1d}([^\u{1f}]*)\u{1f}([^\u{1c}]*)\u{1c}").unwrap());
+
+/// Change the links from mark_links to HTML
+fn finish_links(text: &str) -> Cow<'_, str> {
+    MARKED_LINK_RE.replace_all(text, r#"<a class="link" href="${1}">${2}</a>"#)
+}
+
+/// Change the links from mark_links to just their text, e.g., for a title attribute
+fn remove_links(text: &str) -> Cow<'_, str> {
+    MARKED_LINK_RE.replace_all(text, "${2}")
+}
+
 fn process_note(
     raw_contents: &str,
     globals: &mut Html5Globals,
@@ -294,6 +333,7 @@ fn process_note(
         idx
     };
 
+    let raw_contents = &*mark_links(raw_contents);
     let marker_list = usfm_markers::get_marker_list_from_text(raw_contents, true, false);
     let mut _caller = String::new();
     let mut origin = String::new();
@@ -373,7 +413,7 @@ fn process_note(
     let id_name = format!("{}{}", prefix, fn_index);
     let note_html5 = format!(
         "<a class=\"{}LinkSymbol\" title=\"{}\" href=\"#{}\">[fn]</a>",
-        note_type, fn_title, id_name
+        note_type, remove_links(&fn_title), id_name
     );
 
     let mut end_html5 = format!("<p id=\"{}\" class=\"{}\">", id_name, note_type);
@@ -385,7 +425,7 @@ fn process_note(
     }
     end_html5.push_str(&format!(
         "<span class=\"{}Entry\">{}</span>",
-        note_type, fn_text
+        note_type, finish_links(&fn_text)
     ));
     end_html5.push_str("</p>");
 
@@ -408,6 +448,7 @@ fn process_xref(
     let xref_index = globals.next_xref_index;
     globals.next_xref_index += 1;
 
+    let raw_contents = &*mark_links(raw_contents);
     let marker_list = usfm_markers::get_marker_list_from_text(raw_contents, true, false);
     let mut _caller = String::new();
     let mut origin_cv = String::new();
@@ -445,7 +486,7 @@ fn process_xref(
 
     let xref_html5 = format!(
         "<a class=\"xrefLinkSymbol\" title=\"{}\" href=\"#XRef{}\">[xr]</a>",
-        xref_text, xref_index
+        remove_links(&xref_text), xref_index
     );
 
     let mut end_html5 = format!("<p id=\"XRef{}\" class=\"xref\">", xref_index);
@@ -461,7 +502,7 @@ fn process_xref(
     }
     end_html5.push_str(&format!(
         "<span class=\"xrefEntry\">{}</span>",
-        xref_text
+        finish_links(&xref_text)
     ));
     end_html5.push_str("</p>");
 
@@ -518,7 +559,7 @@ fn format_html_verse_text(
         }
     }
 
-    let mut text = remove_optional_line_breaks(&adj_text).into_owned();
+    let mut text = remove_optional_line_breaks(&mark_links(&adj_text)).into_owned();
     text = text.replace("\\ior ", "<span class=\"outlineReferenceRange\">").replace("\\ior*", "</span>");
     text = text.replace("\\bk ", "<span class=\"bookName\">").replace("\\bk*", "</span>");
     text = text.replace("\\+bk ", "<span class=\"bookName\">").replace("\\+bk*", "</span>");
@@ -586,7 +627,7 @@ fn format_html_verse_text(
         }).into_owned();
     }
 
-    balance_html_spans(&text)
+    finish_links(&balance_html_spans(&text)).into_owned()
 }
 
 static HTML_SPAN_TAG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<span[ >]|</span>").unwrap());
@@ -980,9 +1021,11 @@ pub fn export_to_html5(
             for entry in entry_list.iter() {
                 let marker = entry.marker();
                 // Milestones and attributes aren't part of the text that people read
+                //   (but format_html_verse_text needs the targets of links, but outline entries already have a link to the verse, and the others are written without it)
+                let keep = if matches!(marker, "io1" | "io2" | "io3" | "io4" | "c" | "c#" | "v" | "vp#" | "r" | "sr" | "mr") { Keep::WORDS } else { Keep::WORDS_AND_LINKS };
                 let (new_text, new_extras) = match entry.extras() {
-                    Some(extras) => remove_milestones_and_attributes_with_extras(entry.adjusted_text(), extras, Keep::Words),
-                    None => (remove_milestones_and_attributes(entry.adjusted_text(), Keep::Words), None),
+                    Some(extras) => remove_milestones_and_attributes_with_extras(entry.adjusted_text(), extras, keep),
+                    None => (remove_milestones_and_attributes(entry.adjusted_text(), keep), None),
                 };
                 let text = new_text.as_ref();
                 let extras = new_extras.as_ref().or(entry.extras());
@@ -1008,8 +1051,9 @@ pub fn export_to_html5(
                     let t_class = if marker.starts_with("mt") { "mainTitle" } else { "introductionMainTitle" };
                     let marker_char = marker.chars().nth(2).unwrap_or('1');
                     let class_name = format!("{}{}", t_class, marker_char);
-                    if !text.is_empty() {
-                        let _ = writer.write_line_open_close("h1", text, Some(&[("class", &class_name)]));
+                    if !text.is_empty() || has_extras {
+                        let formatted = format_html_verse_text(bbb, &c, &v, text, extras, &mut globals); // e.g., OET-LV Yō\sup ʼēl\sup*
+                        let _ = writer.write_line_open_close("h1", &formatted, Some(&[("class", &class_name)]));
                     }
                 } else if matches!(marker, "is1" | "is2") {
                     close_blocks!();
@@ -1032,15 +1076,17 @@ pub fn export_to_html5(
                     }
                 } else if marker == "iot" {
                     close_blocks!();
-                    if !text.is_empty() {
-                        let _ = writer.write_line_open_close("h3", text, Some(&[("class", "introductionOutlineTitle")]));
+                    if !text.is_empty() || has_extras {
+                        let formatted = format_html_verse_text(bbb, &c, &v, text, extras, &mut globals);
+                        let _ = writer.write_line_open_close("h3", &formatted, Some(&[("class", "introductionOutlineTitle")]));
                     }
                 } else if matches!(marker, "io1" | "io2" | "io3" | "io4") {
                     close_blocks!();
                     if !text.is_empty() {
                         let marker_char = marker.chars().nth(2).unwrap_or('1');
                         let class_name = format!("introductionOutlineEntry{}", marker_char);
-                        let _ = writer.write_line_open_close("p", &live_local(text), Some(&[("class", &class_name)]));
+                        let formatted = format_html_verse_text(bbb, &c, &v, &live_local(text), None, &mut globals);
+                        let _ = writer.write_line_open_close("p", &formatted, Some(&[("class", &class_name)]));
                     }
                 } else if marker == "ib" {
                     close_blocks!();
@@ -1050,10 +1096,11 @@ pub fn export_to_html5(
                     let _ = writer.write_line_open_close("p", " ", Some(&[("class", "peripheralContent")]));
                 } else if matches!(marker, "mte1" | "mte2" | "imte1" | "imte2") {
                     close_blocks!();
-                    if !text.is_empty() {
+                    if !text.is_empty() || has_extras {
+                        let formatted = format_html_verse_text(bbb, &c, &v, text, extras, &mut globals);
                         let marker_char = marker.chars().nth(3).unwrap_or('1');
                         let class_name = format!("endTitle{}", marker_char);
-                        let _ = writer.write_line_open_close("h1", text, Some(&[("class", &class_name)]));
+                        let _ = writer.write_line_open_close("h1", &formatted, Some(&[("class", &class_name)]));
                     }
                 } else if marker == "c" {
                     c = text.to_string(); // Verse IDs need this one, not any published chapter number
@@ -1107,10 +1154,11 @@ pub fn export_to_html5(
                     }
                 } else if matches!(marker, "ms1" | "ms2" | "ms3") {
                     close_blocks!();
-                    if !text.is_empty() {
+                    if !text.is_empty() || has_extras {
+                        let formatted = format_html_verse_text(bbb, &c, &v, text, extras, &mut globals);
                         let marker_char = marker.chars().nth(2).unwrap_or('1');
                         let class_name = format!("majorSectionHeading{}", marker_char);
-                        let _ = writer.write_line_open_close("h2", text, Some(&[("class", &class_name)]));
+                        let _ = writer.write_line_open_close("h2", &formatted, Some(&[("class", &class_name)]));
                     }
                 } else if matches!(marker, "s1" | "s2" | "s3" | "s4") {
                     close_blocks!();
@@ -1161,8 +1209,9 @@ pub fn export_to_html5(
                     }
                 } else if marker == "sp" {
                     close_blocks!();
-                    if !text.is_empty() {
-                        let _ = writer.write_line_open_close("p", text, Some(&[("class", "speaker")]));
+                    if !text.is_empty() || has_extras {
+                        let formatted = format_html_verse_text(bbb, &c, &v, text, extras, &mut globals);
+                        let _ = writer.write_line_open_close("p", &formatted, Some(&[("class", "speaker")]));
                     }
                 } else if matches!(
                     marker,
@@ -1271,7 +1320,7 @@ pub fn export_to_html5(
 
 #[cfg(test)]
 mod tests {
-    use super::{balance_html_spans, escape_note_text, plain_text_with_alternate_numbers, push_with_single_spaces, InternalBibleEntry};
+    use super::{balance_html_spans, escape_note_text, finish_links, mark_links, remove_links, plain_text_with_alternate_numbers, push_with_single_spaces, InternalBibleEntry};
 
     #[test]
     fn test_plain_text_with_alternate_numbers() {
@@ -1299,6 +1348,24 @@ mod tests {
         assert_eq!(escape_note_text(r#"add "<the>" & more"#), "add &quot;&lt;the&gt;&quot; &amp; more");
         // Existing entities aren't escaped again
         assert_eq!(escape_note_text("a&nbsp;b &#94; &lt;c&gt; d&e"), "a&nbsp;b &#94; &lt;c&gt; d&amp;e");
+    }
+
+    #[test]
+    fn test_links() {
+        for (text, expected_html, expected_text) in [
+            (r#"See \jmp Song 25|link-href="https://a.b/c.htm?d=1&e=2#Top"\jmp*."#, r#"See <a class="link" href="https://a.b/c.htm?d=1&amp;e=2#Top">Song 25</a>."#, "See Song 25."),
+            (r"\jmp a|http://a.b\jmp*, \+jmp b|mailto:c@d.e\+jmp*", r#"<a class="link" href="http://a.b">a</a>, <a class="link" href="mailto:c@d.e">b</a>"#, "a, b"),
+            // The first link here doesn't have a target
+            (r#"\jmp a\jmp* \jmp b \em c\em*|link-href="https://a.b"\jmp*"#, r#"\jmp a\jmp* <a class="link" href="https://a.b">b \em c\em*</a>"#, r"\jmp a\jmp* b \em c\em*"),
+            // Already escaped (in a note)
+            (r"\jmp a|link-href=&quot;https://a.b&quot;\jmp*", r#"<a class="link" href="https://a.b">a</a>"#, "a"),
+        ] {
+            assert_eq!(finish_links(&mark_links(text)), expected_html);
+            assert_eq!(remove_links(&mark_links(text)), expected_text);
+        }
+        for attributes in [r#"link-href="javascript:alert(1)""#, r#"link-href="prj:RUT GEN 2:1""#, r#"link-id="https://a.b""#, ""] {
+            assert_eq!(mark_links(&format!(r"\jmp a|{attributes}\jmp*")), r"\jmp a\jmp*");
+        }
     }
 
     #[test]

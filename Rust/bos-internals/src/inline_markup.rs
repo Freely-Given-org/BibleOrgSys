@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Remove USFM3 milestones, e.g., `\qt-s |who="Pilate"\*`, and attributes, e.g., the `|lang="ro"` in `\wl word|lang="ro"\wl*`
-//!     from lines of Bible text.
+//! Remove USFM3 milestones, e.g., `\qt-s |who="Pilate"\*`, and attributes, e.g., the `|lang="ro"` in `\wl word|lang="ro"\wl*`,
+//!     and custom markers, e.g., `\z1` or `\zuntr DOM\zuntr*` (but not the text inside them), from lines of Bible text.
 //!
 //! These are kept in the original and adjusted texts of an `InternalBibleEntry` (so that they can be exported again),
 //!     but they're not part of the text that people read, so they're not in the clean text, and most exports need to remove them.
@@ -13,14 +13,22 @@ use crate::bos_markers::ExtraType;
 use crate::entry::InternalBibleExtra;
 use crate::entry_extras::InternalBibleExtraList;
 
-/// The attributes that shouldn't be removed
+/// The attributes and markers that shouldn't be removed
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Keep {
-    Nothing,
-    /// e.g., `\w grace|strong="G5485"\w*`, because some exports use the Strong's numbers
-    Words,
-    /// Also the targets of references, e.g., `\ref 6:8|MIC 6:8\ref*`
-    WordsAndReferences,
+pub struct Keep {
+    /// The attributes of words, e.g., `\w grace|strong="G5485"\w*`, because some exports use the Strong's numbers
+    pub words: bool,
+    /// The targets of references, e.g., `\ref 6:8|MIC 6:8\ref*`
+    pub references: bool,
+    /// The targets of links, e.g., `\jmp Song 25|link-href="https://…"\jmp*`
+    pub links: bool,
+    /// Custom markers (which USFM reserves `\z…` for), e.g., `\zuntr DOM\zuntr*`, because some formats have a place for them
+    pub custom_markers: bool,
+}
+impl Keep {
+    pub const NOTHING: Self = Self { words: false, references: false, links: false, custom_markers: false };
+    pub const WORDS: Self = Self { words: true, ..Self::NOTHING };
+    pub const WORDS_AND_LINKS: Self = Self { links: true, ..Self::WORDS };
 }
 
 /// Find the (byte) start and end indexes of the parts of the text to remove.
@@ -51,15 +59,22 @@ fn find_milestones_and_attributes(text: &str, keep: Keep) -> Vec<(usize, usize)>
         for caps in ATTRIBUTES_RE.captures_iter(text) {
             let attributes = caps.get(1).unwrap();
             let marker = &caps[3];
-            if marker == "fig" || (keep != Keep::Nothing && matches!(marker, "w" | "wg" | "wh" | "wa"))
-            || (keep == Keep::WordsAndReferences && matches!(marker, "ref" | "xt")) { continue; }
+            if marker == "fig" || (keep.words && matches!(marker, "w" | "wg" | "wh" | "wa"))
+            || (keep.references && matches!(marker, "ref" | "xt")) || (keep.links && marker == "jmp") { continue; }
             // Leave mismatched fields as they were
             if text[..attributes.start()].contains(&format!("{} ", &caps[2])) { spans.push((attributes.start(), attributes.end())); }
         }
     }
-    if keep != Keep::WordsAndReferences && text.contains(r"ref ") {
+    if !keep.references && text.contains(r"ref ") {
         static REF_MARKER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\\+?ref(?: |\*)").unwrap());
         spans.extend(REF_MARKER_RE.find_iter(text).map(|m| (m.start(), m.end())));
+    }
+    if !keep.custom_markers && (text.contains(r"\z") || text.contains(r"\+z")) {
+        static CUSTOM_MARKER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\\+?z[a-z0-9]*(?:-[a-z0-9]+)*[ *]?").unwrap());
+        let custom_spans: Vec<(usize, usize)> = CUSTOM_MARKER_RE.find_iter(text).map(|m| (m.start(), m.end()))
+            .filter(|custom| !spans.iter().any(|span| span.0 < custom.1 && custom.0 < span.1)) // Milestones have already been found
+            .collect();
+        spans.extend(custom_spans);
     }
     spans.sort_unstable();
     spans
@@ -76,7 +91,7 @@ fn remove_spans(text: &str, spans: &[(usize, usize)]) -> String {
     result
 }
 
-/// Remove milestones and attributes from the text.
+/// Remove milestones, attributes, and custom markers from the text.
 ///
 /// Only one space is left if there's a space both before and after a milestone.
 pub fn remove_milestones_and_attributes(text: &str, keep: Keep) -> Cow<'_, str> {
@@ -112,7 +127,7 @@ fn clean_note(note: &str, keep: Keep) -> Cow<'_, str> {
     }
 }
 
-/// Remove milestones and attributes from the adjusted text of a line and from inside its notes,
+/// Remove milestones, attributes, and custom markers from the adjusted text of a line and from inside its notes,
 ///     and adjust the indexes of the extras to suit.
 /// Also removes the categories of study notes.
 ///
@@ -123,7 +138,7 @@ pub fn remove_milestones_and_attributes_with_extras<'a>(text: &'a str, extras: &
     let is_note = |extra: &InternalBibleExtra| matches!(extra.extra_type(), ExtraType::Footnote | ExtraType::Endnote | ExtraType::CrossRef);
 
     let mut new_extras = None;
-    if !extras.is_empty() && (!spans.is_empty() || extras.iter().any(|extra| is_note(extra) && extra.note_text().contains(['|', '*']))) {
+    if !extras.is_empty() && (!spans.is_empty() || extras.iter().any(|extra| is_note(extra) && (extra.note_text().contains(['|', '*']) || extra.note_text().contains(r"\z")))) {
         // The indexes of the extras count characters (not bytes)
         let char_spans: Vec<(usize, usize)> = spans.iter().map(|&(start, end)| (text[..start].chars().count(), text[..end].chars().count())).collect();
         new_extras = Some(InternalBibleExtraList::from_vec(extras.iter().map(|extra| {
@@ -158,11 +173,37 @@ mod tests {
             (r"See \ref 6:8|MIC 6:8\ref* and \rq \+ref 2:4|GEN 2:4\+ref*\rq*.", r"See 6:8 and \rq 2:4\rq*."),
             (r"Mismatched|attr\wl*", r"Mismatched|attr\wl*"),
         ] {
-            assert_eq!(remove_milestones_and_attributes(text, Keep::Nothing), expected);
+            assert_eq!(remove_milestones_and_attributes(text, Keep::NOTHING), expected);
         }
         let text = r#"\w grace|strong="G5485"\w*"#;
-        assert_eq!(remove_milestones_and_attributes(text, Keep::Words), text);
-        assert_eq!(remove_milestones_and_attributes(text, Keep::Nothing), r"\w grace\w*");
+        assert_eq!(remove_milestones_and_attributes(text, Keep::WORDS), text);
+        assert_eq!(remove_milestones_and_attributes(text, Keep::NOTHING), r"\w grace\w*");
+    }
+
+    #[test]
+    fn test_remove_custom_markers() {
+        let keep_custom = Keep { custom_markers: true, ..Keep::WORDS };
+        for (text, expected) in [
+            (r"made \zuntr DOM\zuntr* the=heavens and=\zuntr DOM\zuntr* the=earth", "made DOM the=heavens and=DOM the=earth"),
+            (r"\z1 In the \z1hilite days\z1hilite*", "In the days"),
+            (r"\add \+z2hilite battle\+z2hilite*\add*, next", r"\add battle\add*, next"),
+            (r"\z1", ""),
+            (r#"\zaln-s |x-strong="H1"\*\w In|strong="H1"\w*\zaln-e\*"#, r#"\w In|strong="H1"\w*"#),
+        ] {
+            assert_eq!(remove_milestones_and_attributes(text, Keep::WORDS), expected);
+            if !text.contains("zaln") { assert_eq!(remove_milestones_and_attributes(text, keep_custom), text); }
+        }
+
+        // “ is three bytes in UTF-8
+        let text = r"“\z1 In \zuntr DOM\zuntr* the";
+        let extras = InternalBibleExtraList::from_vec(vec![
+            InternalBibleExtra::new_unchecked(ExtraType::Footnote, text.chars().count() - 4, r"+ \ft Or \zuntr DOM\zuntr*.", "+ Or DOM."),
+            InternalBibleExtra::new_unchecked(ExtraType::Footnote, text.chars().count(), r"+ \ft End", "+ End"),
+        ]);
+        let (new_text, new_extras) = remove_milestones_and_attributes_with_extras(text, &extras, Keep::WORDS);
+        assert_eq!(new_text, "“In DOM the");
+        assert_eq!(new_extras.unwrap().iter().map(|extra| (extra.index(), extra.note_text().to_string())).collect::<Vec<_>>(),
+            [(7, r"+ \ft Or DOM.".to_string()), (11, r"+ \ft End".to_string())]);
     }
 
     #[test]
@@ -175,7 +216,7 @@ mod tests {
             InternalBibleExtra::new_unchecked(ExtraType::CrossRef, index_after(", then"), r"- \xt Gen 1:1", "- Gen 1:1"),
             InternalBibleExtra::new_unchecked(ExtraType::Footnote, text.chars().count(), r"+ \ft End", "+ End"),
         ]);
-        let (new_text, new_extras) = remove_milestones_and_attributes_with_extras(text, &extras, Keep::Words);
+        let (new_text, new_extras) = remove_milestones_and_attributes_with_extras(text, &extras, Keep::WORDS);
         let new_extras = new_extras.unwrap();
         assert_eq!(new_text, r"“He said \wl amen\wl*, then");
         let before = |n: usize| new_text.chars().take(new_extras.iter().nth(n).unwrap().index()).collect::<String>();
@@ -186,12 +227,12 @@ mod tests {
 
         let study_note = InternalBibleExtraList::from_vec(vec![
             InternalBibleExtra::new_unchecked(ExtraType::Footnote, 1, r"- \cat People\cat*\fr 1.1 \ft See \ref 2:3|GEN 2:3\ref*.", "")]);
-        let (_, new_extras) = remove_milestones_and_attributes_with_extras("A", &study_note, Keep::Words);
+        let (_, new_extras) = remove_milestones_and_attributes_with_extras("A", &study_note, Keep::WORDS);
         assert_eq!(new_extras.unwrap()[0].note_text(), r"- \fr 1.1 \ft See 2:3.");
-        let (_, new_extras) = remove_milestones_and_attributes_with_extras("A", &study_note, Keep::WordsAndReferences);
+        let (_, new_extras) = remove_milestones_and_attributes_with_extras("A", &study_note, Keep { references: true, ..Keep::WORDS });
         assert_eq!(new_extras.unwrap()[0].note_text(), r"- \fr 1.1 \ft See \ref 2:3|GEN 2:3\ref*.");
 
-        let (same_text, no_extras) = remove_milestones_and_attributes_with_extras("Plain", &InternalBibleExtraList::new(), Keep::Words);
+        let (same_text, no_extras) = remove_milestones_and_attributes_with_extras("Plain", &InternalBibleExtraList::new(), Keep::WORDS);
         assert!(matches!(same_text, Cow::Borrowed("Plain")) && no_extras.is_none());
     }
 }

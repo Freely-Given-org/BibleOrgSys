@@ -65,6 +65,7 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, LARGE_DUMMY_
 from bible_organisational_system import InternalBibleEntryList, InternalBibleEntry, InternalBibleExtra, InternalBibleExtraList, \
                                             getSmallLeadingInt
 from bible_organisational_system import InternalBibleBookCVIndex, InternalBibleBookSectionIndex, BibleNote, BibleWord, BookAnnotations, TextSpan, WordLink, WordLinks
+from BibleOrgSys.Internals.InlineMarkup import VERSE_CHARACTER_MARKER_RE
 from BibleOrgSys.Internals.NotKept import takeNotKeptCounts, tidyDescription
 from BibleOrgSys.Reference.BibleReferences import BibleAnchorReference
 from BibleOrgSys.Reference.VerseReferences import SimpleVerseKey
@@ -81,7 +82,7 @@ from usfm_markers_py import get_character_markers_list, to_standard_marker, get_
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBibleBook"
 PROGRAM_NAME = "Internal Bible book handler"
 PROGRAM_VERSION = '1.0.14'
@@ -1371,6 +1372,10 @@ class InternalBibleBook:
 
         if not results: # no helpful fields in file -- just use an English name
             results.append( bos_books_codes_py.get_english_name_nr( self.BBB ) )
+        # Remove any character formatting, e.g., OET-LV Yō\\sup ʼēl\\sup*
+        results = [VERSE_CHARACTER_MARKER_RE.sub( '', result ) if '\\' in result else result for result in results]
+        for attributeName in ('longTOCName','shortTOCName','booknameAbbreviation'):
+            if '\\' in ( name := getattr( self, attributeName, None ) or '' ): setattr( self, attributeName, VERSE_CHARACTER_MARKER_RE.sub( '', name ) )
         self.assumedBookName = results[0]
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Got assumedBookName of", repr(self.assumedBookName) )
 
