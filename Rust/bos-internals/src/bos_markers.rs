@@ -514,10 +514,10 @@ pub fn marker_occurs_in(marker: &str) -> MarkerSection {
     }
 }
 
-/// ESFM has alternative lines, e.g., `\zalt_s1` is a heading that another translation uses, or that's wanted at a different place.
+/// ESFM has alternative lines, e.g., `\zalts1` is a heading that another translation uses, or that's wanted at a different place.
 ///     Returns the marker that it's an alternative for, e.g., `s1`.
 pub fn alternative_for(marker: &str) -> Option<&str> {
-    marker.strip_prefix("zalt_").filter(|other| is_newline_marker(other))
+    marker.strip_prefix("zalt").filter(|other| is_newline_marker(other))
 }
 
 /// Check if it's a line that isn't displayed with the text, i.e., a remark or an alternative line
@@ -547,9 +547,9 @@ mod tests {
 
     #[test]
     fn test_alternative_lines() {
-        assert_eq!((alternative_for("zalt_s1"), alternative_for("zalt_d")), (Some("s1"), Some("d")));
-        for marker in ["zalt_", "zalt_nd", "zalt_zalt_s1", "zalt", "zaln-s", "z1", "s1"] { assert_eq!(alternative_for(marker), None, "{marker}"); }
-        assert!(is_remark("rem") && is_remark("zalt_r") && !is_remark("r"));
+        assert_eq!((alternative_for("zalts1"), alternative_for("zaltd")), (Some("s1"), Some("d")));
+        for marker in ["zalt", "zaltnd", "zaltzalts1", "zalt_s1", "zaln-s", "z1", "s1"] { assert_eq!(alternative_for(marker), None, "{marker}"); }
+        assert!(is_remark("rem") && is_remark("zaltr") && !is_remark("r"));
     }
 
     #[test]

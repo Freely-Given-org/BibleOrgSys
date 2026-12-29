@@ -600,7 +600,7 @@ class ExtensiveBibleChecker:
                 if marker[0]=='¬' or entry.isAdded(): continue
                 text = entry.getCleanText()
                 sourceMarker = entry.getOriginalMarker()
-                if BibleOrgSysGlobals.isAlternativeMarker( marker ): continue # e.g., zalt_s1 isn't displayed
+                if BibleOrgSysGlobals.isAlternativeMarker( marker ): continue # e.g., zalts1 isn't displayed
                 if marker != 'rem' and 'jmp ' in (originalText := entry.getOriginalText() or ''): # which still has the notes in it
                     self.links += [(BBB,C,V,link) for link in findLinks( originalText )]
                 if currentVerses and marker not in ('s1','s2','s3','s4','rem','sts','cp','vp#','cl','cd') and marker not in REFERENCE_LINE_MARKERS:

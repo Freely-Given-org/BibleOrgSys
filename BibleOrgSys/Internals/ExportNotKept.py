@@ -307,7 +307,7 @@ def countInformation( bookObject ) -> Counter[str]:
         counts[description] += len( regex.findall( allText ) )
     counts['word alignments'] += len( bookObject._wordLinks or () )
     if bookObject.getAnnotations().isESFM:
-        counts['alternative headings'] += sum( entry.getMarker().startswith( 'zalt_' ) for entry in bookObject._processedLines )
+        counts['alternative headings'] += sum( entry.getMarker().startswith( 'zalt' ) for entry in bookObject._processedLines )
         for span in bookObject.getSpans():
             if span.kind == 'parallelism': counts['kinds of parallel lines'] += 1
             elif span.kind == 'added' and (span.subtype or span.isUncertain): counts['kinds of added words'] += 1

@@ -1911,7 +1911,7 @@ mod tests {
         list.push(InternalBibleEntry::simple("v", "2"));
         list.push(InternalBibleEntry::simple("v~", "Verse 3two text."));
         list.push(InternalBibleEntry::simple("rem", "Remark")); // List should continue through this remark
-        list.push(InternalBibleEntry::simple("zalt_s1", "Alternative section heading")); // and this
+        list.push(InternalBibleEntry::simple("zalts1", "Alternative section heading")); // and this
         list.push(InternalBibleEntry::simple("li1", ""));
         list.push(InternalBibleEntry::simple("v", "3"));
         list.push(InternalBibleEntry::simple("v~", "Verse 3three text."));
@@ -1936,7 +1936,7 @@ mod tests {
                     "li1", "v","v~","¬v", "¬li1", "¬c",
                 "c", "li1", "v","v~","¬v", "¬li1",// c 3
                     "li1", "v","v~","¬v", "¬li1",
-                    "rem", "zalt_s1", "li1", "v","v~","¬v", "¬li1", "¬c", "¬list",
+                    "rem", "zalts1", "li1", "v","v~","¬v", "¬li1", "¬c", "¬list",
                 "¬chapters"
             ]
         );

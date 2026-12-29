@@ -461,7 +461,7 @@ class InternalBibleBook:
                 assert isinstance( text, str )
                 assert '\n' not in text and '\r' not in text
 
-        isAlternativeMarker = BibleOrgSysGlobals.isAlternativeMarker( marker ) # e.g., zalt_s1 from ESFM
+        isAlternativeMarker = BibleOrgSysGlobals.isAlternativeMarker( marker ) # e.g., zalts1 from ESFM
         if not ( marker in get_newline_markers_list('Numbered') or marker in BOS_CUSTOM_CONTENT_MARKERS or isAlternativeMarker ):
             logging.critical( f"InternalBibleBook.addLine marker for {self.objectTypeString} not in USFM/BOS lists: {marker}={text=}" )
             if marker in self.badMarkers:
