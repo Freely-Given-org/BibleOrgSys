@@ -505,7 +505,10 @@ fn rdg(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
                 let mut rdg_word = clean(&rdg_word);
                 if !rdg_word.is_empty() {
                     if book.last_text().ends_with('׀') { book.append(" "); } // Paseq is spaced as in the verse text
-                    let attributes = word_attributes(cx, sub);
+                    let mut attributes = word_attributes(cx, sub);
+                    if el.get("type") == Some("x-qere") && sub.get("type").is_none() { // So it's like type="x-ketiv" for the word in the text
+                        attributes.push_str(if attributes.is_empty() { r#"|x-wType="x-qere""# } else { r#" x-wType="x-qere""# });
+                    }
                     if !attributes.is_empty() { rdg_word = format!("\\+w {rdg_word}{attributes}\\+w*"); }
                     book.append(&rdg_word);
                 }
@@ -1273,7 +1276,7 @@ mod tests {
         let lines = lines_of_with(r#"<div type="book" osisID="Ruth"><chapter osisID="Ruth.2"><verse osisID="Ruth.2.1"><w type="x-ketiv" lemma="3045" morph="HVqrmsa" id="08Zu8">מידע</w><note type="variant"><catchWord>מידע</catchWord><rdg type="x-qere"><w lemma="4129 b" n="1.0" morph="HNcmsa" id="08QyS">מוֹדַ֣ע</w></rdg></note></verse></chapter></div>"#, WLC_PREFIX);
         let text = &lines.iter().find(|(_, text)| text.contains("מידע")).unwrap().1;
         assert!(text.contains(r#"x-id="08Zu8"\w*"#), "{text}");
-        assert!(text.contains(r#"\fqa \+w מוֹדַ֣ע|strong="4129 b" x-morph="HNcmsa" x-cantillationLevel="1.0" x-id="08QyS"\+w*\fqa*"#), "{text}");
+        assert!(text.contains(r#"\fqa \+w מוֹדַ֣ע|strong="4129 b" x-morph="HNcmsa" x-cantillationLevel="1.0" x-id="08QyS" x-wType="x-qere"\+w*\fqa*"#), "{text}");
     }
 
     #[test]
@@ -1355,7 +1358,7 @@ mod tests {
           <w lemma="m/6440" morph="HR/Ncbpc" id="24Vrx">מִ/פְּנֵ֤י</w></div>"#, WLC_PREFIX);
         let verse = &lines.last().unwrap().1;
         assert!(verse.contains(r"\f + \ft WLC has this word divided as \fqa הניס\fqa*.\f*"), "{verse}");
-        assert!(verse.contains(r#"\f + \fq הניס\fq* \fqa \+w הַ/נָּ֞ס|strong="d/5127" x-morph="HTd/Vqrmsa" x-cantillationLevel="1.2.0.0" x-id="24Rwm"\+w*\fqa*\f* \w"#), "{verse}");
+        assert!(verse.contains(r#"\f + \fq הניס\fq* \fqa \+w הַ/נָּ֞ס|strong="d/5127" x-morph="HTd/Vqrmsa" x-cantillationLevel="1.2.0.0" x-id="24Rwm" x-wType="x-qere"\+w*\fqa*\f* \w"#), "{verse}");
         assert!(verse.ends_with(r#"\w מִ/פְּנֵ֤י|strong="m/6440" x-morph="HR/Ncbpc" x-id="24Vrx"\w*"#), "{verse}");
         assert!(!verse.contains('\n'), "{verse}");
     }

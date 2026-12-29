@@ -931,7 +931,7 @@ class OSISXMLBible( Bible ):
                 loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sublocation} (2h6k)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         if wType and (BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.strictCheckingFlag or DEBUGGING_THIS_MODULE):
-            assert wType.startswith( 'x-split-' ) or wType=='x-ketiv', f"{wType=}" # Followed by a number 1-10 or more
+            assert wType.startswith( 'x-split-' ) or wType in ('x-ketiv','x-qere'), f"{wType=}" # Followed by a number 1-10 or more
 
         attributeDict = {}
         if lemma \
@@ -1085,7 +1085,10 @@ class OSISXMLBible( Bible ):
                 rdgWord = clean( ''.join( subelement.itertext() ), loadErrors, sublocation, verseMilestone )
                 if rdgWord:
                     if thisBook._rawLines[-1][1].endswith( '׀' ): thisBook.appendToLastLine( ' ' ) # Paseq is spaced as in the verse text
-                    if attributeString := self.getWordAttributeString( subelement ): rdgWord = f'\\+w {rdgWord}|{attributeString}\\+w*'
+                    attributeString = self.getWordAttributeString( subelement )
+                    if readingType=='x-qere' and not subelement.get( 'type' ): # So it's like type="x-ketiv" for the word in the text
+                        attributeString += f"{' ' if attributeString else ''}x-wType=\"x-qere\""
+                    if attributeString: rdgWord = f'\\+w {rdgWord}|{attributeString}\\+w*'
                     thisBook.appendToLastLine( rdgWord )
                 rdgWordTail = clean( subelement.tail, loadErrors, sublocation, verseMilestone )
                 if rdgWordTail: thisBook.appendToLastLine( rdgWordTail )

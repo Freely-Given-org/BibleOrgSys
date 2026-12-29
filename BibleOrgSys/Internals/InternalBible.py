@@ -3079,7 +3079,7 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
         OTStrongsDictSet:dict[str,set[str]] = defaultdict( set )
         NTStrongsDictSet:dict[str,set[str]] = defaultdict( set )
         for BBB,bookObject in self.books.items():
-            assert 'uWalignments' not in bookObject.__dict__ # This is an original -- not an aligned translation
+            assert not bookObject._wordLinks # This is an original -- not an aligned translation
             ref = BBB, '1', '1'
             origVerseText = self.getVerseText( ref )
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 3:
@@ -3286,7 +3286,6 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
         TODO: Save plain USFM files (without alignment and word info)
                 And what about some pickles also?
         """
-        from BibleOrgSys.Internals.InternalBibleBook import cleanUWalignments
         from BibleOrgSys.OriginalLanguages.Hebrew import Hebrew
         import json
 
@@ -3331,7 +3330,7 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
             isNT = bos_books_codes_py.is_new_testament_nr( BBB )
             isDC = bos_books_codes_py.is_deuterocanon_nr( BBB )
 
-            if 'uWalignments' in bookObject.__dict__:
+            if bookObject._wordLinks:
                 if (debuggingThisFunction) or BibleOrgSysGlobals.verbosityLevel >= 5:
                     vPrint( 'Never', debuggingThisFunction, f"Cleaning alignments for {BBB} and aggregating…" )
                 alignedBookList.append( BBB )
@@ -3341,8 +3340,7 @@ _pickle.PicklingError: Can't pickle <class 'BibleOrgSys.Reference.BibleBooksName
                 alignedBookCount += 1
 
                 bookAlignmentsDict = defaultdict( list )
-                for C,V,originalWordsList,translatedWordsString,translatedWordsList \
-                                    in cleanUWalignments( self.abbreviation, BBB, bookObject.uWalignments):
+                for C,V,originalWordsList,translatedWordsString,translatedWordsList in bookObject.getUWalignments():
                     aggregatedAlignmentsList.append( (BBB,C,V,originalWordsList,translatedWordsString,translatedWordsList) )
                     # Best to leave these decisions to the analysis software!
                     # if len(originalWordsList) > OK_ORIGINAL_WORDS_COUNT \

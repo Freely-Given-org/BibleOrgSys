@@ -212,160 +212,6 @@ def wordLinksFromJSON( jsonString:str ) -> WordLinks:
 # end of wordLinksFromJSON function
 
 
-def cleanUWalignments( workAbbreviation:str, BBB:BookCode, originalAlignments:list[tuple[str,str,str,str,str]] ) \
-                        -> list[tuple[str,str,list[tuple[str,str,str,str,str,str,str]],str,list[tuple[str,str,str]]]]:
-    """
-    Cleans up the unfoldingWord alignment info for the given book
-
-    Typical input data is:
-cleanUWalignmentsL 140 TI1 1:11 'x-strong="G25960" x-lemma="κατά" x-morph="Gr,P,,,,,A,,," x-occurrence="1" x-occurrences="1" x-content="κατὰ"'
-    = ' \\v 11 \\w according|x-occurrence="1" x-occurrences="1"\\w* \\w to|x-occurrence="1" x-occurrences="1"\\w*'
-cleanUWalignmentsL 141 TI1 1:11 'x-strong="G35880" x-lemma="ὁ" x-morph="Gr,EA,,,,ANS," x-occurrence="1" x-occurrences="1" x-content="τὸ"'
-    = '\\w the|x-occurrence="1" x-occurrences="2"\\w*'
-cleanUWalignmentsL 142 TI1 1:11 'x-strong="G20980" x-lemma="εὐαγγέλιον" x-morph="Gr,N,,,,,ANS," x-occurrence="1" x-occurrences="1" x-content="εὐαγγέλιον"'
-    = '\\w gospel|x-occurrence="1" x-occurrences="1"\\w*'
-cleanUWalignmentsL 143 TI1 1:11 'x-strong="G35880" x-lemma="ὁ" x-morph="Gr,EA,,,,GFS," x-occurrence="1" x-occurrences="1" x-content="τῆς"|x-strong="G13910" x-lemma="δόξα" x-morph="Gr,N,,,,,GFS," x-occurrence="1" x-occurrences="1" x-content="δόξης"'
-    = '\\w of|x-occurrence="1" x-occurrences="2"\\w* \\w glory|x-occurrence="1" x-occurrences="1"\\w*'
-cleanUWalignmentsL 144 TI1 1:11 'x-strong="G35880" x-lemma="ὁ" x-morph="Gr,EA,,,,GMS," x-occurrence="1" x-occurrences="1" x-content="τοῦ"'
-    = '\\w of|x-occurrence="2" x-occurrences="2"\\w* \\w the|x-occurrence="2" x-occurrences="2"\\w*'
-
-    Extracts the actual data fields and gets rid of the USFM fluff.
-
-    Returns the cleaned-up list of 5-tuples: (C,V, textList, translatedWordsString,wordsList)
-        where textList contains 6-tuples: (origWord, lemma, strongs, morph, occurrence,occurrences)
-        and wordsList contains 3-tuples: (transWord, occurrence,occurrences).
-    """
-    debuggingThisFunction = DEBUGGING_THIS_MODULE or False #(99 if BBB=='TI1' else False)
-    if (debuggingThisFunction) or BibleOrgSysGlobals.debugFlag:
-        fnPrint( debuggingThisFunction, f"cleanUWalignments( {workAbbreviation}, {BBB}, … )" )
-
-    if (debuggingThisFunction) or BibleOrgSysGlobals.verbosityLevel >= 4:
-        vPrint( 'Verbose', debuggingThisFunction, f"Cleaning {len(originalAlignments):,} {workAbbreviation} alignments…" )
-    assert originalAlignments
-    assert isinstance( originalAlignments, list )
-
-    maxOriginalWords = maxTranslatedWords = 0
-    cleanedAlignmentList:list[tuple[str,str,str,str]] = []
-    for j, (C,V, originalLanguageTextString,translatedWordsString) in enumerate( originalAlignments, start=1 ):
-        if C == '1':
-            if (debuggingThisFunction) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 5:
-                dPrint( 'Never', debuggingThisFunction, f"cleanUWalignmentsL {j} {BBB} {C}:{V} '{originalLanguageTextString}'\n    = '{translatedWordsString}'" )
-
-        assert isinstance( C, str ) and C
-        assert isinstance( V, str ) and V
-
-        assert isinstance( originalLanguageTextString, str ) and originalLanguageTextString
-        assert originalLanguageTextString.startswith( 'x-strong="' ), f"cleanUWalignmentsL {j} {BBB} {C}:{V} expected {originalLanguageTextString=} to start with x-strong="
-        assert '\\w' not in originalLanguageTextString
-        assert 'x-strong="' in originalLanguageTextString
-        if 'x-lemma="' not in originalLanguageTextString: logging.critical( f"cleanUWalignments expected 'x-lemma' field in {workAbbreviation} {BBB} {C}:{V} {j} {originalLanguageTextString=}" )
-        assert 'x-morph="' in originalLanguageTextString
-        assert 'x-occurrence="' in originalLanguageTextString
-        assert 'x-occurrences="' in originalLanguageTextString
-        assert 'x-content="' in originalLanguageTextString
-
-        assert isinstance( translatedWordsString, str ) and translatedWordsString
-        #dPrint( 'Quiet', debuggingThisFunction, f"translatedWordsString1='{translatedWordsString}'" )
-        #assert not translatedWordsString.startswith( ' ' )
-        translatedWordsString = translatedWordsString.lstrip()
-        assert not translatedWordsString.endswith( ' ' )
-
-        # Remove (unnecessary here) USFM paragraph markers
-        for _safetyCount in range(9999): # Keep looping as long as there's changes
-            changedSomething = False
-            for paragraphMarker in ('q','q1','q2','q3', 'p','m','pi','pi1'):
-                if translatedWordsString.startswith( f'\\{paragraphMarker} ' ):
-                    # vPrint( 'Never', debuggingThisFunction, f"             cleanUWalignments1 {BBB} {C}:{V}: Removing \\{paragraphMarker} number from '{translatedWordsString}'" )
-                    translatedWordsString = translatedWordsString[len(paragraphMarker)+2:] # Remove the unwanted paragraph formatting
-                    changedSomething = True
-                    break
-            if not changedSomething: break
-        translatedWordsString = translatedWordsString.lstrip()
-
-        while '\\v ' in translatedWordsString: # Remove the verse number
-            ix = translatedWordsString.find( '\\v ' )
-            assert ix != -1
-            # vPrint( 'Never', debuggingThisFunction, f"             cleanUWalignments2 {BBB} {C}:{V}: Removing verse number from '{translatedWordsString}'" )
-            assert translatedWordsString[ix+3].isdigit()
-            ixSpace = translatedWordsString[ix+3:].find( ' ' )
-            assert ixSpace != -1
-            translatedWordsString = translatedWordsString[:ix] + translatedWordsString[ix+ixSpace+4:]
-            # vPrint( 'Never', debuggingThisFunction, f"               cleanUWalignments3 {BBB} {C}:{V}: Removed verse number now '{translatedWordsString[:20]}'…" )
-        assert '\\v' not in translatedWordsString
-
-        if translatedWordsString.startswith( '\\q '): translatedWordsString = translatedWordsString[3:] # Handle a bug in ULT Acts 4:25
-
-        #dPrint( 'Quiet', debuggingThisFunction, f"translatedWordsString2='{translatedWordsString}'" )
-        # Note the following code fails with two leading punct chars at Rev 16:15 ("\wLook …
-        if 0 and debuggingThisFunction or BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag:
-            assert translatedWordsString.startswith( '\\w ' ) \
-                or ( translatedWordsString[0] in BibleOrgSysGlobals.LEADING_WORD_PUNCT_CHARS + '—-”' # Last two to cope with bad ULT data
-                        and translatedWordsString[1:].startswith( '\\w ' ) ) \
-                or ( translatedWordsString[0] in BibleOrgSysGlobals.LEADING_WORD_PUNCT_CHARS + '—-' # To cope with bad ULT data
-                        and translatedWordsString[1] in BibleOrgSysGlobals.LEADING_WORD_PUNCT_CHARS + '—-'
-                        and translatedWordsString[2:].startswith( '\\w ' ) )
-        assert 'x-occurrence="' in translatedWordsString
-        assert 'x-occurrences="' in translatedWordsString
-
-        textCount = originalLanguageTextString.count( '|' ) + 1 # Our separator character
-        if textCount > maxOriginalWords: maxOriginalWords = textCount
-        #if textCount > 1 and debuggingThisFunction:
-            #dPrint( 'Quiet', debuggingThisFunction, f"  This one has {textCount} original language words" )
-        # Allow for x-strong, x-lemma and x-morph to be empty (originally it was just x-lemma)
-        #   x-strong may or may not contain digits, e.g., 'b', 'G12345', 'H1234', 'H1234e', 'c:d:H1234'
-        # When a translation has a verse bridge, x-ref tells which verse the particular source word is from
-        textRE = re.compile( r'x-strong="(.*?)" x-lemma="(.*?)" x-morph="(.*?)" x-occurrence="(\d{1,3})" x-occurrences="(\d{1,3})" x-content="(.+?)"(?: x-ref="(\d{1,3}[:]\d{1,3})")?' )
-        textList = []
-        match =  textRE.search( originalLanguageTextString )
-        while match:
-            # Convert occurrence and occurrences to ints (from digit strings) as we go
-            # Note that we change the order, e.g., move the word from the end to the beginning and then the lemma
-            textList.append( (match.group(6), match.group(2), match.group(1),match.group(3),int(match.group(4)),int(match.group(5)),match.group(7)) )
-            for xx in range(1,7): # 1..6 are expected fields (0 is entire match, 7 (x-ref) only occurs sometimes)
-                if not match.group(xx):
-                    logging.warning( f"Got an empty uW {workAbbreviation} alignment field at {BBB} {C}:{V} in {originalLanguageTextString}" )
-            originalLanguageTextString = f'{originalLanguageTextString[:match.start()]}{originalLanguageTextString[match.end():]}'
-            match =  textRE.search( originalLanguageTextString )
-        if originalLanguageTextString.replace( '|', '' ):
-            logging.critical( f"Got an unexpected uW {workAbbreviation} alignment field at {BBB} {C}:{V} in {originalLanguageTextString}" )
-        else: assert len(textList) == textCount
-
-        wordsCount = translatedWordsString.count( '\\w ' )
-        if wordsCount > maxTranslatedWords: maxTranslatedWords = wordsCount
-        twsCount = translatedWordsString.count( '\\w*' )
-        if twsCount != wordsCount:
-            logging.critical( f"Programming error at {BBB} {C}:{V}: {twsCount} doesn't match {wordsCount} with '{translatedWordsString}'" )
-        assert twsCount == wordsCount # else mismatch between \\w and \\w* counts in string
-        #dPrint( 'Never', debuggingThisFunction, f"  This one has {wordsCount} translated words" )
-        wordRE = re.compile( r'\\w (.+?)\|x-occurrence="(\d{1,3})" x-occurrences="(\d{1,3})"\\w\*' )
-        wordsList = []
-        match =  wordRE.search( translatedWordsString )
-        while match:
-            for xx in range(1,4): assert match.group(xx)
-            # Convert occurrence and occurrences to ints (from digit strings) as we go
-            wordsList.append( (match.group(1),int(match.group(2)),int(match.group(3))) )
-            #index = match.end()
-            translatedWordsString = f'{translatedWordsString[:match.start()]}{match.group(1)}{translatedWordsString[match.end():]}'
-            match =  wordRE.search( translatedWordsString )
-        assert len(wordsList) == wordsCount
-
-        cleanedAlignmentList.append( (C,V, textList, translatedWordsString,wordsList) )
-
-    if (debuggingThisFunction) or BibleOrgSysGlobals.verbosityLevel >= 3:
-        vPrint( 'Info', debuggingThisFunction,
-f'''\nInternalBibleBook cleanUWalignments: Have {len(cleanedAlignmentList):,} alignment entries for {workAbbreviation} {BBB}
-  Maximum of {maxOriginalWords} original language words in one {workAbbreviation} {BBB} entry
-  Maximum of {maxTranslatedWords} translated words in one {workAbbreviation} {BBB} entry''' )
-    if DEBUGGING_THIS_MODULE:
-        for j, (C,V, textList, translatedWordsString,wordsList) in enumerate( cleanedAlignmentList, start=1 ):
-            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{j} {BBB} {C}:{V} {textList} '{translatedWordsString}' {wordsList}" )
-            if j > 8: break
-
-    return cleanedAlignmentList
-# end of cleanUWalignments function
-
-
-
 OUR_HEADING_MARKERS = ( 's','s1','s2','s3','s4', 'sr', 'is','is1','is2', 'mr', 'qa', 'qc' ) # Usually only one line
 OUR_HEADING_BLOCK_MARKERS = ( 'ms','ms1','ms2','ms3' ) # Stay open for many chapters/verses
 OUR_INTRO_OUTLINE_MARKERS = ( 'io','io1','io2','io3','io4' )
@@ -1124,8 +970,13 @@ class InternalBibleBook:
             which come after the other words of the same line.
 
         Each word has: index, C, V, text, entryIndex, noteIndex, span, sourceID, lemma, gloss, sourcePosition,
-                            rawStrongs, strongsNumbers, prefixes, morphology, morphologyScheme, attributes, tableRows, and joiner.
-            tableRows has the ESFM word numbers, but use getWordLinks to find out about the original language words.
+                            rawStrongs, strongsNumbers, prefixes, morphology, morphologyScheme, morphemes, reading,
+                            attributes, tableRows, joiner, and targetIDs.
+            tableRows has the ESFM word numbers, and targetIDs has the word IDs from Paratext's Enhanced Resources,
+                but use getWordLinks to find out about the original language words.
+            reading is 'ketiv' or 'qere' for words with two forms in a Hebrew text (where one of them is usually in a footnote).
+            Some formats (e.g., MyBible) only have a Strong's number after a word or phrase, so then it's the last word that gets the number,
+                and if there's no word straight before the number, then text is an empty string (because that word wasn't translated).
             text is the same as the entry's getCleanText()[span[0]:span[1]] (or the note's getCleanText() for words in notes).
 
         The first call takes longer, because that's when the words are found.
@@ -1137,15 +988,18 @@ class InternalBibleBook:
     def getWordLinks( self, C:str|int|None=None, V:str|int|None=None ) -> 'list[WordLink]':
         """
         Returns the links from words to original language words in the book, or in a chapter, or in a verse.
-            These come from unfoldingWord alignments, or from ESFM word numbers (which are rows of a word table).
+            These come from unfoldingWord alignments, or from ESFM word numbers (which are rows of a word table),
+                or from the word IDs in Paratext's Enhanced Resources.
 
-        Each link has: index, origin ('alignment' or 'wordTable'), words (as returned by getWords), and sourceWords.
+        Each link has: index, origin ('alignment', 'wordTable', or 'wordID'), words (as returned by getWords), text, and sourceWords.
             Any number of words can be linked to any number of source words,
                 and the words can be separated, e.g., 'sent' and 'away' in 'sent him away'.
-            With a word table, a link has all the words in the book with the same number(s), so some might be in other verses.
-        Each source word has: text, lemma, gloss, rawStrongs, strongsNumbers, prefixes, morphology, morphologyScheme, reference, and attributes,
+            text has the words with any punctuation between them, and with ' & ' where they're separated, e.g., 'sent & away'.
+            With a word table (or word IDs), a link has all the words in the book with the same number(s), so some might be in other verses.
+        Each source word has: text, lemma, gloss, rawStrongs, strongsNumbers, prefixes, morphology, morphologyScheme, morphemes, reference, and attributes,
                             plus occurrence and occurrences (only for alignments),
-                            plus tableRow, sourcePosition, sourceID, morphemes, role, and tags (only for word tables).
+                            plus tableRow, sourcePosition, sourceID, role, and tags (only for word tables).
+            For Enhanced Resources, only the sourceID is known.
 
         The first call takes longer, because that's when the words are found.
             Any word table isn't loaded until something other than the tableRow is needed from one of the source words.
@@ -1158,14 +1012,60 @@ class InternalBibleBook:
         """
         Returns the added words (kind='added'), and for ESFM, also the lines (or verses) which are marked as being parallel
                 to the one before (kind='parallelism') in the book, or in a chapter, or in a verse.
+            For Hebrew texts, also returns the letters that show section breaks (kind='section').
             (Added words inside footnotes and cross-references aren't included.)
 
         Each span has: kind, subtype, isUncertain, C, V, text, entryIndex, and span.
-            subtype says why something was added, e.g., 'reworded', but only for ESFM (otherwise it's an empty string).
+            subtype says why something was added, e.g., 'reworded', but only for ESFM (otherwise it's an empty string),
+                or for a section, it's 'open' (פ), 'closed' (ס), or 'invertedNun' (׆).
             span is where the text is in the entry's getCleanText(), but text doesn't have any ESFM codes in it.
         """
         return self.getAnnotations().getSpans( self._processedLines, None if C is None else str(C), None if V is None else str(V) )
     # end of InternalBibleBook.getSpans
+
+
+    def getUWalignments( self ) -> 'list[tuple[str,str,list[tuple[str,str,str,str,int,int,str|None]],str,list[tuple[str,int,int]]]]':
+        """
+        Returns the unfoldingWord alignments (from getWordLinks) as simple lists that can be saved as JSON.
+
+        Each one is a 5-tuple: (C,V, originalWordsList, translatedWordsString, translatedWordsList)
+            where originalWordsList contains 7-tuples: (origWord, lemma, strongs, morph, occurrence, occurrences, reference)
+            and translatedWordsList contains 3-tuples: (transWord, occurrence, occurrences).
+        The words in translatedWordsString are joined with ' & ' if they're separated.
+        """
+        results = []
+        for link in self.getWordLinks():
+            if link.origin != 'alignment' or not link.words: continue
+            originalWordsList = []
+            for sourceWord in link.sourceWords:
+                attributes = sourceWord.attributes
+                originalWordsList.append( (attributes.get('x-content',''), attributes.get('x-lemma',''), attributes.get('x-strong',''), attributes.get('x-morph',''),
+                                            sourceWord.occurrence or 0, sourceWord.occurrences or 0, sourceWord.reference) )
+            translatedWordsList = [(word.text, int(word.attributes.get('x-occurrence') or 0), int(word.attributes.get('x-occurrences') or 0)) for word in link.words]
+            results.append( (link.words[0].C, link.words[0].V, originalWordsList, link.text, translatedWordsList) )
+        return results
+    # end of InternalBibleBook.getUWalignments
+
+
+    @property
+    def enhancedWordGroups( self ) -> 'dict[tuple[str,str],list[dict]]|None':
+        """
+        The words with links in one of Paratext's Enhanced Resources (or None if it isn't one).
+
+        This is a dictionary with a list for each (C,V), where each word has its text, attributes (with the original names, e.g., target_links),
+            and context ('text', 'heading', or 'note').
+        It's made from getWords() every time, so save the result if you need it more than once.
+        """
+        groups:dict[tuple[str,str],list[dict]] = {}
+        for word in self.getWords():
+            attributes = { name[2:].replace('-','_'):value for name,value in word.attributes.items() if name.startswith('x-') and name.endswith('-links') }
+            if word.targetIDs: attributes = { 'target_links':';'.join( word.targetIDs ), **attributes }
+            if not attributes: continue
+            marker = self._processedLines[word.entryIndex].getOriginalMarker()
+            context = 'note' if word.noteIndex is not None else 'heading' if marker.startswith( ('s','ms','mt','imt','is','toc') ) or marker in ('r','d') else 'text'
+            groups.setdefault( (word.C,word.V), [] ).append( { 'text':word.text, 'attributes':attributes, 'context':context } )
+        return groups or None
+    # end of InternalBibleBook.enhancedWordGroups
 
 
     def getAnnotations( self ) -> BookAnnotations:

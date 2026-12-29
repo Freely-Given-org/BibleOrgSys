@@ -10,7 +10,7 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.Formats.ESFMBible import ESFMBible
 from BibleOrgSys.Formats.PickledBible import PickledBible
 from BibleOrgSys.Formats.USFMBible import USFMBible
-from BibleOrgSys.Internals.ExportHelpers import getBibleWithoutESFMCodes
+from BibleOrgSys.Internals.ExportHelpers import getBibleWithoutTableLinks
 from BibleOrgSys.Internals.InternalBibleBook import InternalBibleBook
 from bible_organisational_system import WordTable, removeESFMCodes
 
@@ -118,7 +118,7 @@ class ESFMWordsTestCase(unittest.TestCase):
         book = bible.books['RUT']
         self.assertEqual( [(span.kind,span.subtype,span.text) for span in book.getSpans()], [('added','','*two')] )
         self.assertEqual( book.getWords(), [] )
-        self.assertIs( getBibleWithoutESFMCodes( bible ), bible )
+        self.assertIs( getBibleWithoutTableLinks( bible ), bible )
 
 
     def test_saved_formats( self ) -> None:

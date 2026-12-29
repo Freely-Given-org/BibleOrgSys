@@ -89,7 +89,7 @@ fn bible_organisational_system(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(py_validate_with_lint, m)?)?;
     m.add_function(wrap_pyfunction!(crate::annotation_bindings::py_parse_strongs_numbers, m)?)?;
     m.add_function(wrap_pyfunction!(crate::annotation_bindings::py_remove_esfm_codes, m)?)?;
-    m.add_function(wrap_pyfunction!(crate::annotation_bindings::py_get_entries_without_esfm_codes, m)?)?;
+    m.add_function(wrap_pyfunction!(crate::annotation_bindings::py_get_entries_without_table_links, m)?)?;
 
     m.add_class::<PyDiscoveryFlags>()?;
     m.add_class::<PyCheckOptions>()?;

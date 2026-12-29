@@ -61,6 +61,7 @@ SAMPLES = {
     'lemmas': values( '\\w grace|lemma="@"\\w*' ),
     'morphology codes': values( '\\w grace|x-morph="@"\\w*' ),
     'other information about words': values( '\\w grace|x-other="@"\\w*' ),
+    'links to Enhanced Resources': values( '\\w grace|x-target-links="@"\\w*', '00800100100008', '00800100100014' ),
     'word alignments': (aligned( 11 ), aligned( 22 )),
     'glosses': values( '\\rb BB|gloss="@"\\rb*' ),
     'links': values( '\\jmp here|link-href="@"\\jmp*' ),

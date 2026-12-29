@@ -4,7 +4,8 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
-use bos_internals::annotations::{BookAnnotations, SpanKind, WordAttributes};
+use bos_internals::annotations::{BookAnnotations, Reading, SpanKind, WordAttributes};
+use bos_internals::companion_links;
 use bos_internals::esfm;
 use bos_internals::strongs::{Strongs, StrongsNumber};
 use bos_internals::word_links::{PlacedLinks, Run, WordLinks};
@@ -65,6 +66,9 @@ pub fn py_parse_strongs_numbers(value: &str, default_language: &str) -> PyResult
 }
 
 /// A word with attributes, e.g., a lemma or a Strong's number, or with an ESFM word number.
+///
+/// If a Strong's number was by itself after a word (e.g., from MyBible), it's the word straight before the number (even if it's for a phrase),
+///     or if there wasn't one, the text is empty because the original word wasn't translated.
 #[pyclass(name = "BibleWord", module = "bible_organisational_system", frozen, skip_from_py_object)]
 #[derive(Debug, Clone)]
 pub struct PyBibleWord {
@@ -97,6 +101,12 @@ pub struct PyBibleWord {
     ///     or an empty string
     #[pyo3(get)]
     joiner: String,
+    /// The IDs of the original language words in an Enhanced Resource, e.g., ['00800100100036'] (or an empty list)
+    #[pyo3(get, name = "targetIDs")]
+    target_ids: Vec<String>,
+    /// 'ketiv' (what's written) or 'qere' (what's read instead) for words in a Hebrew text with two forms, otherwise an empty string
+    #[pyo3(get)]
+    reading: &'static str,
     attributes: Arc<WordAttributes>,
     default_language: char,
 }
@@ -126,7 +136,11 @@ impl PyBibleWord {
     #[getter(morphologyScheme)]
     fn morphology_scheme(&self) -> &str { self.attributes.morphology().map_or("", |(scheme, _)| scheme) }
 
-    /// All the attributes (except for the word ID) exactly as they were in the source
+    /// The parts of a Hebrew or Aramaic word, but only if the source shows them (and there's more than one)
+    #[getter]
+    fn morphemes(&self) -> Vec<PySourceMorpheme> { morphemes_of(&self.attributes, &self.text) }
+
+    /// All the attributes (except for the word ID and the target IDs) exactly as they were in the source
     #[getter]
     fn attributes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         attributes_dict(py, &self.attributes)
@@ -135,6 +149,7 @@ impl PyBibleWord {
     fn __repr__(&self) -> String {
         let mut attributes: Vec<String> = self.attributes.iter().map(|(name, value)| format!("{name}=\"{value}\"")).collect();
         if !self.table_rows.is_empty() { attributes.push(self.table_rows.iter().map(u32::to_string).collect::<Vec<_>>().join("+")); }
+        if !self.target_ids.is_empty() { attributes.push(self.target_ids.join("+")); }
         format!("BibleWord({}:{} {} {})", self.chapter, self.verse, self.text, attributes.join(" "))
     }
 }
@@ -191,6 +206,10 @@ impl PyWordLinks {
 #[derive(Debug, Clone)]
 pub struct PySourceMorpheme {
     inner: Morpheme,
+}
+
+fn morphemes_of(attributes: &WordAttributes, word: &str) -> Vec<PySourceMorpheme> {
+    attributes.morphemes(word).into_iter().map(|inner| PySourceMorpheme { inner }).collect()
 }
 
 fn some(value: &str) -> Option<&str> { (!value.is_empty()).then_some(value) }
@@ -256,8 +275,9 @@ impl PyWordTable {
 
 /// A word in the original language that has been linked to
 ///
-/// It either comes from an unfoldingWord alignment or from a row of a word table.
-///     (If the word table couldn't be found, then nothing is known except for the number of the row.)
+/// It either comes from an unfoldingWord alignment, or from a row of a word table
+///     (but if the word table couldn't be found, then nothing is known except for the number of the row),
+///     or from an Enhanced Resource (and then only the sourceID is known).
 #[pyclass(name = "SourceWord", module = "bible_organisational_system", frozen, skip_from_py_object)]
 #[derive(Debug, Clone)]
 pub struct PySourceWord {
@@ -266,15 +286,18 @@ pub struct PySourceWord {
     row: Option<u32>,
     table: Option<Arc<WordTable>>,
     table_word: OnceLock<Option<Arc<TableWord>>>,
+    id: Option<String>, // Only for Enhanced Resources
 }
 
 impl PySourceWord {
     fn from_attributes(attributes: Arc<WordAttributes>, default_language: char) -> Self {
-        Self { attributes, default_language, row: None, table: None, table_word: OnceLock::new() }
+        Self { attributes, default_language, row: None, table: None, table_word: OnceLock::new(), id: None }
     }
 
+    fn from_id(id: &str, default_language: char) -> Self { Self { id: Some(id.to_string()), ..Self::from_attributes(Arc::default(), default_language) } }
+
     fn from_table(table: Option<Arc<WordTable>>, row: u32, default_language: char) -> Self {
-        Self { attributes: Arc::default(), default_language, row: Some(row), table, table_word: OnceLock::new() }
+        Self { attributes: Arc::default(), default_language, row: Some(row), table, table_word: OnceLock::new(), id: None }
     }
 
     /// The table gets loaded here if it wasn't already
@@ -313,9 +336,9 @@ impl PySourceWord {
     /// The place in the original text, e.g., 'GEN_1:1w1' (or None)
     #[getter(sourcePosition)]
     fn source_position(&self, py: Python<'_>) -> PyResult<Option<&str>> { Ok(self.table_word(py)?.map_or_else(|| self.attributes.source_position(), |word| some(&word.position))) }
-    /// The ID of the original word, e.g., '01xeN' (or None)
+    /// The ID of the original word, e.g., '01xeN', or '00800100100036' in an Enhanced Resource (or None)
     #[getter(sourceID)]
-    fn source_id(&self, py: Python<'_>) -> PyResult<Option<&str>> { Ok(self.table_word(py)?.and_then(|word| some(&word.source_id))) }
+    fn source_id(&self, py: Python<'_>) -> PyResult<Option<&str>> { Ok(self.table_word(py)?.map_or(self.id.as_deref(), |word| some(&word.source_id))) }
 
     #[getter]
     fn lemma(&self, py: Python<'_>) -> PyResult<Option<&str>> { Ok(self.table_word(py)?.map_or_else(|| self.attributes.lemma(), |word| some(&word.lemma))) }
@@ -334,10 +357,10 @@ impl PySourceWord {
     #[getter(morphologyScheme)]
     fn morphology_scheme(&self, py: Python<'_>) -> PyResult<&str> { Ok(self.table_word(py)?.map_or_else(|| self.attributes.morphology().map_or("", |(scheme, _)| scheme), |word| word.morphology_scheme)) }
 
-    /// The parts of a Hebrew or Aramaic word, but only if they're in the word table
+    /// The parts of a Hebrew or Aramaic word, but only if the source shows them
     #[getter]
     fn morphemes(&self, py: Python<'_>) -> PyResult<Vec<PySourceMorpheme>> {
-        Ok(self.table_word(py)?.map_or_else(Vec::new, |word| word.morphemes.iter().map(|inner| PySourceMorpheme { inner: inner.clone() }).collect()))
+        Ok(self.table_word(py)?.map_or_else(|| morphemes_of(&self.attributes, self.attributes.content().unwrap_or("")), |word| word.morphemes.iter().map(|inner| PySourceMorpheme { inner: inner.clone() }).collect()))
     }
     /// The role from the word table (or None), e.g., 'S' for subject (Hebrew), or 'N' for noun (Greek)
     #[getter]
@@ -363,6 +386,7 @@ impl PySourceWord {
         let parts = match (self.row, self.table_word.get()) {
             (Some(row), Some(Some(word))) => [format!("{row}"), word.text.clone(), word.raw_strongs.clone()].join(" "),
             (Some(row), _) => format!("{row}"),
+            _ if self.id.is_some() => self.id.clone().unwrap_or_default(),
             _ => [self.attributes.content().unwrap_or(""), self.attributes.raw_strongs().unwrap_or("")].join(" "),
         };
         format!("SourceWord({})", parts.trim())
@@ -373,14 +397,15 @@ impl PySourceWord {
 #[pyclass(name = "TextSpan", module = "bible_organisational_system", frozen, skip_from_py_object)]
 #[derive(Debug, Clone)]
 pub struct PyTextSpan {
-    /// 'added' (from `\add` fields) or 'parallelism' (only from ESFM)
+    /// 'added' (from `\add` fields), 'parallelism' (only from ESFM), or 'section' (a letter in a Hebrew text that shows a section break)
     #[pyo3(get)]
     kind: &'static str,
-    /// This is only from ESFM, otherwise it's an empty string.
+    /// This is an empty string if we don't know, e.g., only ESFM says why something was added.
     ///
     /// For 'added': 'reworded', 'traditionalName', 'changedNumber', 'referent' (used instead of a pronoun), 'pronoun' (used instead of a referent),
     ///     'impliedInfo', 'owner', 'elidedInfo', 'changedPerson', 'updatedMeasure', 'negated', 'directObject', 'article', or 'copula'.
     /// For 'parallelism': 'synonymous', 'antithetic', 'synthetic', or 'swappedClauses'.
+    /// For 'section': 'open' (פ, petuhah), 'closed' (ס, setumah), or 'invertedNun' (׆).
     #[pyo3(get)]
     subtype: &'static str,
     /// Did the translators mark it as less certain?
@@ -414,12 +439,15 @@ impl PyTextSpan {
 #[pyo3(name = "removeESFMCodes")]
 pub fn py_remove_esfm_codes(text: &str) -> String { esfm::remove_codes(text) }
 
-/// Returns a copy of the entries as ordinary USFM, i.e., without any ESFM codes or control lines (like `\rem WORDTABLE`), or None if it's not ESFM.
+/// Returns a copy of the entries for ordinary exports, i.e., without anything that needs a word table to make sense of it:
+///     no ESFM codes or control lines (like `\rem WORDTABLE`), and no links from Enhanced Resources.
+///
+/// Returns None if there wasn't anything like that.
 #[pyfunction]
-#[pyo3(name = "getEntriesWithoutESFMCodes")]
-pub fn py_get_entries_without_esfm_codes(py: Python<'_>, entries: &PyInternalBibleEntryList) -> Option<PyInternalBibleEntryList> {
+#[pyo3(name = "getEntriesWithoutTableLinks")]
+pub fn py_get_entries_without_table_links(py: Python<'_>, entries: &PyInternalBibleEntryList) -> Option<PyInternalBibleEntryList> {
     let entries = &entries.inner;
-    py.detach(|| esfm::entries_without_codes(entries)).map(|inner| PyInternalBibleEntryList { inner })
+    py.detach(|| companion_links::entries_without_table_links(entries)).map(|inner| PyInternalBibleEntryList { inner })
 }
 
 /// Some words that translate some original language words.
@@ -429,12 +457,15 @@ pub struct PyWordLink {
     /// The link's index in the book
     #[pyo3(get)]
     index: usize,
-    /// 'alignment' (unfoldingWord) or 'wordTable' (ESFM word numbers)
+    /// 'alignment' (unfoldingWord), 'wordTable' (ESFM word numbers), or 'wordID' (Enhanced Resources)
     #[pyo3(get)]
     origin: &'static str,
     /// The words in this book (which might be separated by other words, or be in more than one line)
     #[pyo3(get)]
     words: Vec<PyBibleWord>,
+    /// The words along with any punctuation between them, but with ' & ' wherever they're separated by other words, e.g., 'sent & away'
+    #[pyo3(get)]
+    text: String,
     /// The original language words
     #[pyo3(get, name = "sourceWords")]
     source_words: Vec<PySourceWord>,
@@ -444,7 +475,7 @@ pub struct PyWordLink {
 impl PyWordLink {
     fn __repr__(&self) -> String {
         let words: Vec<&str> = self.words.iter().map(|word| word.text.as_str()).collect();
-        let sources: Vec<String> = self.source_words.iter().map(|word| word.attributes.content().map_or_else(|| word.row.map_or("?".to_string(), |row| row.to_string()), str::to_string)).collect();
+        let sources: Vec<String> = self.source_words.iter().map(|word| word.attributes.content().map_or_else(|| word.row.map(|row| row.to_string()).or_else(|| word.id.clone()).unwrap_or("?".to_string()), str::to_string)).collect();
         let place = self.words.first().map_or(String::new(), |word| format!("{}:{} ", word.chapter, word.verse));
         format!("WordLink({place}{} = {})", words.join(" "), sources.join(" "))
     }
@@ -479,10 +510,20 @@ impl PyBookAnnotations {
             note_index: word.note_index(),
             span: word.span(),
             source_id: self.inner.source_id(index).map(str::to_string),
-            table_rows: self.inner.table_rows(index).to_vec(),
+            table_rows: self.inner.row_groups().of_word(index).to_vec(),
             joiner: self.inner.joiner(index).map_or(String::new(), String::from),
+            target_ids: self.inner.target_groups().of_word(index).iter().map(|id| id.to_string()).collect(),
+            reading: match self.inner.reading(index) { None => "", Some(Reading::Ketiv) => "ketiv", Some(Reading::Qere) => "qere" },
             attributes: self.inner.attributes(word).clone(),
             default_language: self.inner.default_language(),
+        }
+    }
+
+    fn make_link(&self, index: usize, origin: &'static str, words: &[usize], source_words: Vec<PySourceWord>, entries: &PyInternalBibleEntryList) -> PyWordLink {
+        PyWordLink {
+            index, origin, source_words,
+            words: words.iter().map(|word| self.make_word(*word, entries)).collect(),
+            text: self.inner.phrase(words, &entries.inner),
         }
     }
 
@@ -545,30 +586,35 @@ impl PyBookAnnotations {
         let mut result = Vec::new();
         if let Some((links, placed)) = self.links(entries) {
             let indexes = words.as_ref().map_or_else(|| (0..links.links.len()).collect(), |words| placed.links_of_words(words));
-            result.extend(indexes.into_iter().map(|index| PyWordLink {
-                index,
-                origin: "alignment",
-                words: placed.word_indexes(index).into_iter().map(|word| self.make_word(word, entries)).collect(),
-                source_words: links.links[index].iter().map(|source| {
+            result.extend(indexes.into_iter().map(|index| {
+                let source_words = links.links[index].iter().map(|source| {
                     PySourceWord::from_attributes(Arc::new(WordAttributes::parse(&links.sources[*source as usize])), self.inner.default_language())
-                }).collect(),
+                }).collect();
+                self.make_link(index, "alignment", &placed.word_indexes(index), source_words, entries)
             }));
         }
-        let first_index = self.links.as_ref().map_or(0, |links| links.links.len());
-        let indexes = words.as_ref().map_or_else(|| (0..self.inner.num_row_lists()).collect(), |words| self.inner.row_lists_of_words(words));
+
+        let mut first_index = self.links.as_ref().map_or(0, |links| links.links.len());
+        let rows = self.inner.row_groups();
+        let indexes = words.as_ref().map_or_else(|| (0..rows.len()).collect(), |words| rows.of_words(words));
         result.extend(indexes.into_iter().map(|index| {
-            let (rows, words) = self.inner.row_list(index);
-            PyWordLink {
-                index: first_index + index,
-                origin: "wordTable",
-                words: words.iter().map(|word| self.make_word(*word as usize, entries)).collect(),
-                source_words: rows.iter().map(|row| PySourceWord::from_table(self.word_table.get().cloned(), *row, self.inner.default_language())).collect(),
-            }
+            let (rows, words) = rows.get(index);
+            let source_words = rows.iter().map(|row| PySourceWord::from_table(self.word_table.get().cloned(), *row, self.inner.default_language())).collect();
+            self.make_link(first_index + index, "wordTable", &words.iter().map(|word| *word as usize).collect::<Vec<_>>(), source_words, entries)
+        }));
+
+        first_index += rows.len();
+        let targets = self.inner.target_groups();
+        let indexes = words.as_ref().map_or_else(|| (0..targets.len()).collect(), |words| targets.of_words(words));
+        result.extend(indexes.into_iter().map(|index| {
+            let (ids, words) = targets.get(index);
+            let source_words = ids.iter().map(|id| PySourceWord::from_id(id, self.inner.default_language())).collect();
+            self.make_link(first_index + index, "wordID", &words.iter().map(|word| *word as usize).collect::<Vec<_>>(), source_words, entries)
         }));
         result
     }
 
-    /// Gets the added words and parallel lines in the book, or in a chapter, or in a verse.
+    /// Gets the added words, parallel lines, and Hebrew section letters in the book, or in a chapter, or in a verse.
     #[pyo3(name = "getSpans", signature = (entries, chapter = None, verse = None))]
     fn get_spans(&self, entries: &PyInternalBibleEntryList, chapter: Option<&str>, verse: Option<&str>) -> Vec<PyTextSpan> {
         let indexes = chapter.map_or_else(|| (0..self.inner.spans().len()).collect(), |chapter| self.inner.span_indexes(chapter, verse));
@@ -578,7 +624,7 @@ impl PyBookAnnotations {
             let (start, end) = span.span();
             let text: String = entries.inner.get(span.entry_index()).map_or("", |entry| entry.clean_text()).chars().skip(start).take(end - start).collect();
             PyTextSpan {
-                kind: match span.kind { SpanKind::Added => "added", SpanKind::Parallelism => "parallelism" },
+                kind: match span.kind { SpanKind::Added => "added", SpanKind::Parallelism => "parallelism", SpanKind::Section => "section" },
                 subtype: span.subtype,
                 is_uncertain: span.is_uncertain,
                 chapter: chapter.to_string(),

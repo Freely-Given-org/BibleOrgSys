@@ -96,6 +96,10 @@ NOT_KEPT_BY_EXPORT = {
     'other information about words': ('toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toEasyWorshipBible','toUSX2XML','toUSFXXML',
         'toOSISXML','toZefaniaXML','toHaggaiXML','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote','toSwordModule','totheWord',
         'toMySword','toESword','toMyBible','toSwordSearcher','toDrupalBible','toAccordance','toYET','toOnlineBible','toTeX',),
+    'links to Enhanced Resources': ('toUSFM2','toUSFM3','toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toBibleDoor','toEasyWorshipBible',
+        'toUSX2XML','toUSXXML','toUSFXXML','toOSISXML','toZefaniaXML','toHaggaiXML','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote',
+        'toSwordModule','totheWord','toMySword','toESword','toMyBible','toSwordSearcher','toDrupalBible','toAccordance','toYET','toOnlineBible',
+        'toTeX',),
     'word alignments': ('toBOSBCV','toPseudoUSFM','toUSFM2','toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toBibleDoor',
         'toEasyWorshipBible','toUSX2XML','toUSFXXML','toOSISXML','toZefaniaXML','toHaggaiXML','toOpenSongXML','toRoundtripXML','toBebliaXML',
         'toBibleQuote','toSwordModule','totheWord','toMySword','toESword','toMyBible','toSwordSearcher','toDrupalBible','toAccordance','toYET',
@@ -257,7 +261,8 @@ CHARACTER_DESCRIPTIONS = { # The ones inside the lines
     'bd':'bold words', 'it':'italic words', 'em':'emphasised words', 'sc':'small capitals', 'sup':'superscripts',
     }
 WORD_ALIGNMENT_ATTRIBUTES = ('x-occurrence','x-occurrences') # They have no meaning without the unfoldingWord alignments (which are counted separately)
-WORD_ATTRIBUTE_DESCRIPTIONS = { 'strong':'Strong’s numbers', 'lemma':'lemmas', 'x-morph':'morphology codes' }
+WORD_ATTRIBUTE_DESCRIPTIONS = { 'strong':'Strong’s numbers', 'lemma':'lemmas', 'x-morph':'morphology codes',
+    **{ f'x-{name}-links':'links to Enhanced Resources' for name in ('target','lexical','image','map','textual','thematic') } } # See companion_links.rs
 
 OPENING_MARKER_REGEX = re.compile( r'\\\+?([a-z]+)[ \n]' )
 WORD_REGEX = re.compile( r'\\\+?w [^\\|]*\|([^\\]*)\\\+?w\*' )

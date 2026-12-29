@@ -197,7 +197,7 @@ class PreservedInformationTestCase( unittest.TestCase ):
                     self.assertIn( '<S>3045</S>', connection.execute( 'SELECT text FROM verses' ).fetchone()[0] )
                 verse = next( text for marker,text in self.getEntries( bible, 'RUT' ) if marker=='v~' )
                 self.assertIn( 'x-id="08Zu8"\\w*', verse )
-                self.assertIn( '\\fqa \\+w מוֹדַ֣ע|strong="4129 b" x-morph="HNcmsa" x-id="08QyS"\\+w*\\fqa*', verse )
+                self.assertIn( '\\fqa \\+w מוֹדַ֣ע|strong="4129 b" x-morph="HNcmsa" x-id="08QyS" x-wType="x-qere"\\+w*\\fqa*', verse )
                 notes = [extra.getText() for entry in bible.books['RUT']._processedLines for extra in entry.getExtras() or () if extra.getType()=='fn']
                 self.assertEqual( notes, ['+ \\fq מידע\\fq* \\fqa מוֹדַ֣ע\\fqa*'] ) # The word isn't doubled
 

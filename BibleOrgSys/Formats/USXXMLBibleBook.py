@@ -23,6 +23,7 @@ CHANGELOG:
     2026-12-17 Handle lang and a-… attributes, milestones inside character fields, and USX 3.2 <list> elements
     2026-12-29 Keep the contents of peripheral divisions, reference targets, link text, study note types and categories,
                     alternate chapter numbers, published verse numbers, x-… attributes, and the attributes of figures
+    2026-12-29 Handle verse numbers inside character fields, e.g., when the words of Jesus go on into the next verse
 """
 import logging
 import os
@@ -44,7 +45,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleBookHandler"
 PROGRAM_NAME = "USX XML Bible book handler"
-PROGRAM_VERSION = '0.36'
+PROGRAM_VERSION = '0.37'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -61,6 +62,42 @@ USX_FIGURE_ATTRIBUTES = { 'alt':'alt', 'desc':'alt', 'file':'src', 'src':'src', 
 
 sortedNLMarkers = None
 
+
+def splitCharsAtVerses( parentElement:Element ) -> None:
+    """
+    If there's a verse number inside a character field, e.g., <char style="wj">Go. <verse number="10" style="v"/>Come.</char>
+        then close the field before the verse number, and open it again after it (which is what USFM needs),
+        i.e., <char style="wj">Go. </char><verse number="10" style="v"/><char style="wj">Come.</char>
+
+    Otherwise the verse number would be lost, and the verse would be joined to the one before.
+    """
+    newChildren:list[Element] = []
+    for element in parentElement:
+        if len(element) and element.tag != 'note': splitCharsAtVerses( element ) # Any verse numbers in nested fields are now directly in this element
+        if element.tag != 'char' or element.find( 'verse' ) is None:
+            newChildren.append( element )
+            continue
+        def addPart( text:str|None, children:list[Element] ) -> None:
+            """ Only makes a field if there's something to go in it """
+            if children or (text and text.strip()):
+                newPart = Element( 'char', element.attrib )
+                newPart.text, newPart[:] = text, children
+                newChildren.append( newPart )
+            elif text: newChildren[-1].tail = text # Just a space after a verse number
+        text, children, isFirst = element.text, [], True
+        for child in element:
+            if child.tag != 'verse':
+                children.append( child )
+                continue
+            if isFirst and not children and not (text and text.strip()): pass # The verse number is at the start of the field
+            else: addPart( text, children )
+            text, children, isFirst = child.tail, [], False
+            child.tail = None
+            newChildren.append( child )
+        addPart( text, children )
+        newChildren[-1].tail = (newChildren[-1].tail or '') + (element.tail or '')
+    parentElement[:] = newChildren
+# end of splitCharsAtVerses
 
 
 class USXXMLBibleBook( BibleBook ):
@@ -627,7 +664,9 @@ class USXXMLBibleBook( BibleBook ):
             loadErrors.append( f"Loader parse error in xml file {filename}: {sys.exc_info()[0]} {err}" )
             self.addPriorityError( 100, C, V, f"Loader parse error in xml file {filename}: {err}" )
             raise ValueError(f'Cannot parse USX source {self.sourceFilepath}: {err}') from err
-        self.enhancedWordGroups = normaliseEnhancedUSX(self.XMLTree, self.BBB)
+        normaliseEnhancedUSX(self.XMLTree, self.BBB)
+        if any( len(charElement) and charElement.find( './/verse' ) is not None for charElement in self.XMLTree.iter( 'char' ) ):
+            splitCharsAtVerses( self.XMLTree )
         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
             assert self.XMLTree # Fail here if we didn't load anything at all
 

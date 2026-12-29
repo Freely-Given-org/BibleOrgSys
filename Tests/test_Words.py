@@ -66,6 +66,40 @@ class WordsTestCase( unittest.TestCase ):
         for reference,expected in ( ((1,1),4), (('1','2'),1), ((1,3),1), ((1,4),0), ((1,),5), ((2,),1), ((3,),0) ):
             with self.subTest( reference ): self.assertEqual( len( self.book.getWords( *reference ) ), expected )
 
+    def load( self, verses:str ):
+        with tempfile.TemporaryDirectory() as folder:
+            Path( folder ).joinpath( '08-RUT.usfm' ).write_text( f'\\id RUT\n\\h Ruth\n\\mt1 Ruth\n\\c 1\n\\p\n{verses}\n', encoding='utf-8' )
+            bible = USFMBible( folder, 'Test', 'TST' )
+            bible.loadBooks()
+        return bible.books['RUT']
+
+    def test_numbers_without_marked_words( self ) -> None:
+        """ e.g., from MyBible -- a number belongs to the word before it, and there might not be one """
+        book = self.load( '\\v 1 In the beginning,\\str 7225\\str* God\\str 430\\str* created\\str 1254\\str* \\str 853\\str* heaven' )
+        self.assertEqual( [(word.text,[str(number) for number in word.strongsNumbers]) for word in book.getWords()],
+                            [('beginning',['H7225']), ('God',['H430']), ('created',['H1254']), ('',['H853'])] )
+        for word in book.getWords():
+            self.assertEqual( book._processedLines[word.entryIndex].getCleanText()[word.span[0]:word.span[1]], word.text )
+
+    def test_Hebrew_readings( self ) -> None:
+        """ The word in the text and the one in the note are marked by OSIS files, but for the UHB we have to use the start of the note """
+        def getReadings( verse:str ) -> list: return [(word.text,word.reading,word.noteIndex is not None) for word in self.load( f'\\v 1 {verse}' ).getWords()]
+        self.assertEqual( getReadings( '\\w אִישׁ|strong="H376"\\w* \\w מידע|strong="H3045"\\w* \\f + \\ft Q \\+w מוֹדַ֣ע|strong="H4129"\\+w*\\f* \\w לְאִישָׁ֗הּ|strong="H376"\\w*' ),
+                            [('אִישׁ','',False), ('מידע','ketiv',False), ('לְאִישָׁ֗הּ','',False), ('מוֹדַ֣ע','qere',True)] ) # Words in notes come last
+        self.assertEqual( getReadings( '\\w לגאול|strong="H1350a"\\w*־\\w לִ֔י|strong="l"\\w* \\f + \\ft Q \\+w לִגְאָל|strong="H1350a"\\+w*\\f*' ),
+                            [('לגאול','ketiv',False), ('לִ֔י','',False), ('לִגְאָל','qere',True)] ) # The note comes after the whole phrase
+        self.assertEqual( getReadings( '\\w מידע|x-wType="x-ketiv"\\w*\\f + \\fqa \\+w מוֹדַ֣ע|x-wType="x-qere"\\+w*\\fqa*\\f*' ),
+                            [('מידע','ketiv',False), ('מוֹדַ֣ע','qere',True)] )
+
+    def test_Hebrew_sections( self ) -> None:
+        book = self.load( '\\v 1 \\w אִישׁ|strong="H376"\\w*׃פ\n\\v 2 \\w אִישׁ|strong="H376"\\w*׃ס' )
+        self.assertEqual( [(span.V,span.kind,span.subtype,span.text) for span in book.getSpans()], [('1','section','open','פ'), ('2','section','closed','ס')] )
+
+    def test_morphemes( self ) -> None:
+        first, second = self.load( '\\v 1 \\w הַ/כֹּֽהֲנִים֙|strong="d/3548" x-morph="OSHM:HTd/Ncmpa"\\w* \\w אִישׁ|strong="376"\\w*' ).getWords()
+        self.assertEqual( [(part.text,part.rawStrongs,part.morphology) for part in first.morphemes], [('הַ','d','Td'), ('כֹּֽהֲנִים֙','3548','Ncmpa')] )
+        self.assertEqual( second.morphemes, [] )
+
     def test_pickling( self ) -> None:
         self.book.getWords()
         book = pickle.loads( pickle.dumps( self.book ) )
