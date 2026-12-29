@@ -61,6 +61,7 @@ class ESFMWordsTestCase(unittest.TestCase):
         self.assertNotIn( '\\', texts[0] ) # No formatting
         self.assertNotIn( 'Or,', texts[0] ) # No notes
         self.assertEqual( texts[-1], '≈“Go¦4”' )
+        self.assertIn( 'it left¦4', [extra.getTextWithWordNumbers() for entry in book._processedLines for extra in entry.getExtras() or []][0] )
 
     def describe( self, book:InternalBibleBook ) -> tuple[list,list,list]:
         """ Everything that we get from the ESFM codes """
@@ -77,7 +78,8 @@ class ESFMWordsTestCase(unittest.TestCase):
             entry = book._processedLines[word.entryIndex]
             text = entry.getCleanText() if word.noteIndex is None else entry.getExtras()[word.noteIndex].cleanNoteText
             self.assertEqual( text[word.span[0]:word.span[1]], word.text )
-        self.assertIn( 'men¦2+3', ' '.join( entry.getCleanText() for entry in book._processedLines ) ) # The text itself hasn't changed
+        self.assertNotIn( '¦', ' '.join( entry.getCleanText() + ' '.join( extra.getCleanText() for extra in entry.getExtras() or [] ) for entry in book._processedLines ) )
+        self.assertIn( 'men¦2+3', ' '.join( entry.getOriginalText() for entry in book._processedLines ) )
 
 
     def test_links( self ) -> None:

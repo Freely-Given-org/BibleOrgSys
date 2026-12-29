@@ -306,8 +306,7 @@ fn word_before(adjusted: &[char], number_index: usize) -> Range<usize> {
 
 /// Finds where parts of the adjusted text are in the clean text (in characters). The parts mustn't overlap.
 pub(crate) fn place_in_clean_text(entry: &InternalBibleEntry, parts: &[Range<usize>]) -> Option<Vec<(usize, usize)>> {
-    let marker = if entry.marker().ends_with('~') { entry.original_marker() } else { entry.marker() };
-    marked_spans(&clean_text(&mark_parts(entry.adjusted_text(), parts), marker), entry.clean_text())
+    marked_spans(&clean_text(&mark_parts(entry.adjusted_text(), parts), entry.processing_marker()), entry.clean_text())
 }
 
 /// The parts are byte ranges
@@ -409,12 +408,10 @@ impl Builder {
             last = word.end;
         }
         marked.extend(&adjusted[last..]);
-        // The processing used the original marker for the continued part of verses and chapters
-        let marker = if entry.marker().ends_with('~') { entry.original_marker() } else { entry.marker() };
         let first_index = self.annotations.words.len();
         self.annotations.bare_numbers.extend(words.iter().enumerate().filter(|(_, word)| word.is_bare_number).map(|(index, _)| (first_index + index) as u32));
         let words: Vec<(&str, &str)> = words.iter().map(|word| (&*word.word, &*word.attributes)).collect();
-        self.add_words(entry_index, NONE, &words, &clean_text(&marked, marker), entry.clean_text());
+        self.add_words(entry_index, NONE, &words, &clean_text(&marked, entry.processing_marker()), entry.clean_text());
     }
 
     /// Notes only have the words themselves, so their attributes have to come from the original text
@@ -480,8 +477,8 @@ impl Builder {
     }
 
     /// Adds the words with ESFM word numbers from the text of a line (or from one of its notes)
-    fn add_numbered_words(&mut self, entry_index: usize, note_index: u32, clean: &str) {
-        for word in esfm::numbered_words(clean) {
+    fn add_numbered_words(&mut self, entry_index: usize, note_index: u32, text: &str) {
+        for word in esfm::numbered_words(text) {
             let word_index = self.annotations.words.len() as u32;
             self.add_word(entry_index, note_index, "", "", Some((word.span.start, word.span.end)));
             self.annotations.rows.add(&mut self.row_indexes, word_index, word.rows.into());
@@ -509,8 +506,7 @@ impl Builder {
             }
         }
         let Some(marked) = esfm::mark_added_fields(entry.adjusted_text(), WORD_START, WORD_END) else { return; };
-        let marker = if entry.marker().ends_with('~') { entry.original_marker() } else { entry.marker() };
-        for (start, end) in marked_spans(&clean_text(&marked, marker), clean).unwrap_or_default() {
+        for (start, end) in marked_spans(&clean_text(&marked, entry.processing_marker()), clean).unwrap_or_default() {
             let text: String = clean.chars().skip(start).take(end - start).collect();
             let (subtype, is_uncertain, code_length) = if is_esfm { esfm::added_subtype(&text) } else { ("", false, 0) };
             add(SpanKind::Added, subtype, is_uncertain, start + code_length, end);
@@ -623,11 +619,11 @@ impl BookAnnotations {
                 continue;
             }
             builder.add_text_words(entry_index, entry);
-            if is_esfm { builder.add_numbered_words(entry_index, NONE, entry.clean_text()); }
+            if is_esfm { builder.add_numbered_words(entry_index, NONE, &entry.text_with_word_numbers()); }
             builder.add_note_words(entry_index, entry);
             if is_esfm && let Some(extras) = entry.extras() {
                 for (note_index, note) in extras.iter().enumerate().filter(|(_, extra)| matches!(extra.extra_type(), ExtraType::Footnote | ExtraType::Endnote | ExtraType::CrossRef)) {
-                    builder.add_numbered_words(entry_index, note_index as u32, note.clean_note_text());
+                    builder.add_numbered_words(entry_index, note_index as u32, &note.text_with_word_numbers());
                 }
             }
             builder.add_spans(entry_index, entry, is_esfm);
@@ -704,7 +700,7 @@ impl BookAnnotations {
             }
             result.push_str(&self.word_text(*word_index, entries));
         }
-        if self.is_esfm { esfm::remove_word_numbers(&result).into_owned() } else { result }
+        result
     }
 
     /// The chapter and verse of an entry (as `-1` and `0` for lines before chapter 1)
@@ -747,7 +743,7 @@ impl BookAnnotations {
         let part = |text: &str, start: usize, end: usize| -> String { text.chars().skip(start).take(end - start).collect() };
         let (start, end) = span.span();
         let Some(entry) = entries.get(span.entry_index()) else { return String::new(); };
-        let text = if span.kind == SpanKind::Picture { span.value.as_deref().unwrap_or("").to_string() }
+        if span.kind == SpanKind::Picture { esfm::remove_word_numbers(span.value.as_deref().unwrap_or("")).into_owned() }
         else if let Some(note_index) = span.note_index() { part(entry.extras().and_then(|extras| extras.iter().nth(note_index)).map_or("", |note| note.clean_note_text()), start, end) }
         else if span.end_entry == span.entry { part(entry.clean_text(), start, end) }
         else {
@@ -755,8 +751,7 @@ impl BookAnnotations {
             parts.extend(entries.iter().take(span.end_entry_index()).skip(span.entry_index() + 1).filter(|entry| entry.marker().ends_with('~')).map(|entry| entry.clean_text().to_string()));
             parts.push(part(entries.get(span.end_entry_index()).map_or("", |entry| entry.clean_text()), 0, end));
             parts.iter().map(|text| text.trim()).filter(|text| !text.is_empty()).collect::<Vec<_>>().join(" ")
-        };
-        esfm::remove_word_numbers(&text).into_owned()
+        }
     }
 }
 
@@ -831,7 +826,7 @@ mod tests {
             annotations.spans().iter().map(|span| {
                 let (start, end) = span.span();
                 let text: String = entries.get(span.entry_index()).unwrap().clean_text().chars().skip(start).take(end - start).collect();
-                format!("{}{} {}", if span.is_uncertain { "?" } else { "" }, span.subtype, esfm::remove_word_numbers(&text))
+                format!("{}{} {}", if span.is_uncertain { "?" } else { "" }, span.subtype, text)
             }).collect()
         };
         assert_eq!(describe(&entries, &annotations), ["swappedClauses ?≈The man's Lord went !(Judah) out", "?reworded The man's", "traditionalName (Judah)", "synonymous so wild", " wild", "reworded then"]);

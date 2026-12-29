@@ -333,7 +333,7 @@ impl PyInternalBibleEntry {
     //     self.inner.adjusted_text()
     // }
 
-    /// Get the clean text, optionally removing ESFM underlines
+    /// Get the clean text (without any notes, formatting, or ESFM word numbers), optionally removing ESFM underlines
     #[pyo3(signature = (remove_esfm_underlines=false))]
     fn getCleanText(&self, remove_esfm_underlines: bool) -> String {
         if remove_esfm_underlines {
@@ -345,11 +345,10 @@ impl PyInternalBibleEntry {
 
     /// Get the clean text including any ESFM word numbers, e.g., `Nod¦1621+1623`.
     ///
-    /// Use this (not `getCleanText()`) if you need the word numbers,
-    ///     because the clean text won't always have them.
+    /// Use this (not `getCleanText()`) if you need the word numbers in the text.
     /// (`book.getWords()` and `book.getWordLinks()` give them already separated from the words.)
-    fn getTextWithWordNumbers(&self) -> &str {
-        self.inner.text_with_word_numbers()
+    fn getTextWithWordNumbers(&self) -> String {
+        self.inner.text_with_word_numbers().into_owned()
     }
 
     /// Get the extras
@@ -653,6 +652,7 @@ impl PyInternalBibleEntryList {
         let bytes = crate::pickle_state::rkyv_bytes_from_state(state.extract::<&[u8]>()?)?;
         self.inner = rkyv::from_bytes::<InternalBibleEntryList, rkyv::rancor::Error>(bytes)
             .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        self.inner.remove_word_numbers_from_clean_text(); // In case it's from an older version
         Ok(())
     }
 }
@@ -1199,6 +1199,7 @@ impl PyInternalBibleBookCVIndex {
         let bytes = crate::pickle_state::rkyv_bytes_from_state(state.extract::<&[u8]>()?)?;
         self.inner = rkyv::from_bytes::<InternalBibleBookCVIndex, rkyv::rancor::Error>(bytes)
             .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        self.inner.remove_word_numbers_from_clean_text(); // In case it's from an older version
         self.inner.share_contexts(); // Each index entry gets its own copy of its context when deserialised
         Ok(())
     }

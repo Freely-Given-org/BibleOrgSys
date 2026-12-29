@@ -751,10 +751,7 @@ impl PyBookAnnotations {
     #[pyo3(name = "getNotes", signature = (entries, chapter = None, verse = None))]
     fn get_notes(&self, entries: &PyInternalBibleEntryList, chapter: Option<&str>, verse: Option<&str>) -> Vec<PyBibleNote> {
         let ranges = chapter.map_or_else(|| vec![(0, usize::MAX)], |chapter| self.inner.entry_ranges(chapter, verse).map(|(first, next)| (first as usize, next as usize)).collect());
-        ranges.into_iter().flat_map(|(first, next)| notes::notes(&entries.inner, first, next)).map(|mut note| {
-            if self.inner.is_esfm() {
-                for text in note.parts.iter_mut().map(|(_, text)| text).chain([&mut note.text]) { *text = esfm::remove_word_numbers(text).into_owned(); }
-            }
+        ranges.into_iter().flat_map(|(first, next)| notes::notes(&entries.inner, first, next)).map(|note| {
             let (chapter, verse) = self.inner.chapter_verse(note.entry_index);
             PyBibleNote {
                 chapter: chapter.to_string(),

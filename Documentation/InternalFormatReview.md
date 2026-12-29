@@ -92,7 +92,7 @@ What's different from the design in B, or not done yet:
 
 ### Step 5: ESFM words, word tables and added words (29-12-2026)
 
-ESFM word numbers now give the same kind of words and links as `\w` fields and unfoldingWord alignments. The text itself hasn't changed, so `getCleanText()` still has the `¦N`. Programs that need the numbers in the text should now use `entry.getTextWithWordNumbers()`, because `getCleanText()` is going to lose them.
+ESFM word numbers now give the same kind of words and links as `\w` fields and unfoldingWord alignments. `getCleanText()` doesn't have the `¦N` any more (since 0.24.0), either for entries or for notes. Programs that need the numbers in the text should use `getTextWithWordNumbers()`.
 
 ```python
 book = bible.books['GEN']
@@ -132,7 +132,7 @@ What's different from the design in D, or not done yet:
 - The `Nesting` column is only in `source.attributes`.
 - `WORKDATA` and `FILEDATA` files still aren't loaded, and the disabled `=P…` and `=SH…` tags haven't been removed.
 - Links don't have a status or confidence. The word tables have columns for that (`Probability`, `GlossStatus`), which are in `source.attributes`.
-- The OET scripts haven't been moved over yet. That has to happen before the clean text can lose its codes.
+- The clean text still has the characters that say why words were added (e.g., `≈`), and the ones at the start of parallel lines. Only the word numbers have gone.
 
 ### Step 6: the other word stores (29-12-2026)
 
@@ -245,7 +245,7 @@ Not done:
 
 ### Decisions made
 
-1. `getCleanText()` will lose `¦N`, after the OET scripts have moved to a new accessor. (The scripts have moved to `getTextWithWordNumbers()`. `getCleanText()` hasn't changed yet.)
+1. `getCleanText()` loses `¦N`, after the OET scripts have moved to a new accessor. (Both are done. The scripts use `getTextWithWordNumbers()`.)
 2. The word is the basic unit, with optional morpheme parts.
 3. Word tables are loaded only when something asks for a linked word.
 
@@ -447,11 +447,11 @@ The `\add` subtypes (names from OpenBibleData's `html_customisations.rs`, counts
 
 These record *why* the translators changed something. I know of no other format in BDB that does that. The OET demos have already lost it before BOS sees them.
 
-**One caution:** don't just strip `¦N` from the clean text. OET scripts read the numbers from `getCleanText()`, including `createOETInterlinearPages.py` and `check_OET-RV_vocab_use.py`, and 58 Python files mention `¦`. Do it in this order:
+**One caution:** don't just strip `¦N` from the clean text. OET scripts used to read the numbers from `getCleanText()`, including `createOETInterlinearPages.py` and `check_OET-RV_vocab_use.py`, and 58 Python files mention `¦`. Do it in this order:
 
 1. (Done in step 5) Add the parsed words and a `getWords()` accessor, leaving the text alone.
 2. (Done) Move the OET scripts to `entry.getTextWithWordNumbers()`. They work on lists of entries from verse ranges and mapped passages, so it suits them better than `getWords()`.
-3. Then remove `¦N` and the `\add` characters from the clean text, but keep them in the original text.
+3. (Done for `¦N`) Then remove `¦N` and the `\add` characters from the clean text, but keep them in the original text. The positions from `getWords()`, `getSpans()` and `getNotes()` are places in the new clean text. Bibles that were saved by older versions are changed when they're loaded.
 
 Small ESFM faults to fix along the way:
 

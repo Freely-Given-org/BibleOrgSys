@@ -15,6 +15,7 @@ use crate::bos_markers::{ExtraType, is_end_marker};
 use crate::entry::{InternalBibleEntry, InternalBibleExtra};
 use crate::entry_extras::InternalBibleExtraList;
 use crate::entry_lists::InternalBibleEntryList;
+use crate::esfm::remove_word_numbers;
 use crate::have_strict_checking_flag;
 
 /// Options for processing lines.
@@ -157,8 +158,13 @@ pub(crate) fn main_word_fields(text: &str) -> Vec<std::ops::Range<usize>> {
     WORD_FIELD_RE.find_iter(text).map(|field| field.range()).filter(|field| !notes.iter().any(|note| note.contains(&field.start))).collect()
 }
 
-/// Makes the clean text from the adjusted text by removing all the markers (and anything else that's not part of the text)
+/// Makes the clean text from the adjusted text by removing all the markers (and anything else that's not part of the text, including ESFM word numbers)
 pub(crate) fn clean_text(adjusted_text: &str, marker: &str) -> String {
+    clean_text_with_word_numbers(&remove_word_numbers(adjusted_text), marker)
+}
+
+/// The same as the clean text, but still with any ESFM word numbers, e.g., `Nod¦1621+1623`
+pub(crate) fn clean_text_with_word_numbers(adjusted_text: &str, marker: &str) -> String {
     let readable_text = remove_non_text_fields(adjusted_text, marker);
     let text = remove_milestones_and_attributes(&readable_text, Keep::Nothing);
     // Custom ESFM markers such as \z2hilite exceed six characters. Consume the
@@ -169,7 +175,10 @@ pub(crate) fn clean_text(adjusted_text: &str, marker: &str) -> String {
 }
 
 /// Makes the clean text of a footnote or cross-reference
-pub(crate) fn clean_note_text(note: &str) -> String {
+pub(crate) fn clean_note_text(note: &str) -> String { clean_note_text_with_word_numbers(&remove_word_numbers(note)) }
+
+/// The same as the clean text of the note, but still with any ESFM word numbers
+pub(crate) fn clean_note_text_with_word_numbers(note: &str) -> String {
     static TARGET_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\\+?(?:xt|jmp) ([^\\|]*)\|[^\\]*\\\+?(?:xt|jmp)\*").unwrap());
     let note = if note.contains('|') { TARGET_RE.replace_all(note, "$1") } else { Cow::Borrowed(note) }; // e.g., \xt Gen 1:2|GEN 1:2\xt*
     remove_reference_markers(&remove_note_category(&note)).replace(r"\ft ", "").replace(r"\xt ", "").replace(r"\fqa ", "")
@@ -876,7 +885,7 @@ mod tests {
         );
         assert_eq!(extras[0].clean_text(), "+ \\fr 150:? Hebrew \\+it hallelujah\\+it*");
 
-        let (_adj_text, clean_text, extras) = line_fix_and_move_extras_out(
+        let (adj_text, clean_text, extras) = line_fix_and_move_extras_out(
             r"\f + \fr 8:28 \ft Note: KJB: Exod.8.32\f* and¦29089= Parˊoh¦29090 =he¦29089_made¦29089_unresponsive¦29089 \untr DOM¦29091\untr* his/its¦29093=heart¦29093 also¦29094 at¦29095÷time¦29095 (the)¦29096÷this¦29096 and¦29097=not¦29097 he¦29098_let¦29098_go¦29098 \untr DOM¦29099\untr* the¦29101÷people¦29101.",
             "8",
             "28",
@@ -888,14 +897,15 @@ mod tests {
         // println!("Adj text: {:?}", adj_text);
         assert_eq!(
             clean_text,
-            "and¦29089= Parˊoh¦29090 =he¦29089_made¦29089_unresponsive¦29089 DOM¦29091 his/its¦29093=heart¦29093 also¦29094 at¦29095÷time¦29095 (the)¦29096÷this¦29096 and¦29097=not¦29097 he¦29098_let¦29098_go¦29098 DOM¦29099 the¦29101÷people¦29101."
+            "and= Parˊoh =he_made_unresponsive DOM his/its=heart also at÷time (the)÷this and=not he_let_go DOM the÷people."
         );
+        assert_eq!(clean_text_with_word_numbers(&adj_text, "v~"), "and¦29089= Parˊoh¦29090 =he¦29089_made¦29089_unresponsive¦29089 DOM¦29091 his/its¦29093=heart¦29093 also¦29094 at¦29095÷time¦29095 (the)¦29096÷this¦29096 and¦29097=not¦29097 he¦29098_let¦29098_go¦29098 DOM¦29099 the¦29101÷people¦29101.");
         assert!(extras.len() == 1); // Should have one footnote
         assert_eq!(extras[0].extra_type(), ExtraType::Footnote);
         assert_eq!(extras[0].clean_note_text(), "+ \\fr 8:28 Note: KJB: Exod.8.32");
         assert_eq!(extras[0].clean_text(), "+ \\fr 8:28 Note: KJB: Exod.8.32");
 
-        let (_adj_text, clean_text, extras) = line_fix_and_move_extras_out(
+        let (adj_text, clean_text, extras) = line_fix_and_move_extras_out(
             r"The¦283645_vision¦283645_of¦283645 Yəshaˊ\sup yāh\sup*¦283646 the¦283647_son¦283647_of¦283647 ʼĀmōʦ¦283649 which¦283650 he¦283651_saw¦283651 on¦283652 Yəhūdāh/(Judah)¦283654 and¦283655÷Yərūshālam/(Jerusalem)¦283655 in¦283656÷the¦283656_days¦283656_of¦283656 ˊUzziy\sup yāh\sup*¦283657 Yōtām/(Jotham)¦283658 ʼĀḩāz¦283659 Ḩizqiy\sup yāh\sup*¦283660 the¦283661_kings¦283661_of¦283661 Yəhūdāh¦283662.",
             "1",
             "1",
@@ -907,11 +917,12 @@ mod tests {
         // println!("Adj text: {:?}", adj_text);
         assert_eq!(
             clean_text,
-            "The¦283645_vision¦283645_of¦283645 Yəshaˊyāh¦283646 the¦283647_son¦283647_of¦283647 ʼĀmōʦ¦283649 which¦283650 he¦283651_saw¦283651 on¦283652 Yəhūdāh/(Judah)¦283654 and¦283655÷Yərūshālam/(Jerusalem)¦283655 in¦283656÷the¦283656_days¦283656_of¦283656 ˊUzziyyāh¦283657 Yōtām/(Jotham)¦283658 ʼĀḩāz¦283659 Ḩizqiyyāh¦283660 the¦283661_kings¦283661_of¦283661 Yəhūdāh¦283662."
+            "The_vision_of Yəshaˊyāh the_son_of ʼĀmōʦ which he_saw on Yəhūdāh/(Judah) and÷Yərūshālam/(Jerusalem) in÷the_days_of ˊUzziyyāh Yōtām/(Jotham) ʼĀḩāz Ḩizqiyyāh the_kings_of Yəhūdāh."
         );
+        assert_eq!(clean_text_with_word_numbers(&adj_text, "v~"), "The¦283645_vision¦283645_of¦283645 Yəshaˊyāh¦283646 the¦283647_son¦283647_of¦283647 ʼĀmōʦ¦283649 which¦283650 he¦283651_saw¦283651 on¦283652 Yəhūdāh/(Judah)¦283654 and¦283655÷Yərūshālam/(Jerusalem)¦283655 in¦283656÷the¦283656_days¦283656_of¦283656 ˊUzziyyāh¦283657 Yōtām/(Jotham)¦283658 ʼĀḩāz¦283659 Ḩizqiyyāh¦283660 the¦283661_kings¦283661_of¦283661 Yəhūdāh¦283662.");
         assert!(extras.is_empty());
 
-        let (_adj_text, clean_text, extras) = line_fix_and_move_extras_out(
+        let (adj_text, clean_text, extras) = line_fix_and_move_extras_out(
             r"Hear¦283664 Oh¦283665_heavens¦283665 and¦283666÷give¦283666_ear¦283666 Oh¦283667_earth¦283667 if/because¦283668 \nd YHWH¦283669\nd* he¦283670_has¦283670_spoken¦283670 children¦283671 I¦283672_have¦283672_brought¦283672_up¦283672 and¦283673÷I¦283673_have¦283673_raised¦283673 and¦283674÷they¦283674 they¦283675_have¦283675_rebelled¦283675 against¦283676÷me¦283676.",
             "1",
             "2",
@@ -923,8 +934,9 @@ mod tests {
         // println!("Adj text: {:?}", adj_text);
         assert_eq!(
             clean_text,
-            "Hear¦283664 Oh¦283665_heavens¦283665 and¦283666÷give¦283666_ear¦283666 Oh¦283667_earth¦283667 if/because¦283668 YHWH¦283669 he¦283670_has¦283670_spoken¦283670 children¦283671 I¦283672_have¦283672_brought¦283672_up¦283672 and¦283673÷I¦283673_have¦283673_raised¦283673 and¦283674÷they¦283674 they¦283675_have¦283675_rebelled¦283675 against¦283676÷me¦283676."
+            "Hear Oh_heavens and÷give_ear Oh_earth if/because YHWH he_has_spoken children I_have_brought_up and÷I_have_raised and÷they they_have_rebelled against÷me."
         );
+        assert_eq!(clean_text_with_word_numbers(&adj_text, "v~"), "Hear¦283664 Oh¦283665_heavens¦283665 and¦283666÷give¦283666_ear¦283666 Oh¦283667_earth¦283667 if/because¦283668 YHWH¦283669 he¦283670_has¦283670_spoken¦283670 children¦283671 I¦283672_have¦283672_brought¦283672_up¦283672 and¦283673÷I¦283673_have¦283673_raised¦283673 and¦283674÷they¦283674 they¦283675_have¦283675_rebelled¦283675 against¦283676÷me¦283676.");
         assert!(extras.is_empty());
     }
 
@@ -950,7 +962,8 @@ mod tests {
                 &ProcessLinesOptions::default(), &mut errors,
             );
             assert_eq!(adjusted, text); // Retain original formatting for exports.
-            assert_eq!(clean, expected);
+            assert_eq!(clean, remove_word_numbers(expected));
+            assert_eq!(clean_text_with_word_numbers(&adjusted, "v~"), expected);
             assert!(extras.is_empty());
             assert!(errors.is_empty());
         }
@@ -1161,10 +1174,10 @@ mod tests {
             processed_lines[22].extras().unwrap().is_empty(),
             "Expected no extras for verse 1 line"
         );
-        assert_eq!(
-            processed_lines[22].clean_text(),
-            "In¦375561=year¦375561 two¦375562 of¦375563÷Dārəyāvesh¦375563 the¦375564=king¦375564 in¦375565÷month¦375565 the¦375566=sixth¦375566 in/on¦375567=day¦375567 one¦375568 of¦375569÷month¦375569 the¦375571_message¦375571_of¦375571 it¦375570_came¦375570 of¦375573_YHWH¦375573 by¦375574÷the¦375574_hand¦375574_of¦375574 Ḩaggay¦375576 the¦375577÷prophet¦375577 to¦375578 Zərubāⱱel¦375580 the¦375581_son¦375581_of¦375581 Shəʼaltiyʼēl¦375583 the¦375584_governor¦375584_of¦375584 Yəhūdāh/(Judah)¦375585 and¦375586=near/to¦375586 Yəhōshūˊa/(Joshua)¦375588 the¦375589_son¦375589_of¦375589 Yəhōʦādāq/(Jehozadak)¦375591 the¦375592=priest/officer¦375592 (the)¦375593÷great¦375593 to¦375594=say¦375594."
-        );
+        assert_eq!(processed_lines[22].clean_text(),
+            "In=year two of÷Dārəyāvesh the=king in÷month the=sixth in/on=day one of÷month the_message_of it_came of_YHWH by÷the_hand_of Ḩaggay the÷prophet to Zərubāⱱel the_son_of Shəʼaltiyʼēl the_governor_of Yəhūdāh/(Judah) and=near/to Yəhōshūˊa/(Joshua) the_son_of Yəhōʦādāq/(Jehozadak) the=priest/officer (the)÷great to=say.");
+        assert_eq!(processed_lines[22].text_with_word_numbers(),
+            "In¦375561=year¦375561 two¦375562 of¦375563÷Dārəyāvesh¦375563 the¦375564=king¦375564 in¦375565÷month¦375565 the¦375566=sixth¦375566 in/on¦375567=day¦375567 one¦375568 of¦375569÷month¦375569 the¦375571_message¦375571_of¦375571 it¦375570_came¦375570 of¦375573_YHWH¦375573 by¦375574÷the¦375574_hand¦375574_of¦375574 Ḩaggay¦375576 the¦375577÷prophet¦375577 to¦375578 Zərubāⱱel¦375580 the¦375581_son¦375581_of¦375581 Shəʼaltiyʼēl¦375583 the¦375584_governor¦375584_of¦375584 Yəhūdāh/(Judah)¦375585 and¦375586=near/to¦375586 Yəhōshūˊa/(Joshua)¦375588 the¦375589_son¦375589_of¦375589 Yəhōʦādāq/(Jehozadak)¦375591 the¦375592=priest/officer¦375592 (the)¦375593÷great¦375593 to¦375594=say¦375594.");
         assert_eq!(processed_lines[23].marker(), "¬v");
         assert_eq!(processed_lines[23].adjusted_text(), "1");
         assert_eq!(processed_lines[140].marker(), "¬nb"); // The nb paragraph at the start of each chapter is closed
@@ -1241,6 +1254,8 @@ mod tests {
             "In Dareyavesh's \\add (Darius's¦375563)\\add* second year¦375561 as king¦375564 \\add of Persia\\add*, on¦375565 the 1st of the sixth¦375566 month, the prophet¦375577 Haggai¦375576 brought Yahweh's¦375573 message¦375571 to the governor¦375584 of Yehudah¦375585, Zerubavel¦375580 (Shealtiyel's¦375583 son), and to the high¦375593 priest¦375592, Yehoshua (Yehotsadak's¦375591 son), telling \\add them that\\add*");
         assert_eq!(processed_lines[31].extras().unwrap().len(), 1, "Expected one extra for verse 1 xref");
         assert_eq!(processed_lines[31].clean_text(),
+            "In Dareyavesh's (Darius's) second year as king of Persia, on the 1st of the sixth month, the prophet Haggai brought Yahweh's message to the governor of Yehudah, Zerubavel (Shealtiyel's son), and to the high priest, Yehoshua (Yehotsadak's son), telling them that");
+        assert_eq!(processed_lines[31].text_with_word_numbers(),
             "In Dareyavesh's (Darius's¦375563) second year¦375561 as king¦375564 of Persia, on¦375565 the 1st of the sixth¦375566 month, the prophet¦375577 Haggai¦375576 brought Yahweh's¦375573 message¦375571 to the governor¦375584 of Yehudah¦375585, Zerubavel¦375580 (Shealtiyel's¦375583 son), and to the high¦375593 priest¦375592, Yehoshua (Yehotsadak's¦375591 son), telling them that");
         assert_eq!(processed_lines[88].marker(), "¬v");
         assert_eq!(processed_lines[88].clean_text(), "15");

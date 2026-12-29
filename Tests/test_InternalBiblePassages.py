@@ -52,7 +52,7 @@ class PassageTests(unittest.TestCase):
         return bible
 
     def text(self, portions):
-        return ' '.join(e.getCleanText() for portion in portions for e in portion.entries
+        return ' '.join(e.getTextWithWordNumbers() for portion in portions for e in portion.entries
                         if e.getMarker() in ('d','v~'))
 
     def test_public_mapping_accepts_name_system_or_bible_and_keeps_provenance(self) -> None:

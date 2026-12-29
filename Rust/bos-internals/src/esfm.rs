@@ -95,7 +95,8 @@ fn parse_rows(chars: &[char], start: usize) -> Option<(Vec<u32>, usize)> {
     if rows.is_empty() { None } else { Some((rows, position - 1)) } // The + wasn't part of it
 }
 
-/// Finds the words with numbers in clean text.
+/// Finds the words with numbers in clean text that still has its word numbers.
+///     The spans are the places in the clean text without the numbers.
 ///
 /// Words can have other characters inside them, e.g., `daughters-in-law`, `you(pl)`, `to/for`, and `Hierousalaʸm/(Yərūshālam)`.
 pub fn numbered_words(text: &str) -> Vec<NumberedWord> {
@@ -129,6 +130,18 @@ pub fn numbered_words(text: &str) -> Vec<NumberedWord> {
         let joiner = chars.get(rows_end).copied().filter(|c| matches!(c, '_' | '=' | '÷') && chars.get(rows_end + 1).is_some_and(|next| !next.is_whitespace()));
         result.push(NumberedWord { span: start..word_end, rows, joiner });
         (position, last_end) = (rows_end, rows_end);
+    }
+
+    let (mut num_chars, mut last_byte, mut num_removed) = (0, 0, 0);
+    let mut numbers = NUMBERS_RE.find_iter(text).map(|number| {
+        let start = num_chars + text[last_byte..number.start()].chars().count();
+        let length = number.as_str().chars().count();
+        (num_chars, last_byte) = (start + length, number.end());
+        (start, length)
+    }).peekable();
+    for word in &mut result {
+        while let Some((_, length)) = numbers.next_if(|(start, _)| *start < word.span.start) { num_removed += length; }
+        word.span = word.span.start - num_removed..word.span.end - num_removed;
     }
     result
 }
@@ -175,14 +188,14 @@ fn entry_without_codes(entry: &InternalBibleEntry) -> Option<InternalBibleEntry>
     if ranges.is_empty() && new_original == original { return None; }
 
     let new_adjusted = remove_ranges(adjusted, &ranges);
-    let marker = if entry.marker().ends_with('~') { entry.original_marker() } else { entry.marker() }; // See add_text_words in annotations.rs
+    let marker = entry.processing_marker();
     let new_clean = if clean_text(adjusted, marker).trim() == entry.clean_text().trim() { clean_text(&new_adjusted, marker).trim().to_string() }
-                    else { remove_word_numbers(entry.clean_text()).into_owned() };
+                    else { entry.clean_text().to_string() };
     let extras = entry.extras().map(|extras| extras.iter().map(|extra| {
         // The index counts characters in the adjusted text
         let byte_index = adjusted.char_indices().nth(extra.index()).map_or(adjusted.len(), |(index, _)| index);
         let removed: usize = ranges.iter().filter(|range| range.start < byte_index).map(|range| adjusted[range.start..range.end.min(byte_index)].chars().count()).sum();
-        InternalBibleExtra::new_unchecked(extra.extra_type(), extra.index() - removed, remove_word_numbers(extra.note_text()), remove_word_numbers(extra.clean_note_text()))
+        InternalBibleExtra::new_unchecked(extra.extra_type(), extra.index() - removed, remove_word_numbers(extra.note_text()), extra.clean_note_text())
     }).collect::<Vec<_>>()).map(InternalBibleExtraList::from_vec);
     Some(InternalBibleEntry::new_unchecked(entry.marker(), entry.original_marker(), new_original, new_adjusted, extras, new_clean))
 }
@@ -211,9 +224,10 @@ mod tests {
     use crate::processing::{process_lines, ProcessLinesOptions};
 
     fn words(text: &str) -> Vec<String> {
+        let clean = remove_word_numbers(text);
         numbered_words(text).into_iter().map(|word| {
             let rows: Vec<String> = word.rows.iter().map(u32::to_string).collect();
-            format!("{} {}{}", text.chars().skip(word.span.start).take(word.span.len()).collect::<String>(), rows.join("+"), word.joiner.map_or(String::new(), |c| format!(" {c}")))
+            format!("{} {}{}", clean.chars().skip(word.span.start).take(word.span.len()).collect::<String>(), rows.join("+"), word.joiner.map_or(String::new(), |c| format!(" {c}")))
         }).collect()
     }
 

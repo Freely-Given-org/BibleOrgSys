@@ -106,9 +106,14 @@ impl PyInternalBibleExtra {
         self.inner.note_text()
     }
 
-    /// Get the clean note text (Python compat).
+    /// Get the clean note text, i.e., without any markers or ESFM word numbers (Python compat).
     fn getCleanText(&self) -> &str {
         self.inner.clean_note_text()
+    }
+
+    /// Get the clean note text including any ESFM word numbers, e.g., `Nod¦1621+1623`.
+    fn getTextWithWordNumbers(&self) -> String {
+        self.inner.text_with_word_numbers().into_owned()
     }
 
     /// Make a copy with a different index into the adjusted text.
