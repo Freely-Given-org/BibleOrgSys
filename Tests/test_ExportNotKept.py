@@ -53,8 +53,8 @@ def newlines( first:str, second:str='\\p\n' ) -> tuple[str,str]:
     return makeText( middle=first ), makeText( middle=second )
 def headers( marker:str, first:str, second:str ) -> tuple[str,str]:
     return tuple( makeText( header=HEADER.replace( '\\mt1', f'\\{marker} {text}\n\\mt1' ) ) for text in (first,second) )
-def aligned( number:int ) -> str:
-    return makeText( f'\\zaln-s |x-strong="G{number}" x-lemma="λόγος" x-morph="Gr,N" x-occurrence="1" x-occurrences="1" x-content="λόγος"\\*\\w word|x-occurrence="1" x-occurrences="1"\\w*\\zaln-e\\*' )
+def aligned( lemma:str ) -> str: # The Strong's numbers are kept by more exports than the rest of the alignment
+    return makeText( f'\\zaln-s |x-strong="G11" x-lemma="{lemma}" x-morph="Gr,N" x-occurrence="1" x-occurrences="1" x-content="λόγος"\\*\\w word|x-occurrence="1" x-occurrences="1"\\w*\\zaln-e\\*' )
 
 SAMPLES = {
     'Strong’s numbers': values( '\\w grace|strong="@"\\w*', 'G11', 'G22' ),
@@ -62,7 +62,7 @@ SAMPLES = {
     'morphology codes': values( '\\w grace|x-morph="@"\\w*' ),
     'other information about words': values( '\\w grace|x-other="@"\\w*' ),
     'links to Enhanced Resources': values( '\\w grace|x-target-links="@"\\w*', '00800100100008', '00800100100014' ),
-    'word alignments': (aligned( 11 ), aligned( 22 )),
+    'word alignments': (aligned( 'λόγος' ), aligned( 'θεός' )),
     'glosses': values( '\\rb BB|gloss="@"\\rb*' ),
     'links': values( '\\jmp here|link-href="@"\\jmp*' ),
     'reference links': values( '\\ref Gen 2.1|GEN @:1\\ref*', '2', '3' ),

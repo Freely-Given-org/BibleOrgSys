@@ -93,7 +93,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MyBibleBible"
 PROGRAM_NAME = "MyBible Bible format handler"
-PROGRAM_VERSION = '0.36'
+PROGRAM_VERSION = '0.37'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -987,14 +987,8 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                 ( ('str',), '<S>','</S>' ),
                 )
             line = replace_usfm_character_fields( replacements, line ) # This function also handles USFM 2.4 nested character markers
-            if '\\nd' not in originalLine and '\\+nd' not in originalLine:
-                line = line.replace('LORD', '<font size=-1>LORD</font>')
-                #line = line.replace('\\nd ','<font size=-1>',).replace('\\nd*','</font>').replace('\\+nd ','<font size=-1>',).replace('\\+nd*','</font>')
-            #else:
-                #line = line.replace('LORD', '<font size=-1>LORD</font>')
-            #line = line.replace('\\add ','<FI>').replace('\\add*','<Fi>').replace('\\+add ','<FI>').replace('\\+add*','<Fi>')
-            #line = line.replace('\\qt ','<FO>').replace('\\qt*','<Fo>').replace('\\+qt ','<FO>').replace('\\+qt*','<Fo>')
-            #line = line.replace('\\wj ','<FR>').replace('\\wj*','<Fr>').replace('\\+wj ','<FR>').replace('\\+wj*','<Fr>')
+        if '\\' in originalLine and '\\nd' not in originalLine and '\\+nd' not in originalLine: # (Fields like \\w have already gone from line)
+            line = line.replace('LORD', '<font size=-1>LORD</font>')
 
         #if '\\' in line: # Output simple HTML tags (with no semantic info)
             #line = line.replace('\\bdit ','<b><i>').replace('\\bdit*','</i></b>').replace('\\+bdit ','<b><i>').replace('\\+bdit*','</i></b>')

@@ -52,7 +52,7 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
 from BibleOrgSys.Internals.InlineMarkup import getFigureFields, removeMilestonesAndAttributes, replaceCharacterMarkers, getSourceMarker, \
-                            convertUSFMCharacterMarkersToXML, advancePrechapterV
+                            convertUSFMCharacterMarkersToXML, advancePrechapterV, parseAttributes
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
@@ -63,7 +63,7 @@ from usfm_markers_py import USFM_PRECHAPTER_MARKERS
 LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFXBible"
 PROGRAM_NAME = "USFX XML Bible handler"
-PROGRAM_VERSION = '0.42'
+PROGRAM_VERSION = '0.43'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -696,6 +696,15 @@ def createUSFXXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                 if extraIndex > len(text): # This can happen if we have verse/space/notes at end (and the space was deleted after the note was separated off)
                     logger.warning( f"toUSFXXML: Space before note at end of verse in {BBB} {C}:{V} has been lost" )
                 index = max( lastIndex, min( extraIndex, len(text) ) )
+                if extraType == 'ww': # The attributes of the word that finishes here, e.g., light|strong="G5457"
+                    word, _bar, attributeString = extraText.partition( '|' )
+                    attributeDict = dict( parseAttributes( 'w', attributeString ) )
+                    attributes = ''.join( f''' {attribute}="{MLWriter.escape_characters( attributeDict[name] ).replace( '"', '&quot;' )}"'''
+                                                for attribute,name in USFX_WORD_ATTRIBUTES if attributeDict.get( name ) )
+                    if word and attributes and text[lastIndex:index].endswith( word ):
+                        pieces += (MLWriter.escape_characters( text[lastIndex:index-len(word)] ), f'<w{attributes}>{MLWriter.escape_characters( word )}</w>')
+                        lastIndex = index
+                    continue
                 pieces.append( MLWriter.escape_characters( text[lastIndex:index] ) )
                 lastIndex = index
                 if extraType == 'fn': pieces.append( getNoteXML( 'f', extraText ) )
@@ -703,7 +712,7 @@ def createUSFXXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                 elif extraType == 'xr': pieces.append( getNoteXML( 'x', extraText ) )
                 elif extraType == 'fig': pieces.append( getFigureXML( extraText ) )
                 elif extraType == 'vp': pieces.append( f'<vp>{MLWriter.escape_characters( extraText )}</vp>' )
-                elif extraType not in ('str','sem','ww'): # We don't have these ones in USFX
+                elif extraType not in ('str','sem'): # We don't have these ones in USFX
                     logger.error( f"toUSFXXML: Ignored unexpected {extraType!r} extra in {BBB} {C}:{V}" )
             pieces.append( MLWriter.escape_characters( text[lastIndex:] ) )
             return re.sub( r'(?<!:)//', '<optionalLineBreak/>', convertCharacterFormatting( ''.join( pieces ) ) )

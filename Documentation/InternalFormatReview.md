@@ -249,6 +249,12 @@ Not done:
 2. The word is the basic unit, with optional morpheme parts.
 3. Word tables are loaded only when something asks for a linked word.
 
+### Strong's numbers in exports (29-12-2026)
+
+Exporters now put Strong's numbers onto the words when BOS gets them from an ESFM word table, unfoldingWord alignments, or bare `\str` numbers. Before that, only numbers already in `\w` attributes were exported as attributes.
+Consecutive words from the same source word share one field, e.g., `\w in the days of|strong="H3117"\w*`. Numbers in notes aren't handled yet.
+The code is in [ExportStrongs.py](../BibleOrgSys/Internals/ExportStrongs.py), with tests in [test_ExportStrongs.py](../Tests/test_ExportStrongs.py).
+
 ## Summary
 
 1. **BOS keeps text and USFM formatting well. It keeps information *about words* poorly.** There's no way to say "these characters are word 17, and it links to these source words". So at least five separate stores have grown up, none of which knows about the others.

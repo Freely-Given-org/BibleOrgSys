@@ -85,12 +85,12 @@ EXPORT_NAMES = {
 # The exports that don't keep each kind of information
 #   (If you improve an exporter, then Tests/test_ExportNotKept.py tells you what to change here)
 NOT_KEPT_BY_EXPORT = {
-    'Strong’s numbers': ('toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toEasyWorshipBible','toUSX2XML','toUSFXXML','toOpenSongXML',
+    'Strong’s numbers': ('toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toEasyWorshipBible','toUSX2XML','toOpenSongXML',
         'toRoundtripXML','toBebliaXML','toBibleQuote','toESword','toSwordSearcher','toDrupalBible','toAccordance','toYET','toTeX',),
-    'lemmas': ('toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toEasyWorshipBible','toUSX2XML','toUSFXXML','toZefaniaXML','toHaggaiXML',
+    'lemmas': ('toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toEasyWorshipBible','toUSX2XML','toZefaniaXML','toHaggaiXML',
         'toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote','totheWord','toMySword','toESword','toMyBible','toSwordSearcher',
         'toDrupalBible','toAccordance','toYET','toOnlineBible','toTeX',),
-    'morphology codes': ('toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toEasyWorshipBible','toUSX2XML','toUSFXXML','toOSISXML',
+    'morphology codes': ('toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toEasyWorshipBible','toUSX2XML','toOSISXML',
         'toZefaniaXML','toHaggaiXML','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote','toSwordModule','totheWord','toMySword',
         'toESword','toMyBible','toSwordSearcher','toDrupalBible','toAccordance','toYET','toOnlineBible','toTeX',),
     'other information about words': ('toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toEasyWorshipBible','toUSX2XML','toUSFXXML',

@@ -88,7 +88,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ZefaniaBible"
 PROGRAM_NAME = "Zefania XML Bible format handler"
-PROGRAM_VERSION = '0.54'
+PROGRAM_VERSION = '0.55'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -901,7 +901,7 @@ def convertUSFMCharacterMarkersToZefania( text:str, context:str='VERS', markup:d
             content, attributes = content.rsplit( '|', 1 )
             del output[openIndex+1:]
             output.append( content )
-            if (strongsNumbers := getStrongsNumbers( attributes )): strongsNumber = str( strongsNumbers[0][1] )
+            if (strongsNumbers := getStrongsNumbers( attributes )): strongsNumber = ' '.join( str( number ) for _language,number in strongsNumbers )
         if tag == wordTag and marker in OSIS_WORD_MARKERS and output[openIndex] == f'<{wordTag}>': # Not reopened after a note
             if strongsNumber: output[openIndex] = f'<{wordTag} str="{strongsNumber}">'
             else: output[openIndex], closeString = '', '' # No point in an empty gr element
@@ -1110,7 +1110,7 @@ def createZefaniaXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, 
                 wordStart = extraIndex - len(word)
                 if strongsNumbers and word and wordStart >= ix and text[wordStart:extraIndex] == word:
                     pieces.append( escapeXMLText( text[ix:wordStart] ) )
-                    pieces.append( f'<gr str="{strongsNumbers[0][1]}">{escapeXMLText(word)}</gr>' )
+                    pieces.append( f'<gr str="{' '.join( str( number ) for _language,number in strongsNumbers )}">{escapeXMLText(word)}</gr>' )
                     ix = extraIndex
                 continue
             elif extraType in ('vp','str','sem'): continue # Nothing extra needed

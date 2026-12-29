@@ -165,6 +165,7 @@ class ESFMWordsTestCase(unittest.TestCase):
             getattr( bible, functionName )( folder )
             texts = '\n'.join( filepath.read_text( encoding='utf-8-sig' ) for filepath in folder.rglob( '*' ) if filepath.suffix in ('.txt','.md','.html','.xml','.usfm','.usx') )
             text = re.sub( r'\s+', ' ', re.sub( '<[^>]*>', '', texts ) )
+            text = re.sub( r'\\\+?w ([^|\\]*)\|[^\\]*\\\+?w\*', r'\1', text ) # The words have their Strong's numbers in USFM3
             with self.subTest( functionName=functionName ):
                 self.assertIn( 'early days', text )
                 self.assertIn( 'Boaz', text )
