@@ -26,6 +26,7 @@ The extensive checks look at a whole Bible, so they're slower than the regular c
     6/ The shortest and longest section headings are listed for each book,
         along with all the sections that cross a chapter boundary
     7/ All the major headings and their references are listed
+    8/ All the links (\\jmp) are listed, and should have some text and a sensible target
 
 Bibles can be in any language, so the book names used in references are learnt from the Bible itself
     (from the h and toc fields). English names and abbreviations are only used if that doesn't help.
@@ -45,15 +46,16 @@ import unicodedata
 import bos_books_codes_py
 from bible_organisational_system import checkNoteOrigins
 
+from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import vPrint
 from BibleOrgSys.Internals.ProperNames import ProperNamesChecker, VerseKey, findNamesFile, isOriginalLanguageText, loadProperNames, removeMarks
 from BibleOrgSys.Reference.BibleVersificationSystems import BibleVersificationSystems
 
 
-LAST_MODIFIED_DATE = '2026-12-28' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ExtensiveChecks"
 PROGRAM_NAME = "Extensive Bible checks"
-PROGRAM_VERSION = '0.24'
+PROGRAM_VERSION = '0.25'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -67,6 +69,7 @@ PLACEHOLDER_SYSTEMS = ( 'BibMaxRef', ) # This has the maximum from many Bibles, 
 ALTERNATIVE_BOOKS = { 'EST':('ESG',), 'DAN':('DNG','DNT'), 'EZR':('EZN',), 'NEH':('EZN',) }
 
 MAJOR_HEADINGS_TITLE = 'Major headings'
+LINKS_TITLE = 'Links'
 CROSSING_SECTIONS_TITLE = 'Sections that cross a chapter boundary'
 MAX_PLACES_SHOWN = 10 # for each kind of format, etc.
 
@@ -131,6 +134,60 @@ class CheckSection:
     def addProblem( self, place:str, message:str ) -> None: self.problems.append( (place,message) )
 
 
+LINK_START_RE = re.compile( r'\\\+?jmp ' )
+LINK_END_RE = re.compile( r'\\\+?jmp\*' )
+ATTRIBUTES_RE = re.compile( r'(?:\s*[A-Za-z][\w-]*\s*=\s*"[^"]*")+\s*' ) # What they should look like
+ATTRIBUTE_RE = re.compile( r'([A-Za-z][\w-]*)\s*=\s*"([^"]*)"' )
+
+
+@dataclass
+class Link:
+    """ One link, e.g., \\jmp Song 25|link-href="https://…"\\jmp* """
+    text: str
+    target: str # Might be an id if it’s only something to link to
+    problems: list[str]
+
+
+def findLinks( text:str ) -> list[Link]:
+    """
+    Find all the \\jmp links in some USFM text (including any notes), along with anything that's wrong with each one.
+    """
+    links = []
+    starts = list( LINK_START_RE.finditer( text ) )
+    for j,start in enumerate( starts ):
+        problems = []
+        content = text[start.end() : starts[j+1].start() if j+1 < len(starts) else len(text)]
+        if endMatch := LINK_END_RE.search( content ): content = content[:endMatch.start()]
+        else:
+            problems.append( 'isn’t closed with \\jmp*' )
+            content = re.split( r'\\f\*|\\x\*', content )[0] # It can't go past the end of a note
+        content = re.sub( r'\|[^\\|]*(?=\\\+[a-z]+\d?\*)', '', content ) # Remove the attributes of any nested fields
+        linkText, _separator, attributes = content.partition( '|' )
+        linkText = re.sub( r'\\\+?[a-z]+\d?(?:\*| )|¦\d+(?:\+\d+)*', '', linkText ).strip()
+        attributes = attributes.strip()
+
+        target, isAnchor, isReadable = '', False, True
+        if re.match( r'[A-Za-z][\w-]*\s*=', attributes ):
+            values = dict( ATTRIBUTE_RE.findall( attributes ) )
+            if endMatch and not ATTRIBUTES_RE.fullmatch( attributes ):
+                problems.append( 'has attributes that aren’t formatted correctly (maybe a missing quote mark)' )
+                target, isReadable = attributes, False # So that they can see what's wrong
+            elif 'link-href' in values: target = values['link-href'].strip()
+            elif 'link-id' in values: target, isAnchor = values['link-id'].strip(), True # It’s not a link, but something to link to
+        else: target = attributes # link-href is the default attribute
+
+        if not linkText and not isAnchor: problems.append( 'doesn’t have any text to click on' )
+        if not target: problems.append( 'doesn’t have a target (link-href)' )
+        elif isReadable:
+            if re.match( r'(?:https?|mailto)\b', target, re.IGNORECASE ) and not re.match( r'https?://[^/\s]|mailto:[^/\s]', target, re.IGNORECASE ):
+                problems.append( 'has a target that doesn’t start correctly' )
+            elif re.match( r'(?:[\w-]+\.)+[A-Za-z]{2,}(?:/|$)', target ): problems.append( 'has a target that doesn’t start with https://' )
+            elif re.match( r'https?:', target, re.IGNORECASE ) and re.search( r'\s', target ): problems.append( 'has a space in its target' )
+        links.append( Link( linkText, target, problems ) )
+    return links
+# end of findLinks
+
+
 @dataclass
 class FilledOptions:
     """
@@ -179,7 +236,8 @@ class ReferenceField:
 
 def makePlace( BBB:str, C:str, V:str ) -> str:
     name = bos_books_codes_py.get_english_name_nr( BBB ) or BBB
-    return f'{name} introduction' if C in ('-1','0') else f'{name} {C}:{V}'
+    if C not in ('-1','0'): return f'{name} {C}:{V}'
+    return f'{name} introduction' if bos_books_codes_py.is_chapter_verse_book( BBB ) else name # e.g., Glossary
 # end of makePlace
 
 
@@ -507,10 +565,11 @@ class ExtensiveBibleChecker:
         self.textLines:list[tuple[str,str,str,str]] = [] # BBB,C,V,text
         self.psalmTitles:list[tuple[str,str,str]] = [] # BBB,C,text
         self.nameDifferences:list = [] # The ones that we've listed
+        self.links:list[tuple[str,str,str,Link]] = [] # BBB,C,V,link
 
     def run( self ) -> list[CheckSection]:
         self.__collect()
-        return [ self.checkCompleteness(), self.checkOrigins(), *self.checkReferences(), self.checkHeaders(), self.checkNames(), self.listHeadings(), self.listMajorHeadings() ]
+        return [ self.checkCompleteness(), self.checkOrigins(), *self.checkReferences(), self.checkHeaders(), self.checkNames(), self.listHeadings(), self.listMajorHeadings(), self.listLinks() ]
 
     def __collect( self ) -> None:
         """ Go through the whole Bible once and save everything that we need. """
@@ -541,6 +600,9 @@ class ExtensiveBibleChecker:
                 if marker[0]=='¬' or entry.isAdded(): continue
                 text = entry.getCleanText()
                 sourceMarker = entry.getOriginalMarker()
+                if BibleOrgSysGlobals.isAlternativeMarker( marker ): continue # e.g., zalt_s1 isn't displayed
+                if marker != 'rem' and 'jmp ' in (originalText := entry.getOriginalText() or ''): # which still has the notes in it
+                    self.links += [(BBB,C,V,link) for link in findLinks( originalText )]
                 if currentVerses and marker not in ('s1','s2','s3','s4','rem','sts','cp','vp#','cl','cd') and marker not in REFERENCE_LINE_MARKERS:
                     if any( char.isalpha() for char in text ): content = 'text' # but not just dots or underlines, etc.
                     else: content = 'note' if any( extra.getType() in ('fn','en') for extra in entry.getExtras() or [] ) else ''
@@ -1111,6 +1173,17 @@ class ExtensiveBibleChecker:
         else: section.notes.append( 'This Bible doesn’t have any major headings.' )
         return section
     # end of ExtensiveBibleChecker.listMajorHeadings
+
+
+    def listLinks( self ) -> CheckSection:
+        """ List all the links (because there's not usually many of them). """
+        section = CheckSection( LINKS_TITLE, 'All the links (\\jmp) to web pages, etc. (We don’t check if the pages exist.)' )
+        for BBB,C,V,link in self.links:
+            for problem in link.problems: section.addProblem( makePlace( BBB, C, V ), f'\\jmp ‘{link.text}’ {problem}' + (f': {link.target}' if link.target else '') )
+        if self.links: section.tables.append( ('All the links', ['Place','Text','Target'], [[makePlace( BBB, C, V ), link.text, link.target] for BBB,C,V,link in self.links]) )
+        else: section.notes.append( 'This Bible doesn’t have any links.' )
+        return section
+    # end of ExtensiveBibleChecker.listLinks
 # end of class ExtensiveBibleChecker
 
 
@@ -1139,6 +1212,11 @@ def isOneLetterDifferent( word1:str, word2:str ) -> bool:
 def makeHTML( bibleName:str, sections:list[CheckSection] ) -> str:
     """ Makes one web page that doesn't need any other files. """
     esc = html.escape
+    def showCell( cell:str ) -> str: return f'<a href="{esc( cell )}">{esc( cell )}</a>' if re.fullmatch( r'https?://[^\s"]+', cell ) else esc( cell )
+    def showSummary( section:CheckSection ) -> str:
+        if section.problems: return f'{plural( len(section.problems), "thing" )} to check'
+        return 'list' if section.title in ('Section headings',MAJOR_HEADINGS_TITLE) or (section.title==LINKS_TITLE and section.tables) else 'nothing to check'
+
     result = f'''<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Extensive checks: {esc( bibleName )}</title>
@@ -1154,7 +1232,7 @@ td:first-child {{ min-width:9em; }}
 <ul>
 '''
     for j,section in enumerate( sections, start=1 ):
-        result += f'<li><a href="#s{j}">{esc( section.title )}</a>: {plural( len(section.problems), "thing" )+" to check" if section.problems else "nothing to check" if section.title not in ("Section headings",MAJOR_HEADINGS_TITLE) else "list"}</li>\n'
+        result += f'<li><a href="#s{j}">{esc( section.title )}</a>: {showSummary( section )}</li>\n'
     result += '</ul>\n'
     for j,section in enumerate( sections, start=1 ):
         result += f'<h2 id="s{j}">{esc( section.title )}</h2>\n<p>{esc( section.description )}</p>\n'
@@ -1167,7 +1245,7 @@ td:first-child {{ min-width:9em; }}
         for heading,columnHeadings,rows in section.tables:
             maxRows = len(rows) if section.title==MAJOR_HEADINGS_TITLE or heading==CROSSING_SECTIONS_TITLE else MAX_ITEMS_SHOWN # We want to see all of those
             result += f'<h3>{esc( heading )}</h3>\n<table><tr>{"".join( f"<th>{esc( columnHeading )}</th>" for columnHeading in columnHeadings )}</tr>\n'
-            result += ''.join( f'<tr>{"".join( f"<td>{esc( cell )}</td>" for cell in row )}</tr>\n' for row in rows[:maxRows] )
+            result += ''.join( f'<tr>{"".join( f"<td>{showCell( cell )}</td>" for cell in row )}</tr>\n' for row in rows[:maxRows] )
             result += '</table>\n'
             if len(rows) > maxRows: result += f'<p>Only the first {MAX_ITEMS_SHOWN:,} of {len(rows):,} are shown.</p>\n'
     return result + '</body></html>\n'

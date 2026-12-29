@@ -1,6 +1,7 @@
 """
 Tests for ESFM word numbers, word tables, kinds of added words, and parallel lines.
 """
+import logging
 import re
 import tempfile
 import unittest
@@ -17,6 +18,7 @@ from bible_organisational_system import WordTable, removeESFMCodes
 
 HEADER = '\\id RUT - Test\n\\usfm 3.1\n\\ide UTF-8\n\\rem ESFM v0.7 RUT\n\\rem WORDTABLE X_OT_word_table.tsv\n\\h Ruth\n\\toc1 Ruth\n\\toc2 Ruth\n\\toc3 Ruth\n\\mt1 Ruth\n'
 TEXT = '''\\c 1
+\\zalt_s1 Another heading; A third one
 \\p
 \\v 1 In¦1 the \\add ≈early days¦1\\add*, men¦2+3 \\add !(Men¦2+3)\\add* went¦4\\f + \\ft Or, \\+it left¦4\\+it*\\f* away¦4 to \\nd Yahweh¦5\\nd*.
 \\v 2 ⇔ They¦4 \\add ?@Boaz\\add* \\add really\\add* said:
@@ -166,8 +168,29 @@ class ESFMWordsTestCase(unittest.TestCase):
             with self.subTest( functionName=functionName ):
                 self.assertIn( 'early days', text )
                 self.assertIn( 'Boaz', text )
-                self.assertNotRegex( texts, '¦|≈|⇔|@Boaz|![(]Men|WORDTABLE|ESFM v' )
+                self.assertNotRegex( texts, '¦|≈|⇔|@Boaz|![(]Men|WORDTABLE|ESFM v|zalt|Another heading' )
         self.assertEqual( self.describe( bible.books['RUT'] ), self.describe( self.load().books['RUT'] ) ) # The Bible itself hasn't changed
+
+    def test_alternative_lines( self ) -> None:
+        """ Lines like \\zalt_s1 are kept, and aren't errors, but other unknown markers still are """
+        with self.assertNoLogs( level=logging.ERROR ): bible = self.load()
+        book = bible.books['RUT']
+        self.assertEqual( [entry.getCleanText() for entry in book._processedLines if entry.getMarker()=='zalt_s1'], ['Another heading; A third one'] )
+        self.assertNotIn( 'Load Errors', book.checkResultsDictionary )
+        book.checkBook()
+        self.assertNotIn( 'zalt', str( book.checkResultsDictionary ) )
+        remarkFolder = self.folder.joinpath( 'remark' ) # They're nested like remarks are
+        remarkFolder.mkdir()
+        remarkFolder.joinpath( 'X_RUT.ESFM' ).write_text( (HEADER + TEXT).replace( 'zalt_s1', 'rem' ), encoding='utf-8' )
+        markers = [entry.getMarker() for entry in self.load( remarkFolder ).books['RUT']._processedLines]
+        self.assertEqual( [entry.getMarker().replace( 'zalt_s1', 'rem' ) for entry in book._processedLines], markers )
+
+        exportFolder = self.folder.joinpath( 'ESFM' )
+        bible.toESFM( exportFolder )
+        self.assertIn( '\\zalt_s1 Another heading; A third one\n', '\n'.join( filepath.read_text( encoding='utf-8-sig' ) for filepath in exportFolder.rglob( '*.ESFM' ) ) )
+
+        self.source.joinpath( 'X_RUT.ESFM' ).write_text( (HEADER + TEXT).replace( 'zalt_s1', 'zalt_nd' ), encoding='utf-8' )
+        with self.assertLogs( level=logging.ERROR ): self.assertIn( 'Load Errors', self.load().books['RUT'].checkResultsDictionary )
 
     def test_remove_codes( self ) -> None:
         self.assertEqual( removeESFMCodes( '≈ and¦5 \\add ?≈a man¦2+3\\add* at 5+6' ), 'and \\add a man\\add* at 5+6' )

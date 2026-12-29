@@ -278,6 +278,26 @@ class ExtensiveCheckTests( unittest.TestCase ):
         self.assertIn( 'Major headings</a>: list', self.html )
         self.assertEqual( self.check( makeBook( 'GEN', 'Genesis', makeChapters( 2 ) ) )[6].notes, ['This Bible doesn’t have any major headings.'] )
 
+    def testLinks( self ) -> None:
+        def getLinks( text:str ): return self.check( makeBook( 'GEN', 'Genesis', makeChapters( 2 ) | { (1,3):text } ) )[7]
+        section = getLinks( 'See \\jmp the \\+add notes\\+add*|link-href="https://x.org/a"\\jmp*.\\f + \\fr 1:3 \\ft And \\jmp here|https://x.org/b?c=d\\jmp*.\\f*' )
+        self.assertEqual( section.problems, [] )
+        self.assertEqual( section.tables[0][2], [['Genesis 1:3','the notes','https://x.org/a'], ['Genesis 1:3','here','https://x.org/b?c=d']] )
+        self.assertIn( 'Links</a>: list', self.html )
+        self.assertIn( '<a href="https://x.org/a">https://x.org/a</a>', self.html )
+        self.assertEqual( getLinks( 'None' ).notes, ['This Bible doesn’t have any links.'] )
+        for link,problem in ( ('a|link-href="https://x.org#V1\\jmp*','has attributes that aren’t formatted correctly (maybe a missing quote mark): link-href="https://x.org#V1'),
+                              ('a|link-href="https://x.org"','isn’t closed with \\jmp*: https://x.org'),
+                              ('a|link-href=""\\jmp*','doesn’t have a target (link-href)'), ('a\\jmp*','doesn’t have a target (link-href)'),
+                              ('|link-href="https://x.org"\\jmp*','doesn’t have any text to click on: https://x.org'),
+                              ('a|link-href="https:/x.org"\\jmp*','has a target that doesn’t start correctly: https:/x.org'),
+                              ('a|link-href="x.org/b"\\jmp*','has a target that doesn’t start with https://: x.org/b'),
+                              ('a|link-href="https://x.org/a b"\\jmp*','has a space in its target: https://x.org/a b') ):
+            with self.subTest( link=link ):
+                name = '' if link[0]=='|' else 'a'
+                self.assertEqual( getLinks( f'See \\jmp {link} more' ).problems, [('Genesis 1:3',f'\\jmp ‘{name}’ {problem}')] )
+        self.assertEqual( getLinks( 'See \\jmp |link-id="here"\\jmp* and \\jmp Ruth|link-href="RUT 1:1"\\jmp*' ).problems, [] )
+
     def testSmallFunctions( self ) -> None:
         self.assertTrue( isOneLetterDifferent( 'Bethel', 'Bethal' ) and isOneLetterDifferent( 'Bethel', 'Bethl' ) and isOneLetterDifferent( 'Bethel', 'Behtel' ) )
         self.assertFalse( isOneLetterDifferent( 'Bethel', 'Bethel' ) or isOneLetterDifferent( 'Bethel', 'Babel' ) )
