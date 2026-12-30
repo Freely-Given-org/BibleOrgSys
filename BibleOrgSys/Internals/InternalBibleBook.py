@@ -82,10 +82,10 @@ from usfm_markers_py import get_character_markers_list, to_standard_marker, get_
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBibleBook"
 PROGRAM_NAME = "Internal Bible book handler"
-PROGRAM_VERSION = '1.0.15'
+PROGRAM_VERSION = '1.0.16'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -894,6 +894,9 @@ class InternalBibleBook:
 
         if self.objectTypeString in USFM_FAMILY_OBJECT_TYPES:
             self.checkNoteOrigins()
+        if self.replaceAngleBracketsFlag and rustObjectType in (ObjectType.Usfm2,ObjectType.Usfm3,ObjectType.Usx) \
+        and any( '<' in text or '>' in text for _marker,text in self._rawLines ):
+            self.reportAngleBrackets()
 
         # # Create files for tests for new Rust implementation
         # if 'OET' in self.workName:
@@ -961,6 +964,36 @@ class InternalBibleBook:
         if mismatchCount and BibleOrgSysGlobals.strictCheckingFlag:
             raise AssertionError( f"{self.workName} {self.BBB} has {mismatchCount:,} footnote/cross-reference origin reference(s) that don't match their location -- see critical errors above" )
     # end of InternalBibleBook.checkNoteOrigins
+
+
+    def reportAngleBrackets( self ) -> None:
+        """
+        Report any single angle brackets that are still in the text or notes (after << and >> were changed to quote marks).
+
+        We can't tell if they're meant to be single quote marks, or are real characters, e.g., <dust/dirt>.
+            (In mission-critical mode, they do get changed, but only if the book also uses the double ones.)
+
+        There's only one message for the book, because some books could have thousands of them.
+        """
+        count, references = 0, []
+        C, V = '-1', '0'
+        for entry in self._processedLines:
+            marker = entry.getMarker()
+            if marker == 'c': C, V = entry.getCleanText().split( ' ', 1 )[0], '0'
+            elif marker == 'v': V = entry.getCleanText().split( ' ', 1 )[0]
+            if marker in ('id','ide','h','rem') or marker.startswith( '¬' ): continue
+            texts = [entry.getCleanText()] + [extra.getCleanText() for extra in entry.getExtras() or [] if extra.getType() in ('fn','en','xr')]
+            thisCount = sum( text.count( '<' ) + text.count( '>' ) for text in texts )
+            if thisCount:
+                count += thisCount
+                if (C,V) not in references: references.append( (C,V) )
+        if not count: return
+        where = list( dict.fromkeys( 'the introduction' if C=='-1' else f'{C}:{V}' for C,V in references ) )
+        where = ', '.join( where[:10] ) + (', …' if len(where) > 10 else '')
+        logging.warning( f"{self.workName} {self.BBB} has {count:,} single angle bracket(s) that weren't changed to quote marks: {where}" )
+        self.addPriorityError( 17, *references[0], f"Single angle brackets (< or >) might be meant to be quote marks: {count:,} in {where}" )
+    # end of InternalBibleBook.reportAngleBrackets
+
 
     def makeBookCVIndex( self ) -> None:
         """

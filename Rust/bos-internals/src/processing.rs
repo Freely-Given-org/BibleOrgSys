@@ -21,7 +21,13 @@ use crate::have_strict_checking_flag;
 /// Options for processing lines.
 #[derive(Debug, Clone, Copy)]
 pub struct ProcessLinesOptions {
+    /// Change `<<` and `>>` to double quote marks (USFM and USX only)
     pub replace_angle_brackets: bool,
+    /// Also change `<` and `>` to single quote marks
+    ///
+    /// `process_lines` decides this for each book, because they can be real characters, e.g., `<dust/dirt>`:
+    ///     only for mission-critical processing, and only if the book also uses the double ones as quote marks.
+    pub replace_single_angle_brackets: bool,
     pub replace_straight_double_quotes: bool,
     pub strict_checking: bool,
     pub object_type: ObjectType,
@@ -41,6 +47,7 @@ impl Default for ProcessLinesOptions {
     fn default() -> Self {
         Self {
             replace_angle_brackets: true,
+            replace_single_angle_brackets: false,
             replace_straight_double_quotes: false,
             strict_checking: false,
             object_type: ObjectType::Usfm3,
@@ -253,11 +260,12 @@ pub fn line_fix_and_move_extras_out(
     ) && !matches!(marker, "id" | "ide" | "h" | "rem")
     {
         if options.replace_angle_brackets && (adj_text.contains('<') || adj_text.contains('>')) {
-            adj_text = adj_text
-                .replace("<<", "“")
-                .replace(">>", "”")
-                .replace('<', "‘")
-                .replace('>', "’");
+            if options.replace_single_angle_brackets {
+                // Closing marks come in the opposite order to opening ones, i.e., <<He said, <Go!>>> becomes “He said, ‘Go!’”
+                adj_text = adj_text.replace(">>>", "’”").replace("<<", "“").replace(">>", "”").replace('<', "‘").replace('>', "’");
+            } else {
+                adj_text = adj_text.replace("<<", "“").replace(">>", "”");
+            }
         }
 
         if options.replace_straight_double_quotes && adj_text.contains('"') {
@@ -459,6 +467,11 @@ fn map_invalid_marker_level<'a>(marker: &'a str, get_location: impl FnOnce() -> 
     }
 }
 
+/// Does this book use `<<` and `>>` as quote marks?
+fn has_double_angle_brackets(raw_lines: &[(String, String)]) -> bool {
+    raw_lines.iter().any(|(marker, text)| !matches!(marker.as_str(), "id" | "ide" | "h" | "rem") && (text.contains("<<") || text.contains(">>")))
+}
+
 //
 // NOTE: the Python function calls this and then calls makeBookCVIndex() immediately afterwards
 //
@@ -474,6 +487,10 @@ pub fn process_lines(
     let mut have_waiting_c: Option<String> = None;
     let mut errors = Vec::new();
     let invalid_level_mode = InvalidLevelMode::current();
+    let options = &ProcessLinesOptions {
+        replace_single_angle_brackets: options.replace_angle_brackets && crate::have_mission_critical_flag() && has_double_angle_brackets(&raw_lines),
+        ..*options
+    };
 
     for (n,(marker, text)) in raw_lines.iter().enumerate() {
         // The source marker is kept as the original marker (e.g., s), but processed as the standard one (e.g., s1)
@@ -737,6 +754,24 @@ mod tests {
         assert_eq!(clean_note_text_with_word_numbers(r"+ \fr 1:2 \ft The \+nd Lord¦12\+nd*¦13"), r"+ \fr 1:2 The Lord¦12¦13");
         // Other extras aren't notes, so must keep everything
         assert_eq!(clean_extra_text_with_word_numbers(ExtraType::Figure, r#"cap|src="a.jpg""#), r#"cap|src="a.jpg""#);
+    }
+
+    #[test]
+    fn test_angle_brackets() {
+        let process = |texts: &[&str], object_type| {
+            let mut raw_lines = vec![("id".to_string(), "GEN <<x>>".to_string()), ("c".to_string(), "1".to_string()), ("p".to_string(), String::new())];
+            raw_lines.extend(texts.iter().enumerate().map(|(n, text)| ("v".to_string(), format!("{} {text}", n+1))));
+            process_lines(raw_lines, "GEN", "Test", &ProcessLinesOptions { object_type, ..ProcessLinesOptions::default() })
+                .iter().filter(|entry| entry.marker() == "v~").map(|entry| entry.clean_text().to_string()).collect::<Vec<_>>()
+        };
+        // Single ones aren't changed unless it's mission critical (which is a global flag, so it's tested from Python)
+        assert_eq!(process(&["<<Go, <now>,>> he said", "a <dust/dirt> path"], ObjectType::Usfm2), ["“Go, <now>,” he said", "a <dust/dirt> path"]);
+        assert_eq!(process(&["<<Go>>"], ObjectType::Other), ["<<Go>>"]);
+        let fix = |text| line_fix_and_move_extras_out(text, "1", "1", "GEN", "v~",
+            &ProcessLinesOptions { replace_single_angle_brackets: true, ..ProcessLinesOptions::default() }, &mut Vec::new()).1;
+        assert_eq!(fix("<<Go, <now>,>> he said"), "“Go, ‘now’,” he said");
+        assert_eq!(fix("<<<Go>, he said, <now>>>"), "“‘Go’, he said, ‘now’”");
+        assert!(!has_double_angle_brackets(&[("id".to_string(), "<<x>>".to_string()), ("v".to_string(), "1 <a>".to_string())]));
     }
     use std::fs::File;
     use std::io::{BufRead, BufReader};

@@ -97,6 +97,25 @@ class LoadedInformationTests( unittest.TestCase ):
         self.assertEqual( sum( bible.getNotKeptCounts().values() ), 2 ) # Not counted twice
 
 
+    def test_single_angle_brackets( self ) -> None:
+        verses = '<<Go, <now>,>> he said.\\f + \\ft Or, <quickly>\\f*', 'Particles of <dust/dirt>.'
+        def results( *texts, **kwargs ):
+            book = self.loadVerses( *texts, **kwargs )
+            errors = [(priority,ref,message) for priority,message,ref in book.checkResultsDictionary['Priority Errors'] if 'angle' in message]
+            return [entry.getCleanText() for entry in book._processedLines if entry.getMarker()=='v~'], errors
+
+        texts, errors = results( *verses ) # They might be real characters, so they're only reported
+        self.assertEqual( texts, ['“Go, <now>,” he said.','Particles of <dust/dirt>.'] )
+        self.assertEqual( errors, [(17,('GEN','1','1'),'Single angle brackets (< or >) might be meant to be quote marks: 6 in 1:1, 1:2')] )
+        self.assertEqual( results( '<<Go>>' ), (['“Go”'],[]) )
+        self.assertEqual( results( verses[1], bibleClass=USFMBible ), ([verses[1]],[]) ) # Doesn't use this kind of quote marks
+
+        BibleOrgSysGlobals.setMissionCriticalFlag()
+        self.assertEqual( results( *verses ), (['“Go, ‘now’,” he said.','Particles of ‘dust/dirt’.'],[]) ) # The book uses << so they must be quote marks
+        texts, errors = results( verses[1] )
+        self.assertEqual( (texts,len(errors)), ([verses[1]],1) )
+
+
     def test_clean_notes_have_no_markers( self ) -> None:
         book = self.loadVerses( 'One\\f + \\fr 1:1 \\fq one \\ft or \\fqa first\\fqa*; see \\+xt Exo 1:2|EXO 1:2\\+xt*\\f* two\\x - \\xo 1:1 \\xt Gen 5\\x*' )
         notes = [extra.getCleanText() for entry in book._processedLines for extra in entry.getExtras() or []]
