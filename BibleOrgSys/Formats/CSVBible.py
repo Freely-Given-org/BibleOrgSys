@@ -47,6 +47,9 @@ CHANGELOG:
                 (so added/omitted/reordered words don't stop the following words getting word numbers)
     2026-11-30 Don't put word numbers on any words inside [square brackets] (added words) or {curly braces}
     2026-12-28 Skip empty verses when each book is in a separate file (RP-GNT v4.0.0 has them for omitted verses)
+    2026-12-30 Berean (BSB/MSB) tables which are discovered by CSVBibleFileCheck no longer need the OET-LV word tables:
+                they keep the words of Jesus, added words, blank lines, and their own Strong's numbers (see BereanTables.py)
+                Fix Berean lines that start in the middle of a table entry (they started before the verse), e.g., Deu 32:43
 """
 from pathlib import Path
 import logging
@@ -61,13 +64,14 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.OriginalLanguages import Hebrew, Greek
+from BibleOrgSys.Formats.BereanTables import isBereanTableHeader, getBereanTableBooks, convertBereanTables
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "CSVBible"
 PROGRAM_NAME = "CSV Bible format handler"
-PROGRAM_VERSION = '0.62'
+PROGRAM_VERSION = '0.63'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -189,6 +193,38 @@ def insertWordNumber( text:str, wordTableIndex:int ) -> str:
 
 
 
+def isBereanTableFile( folderpath, filename:str ) -> bool:
+    """
+    Returns True if the file is a Berean Bible (BSB/MSB) translation table.
+    """
+    return filename.endswith( ('.tsv','.txt') ) and isBereanTableHeader( BibleOrgSysGlobals.peekIntoFile( filename, folderpath ) or '' )
+# end of isBereanTableFile
+
+
+def findSingleBereanBible( folderpath, foundFilenames:list[str] ) -> 'CSVBible | None':
+    """
+    If all of the given files are Berean Bible (BSB/MSB) tables and together they only make one Bible,
+            i.e., one table, or else tables with different books, e.g., the MSB OT and NT,
+        returns the CSVBible object (not loaded yet).
+    Otherwise returns None.
+    """
+    if not foundFilenames or not all( isBereanTableFile( folderpath, filename ) for filename in foundFilenames ): return None
+    filepaths = [Path( folderpath, filename ) for filename in foundFilenames]
+    if len(filepaths) > 1:
+        bookLists = [getBereanTableBooks( filepath ) for filepath in filepaths]
+        allBooks = [BBB for bookList in bookLists for BBB in bookList]
+        if len(set(allBooks)) != len(allBooks): return None # Some books are repeated, so it's more than one Bible
+        filepaths = [filepath for _bookNumber,filepath in sorted( (min( map( bos_books_codes_py.get_reference_number, bookList ), default=999 ), filepath)
+                                                                    for bookList,filepath in zip( bookLists, filepaths ) )] # OT first
+    if any( '\tMSB Sort\t' in BibleOrgSysGlobals.peekIntoFile( filepath ) for filepath in filepaths ):
+        name, abbreviation = 'Majority Standard Bible', 'MSB'
+    else: name, abbreviation = 'Berean Standard Bible', 'BSB'
+    result = CSVBible( filepaths[0], name, abbreviation, encoding='utf-8' )
+    result.bereanTableFilepaths = filepaths
+    return result
+# end of findSingleBereanBible
+
+
 def CSVBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=False, autoLoadBooks:bool=False ) -> 'bool | CSVBible | int | None':
     """
     Given a folder, search for CSV or TSV Bible files or folders in the folder and in the next level down.
@@ -239,6 +275,7 @@ def CSVBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=Fal
     numFound = 0
     looksHopeful = False
     lastFilenameFound = None
+    foundFilenames = []
     for thisFilename in sorted( foundFiles ):
         if thisFilename in ('book_names.txt','Readme.txt' ): looksHopeful = True
         elif thisFilename.endswith( '.csv' ) or thisFilename.endswith( '.tsv' ) or thisFilename.endswith( '.txt' ):
@@ -253,8 +290,14 @@ def CSVBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=Fal
                         vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"CSVBibleFileCheck: (unexpected) first line was {thisFilename!r} in {firstLine}" )
                     continue
             lastFilenameFound = thisFilename
+            foundFilenames.append( thisFilename )
             numFound += 1
     if numFound:
+        bereanBible = findSingleBereanBible( givenFolderName, foundFilenames )
+        if bereanBible is not None: # (Can't just use "if bereanBible" because it has no books yet)
+            if not (autoLoad or autoLoadBooks): return 1
+            if autoLoadBooks: bereanBible.load()
+            return bereanBible
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, "CSVBibleFileCheck got", numFound, givenFolderName, lastFilenameFound )
         if numFound == 1 and (autoLoad or autoLoadBooks):
@@ -292,13 +335,14 @@ def CSVBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=Fal
 
         # See if there's an CSV Bible here in this folder
         for thisFilename in sorted( foundSubfiles ):
-            if thisFilename.endswith( '.csv' ) or thisFilename.endswith( '.txt' ):
+            if thisFilename.endswith( '.csv' ) or thisFilename.endswith( '.txt' ) or isBereanTableFile( tryFolderName, thisFilename ):
                 if strictCheck or BibleOrgSysGlobals.strictCheckingFlag:
                     firstLine = BibleOrgSysGlobals.peekIntoFile( thisFilename, tryFolderName )
                     if firstLine is None: continue # seems we couldn't decode the file
                     if not firstLine.startswith( '"Book","Chapter","Verse",' ) and not firstLine.startswith( '"1","1","1",') \
                     and not firstLine.startswith( 'Book,Chapter,Verse,' ) and not firstLine.startswith( '1,1,1,') \
-                    and not firstLine.startswith( 'Book|Chapter|Verse|' ):
+                    and not firstLine.startswith( 'Book|Chapter|Verse|' ) \
+                    and not isBereanTableHeader( firstLine ):
                         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 4:
                             vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"CSVBibleFileCheck: (unexpected) first line was {thisFilename!r} in {firstLine}" )
                         if DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
@@ -309,6 +353,12 @@ def CSVBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=Fal
     if numFound:
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, "CSVBibleFileCheck foundProjects", numFound, foundProjects )
+        bereanBible = findSingleBereanBible( foundProjects[0][0], [filename for _folderName,filename in foundProjects] ) \
+                        if len( set( folderName for folderName,_filename in foundProjects ) ) == 1 else None
+        if bereanBible is not None:
+            if not (autoLoad or autoLoadBooks): return 1
+            if autoLoadBooks: bereanBible.load()
+            return bereanBible
         if numFound == 1 and (autoLoad or autoLoadBooks):
             if BibleOrgSysGlobals.debugFlag: assert len(foundProjects) == 1
             uB = CSVBible( foundProjects[0][0], foundProjects[0][1][:-4] ) # Remove the end of the actual filename ".txt"
@@ -342,7 +392,9 @@ class CSVBible( Bible ):
         self.givenName, self.abbreviation, self.encoding = givenName, givenAbbreviation, encoding
         if self.givenName and not self.name:
             self.name = self.givenName
+        self.bereanTableFilepaths = None # Set by findSingleBereanBible() to load the table(s) without needing any other files
         self.sourceBookFileExtension = None
+        abbreviationNames = (self.abbreviation, self.abbreviation.lower()) if self.abbreviation else ()
         if os.path.isfile( sourceFileOrFolder ):
             self.sourceFilepath = Path( sourceFileOrFolder )
             self.sourceFolder = self.sourceFilepath.parent
@@ -355,10 +407,8 @@ class CSVBible( Bible ):
                                         f'{self.givenName}.tsv',f'{self.givenName}.TSV',
                                         f'{self.givenName}.txt',f'{self.givenName}.TXT',
                                         self.givenName,
-                                        f'{self.abbreviation}.csv',f'{self.abbreviation}.CSV', f'{self.abbreviation.lower()}.csv',f'{self.abbreviation.lower()}.CSV',
-                                        f'{self.abbreviation}.tsv',f'{self.abbreviation}.TSV', f'{self.abbreviation.lower()}.tsv',f'{self.abbreviation.lower()}.TSV',
-                                        f'{self.abbreviation}.txt',f'{self.abbreviation}.TXT', f'{self.abbreviation.lower()}.txt',f'{self.abbreviation.lower()}.TXT',
-                                        self.abbreviation,
+                                        *(f'{name}.{extension}' for lowerExtension in ('csv','tsv','txt') for name in abbreviationNames for extension in (lowerExtension,lowerExtension.upper())),
+                                        *((self.abbreviation,) if self.abbreviation else ()),
                                         ):
                 self.sourceFilepath =  os.path.join( self.sourceFolder, self.sourceFilename )
                 # Do a preliminary check on the readability of our file
@@ -1311,12 +1361,18 @@ class CSVBible( Bible ):
                     for tt, textBit in enumerate( original_text.split( '<' ) ):
                         # print( f"      {n} {BBB} {C}:{V} {tt} {textBit=}" )
                         text = textBit.rstrip()
-                        if text.startswith( 'p class=|indent2|>' ):
-                            thisBook.addLine( 'q2', '' )
-                            text = text[18:]
-                        elif text.startswith( 'p class=|list2|>' ):
-                            thisBook.addLine( 'li2', '' )
-                            text = text[18:]
+                        for paragraphCode, paragraphMarker in (('p class=|indent2|>','q2'), ('p class=|list2|>','li2')):
+                            if text.startswith( paragraphCode ):
+                                # Write the previous part of the verse first, so that the new line starts in the correct place
+                                if thisVerseText:
+                                    if vStr:
+                                        addLine( 'v', f'{vStr.strip()} ', fgRef, thisBook )
+                                        vStr = None
+                                    appendToLastLine( cleanAndCheckVerseText( thisVerseText ), fgRef, thisBook )
+                                    thisVerseText = ''
+                                addLine( paragraphMarker, '', fgRef, thisBook )
+                                text = text[len(paragraphCode):]
+                                break
                         if wJ and text.endswith('</span>'): text = text[:-7]
                         assert '|' not in text and '<' not in text and '>' not in text and '/' not in text
                         textWithWordNumber = appendWordNumber( fgWRef, originalLanguageWord, text )
@@ -1470,6 +1526,20 @@ class CSVBible( Bible ):
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"CSVBible {self.abbreviation} {filepath.name}: All {totalWordCount:,} translated words matched to the word table" )
     # end of CSVBible._loadBereanWoordTable
 
+    def _loadBereanTables( self ) -> None:
+        """
+        Load the Berean Bible table(s) with all of their own information, i.e., like loading a USFM Bible.
+
+        (Unlike _loadBereanSpreadsheetTable(), the words aren't linked to the OET-LV word tables.)
+        """
+        for BBB,lines in convertBereanTables( self.bereanTableFilepaths, self.givenName, self.specifiedBooks ).items():
+            thisBook = BibleBook( self, BBB )
+            thisBook.objectNameString = 'CSV Bible Book object'
+            thisBook.objectTypeString = 'CSV'
+            for marker,text in lines: thisBook.addLine( marker, text )
+            self.stashBook( thisBook )
+    # end of CSVBible._loadBereanTables
+
     def load( self ) -> None:
         """
         Assumes self.sourceFilepath is set
@@ -1481,7 +1551,8 @@ class CSVBible( Bible ):
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f"CSVBible: Loading {self.sourceFilepath}…" )
         assert self.sourceFilepath is not None
 
-        self._loadFile( self.sourceFilepath )
+        if self.bereanTableFilepaths: self._loadBereanTables()
+        else: self._loadFile( self.sourceFilepath )
         self.doPostLoadProcessing()
     # end of CSVBible.load
 
