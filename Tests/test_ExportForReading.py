@@ -4,7 +4,7 @@
 Tests for things that are lost or displayed badly in the formats that are made for reading:
     lettered verses, explanatory text inside chapters, psalm titles, long book names,
     angle brackets in the text, and the slashes between the parts of Hebrew words.
-Plus the matching parts of the USX3 and OSIS exports.
+Plus the matching parts of the USX and OSIS exports.
 """
 import logging
 from pathlib import Path
@@ -12,6 +12,7 @@ import sqlite3
 import tempfile
 import unittest
 import unittest.mock
+from xml.etree import ElementTree
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.Formats.BibleDoorBible import createBibleDoorCHTMLFiles
@@ -151,6 +152,39 @@ class ExportForReadingTests( unittest.TestCase ):
         bible.toUSXXML( self.folderpath.joinpath( 'usx' ) )
         self.assertIn( f'{ft}One <char style="fv">37</char> He said. Two <char style="fv">38</char></char>{ft} Philip.</char></note>',
                        next( self.folderpath.joinpath( 'usx' ).glob( '**/*.usx' ) ).read_text( encoding='utf-8' ) )
+
+    def test_chapter_labels( self ) -> None:
+        bible = self.loadBible( SNG='\\c 1\n\\cl Chapter One\n\\k Bride\\k*\n\\s1 Head\n\\p\n\\v 1 One\\f + \\fr 1:1 \\ft First. \\fp Second.\\f*.\n\\c 2\n\\p\n\\v 1 Two.\n' )
+        with self.assertNoLogs( 'HTML5Bible', level=logging.ERROR ), self.assertNoLogs( 'BibleDoorBible', level=logging.CRITICAL ):
+            bible.toHTML5( self.folderpath.joinpath( 'html' ) ); createBibleDoorCHTMLFiles( bible, self.folderpath.joinpath( 'bd' ) )
+            with unittest.mock.patch( 'BibleOrgSys.Formats.TeXBible.shutil.which', return_value=None ): bible.toTeX( self.folderpath.joinpath( 'tex' ) )
+        bible.toMarkdown( self.folderpath.joinpath( 'md' ) )
+        HTMLText = next( self.folderpath.joinpath( 'html' ).glob( '**/*SNG*.html' ) ).read_text( encoding='utf-8' )
+        self.assertIn( '<p class="chapterLabel" id="CT1">Chapter One <span class="keyword">Bride</span></p>', HTMLText )
+        self.assertNotIn( '<span class="chapterNumber" id="CT1">', HTMLText ); self.assertIn( '<span class="chapterNumber" id="CT2">2</span>', HTMLText )
+        BibleDoorText = ''.join( path.read_text( encoding='utf-8' ) for path in self.folderpath.joinpath( 'bd', 'BySection.1.CHTML' ).glob( '*.chtml' ) )
+        self.assertNotIn( '\\', BibleDoorText ); self.assertIn( 'Bride', BibleDoorText ); self.assertIn( 'First. Second.', BibleDoorText )
+        TeXText = next( self.folderpath.joinpath( 'tex' ).glob( '*SNG*.tex' ) ).read_text( encoding='utf-8' )
+        self.assertIn( '\\BibleChapterLabel{1}{Chapter One \\BibleCharacterStyleKW{Bride}}', TeXText )
+        self.assertNotIn( '\\chapterNumber{1}', TeXText ); self.assertIn( '\\chapterNumber{2}', TeXText )
+        self.assertIn( 'Chapter One', next( self.folderpath.joinpath( 'md' ).glob( '**/*SNG*.md' ) ).read_text( encoding='utf-8' ) )
+
+    def test_USX_alternate_numbers( self ) -> None:
+        """ USX 3.1 only allows alternate numbers as attributes of chapters and verses """
+        bible = self.loadBible( JON='\\c 1\n\\p\n\\v 16 Sixteen. \\ca 2\\ca*\n\\v 17\n\\va 1\\va* Seventeen.\n\\v 18\n\\c 2\n\\ca 3\\ca*\n\\d \\va 1\\va* Title\n\\p\n\\v 1\n\\va 2\\va* Text \\va 3\\va* more. \\ca 4\\ca*\n\\p\n\\va 1\\va* End.\n\\v 2\n\\va 4:2\\va* Last \\ca 5\\ca*\n' )
+        with self.assertNoLogs( 'USXXMLBibleHandler', level=logging.WARNING ): bible.toUSXXML( self.folderpath.joinpath( 'usx' ) )
+        text = next( self.folderpath.joinpath( 'usx' ).glob( '**/*.usx' ) ).read_text( encoding='utf-8' )
+        for field in ( '<verse number="17" style="v" altnumber="2:1" ', '<chapter number="2" style="c" altnumber="3" ', '<para style="d"><char style="vp">(1)</char> Title', '<verse number="1" style="v" altnumber="2" ',
+                       'Text <char style="vp">(3)</char> more.', '<char style="vp">(4:1)</char> End.', '<verse number="2" style="v" altnumber="4:2" ', 'Last <char style="vp">(5)</char>', '<verse number="18" ' ):
+            self.assertIn( field, text )
+        self.assertNotRegex( text, r'style="[cv]a"|\\' )
+
+    def test_USX2_angle_brackets( self ) -> None:
+        bible = self.loadBible( GEN='\\c 1\n\\s1 Head <a/b> & c\n\\p\n\\v 1 The <dust/dirt> \\add 5 < 6\\add*\\f + \\fr 1:1 \\ft Or <x>\\f* & more \\f + \\ft Two\\f*end.\n' )
+        bible.toUSX2XML( self.folderpath.joinpath( 'usx2' ) )
+        root = ElementTree.fromstring( next( self.folderpath.joinpath( 'usx2' ).glob( '**/*.usx' ) ).read_text( encoding='utf-8-sig' ) )
+        text = ' '.join( ''.join( root.itertext() ).split() )
+        for field in ( 'Head <a/b> & c', 'The <dust/dirt> 5 < 6', 'Or <x> & more Twoend.' ): self.assertIn( field, text )
 
     def test_OSIS( self ) -> None:
         self.assertEqual( convertUSFMCharacterMarkersToOSIS( '\\tl \\+wj Talitha\\+wj*\\tl* x' ), '<q who="Jesus" marker=""><foreign>Talitha</foreign></q> x' )

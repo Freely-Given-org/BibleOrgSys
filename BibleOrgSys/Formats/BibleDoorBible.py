@@ -48,7 +48,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_M
 LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleDoorBible"
 PROGRAM_NAME = "BibleDoor Bible exporter"
-PROGRAM_VERSION = '0.05'
+PROGRAM_VERSION = '0.06'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -970,7 +970,7 @@ def createBibleDoorCHTMLFiles( BibleObject, outputFolderpath:Path ) -> bool:
             elif marker == 'cp': # ignore this for now
                 ignoredMarkers.add( marker )
             elif marker == 'cl': # a specific chapter label for this chapter
-                chapterLabel = text
+                chapterLabel = formatHTMLVerseText( BBB, C, V, text, extras, BDGlobals ) if text or extras else ''
                 thisHTML += f'<p class="chapterLabel" id="CS{C}">{chapterLabel}</p>'
             elif marker == 'c~': # Anything after the chapter number, e.g., \\ca 4\\ca* (written after the chapter number below)
                 if text or extras: gotChapterText = formatHTMLVerseText( BBB, C, V, text, extras, BDGlobals )

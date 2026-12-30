@@ -21,6 +21,7 @@ Module for exporting a Bible as TeX files,
 The code was moved here from BibleWriter.py in December 2026.
 
 CHANGELOG:
+    2026-12-31 Write any chapter labels (instead of the chapter numbers)
     2026-12-30 Use fonts for other scripts (e.g., the PDFs of Hindi and Tamil Bibles were blank) and for symbols that aren't in our main font,
                     allow line breaks inside long joined words, e.g., the_surface_of, and show the book and chapter at the top of each page
     2026-12-30 Run xelatex twice so that the contents are right (but on several books at once), leave out empty contents,
@@ -41,6 +42,7 @@ import zipfile
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import vPrint
+from BibleOrgSys.Internals.ExportHelpers import getPublishedChapterNumber
 from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, advancePrechapterV, isMostlyRightToLeft
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BookCode import BookCode
@@ -51,7 +53,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_M
 LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "TeXBible"
 PROGRAM_NAME = "TeX Bible exporter"
-PROGRAM_VERSION = '0.06'
+PROGRAM_VERSION = '0.07'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -432,6 +434,7 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
                 pendingChapterNumber = None # Written at the start of the first verse text (not before any Psalm title, etc.)
                 C, V = '-1', '-1' # So first/id line starts at -1:0
                 gotVP = None
+                chapterIndex, haveChapterLabel = 0, False
                 for entryIndex,entry in enumerate( entries ):
                     marker, text = entry.getMarker(), entry.getFullText()
                     text, _ = removeMilestonesAndAttributes( text )
@@ -442,7 +445,7 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
                             assert C=='-1' or marker=='rem' or marker.startswith('mte')
                         V = advancePrechapterV( V )
 
-                    if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie','cl','pb') or marker[0]=='z': # Just ignore these lines
+                    if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie','cl¤','pb') or marker[0]=='z': # Just ignore these lines
                         ignoredMarkers.add( marker )
                     elif marker in mtMarkerTranslate:
                         if not inTitlePage and not haveIntro and not inText:
@@ -462,12 +465,18 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
 
                     elif marker=='c':
                         C, V = text, '0'
+                        chapterIndex, haveChapterLabel = entryIndex, False
                         endTitlePage()
                         if not inText: # Assume the first chapter is the start of the actual Bible text
                             writeBoth( "\n\\BibleText\n" )
                             inText = True
+                    elif marker=='cl': # The label for this chapter (which goes before any headings)
+                        if text:
+                            chapterNumber = getPublishedChapterNumber( entries, chapterIndex ) or C
+                            writeBoth( f"\n\\BibleChapterLabel{{{texText(chapterNumber)}}}{{{texText(text)}}}\n" )
+                            haveChapterLabel = True
                     elif marker=='c#':
-                        pendingChapterNumber = f"\\chapterNumber{{{texText(text)}}}"
+                        if not haveChapterLabel: pendingChapterNumber = f"\\chapterNumber{{{texText(text)}}}"
                     elif marker=='vp#': gotVP = text # The verse number to show for the next verse
                     elif marker=='v':
                         V = text

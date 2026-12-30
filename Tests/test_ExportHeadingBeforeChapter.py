@@ -67,9 +67,9 @@ class HeadingBeforeChapterTests( unittest.TestCase ):
         self.assertTrue( starts[(3,1)].startswith( 's1=Message' ) )
 
     def test_USXMessages( self ) -> None:
-        with self.assertLogs( 'USXXMLBibleHandler', level='WARNING' ) as logContext: self.bible.toUSXXML( self.folder.joinpath( 'USX' ) )
-        messages = [line for line in logContext.output if 'Missing text' in line]
-        self.assertTrue( all( 'in JNA 3:2' in line for line in messages ), messages )
+        with self.assertLogs( 'USXXMLBibleHandler', level='INFO' ) as logContext: self.bible.toUSXXML( self.folder.joinpath( 'USX' ) )
+        messages = [line for line in logContext.output if 'No text' in line]
+        self.assertTrue( all( 'for JNA 3:2' in line for line in messages ), messages )
         self.assertTrue( messages )
 # end of HeadingBeforeChapterTests
 

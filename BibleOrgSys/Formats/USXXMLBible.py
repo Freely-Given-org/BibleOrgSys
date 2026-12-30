@@ -26,6 +26,8 @@ CHANGELOG:
                     Always write a <book> element, even if the source has no \\id line,
                         and start a paragraph for any verses that aren't in one
     2026-12-31 Nest any reference or verse number fields in footnotes inside the footnote text (because that's what USX3 requires)
+                    Don't use character styles for alternate numbers in the middle of the text (because USX 3.1 doesn't allow them),
+                        and escape angle brackets in USX2
 """
 import os
 from pathlib import Path
@@ -59,7 +61,7 @@ from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKER
 LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleHandler"
 PROGRAM_NAME = "USX XML Bible handler"
-PROGRAM_VERSION = '0.61'
+PROGRAM_VERSION = '0.62'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -490,6 +492,7 @@ USX_ANY_CHAR_TAG_RE = re.compile( r'</?char\b[^>]*>' )
 USX_NESTING_TAG_RE = re.compile( r'<(/?)(para|cell|note|char)\b[^>]*?(/?)>|<verse [^>]*\bsid="([^"]+)"' )
 USX_REFERENCE_FIELD_RE = re.compile( r'\\(\+?)ref ([^|]*?)(?:\|([^\\]*))?\\\1ref\*' ) # e.g., \\ref 6:8|MIC 6:8\\ref*
 USX_ALTERNATE_NUMBER_RE = re.compile( r'\s*\\(?:va|ca) (\d+\w*(?:[-,:]\d+\w*)*)\s*\\(?:va|ca)\*\s*' ) # At the start of the text, e.g., \\va 2\\va*
+USX_EMBEDDED_NUMBER_RE = re.compile( r'\\(\+?)(va|ca) ([^\\]*)\\\1\2\*' ) # Anywhere in the text
 USX_NOTE_CATEGORY_RE = re.compile( r'\\cat ([^\\]*)\\cat\*\s*' )
 USFM_NOTE_OPENER_RE = re.compile( r'\\(f|fe|x|ef|efe|ex) ' )
 USX_FIGURE_ATTRIBUTE_NAMES = { 'src':'file', 'desc':'alt' } # USFM3 to USX3 (the others are the same)
@@ -1262,6 +1265,32 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             if altNumber is None and pubNumber is None: return None, None, text, extras
             return altNumber, pubNumber, text[removedLength:], newExtras
 
+        pendingAlternateChapter = '' # From a \\ca that's not straight after a chapter number, e.g., 32 (which goes with the next alternate verse number)
+        def _addAlternateChapter( altNumber:str ) -> str:
+            """ Add any alternate chapter number that came before the verse, e.g., 2 becomes 32:2 (unless it's already there) """
+            nonlocal pendingAlternateChapter
+            if pendingAlternateChapter and ':' not in altNumber: altNumber = f'{pendingAlternateChapter}:{altNumber}'
+            pendingAlternateChapter = ''
+            return altNumber
+
+        def _convertEmbeddedNumber( match ) -> str:
+            """
+            Convert an alternate number that's not straight after a chapter or verse number, e.g., \\va 2\\va* in the middle of a verse.
+
+            USX 3.1 only has those as attributes of chapters and verses, so display them the same way as our other exports do, e.g., (2).
+            """
+            nonlocal pendingAlternateChapter
+            _nested, numberMarker, number = match.groups()
+            number = number.strip()
+            if not number: return ''
+            if numberMarker == 'va': number = _addAlternateChapter( number )
+            else: # See if there's an alternate verse number after it that it can go with
+                if '\\va ' in match.string[match.end():].replace( '\\+va ', '\\va ' ): pendingAlternateChapter = number; return ''
+                for laterEntry in bkData._processedLines[lineIndex+1:]:
+                    if laterEntry.getMarker() == 'c': break
+                    if '\\va ' in ( laterEntry.getAdjustedText() or '' ): pendingAlternateChapter = number; return ''
+            return f'<char style="vp">({number})</char>'
+
         def _closePeriph() -> None:
             nonlocal haveOpenPeriph
             if haveOpenPeriph:
@@ -1375,7 +1404,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             # if BBB=='RUT': vPrint( 'Quiet', DEBUGGING_THIS_MODULE,
             #     f"{BBB} {C}:{V} {marker}({originalMarker})='{text}'{'+extras' if extras else ''} mCT={getMarkerContentType} hOP={haveOpenPara} pJO={paraJustOpened} hOV={haveOpenVerse} nCV={needToCloseVerse}" )
 
-            if marker in ('c~','v~'): # Any alternate and published numbers at the start have already gone into the chapter or verse attributes
+            if marker in ('c~','v~') and bkData._processedLines[lineIndex-1].getMarker() == marker[0]: # Any alternate and published numbers at the start have already gone into the chapter or verse attributes
                 altNumber, pubNumber, text, extras = _takeNumbers( text, extras )
                 if (altNumber or pubNumber) and not text.strip() and not extras: continue
 
@@ -1384,11 +1413,12 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                                         else MLWriter.escape_characters_with_extras( text, extras, checkFirst=self.doExtraChecking)
             noteMarkers = USFM_NOTE_OPENER_RE.findall( processedBibleEntry.getOriginalText() or '' ) if extras else []
             adjText = _handleNotesAndExtras( escapedText, adjustedExtras, noteMarkers, alignmentMilestones.get( lineIndex, {} ) )
+            if adjText and '\\' in adjText and marker not in ('c','v'): adjText = USX_EMBEDDED_NUMBER_RE.sub( _convertEmbeddedNumber, adjText )
             nextEntry = bkData._processedLines[lineIndex+1] if marker in ('c','v') and lineIndex+1 < len(bkData._processedLines) else None
             numberAttributes = [] # for c and v
             if nextEntry is not None and nextEntry.getMarker() == f'{marker}~':
                 altNumber, pubNumber, _text, _extras = _takeNumbers( nextEntry.getAdjustedText(), nextEntry.getExtras() )
-                if altNumber: numberAttributes.append( ('altnumber',altNumber) )
+                if altNumber: numberAttributes.append( ('altnumber',_addAlternateChapter( altNumber ) if marker=='v' else altNumber) )
                 if pubNumber: numberAttributes.append( ('pubnumber',MLWriter.escape_characters( pubNumber ).replace( '"', '&quot;' )) )
             if marker == 'c' and (pubNumber := getPublishedChapterNumber( bkData._processedLines, lineIndex )):
                 numberAttributes.append( ('pubnumber',MLWriter.escape_characters( pubNumber ).replace( '"', '&quot;' )) )
@@ -1455,7 +1485,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                     xw.removeFinalNewline( suppressFollowingIndent=True )
                 paraJustOpened = False
             elif marker in ('v~','XXXp~',):
-                if not adjText: logger.critical( f"toUSXXML: Missing text for {marker} in {BBB} {C}:{V}" ); continue
+                if not adjText: logger.info( f"toUSXXML: No text for {BBB} {C}:{V}" ); continue # e.g., verses that aren't in modern Greek texts
                 # if not paraJustOpened: # copying Paratext style
                 #     xw.removeFinalNewline( suppressFollowingIndent=True )
                 _openMissingParagraph()
@@ -1940,6 +1970,7 @@ def createUSX2XMLFiles( BibleObject, outputFolderpath:Path, controlDict:dict, va
         for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
             marker, originalMarker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getOriginalMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
             text, extras = removeMilestonesAndAttributes( text, extras, keepCustomMarkers=True ) # This format doesn't have them
+            if text: text, extras = MLWriter.escape_characters_with_extras( text, extras )
             if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker == 'v=' \
             or (marker=='iot' and processedBibleEntry.isAdded()):
                 continue # Just ignore added markers — not needed here

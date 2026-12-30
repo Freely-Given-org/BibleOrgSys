@@ -28,6 +28,7 @@ ImageMagick can draw text in two ways, and we choose one for each chapter:
 The code was moved here from BibleWriter.py in December 2026.
 
 CHANGELOG:
+    2026-12-31 Only split words that are too long for a line of their own
     2026-12-30 Use Pango for complex scripts and missing characters, choose the default fonts from the script, and don't show invisible characters as codes
 """
 from collections import Counter
@@ -54,10 +55,10 @@ from bible_organisational_system import withPublishedVerseNumbers
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "PhotoBible"
 PROGRAM_NAME = "PhotoBible exporter"
-PROGRAM_VERSION = '0.04'
+PROGRAM_VERSION = '0.05'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -485,7 +486,7 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
             #isVerseNumber = False
             words = [] # Just in case the line is blank
             if line:
-                verseNumberLast = False
+                verseNumberLast, verseNumberWidth = False, 0
                 words = line.split(' ')
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, textWordCount, "words", words )
                 for w,originalWord in enumerate( words ):
@@ -538,9 +539,9 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
                         lineWidth = getPangoWidth( lineBuffer ) + (0 if verseNumberLast or joinsLastWord or not lineBuffer.lstrip() else clusterWidths[' '])
                         wordWidth = getPangoWidth( word )
                         widthLeft = maxPangoWidth - lineWidth
-                        if wordWidth > widthLeft and ( wordWidth > maxPangoWidth*0.9 or wordWidth > maxPangoWidth/3 and UNSPACED_SCRIPTS_RE.search( word ) ):
+                        if wordWidth > widthLeft and ( wordWidth > maxPangoWidth - verseNumberWidth or wordWidth > maxPangoWidth/3 and UNSPACED_SCRIPTS_RE.search( word ) ):
                             # Split up a very long word
-                            spaceLeft = widthLeft if widthLeft > maxPangoWidth/3 else maxPangoWidth*0.9 # on the next line
+                            spaceLeft = widthLeft if widthLeft > maxPangoWidth/3 else maxPangoWidth # on the next line
                             clusters, n, wordWidth = splitIntoClusters( word ), 0, 0
                             while n < len(clusters)-1 and (n == 0 or wordWidth + getPangoWidth( clusters[n] ) <= spaceLeft):
                                 wordWidth += getPangoWidth( clusters[n] ); n += 1
@@ -548,7 +549,10 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
                             if restOfWord: words[w:w+1] = [f"{LINE_JOINER if joinsLastWord else ''}{word}", f'{LINE_JOINER}{restOfWord}'] # We'll come to the rest next
                         isTooLong = lineBuffer.strip() and lineWidth + wordWidth > maxPangoWidth
                         if isVerseNumber and w < len(words)-1: # Keep the verse number with (at least some of) the next word
-                            isTooLong = isTooLong or lineWidth + wordWidth + min( getPangoWidth( words[w+1] ), maxPangoWidth/3 ) > maxPangoWidth
+                            nextWidth = getPangoWidth( words[w+1].removeprefix( LINE_JOINER ) )
+                            if wordWidth + nextWidth > maxPangoWidth or UNSPACED_SCRIPTS_RE.search( words[w+1] ): nextWidth = min( nextWidth, maxPangoWidth/3 ) # It can be split
+                            isTooLong = isTooLong or lineWidth + wordWidth + nextWidth > maxPangoWidth
+                        verseNumberWidth = wordWidth if isVerseNumber else 0 # Any verse number has to stay on the same line as the word after it
                     if isTooLong:
                         # Print this line as we've already got it coz it would be too long if we added the word
                         addLine( lineBuffer )

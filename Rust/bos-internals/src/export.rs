@@ -1030,6 +1030,7 @@ pub fn export_to_html5(
             let mut have_open_verse = false;
             let mut open_list: Option<String> = None; // The class of the open list paragraph
             let mut got_vp: Option<String> = None;
+            let mut have_chapter_label = false;
             let mut got_chapter_text: Option<String> = None; // From a c~ line, e.g., an alternate chapter number
             let mut table = Html5TableState::default();
             let mut c = "-1".to_string();
@@ -1152,6 +1153,7 @@ pub fn export_to_html5(
                 } else if marker == "c" {
                     c = text.to_string(); // Verse IDs need this one, not any published chapter number
                     v = "0".to_string();
+                    have_chapter_label = false;
                     if have_open_verse {
                         let _ = writer.write_line_close("span");
                         have_open_verse = false;
@@ -1163,14 +1165,25 @@ pub fn export_to_html5(
                     if !text.is_empty() || has_extras {
                         got_chapter_text = Some(format_html_verse_text(bbb, &c, &v, text, extras, &mut globals));
                     }
+                } else if marker == "cl" { // The label for this chapter (instead of the chapter number)
+                    close_blocks!();
+                    if !text.is_empty() || has_extras {
+                        let formatted = format_html_verse_text(bbb, &c, &v, text, extras, &mut globals);
+                        let _ = writer.write_line_open_close("p", &formatted, Some(&[("class", "chapterLabel"), ("id", &format!("CT{}", c))]));
+                        have_chapter_label = true;
+                    }
+                } else if marker == "c#" && have_chapter_label && got_chapter_text.is_none() {
+                    // There's nothing more to write
                 } else if marker == "c#" {
                     if !have_open_paragraph {
                         close_blocks!();
                         let _ = writer.write_line_open("p", Some(&[("class", "unknownParagraph")]), None);
                         have_open_paragraph = true;
                     }
-                    let _ = writer.write_line_open_close("span", text, Some(&[("class", "chapterNumber"), ("id", &format!("CT{}", c))]));
-                    let _ = writer.write_line_open_close("span", "&nbsp;", Some(&[("class", "chapterNumberPostspace")]));
+                    if !have_chapter_label {
+                        let _ = writer.write_line_open_close("span", text, Some(&[("class", "chapterNumber"), ("id", &format!("CT{}", c))]));
+                        let _ = writer.write_line_open_close("span", "&nbsp;", Some(&[("class", "chapterNumberPostspace")]));
+                    }
                     if let Some(chapter_text) = got_chapter_text.take() {
                         let _ = writer.write_line_open_close("span", &format!("{chapter_text} "), Some(&[("class", "chapterText")]));
                     }
@@ -1330,7 +1343,7 @@ pub fn export_to_html5(
                         let formatted = format_html_verse_text(bbb, &c, &v, text, extras, &mut globals);
                         let _ = writer.write_line_open_close("span", &formatted, Some(&[("class", "verseText")]));
                     }
-                } else if matches!(marker, "nb" | "cl" | "vp#") {
+                } else if matches!(marker, "nb" | "cl¤" | "vp#") {
                     local_ignored.insert(marker.to_string());
                 } else {
                     local_unhandled.insert(marker.to_string());

@@ -114,6 +114,18 @@ class PhotoBibleExportTestCase(unittest.TestCase):
         lines = [line for command in commands for line in command[command.index( '-size' )+2].split( '\u200e' )[3:]] # Leave out the space and the heading at the top of each page
         self.assertIn( text, ''.join( line.split( '\\n</span>' )[0].split( '\n</span>' )[0] for line in lines ) )
 
+    @unittest.skipUnless( HAVE_PANGO, "ImageMagick doesn't have Pango" )
+    def test_splitWords(self) -> None:
+        """ Words that fit on a line of their own aren't split, and verse numbers stay with the next word. """
+        words = 'வைத்து ஜெபம்செய்யும்படிக்கு அவர்களை அவரிடத்தில் கொண்டுவந்தார்கள் கொண்டுவந்தவர்களைச் சீடர்கள் அதட்டினார்கள்'.split()
+        commands, _pages = self.export( ' '.join( words*3 ) + ''.join( f'\n\\v {v} {word}' for v,word in enumerate( words, start=2 ) ), 'ரூத்' )
+        lines = [line.split( '\\n</span>' )[0].split( '\n</span>' )[0].strip() for command in commands for line in command[command.index( '-size' )+2].split( '\u200e' )[3:]]
+        foundWords = [word.lstrip( '⁰¹²³⁴⁵⁶⁷⁸⁹' ) for line in lines for word in line.split()]
+        for word in words:
+            if word != 'கொண்டுவந்தவர்களைச்': self.assertEqual( foundWords.count( word ), 4, word ) # That one is wider than the page
+        self.assertEqual( ''.join( foundWords ), 'ரூத்' + ''.join( words*4 ) ) # After the heading
+        for line in lines: self.assertNotRegex( line, '[⁰¹²³⁴⁵⁶⁷⁸⁹]$' )
+
     @unittest.skipUnless( 'Gentium-Plus' in (PhotoBible.getImageMagickFonts() if HAVE_IMAGEMAGICK else ()), "Needs the Gentium Plus font" )
     def test_Greek(self) -> None:
         commands, _pages = self.export( 'ἀγαπητέ, πιστὸν ποιεῖς ὃ ἐὰν ἐργάσῃ', 'Ῥούθ' )
