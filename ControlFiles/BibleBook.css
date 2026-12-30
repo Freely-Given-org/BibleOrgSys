@@ -296,6 +296,11 @@ nav ul li {
   span.bold { font-weight:bold; }
   span.smallCaps { font-variant: small-caps; }
 
+  /* Figures (pictures) */
+  span.figure { display:block; margin:0.6em auto; text-align:center; }
+  span.figure img { max-width:100%; height:auto; }
+  span.figureCaption { display:block; font-size:smaller; font-style:italic; }
+
   /* Footnotes and endnotes */
   span.footnoteEntry {}
   span.endnoteEntry {}

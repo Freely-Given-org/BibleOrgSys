@@ -7,7 +7,7 @@ use std::path::Path;
 use crate::cv_index_bindings::PyInternalBibleEntryList;
 use crate::extras_bindings::PyInternalBibleExtraList;
 use bos_internals::inline_markup::{Keep, remove_milestones_and_attributes, remove_milestones_and_attributes_with_extras};
-use bos_internals::export::{export_to_text, export_to_html5};
+use bos_internals::export::{export_to_text, export_to_html5, FigureHtml};
 use bos_internals::published_numbers::with_published_verse_numbers;
 use std::borrow::Cow;
 
@@ -39,8 +39,12 @@ pub fn py_export_to_text<'py>(
 }
 
 /// Python-accessible wrapper for `export_to_html5`.
+///
+/// The figures have the contents of each \fig field as the keys, and then (True, HTML for the picture)
+///     or (False, caption) if we only want to show the caption (as a footnote).
 #[pyfunction]
-#[pyo3(name = "exportToHtml5")]
+#[pyo3(name = "exportToHtml5", signature = (books_dict, output_path_str, bible_name, book_order, book_names_dict, filename_dict_py, control_dict_py,
+                                            program_name, program_version, today_str, xref_callback, figures=None))]
 pub fn py_export_to_html5<'py>(
     py: Python<'py>,
     books_dict: &Bound<'py, PyDict>,
@@ -54,6 +58,7 @@ pub fn py_export_to_html5<'py>(
     program_version: &str,
     today_str: &str,
     xref_callback: Option<Py<PyAny>>,
+    figures: Option<HashMap<String, (bool, String)>>,
 ) -> PyResult<(Bound<'py, PySet>, Bound<'py, PySet>)> {
     let mut books = HashMap::new();
     for (key, value) in books_dict.iter() {
@@ -85,7 +90,10 @@ pub fn py_export_to_html5<'py>(
     }
 
     let output_path = Path::new(output_path_str);
-    
+    let figures: HashMap<String, FigureHtml> = figures.unwrap_or_default().into_iter()
+        .map(|(figure_text, (is_picture, text))| (figure_text, if is_picture { FigureHtml::Picture(text) } else { FigureHtml::Caption(text) }))
+        .collect();
+
     let xref_cb: Option<Box<dyn Fn(&str, &str) -> String + Sync>> = xref_callback.map(|cb| {
         let box_fn: Box<dyn Fn(&str, &str) -> String + Sync> = Box::new(move |text: &str, bbb: &str| -> String {
             Python::attach(|py| {
@@ -114,6 +122,7 @@ pub fn py_export_to_html5<'py>(
             program_version,
             today_str,
             xref_cb_ref,
+            &figures,
         )
     });
     let (ignored, unhandled) = res.map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))?;

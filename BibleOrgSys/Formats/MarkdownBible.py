@@ -35,6 +35,7 @@ import zipfile
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import vPrint, dPrint
+from BibleOrgSys.Internals.ExportFigures import FigureFinder
 from BibleOrgSys.Internals.ExportHelpers import getPublishedChapterNumber
 from BibleOrgSys.Internals.InlineMarkup import USFM_OPTIONAL_LINE_BREAK_RE, removeMilestonesAndAttributes, advancePrechapterV
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
@@ -195,7 +196,7 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
         """
         if not forObsidian and ('*' in text or '_' in text):
             text = protectEmphasisCharacters( text )
-        if '\\' not in text: return text if forObsidian else escapeEmphasisCharacters( text )
+        if '\\' not in text and not EMPHASIS_RUN_RE.search( text ): return text if forObsidian else escapeEmphasisCharacters( text )
         text = MD_ATTRIBUTES_RE.sub( '', text )
         for marker,(openMD,closeMD) in MD_CHARACTER_MARKERS.items():
             if f'\\{marker}' in text or f'\\+{marker}' in text:
@@ -323,28 +324,24 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
 
             def processFigure( MDfigure ) -> str:
                 """
-                Return the MD for the processed figure.
+                Return the MD for the processed figure:
+                    the picture with its caption if we have the file (or if it's on the web),
+                    otherwise we just show any caption as a footnote.
 
                 NOTE: The parameter here already has the /fig and /fig* removed.
                 """
-                logger.critical( f"toMD: figure not handled yet at {BBB} {C}:{V} {MDfigure!r}" )
-                figureMD = ''
-                #footnoteMD = '<a class="footnoteLinkSymbol" title="{}" href="#FNote{}">[fn]</a>' \
-                                #.format( fnTitle, fnIndex )
-
-                #endMD = f'<p id="FNote{fnIndex}" class="footnote">'
-                #if originCV: # This only handles CV separator of : so far
-                    #endMD += '<a class="footnoteOrigin" title="Go back up to {} in the text" href="{}">{}</a> ' \
-                                                        #.format( originCV, liveCV(originCV), origin )
-                #endMD += f'<span class="footnoteEntry">{fnText}</span>'
-                #endMD += '</p>'
-
-                ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "footnoteMD", BBB, footnoteMD )
-                ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "endMD", endMD )
-                #ourGlobals['footnoteMD'].append( endMD )
-                ##if fnIndex > 2: assert False, "We want to stop here"
-
-                return figureMD
+                figure = figureFinder.getFigure( MDfigure )
+                if figure.filepath:
+                    address = f'images/{figure.outputFilename}'
+                elif re.match( r'https?://', figure.source, re.IGNORECASE ):
+                    address = re.sub( r'[\s()<>\\]', lambda match: f'%{ord(match.group()):02X}', figure.source )
+                else: return processNote( escapeAngleBrackets( figure.getUSFMNote( C, V ) ), 'footnote' ) if figure.caption else ''
+                if forObsidian and figure.filepath: pictureMD = f'![[{figure.outputFilename}]]' # Obsidian finds it by its name
+                else:
+                    description = figure.alternativeText.replace( '[', '(' ).replace( ']', ')' )
+                    pictureMD = f'![{escapeAngleBrackets( description )}]({address})'
+                caption = escapeAngleBrackets( figure.captionLine )
+                return f' {pictureMD} {ITALIC_OPEN}{caption}{ITALIC_CLOSE} ' if caption else f' {pictureMD} '
             # end of __formatMarkdownVerseText.processFigure
 
 
@@ -583,6 +580,7 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
 
     # Write the formatted text files
     ourGlobals = {}
+    figureFinder = FigureFinder( BibleObject, 'toMarkdown' )
     if forObsidian: writeObsidianNotes()
     for BBB,bookObject in ({} if forObsidian else BibleObject.books).items():
         internalBibleBookData = withPublishedVerseNumbers( bookObject._processedLines )
@@ -617,18 +615,21 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
                 elif marker in ('mt1','mt2','mt3','mt4', 'imt1','imt2','imt3','imt4',):
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                     level = int( marker[-1] )
-                    myFile.write( f"\n{'#'*level} {__formatMarkdownCharacterMarkers( adjText )}\n" )
+                    if (formattedText := __formatMarkdownVerseText( BBB, C, V, adjText, extras ).strip() if adjText or extras else ''):
+                        myFile.write( f"\n{'#'*level} {formattedText}\n" )
                 elif marker in ('mte1','mte2', 'imte1','imte2',):
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                     level = int( marker[-1] )
-                    myFile.write( f"\n{'#'*level} {__formatMarkdownCharacterMarkers( adjText )}\n\n" )
+                    if (formattedText := __formatMarkdownVerseText( BBB, C, V, adjText, extras ).strip() if adjText or extras else ''):
+                        myFile.write( f"\n{'#'*level} {formattedText}\n\n" )
                 elif marker == 'periph': # The title of a peripheral division, e.g., Preface
                     if textBuffer: myFile.write( f"{textBuffer}\n" ); textBuffer = ''
                     if adjText: myFile.write( f"\n## {__formatMarkdownCharacterMarkers( adjText )}\n" )
                 elif marker in ('s1','s2','s3','s4', 'is1','is2', 'ms1','ms2','ms3', ):
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                     level = int( marker[-1] ) + 2 # so s1 becomes header #3
-                    myFile.write( f"\n{'#'*level} {__formatMarkdownCharacterMarkers( adjText )}\n" )
+                    if (formattedText := __formatMarkdownVerseText( BBB, C, V, adjText, extras ).strip() if adjText or extras else ''):
+                        myFile.write( f"\n{'#'*level} {formattedText}\n" )
                 elif marker == 'c':
                     C, V = adjText, '0'
                     if heldTitle: textBuffer += (' ' if textBuffer else '') + heldTitle; heldTitle = '' # There was no following verse
@@ -672,12 +673,16 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Ignored toMarkdown markers were {ignoredMarkers}" )
 
+    figureFinder.copyFiles( Path( outputFolderpath ).joinpath( 'images' ) )
+    figureFinder.reportMissing()
+
     # Now create a zipped collection
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
         vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Zipping markdown files…" )
     zf = zipfile.ZipFile( os.path.join( outputFolderpath, 'AllMarkdownFiles.zip' ), 'w', compression=zipfile.ZIP_DEFLATED )
     for filepath in sorted( Path( outputFolderpath ).rglob( '*.md' ) ):
         zf.write( filepath, filepath.relative_to( outputFolderpath ) ) # Save in the archive without the path to the output folder
+    for figure in figureFinder.foundFigures: zf.write( figure.filepath, f'images/{figure.outputFilename}' )
     zf.close()
 
     if BibleOrgSysGlobals.maxProcesses > 1:

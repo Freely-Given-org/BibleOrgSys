@@ -282,6 +282,7 @@ fn inline(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
         "seg" => seg(cx, book, el, vm),
         "transChange" => trans_change(cx, book, el, vm),
         "w" => word(cx, book, el, vm),
+        "figure" => figure(cx, book, el, vm),
         "foreign" => character_field(cx, book, el, Some("tl"), vm),
         "signed" => character_field(cx, book, el, Some("sig"), vm),
         "inscription" => character_field(cx, book, el, Some("sc"), vm),
@@ -313,6 +314,31 @@ fn inline(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
             character_field(cx, book, el, None, vm);
         }
     }
+}
+
+/// A picture, e.g., `<figure src="CN01.jpg" size="col"><caption>John</caption><reference>1:1</reference></figure>`
+///     becomes `\fig John|src="CN01.jpg" size="col" ref="1:1"\fig*`
+fn figure(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
+    // These characters would end the USFM field or the attribute too soon
+    fn tidy(text: &str) -> String { clean(text).replace(['\\', '|'], "/").replace('"', "'").split_whitespace().collect::<Vec<_>>().join(" ") }
+    let child_text = |tag: &str| {
+        let mut text = String::new();
+        for sub in el.children.iter().filter(|sub| sub.tag == tag) {
+            if !text.is_empty() { text.push(' '); }
+            sub.itertext(&mut text);
+        }
+        tidy(&text)
+    };
+    let mut caption = child_text("caption");
+    if caption.is_empty() { caption = tidy(el.text.as_deref().unwrap_or("")); }
+    let mut attributes = String::new();
+    for (usfm_name, value) in [("alt", tidy(el.get("alt").unwrap_or(""))), ("src", tidy(el.get("src").unwrap_or(""))), ("size", tidy(el.get("size").unwrap_or(""))),
+                               ("loc", tidy(el.get("location").unwrap_or(""))), ("copy", tidy(el.get("rights").unwrap_or(""))), ("ref", child_text("reference"))] {
+        if !value.is_empty() { attributes.push_str(&format!(" {usfm_name}=\"{value}\"")); }
+    }
+    if !caption.is_empty() || !attributes.is_empty() { book.append(&format!("\\fig {caption}|{}\\fig*", attributes.trim_start())); }
+    for sub in el.children.iter().filter(|sub| !matches!(sub.tag.as_str(), "caption" | "reference")) { inline(cx, book, sub, vm); } // e.g., a note
+    append_tail(book, el);
 }
 
 /// An element that's just loaded as a USFM character field (or as plain text if there's no marker)
@@ -908,6 +934,16 @@ impl<'a> BookConverter<'a> {
                 for sub in &el.children { self.element(sub); }
             }
             "q" => self.quotation(el),
+            "figure" => {
+                let needs_line = self.book().lines.last().is_none_or(|(marker, _)|
+                    matches!(marker.as_str(), "id" | "c" | "cp" | "r" | "mr" | "sr" | "d") || marker.starts_with("mt") || marker.starts_with("imt")
+                    || marker.strip_prefix('s').is_some_and(|level| level.chars().all(|c| c.is_ascii_digit()))); // It's not in a paragraph
+                if needs_line {
+                    let marker = if self.cm.is_empty() { "ip" } else { "p" };
+                    self.book().add_line(marker, "");
+                }
+                inline(self.cx, self.books.last_mut().unwrap(), el, &self.vm);
+            }
             "seg" if el.get("type") == Some("x-harmony") => self.book().add_line("r", &cl(&el.text)), // Parallel passages after a section heading
             _ => inline(self.cx, self.books.last_mut().unwrap(), el, &self.vm),
         }
@@ -1313,6 +1349,16 @@ mod tests {
         let text = &lines.iter().find(|(_, text)| text.contains("מידע")).unwrap().1;
         assert!(text.contains(r#"x-id="08Zu8"\w*"#), "{text}");
         assert!(text.contains(r#"\fqa \+w מוֹדַ֣ע|strong="4129 b" x-morph="HNcmsa" x-cantillationLevel="1.0" x-id="08QyS" x-wType="x-qere"\+w*\fqa*"#), "{text}");
+    }
+
+    #[test]
+    fn figures_are_not_loaded_as_text() {
+        let lines = lines_of(r#"<div type="book" osisID="Mark"><title type="main" level="2"><figure src="logo.png" alt="Our &quot;logo&quot;" size="span"/></title><chapter osisID="Mark.1"><figure src="map.jpg"/><p><verse osisID="Mark.1.1">Found <figure src="CN01.tif" size="col" rights="© A &lt;Painter&gt;"><caption>John &amp; Jesus</caption><reference>1:1</reference></figure> text.</verse></p></chapter></div>"#);
+        for expected in [line("mt2", r#"\fig |alt="Our 'logo'" src="logo.png" size="span"\fig*"#),
+                         line("p", r#"\fig |src="map.jpg"\fig*"#),
+                         line("v", r#"1 Found \fig John & Jesus|src="CN01.tif" size="col" copy="© A <Painter>" ref="1:1"\fig* text."#)] {
+            assert!(lines.contains(&expected), "{expected:?} not in {lines:?}");
+        }
     }
 
     #[test]

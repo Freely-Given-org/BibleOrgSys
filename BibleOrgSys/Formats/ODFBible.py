@@ -34,6 +34,7 @@ import zipfile
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import vPrint, dPrint
+from BibleOrgSys.Internals.ExportFigures import Figure, FigureFinder
 from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, replaceTableCellMarkers, advancePrechapterV
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, InternalBibleExtraList
 from BibleOrgSys.Reference.BookCode import BookCode
@@ -78,7 +79,9 @@ def insertODFSuperscript( text, textCursor, superscriptText:str ) -> None:
 ODF_BIBLE_TEXT_NAME = 'BOSBibleText' # Used for the bookmark (which gets removed), and then for the section and its style
 ODF_BIBLE_TEXT_BOOKMARK_RE = re.compile( rf'<text:bookmark(?:-start|-end)? text:name="{ODF_BIBLE_TEXT_NAME}"/>' )
 ODF_PARAGRAPH_START_RE = re.compile( r'<text:[ph][ >]' )
+ODF_MAX_PICTURE_WIDTH, ODF_MAX_PICTURE_HEIGHT = 7_500, 15_000 # In hundredths of a millimetre (so it fits into one column)
 ODF_SECONDS_BETWEEN_PARTIAL_SAVES = 60 # Every save makes LibreOffice lay out the whole document again, so we don't want too many of them
+DEFAULT_OPENOFFICE_PORT = 2002
 ODF_CONNECTION_TIMEOUT_SECONDS = 60 # LibreOffice usually starts within a second or two, but can be much slower on a busy system
 # Timeouts (Linux) for each book, in case LibreOffice locks up:
 #   at least the minimum, but longer for longer books
@@ -191,7 +194,6 @@ def createODFFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
     os.chmod( outputFolderpath, 0o777 ) # Allow all users to write to this folder (ServiceManager might run as a different user)
 
     weStartedLibreOffice = False
-    DEFAULT_OPENOFFICE_PORT = 2002
     startWithTemplate = True # Start with template (all styles already built) or just a blank document (much slower)
 
     ODF_PARAGRAPH_BREAK = uno.getConstantByName( "com.sun.star.text.ControlCharacter.PARAGRAPH_BREAK" )
@@ -288,6 +290,7 @@ def createODFFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
         sourceURL = f"file://{templateFilepath}" if startWithTemplate else "private:factory/swriter"
 
     ignoredMarkers, unhandledMarkers = set(), set()
+    figureFinder = FigureFinder( BibleObject, 'toODF' )
 
     titleODFStyleDict = {'imt1':'Introduction Major Title 1', 'imt2':'Introduction Major Title 2', 'imt3':'Introduction Major Title 3', 'imt4':'Introduction Major Title 4',
                       'imte1':'Introduction Major Title at Ending 1','imte2':'Introduction Major Title at Ending 2',
@@ -949,6 +952,30 @@ def createODFFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
     # end of createODFFiles.setupStyles
 
 
+    def insertODFPicture( figure:Figure, document, textCursor ) -> None:
+        """
+        Put the picture itself (not just a link to the file) into the document, like a big character in the line.
+        """
+        from com.sun.star.awt import Size
+        from com.sun.star.beans import PropertyValue
+        graphicProvider = serviceManager.createInstanceWithContext( 'com.sun.star.graphic.GraphicProvider', componentContext )
+        URLProperty = PropertyValue()
+        URLProperty.Name, URLProperty.Value = 'URL', uno.systemPathToFileUrl( str( figure.filepath ) )
+        graphic = graphicProvider.queryGraphic( (URLProperty,) )
+        if graphic is None: raise ValueError( "LibreOffice couldn't read the picture" )
+        width, height = graphic.SizePixel.Width * 26.46, graphic.SizePixel.Height * 26.46 # In hundredths of a millimetre at the usual 96 pixels per inch
+        if not width or not height: raise ValueError( "the picture has no size" )
+        scale = min( 1, ODF_MAX_PICTURE_WIDTH/width, ODF_MAX_PICTURE_HEIGHT/height )
+        pictureObject = document.createInstance( 'com.sun.star.text.TextGraphicObject' )
+        pictureObject.setPropertyValue( 'AnchorType', uno.Enum( 'com.sun.star.text.TextContentAnchorType', 'AS_CHARACTER' ) )
+        pictureObject.setPropertyValue( 'Graphic', graphic )
+        size = Size(); size.Width, size.Height = max( 1, round( width*scale ) ), max( 1, round( height*scale ) )
+        document.Text.insertTextContent( textCursor, pictureObject, False )
+        pictureObject.setSize( size )
+        pictureObject.setPropertyValue( 'Title', figure.alternativeText )
+    # end of createODFFiles.insertODFPicture
+
+
     def insertFormattedODFText( BBB:BookCode, C:str, V:str, givenText:str, extras:InternalBibleExtraList, document, textCursor, defaultCharacterStyleName ) -> None:
         """
         Format character codes within the text into ODF
@@ -1085,26 +1112,26 @@ def createODFFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
 
         def processFigure( extraText, document, textCursor ) -> None:
             """
-            Inserts the figure into the ODF document.
+            Inserts the figure into the ODF document:
+                the picture with its caption if we have the file,
+                otherwise we just insert any caption as a footnote.
 
             NOTE: The parameter here already has the /fig and /fig* removed.
             """
-            logger.critical( f"toODF: figure not handled yet at {BBB} {C}:{V} {extraText!r}" )
-            figureMD = ''
-            #footnoteMD = '<a class="footnoteLinkSymbol" title="{}" href="#FNote{}">[fn]</a>' \
-                            #.format( fnTitle, fnIndex )
-
-            #endMD = f'<p id="FNote{fnIndex}" class="footnote">'
-            #if originCV: # This only handles CV separator of : so far
-                #endMD += '<a class="footnoteOrigin" title="Go back up to {} in the text" href="{}">{}</a> ' \
-                                                    #.format( originCV, liveCV(originCV), origin )
-            #endMD += f'<span class="footnoteEntry">{fnText}</span>'
-            #endMD += '</p>'
-
-            ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "footnoteMD", BBB, footnoteMD )
-            ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "endMD", endMD )
-            #ourGlobals['footnoteMD'].append( endMD )
-            ##if fnIndex > 2: assert False, "We want to stop here"
+            figure = figureFinder.getFigure( extraText )
+            if figure.filepath:
+                try: insertODFPicture( figure, document, textCursor )
+                except Exception as err: # e.g., LibreOffice can't read the file
+                    logger.error( f"toODF: Couldn't insert {figure.source!r} at {BBB} {C}:{V}: {type(err).__name__} {err}" )
+                else:
+                    if figure.captionLine:
+                        document.Text.insertControlCharacter( textCursor, ODF_LINE_BREAK, False )
+                        textCursor.setPropertyValue( "CharStyleName", 'Italic Text' )
+                        document.Text.insertString( textCursor, figure.captionLine, False )
+                        textCursor.setPropertyValue( "CharStyleName", defaultCharacterStyleName )
+                    document.Text.insertControlCharacter( textCursor, ODF_LINE_BREAK, False )
+                    return
+            if figure.caption: processNote( 'fn', figure.getUSFMNote( C, V ), document, textCursor )
         # end of insertFormattedODFText.processFigure
 
 
@@ -1647,6 +1674,7 @@ def createODFFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
     if weStartedLibreOffice and not BibleOrgSysGlobals.debugFlag: # Now kill our LibreOffice server
         killLibreOfficeServiceManager()
 
+    figureFinder.reportMissing()
     if ignoredMarkers:
         logger.info( f"toODF: Ignored markers were {ignoredMarkers}" )
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:

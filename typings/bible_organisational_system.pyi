@@ -94,8 +94,13 @@ def getBOSNestingMarkers() -> list[str]:
 def exportToText(books_dict: dict, output_path_str: str, column_width: int) -> set:
     """Python-accessible wrapper for `export_to_text`."""
 
-def exportToHtml5(books_dict: dict, output_path_str: str, bible_name: str, book_order: list[str], book_names_dict: dict, filename_dict_py: dict, control_dict_py: dict, program_name: str, program_version: str, today_str: str, xref_callback: t.Any | None) -> tuple[set, set]:
-    """Python-accessible wrapper for `export_to_html5`."""
+def exportToHtml5(books_dict: dict, output_path_str: str, bible_name: str, book_order: list[str], book_names_dict: dict, filename_dict_py: dict, control_dict_py: dict, program_name: str, program_version: str, today_str: str, xref_callback: t.Any | None, figures: dict[str, tuple[bool, str]] | None = None) -> tuple[set, set]:
+    """
+    Python-accessible wrapper for `export_to_html5`.
+    
+    The figures have the contents of each \fig field as the keys, and then (True, HTML for the picture)
+    or (False, caption) if we only want to show the caption (as a footnote).
+    """
 
 def removeMilestonesAndAttributes(text: str, extras: InternalBibleExtraList | None = None, keepReferences: bool = False, keepCustomMarkers: bool = False) -> tuple[str, InternalBibleExtraList | None]:
     """

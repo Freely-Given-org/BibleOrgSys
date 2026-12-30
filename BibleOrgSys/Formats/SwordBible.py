@@ -1058,7 +1058,8 @@ def createSwordModule( BibleObject, outputFolderpath:Path, controlDict:dict, def
     dataFolder = os.path.join( outputFolderpath, 'modules', 'texts', 'rawtext', moduleName )
 
     # Make the OSIS text (using a temporary file)
-    OSISControlDict = { **controlDict, 'osisFiles':'byBible', 'osisOutputFilename':'SwordModuleSource.osis.xml', 'osisZipFile':'No' }
+    OSISControlDict = { **controlDict, 'osisFiles':'byBible', 'osisOutputFilename':'SwordModuleSource.osis.xml', 'osisZipFile':'No',
+                        'osisFigures':'No' } # Sword programs would look for the picture files in the module
     with tempfile.TemporaryDirectory() as tempFolder:
         OSISResult = BibleObject.toOSISXML( outputFolderpath=Path(tempFolder), controlDict=OSISControlDict, validationSchema=validationSchema )
         with open( os.path.join( tempFolder, OSISControlDict['osisOutputFilename'] ), 'rt', encoding='utf-8' ) as OSISFile:

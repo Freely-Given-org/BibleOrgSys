@@ -19,20 +19,33 @@ Needs the ImageMagick convert program.
 
     createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpath:Path )
 
+ImageMagick can draw text in two ways, and we choose one for each chapter:
+    1/ -draw is for scripts like Latin, Greek, and Cyrillic, where each letter just goes after the one before it.
+        Any letters that aren't in the font are silently left out, so we have to check for that.
+    2/ pango: is for scripts that are written from right to left (e.g., Hebrew) or that need the letters to be shaped (e.g., Hindi),
+        and for any characters that aren't in our usual font (because Pango finds another font that has them).
+
 The code was moved here from BibleWriter.py in December 2026.
+
+CHANGELOG:
+    2026-12-30 Use Pango for complex scripts and missing characters, choose the default fonts from the script, and don't show invisible characters as codes
 """
+from collections import Counter
 from datetime import datetime
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 import zipfile
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import vPrint
+from BibleOrgSys.Formats.TeXBible import TEX_SCRIPT_FONTS
 from BibleOrgSys.Internals.InlineMarkup import advancePrechapterV
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BookCode import BookCode
@@ -44,7 +57,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUC
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "PhotoBible"
 PROGRAM_NAME = "PhotoBible exporter"
-PROGRAM_VERSION = '0.03'
+PROGRAM_VERSION = '0.04'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -54,6 +67,81 @@ logger = logging.getLogger( SHORT_PROGRAM_NAME )
 
 
 MAX_RENDERING_THREADS = 8 # Each one runs ImageMagick on one page (and other exports are often running at the same time)
+CONVERT_PROGRAM = 'imconvert.exe' if sys.platform.startswith( 'win' ) else '/usr/bin/convert'
+
+DEFAULT_TEXT_FONTNAME, DEFAULT_HEADING_FONTNAME = 'Charis-SIL', 'Andika' # These are ImageMagick font names (not font family names)
+DEFAULT_GREEK_FONTNAME = 'Gentium-Plus' # because the ones above don't have the accented letters
+
+# Font families for each script in order of preference (sans-serif ones are clearer on a small screen)
+SCRIPT_FONT_FAMILIES = { 'Hebrew': ('Ezra SIL','Noto Serif Hebrew','Noto Sans Hebrew','FreeSerif') } \
+                        | { scriptName:tuple( sorted( fontFamilies, key=lambda fontFamily: 'Sans' not in fontFamily ) )
+                                for scriptName,(_characters,_options,fontFamilies) in TEX_SCRIPT_FONTS.items() }
+SCRIPT_RES = { 'Hebrew': re.compile( '[\u0590-\u05ff\ufb1d-\ufb4f]' ), 'Greek': re.compile( '[\u0370-\u03ff\u1f00-\u1fff]' ) } \
+                        | { scriptName:re.compile( f'[{characters}]' ) for scriptName,(characters,_options,_fontFamilies) in TEX_SCRIPT_FONTS.items() }
+RIGHT_TO_LEFT_SCRIPTS = ('Hebrew','Arabic','Syriac')
+UNSPACED_SCRIPTS_RE = re.compile( '|'.join( SCRIPT_RES[scriptName].pattern for scriptName in ('Thai','Lao','Khmer','Myanmar','Tibetan','CJK') ) ) # They don't have spaces between words
+SIMPLE_SCRIPTS = ('Greek','Georgian','Armenian','Ethiopic','Hangul','CJK','Symbol') # Only need Pango if our font doesn't have the characters
+
+LINE_JOINER = '\x1f' # At the start of a 'word' that continues the one before it, i.e., has no space before it
+NEVER_START_LINE = 'ะาำๅๆฯະາຳໆຯ、。，．：；！？）」』》〉】〕…' # Thai and Lao vowels that go after their letter, and Chinese and Japanese punctuation
+NEVER_END_LINE = 'เแโใไເແໂໃໄ（「『《〈【〔' # Thai and Lao vowels that go before their letter, and opening punctuation
+INVISIBLE_CHARACTERS_RE = re.compile( '[\x00-\x09\x0b-\x1f\x7f-\x9f\u00ad\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff]' ) # including soft hyphens, word joiners, and direction marks
+SHAPING_CHARACTERS_RE = re.compile( '[\u034f\u061c\u200c\u200d\ufe00-\ufe0f]' ) # Invisible, but they change how the letters around them are shown
+
+
+def runProgram( parameters:list[str] ) -> str:
+    """ Returns the output (or an empty string if it fails). """
+    try: return subprocess.run( parameters, capture_output=True, timeout=60 ).stdout.decode( encoding='utf-8', errors='replace' )
+    except (OSError, subprocess.TimeoutExpired) as err:
+        logger.warning( f"toPhotoBible: Couldn't run {parameters[0]}: {err}" )
+        return ''
+# end of PhotoBible.runProgram
+
+
+def getImageMagickFonts() -> dict[str,tuple[str,str]]:
+    """
+    Returns the family name and the filepath for each ImageMagick font name, e.g., 'Ezra-SIL' gives ('Ezra SIL','/usr/share/…/SILEOT.ttf')
+    """
+    return { name:(family.split( ',' )[0].strip(),filepath.strip())
+                for name,family,filepath in re.findall( r'^\s*Font: (\S+)\n\s*family: (.*)\n(?:(?!\s*Font: ).*\n)*?\s*glyphs: (.*)$', runProgram( [CONVERT_PROGRAM,'-list','font'] ), re.MULTILINE ) }
+# end of PhotoBible.getImageMagickFonts
+
+
+def getMissingCharacters( characters:set[str], fontFilepath:str ) -> set[str]:
+    """
+    Returns the ones that aren't in the font (or none of them if we can't find out).
+    """
+    ranges = [tuple( int( value, 16 ) for value in bit.split( '-' ) ) for bit in runProgram( ['fc-query','--index=0','--format=%{charset}',fontFilepath] ).split()] if fontFilepath else []
+    if not ranges: return set()
+    return { char for char in characters if not char.isspace() and not any( bit[0] <= ord(char) <= bit[-1] for bit in ranges ) }
+# end of PhotoBible.getMissingCharacters
+
+
+def escapeForDraw( text:str ) -> str:
+    """ Put the text in quotes for the ImageMagick -draw option. """
+    return '"' + text.replace( '\\', '\\\\' ).replace( '"', '\\"' ) + '"'
+# end of PhotoBible.escapeForDraw
+
+
+def escapeForPango( text:str ) -> str:
+    """ Escape the text for Pango markup inside an ImageMagick option (which also changes &amp; to & etc., and has % and \\ codes). """
+    return text.replace( '&', '&amp;amp;' ).replace( '<', '&amp;lt;' ).replace( '>', '&amp;gt;' ).replace( '\\', '\\\\' ).replace( '%', '%%' )
+# end of PhotoBible.escapeForPango
+
+
+def splitIntoClusters( text:str ) -> list[str]:
+    """
+    Split the text into the smallest pieces that can be on separate lines,
+        i.e., letters with any marks that go with them (including other letters that they're joined to by a virama in most Indian scripts).
+    """
+    clusters:list[str] = []
+    for char in text:
+        if clusters and ( unicodedata.category( char )[0] == 'M' or SHAPING_CHARACTERS_RE.match( char ) or char in NEVER_START_LINE or clusters[-1][-1] in NEVER_END_LINE
+                    or ( clusters[-1][-1] in '\u200c\u200d' or unicodedata.combining( clusters[-1][-1] ) == 9 and clusters[-1][-1] != '\u0bcd' ) and char.isalpha() ): # Tamil has very few conjuncts
+            clusters[-1] += char
+        else: clusters.append( char )
+    return clusters
+# end of PhotoBible.splitIntoClusters
 
 
 def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpath:Path ) -> bool:
@@ -65,13 +153,10 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
     The current format is 320x240 pixels.
         I need to see a page showing 26-32 characters per line and 13-14 lines per page
 
-    Although this code could be made to handle different fonts,
-        ImageMagick convert is unable to handle complex scripts.  :(
+    The fonts are chosen from the script of the text (but can be set with PBTextFont and PBHeadingFont).
 
     Called by BibleWriter.toPhotoBible (which does the set-up).
     """
-    import unicodedata
-
     ignoredMarkers, unhandledMarkers = set(), set()
 
     # First determine our frame and line sizes
@@ -117,10 +202,42 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
         #defaultTextFontname, defaultHeadingFontname = "Times-New-Roman", "Liberation-Sans-Bold"
     #else:
         #defaultTextFontname, defaultHeadingFontname = "Times-New-Roman-Regular", "FreeSans-Bold"
-    defaultTextFontname = BibleObject.getSetting( 'PBTextFont' )
-    if not defaultTextFontname: defaultTextFontname = 'Charis-SIL'
-    defaultHeadingFontname = BibleObject.getSetting( 'PBHeadingFont' )
-    if not defaultHeadingFontname: defaultHeadingFontname = 'Andika'
+    allCharacters:Counter[str] = Counter()
+    for BBB,bookObject in BibleObject.books.items():
+        allCharacters.update( BibleObject.getAssumedBookName( BBB ) or '' )
+        for entry in bookObject._processedLines: allCharacters.update( entry.getCleanText() or '' )
+    allCharacters = Counter( { char:count for char,count in allCharacters.items() if not INVISIBLE_CHARACTERS_RE.match( char ) and not SHAPING_CHARACTERS_RE.match( char ) and char != '\u200b' } )
+    scriptCounts = Counter( { scriptName:sum( count for char,count in allCharacters.items() if char.isalpha() and scriptRE.match( char ) ) for scriptName,scriptRE in SCRIPT_RES.items() } )
+    mainScript, mainScriptCount = scriptCounts.most_common( 1 )[0]
+    if mainScriptCount <= sum( count for char,count in allCharacters.items() if char.isalpha() ) / 2: mainScript = 'Latin' # or Cyrillic, etc.
+    isRightToLeft = mainScript in RIGHT_TO_LEFT_SCRIPTS
+
+    availableFonts = getImageMagickFonts()
+    defaultTextFontname, defaultHeadingFontname = BibleObject.getSetting( 'PBTextFont' ), BibleObject.getSetting( 'PBHeadingFont' )
+    for fontname in (defaultTextFontname,defaultHeadingFontname):
+        if fontname and availableFonts and fontname not in availableFonts: logger.warning( f"toPhotoBible: ImageMagick doesn't have the {fontname!r} font" )
+    useGreekFont = mainScript == 'Greek' and DEFAULT_GREEK_FONTNAME in availableFonts
+    pangoFamilies, pangoHeadingFamilies = [], [] # Pango uses the first one that has the character
+    for fontname,families in ((defaultTextFontname,pangoFamilies), (defaultHeadingFontname,pangoHeadingFamilies)):
+        if fontname: families.append( availableFonts[fontname][0] if fontname in availableFonts else fontname.replace( '-', ' ' ) )
+    if not defaultTextFontname: defaultTextFontname = DEFAULT_GREEK_FONTNAME if useGreekFont else DEFAULT_TEXT_FONTNAME
+    if not defaultHeadingFontname: defaultHeadingFontname = DEFAULT_GREEK_FONTNAME if useGreekFont else DEFAULT_HEADING_FONTNAME
+
+    # See if there's any characters that can't just be drawn one after the other with those fonts
+    pangoCharacters = { char for char in allCharacters if any( scriptRE.match( char ) for scriptName,scriptRE in SCRIPT_RES.items() if scriptName not in SIMPLE_SCRIPTS ) }
+    for fontname in (defaultTextFontname,defaultHeadingFontname):
+        pangoCharacters |= getMissingCharacters( set( allCharacters ) - pangoCharacters, availableFonts[fontname][1] if fontname in availableFonts else '' )
+    if pangoCharacters:
+        if 'pango' not in runProgram( [CONVERT_PROGRAM,'-version'] ):
+            logger.error( f"toPhotoBible: {len(pangoCharacters):,} different characters will be missing or wrong because ImageMagick doesn't have Pango: {''.join( sorted( pangoCharacters )[:50] )}" )
+            pangoCharacters = set()
+        elif shutil.which( 'fc-list' ) and (lostCharacters := [char for char in sorted( pangoCharacters )[:500] if not runProgram( ['fc-list',f':charset={ord(char):x}','family'] )]):
+            logger.error( f"toPhotoBible: No installed font has {len(lostCharacters):,} of the characters: {' '.join( f'{char} (U+{ord(char):04X})' for char in lostCharacters[:50] )}" )
+    installedFamilies = { family for family,_filepath in availableFonts.values() }
+    scriptFamilies = [family for scriptName,count in scriptCounts.most_common() if count for family in SCRIPT_FONT_FAMILIES.get( scriptName, () ) if family in installedFamilies]
+    usualFamilies = [availableFonts[fontname][0] for fontname in (defaultTextFontname,defaultHeadingFontname) if fontname in availableFonts]
+    pangoFamilies.extend( scriptFamilies + usualFamilies if mainScript not in ('Latin','Greek') else usualFamilies[:1] + scriptFamilies )
+    pangoHeadingFamilies.extend( pangoFamilies if mainScript not in ('Latin','Greek') else usualFamilies[1:] + scriptFamilies )
 
     topLineColor = 'opaque'
     defaultMainHeadingFontcolor, defaultSectionHeadingFontcolor, defaultSectionCrossReferenceFontcolor = 'indigo', 'red1', 'royalBlue'
@@ -130,6 +247,39 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
     #digitSpace = chr(8199) # '\u2007'
     verseDigitSubstitutions = { '0':'⁰', '1':'¹', '2':'²', '3':'³', '4':'⁴', '5':'⁵', '6':'⁶', '7':'⁷', '8':'⁸', '9':'⁹', }
     verseDigitSubstitutions |= dict( zip( 'abcdefgh', 'ᵃᵇᶜᵈᵉᶠᵍʰ' ) ) # For partial and published verse numbers, e.g., 4b
+
+
+    # Pango lines are measured (because some letters and marks are much wider than others)
+    PANGO_COLORS = { 'opaque':'#000000', 'indigo':'#4B0082', 'red1':'#FF0000', 'royalBlue':'#4169E1' } # Same as the ImageMagick names
+    maxPangoWidth = pixelWidth - 2*leftPadding
+    PANGO_DENSITY = 96 # At this density ImageMagick doesn't rescale the width that we give it
+    def getPangoSize( pixels:float ) -> int: return round( pixels * 72 / PANGO_DENSITY * 1024 ) # Font sizes are in 1024ths of a point (but line heights are in 1024ths of a pixel)
+    def getPangoFont( families:list[str] ) -> str: return escapeForPango( ','.join( dict.fromkeys( families ) ) ).replace( '"', '' )
+
+    def measureClusters( clusters:list[str] ) -> dict[str,float]:
+        """
+        Get the average width of each one from ten of them together (but Arabic letters are often wider when they're not joined to others).
+        """
+        parameters = [CONVERT_PROGRAM, '-density',str(PANGO_DENSITY)]
+        for cluster in clusters:
+            for text in (cluster*10,cluster): parameters.append( f'pango:<span font_family="{getPangoFont(pangoFamilies)}" size="{getPangoSize(defaultFontSize)}">\u200e{escapeForPango(text)}</span>' )
+        widths = runProgram( parameters + ['-format','%w\n','info:'] ).split()
+        if len(widths) != 2 * len(clusters): return {}
+        return { cluster:max( int(widths[2*n])/10, int(widths[2*n+1]) if SCRIPT_RES['Arabic'].match( cluster ) or SCRIPT_RES['Syriac'].match( cluster ) else 0 ) for n,cluster in enumerate( clusters ) }
+    # end of createPhotoBible.measureClusters
+
+    clusterWidths:dict[str,float] = {}
+    def getPangoWidth( text:str ) -> float:
+        """ Returns the approximate width of the text in pixels. """
+        return sum( clusterWidths.get( cluster, defaultFontSize*0.6 ) for cluster in splitIntoClusters( text ) )
+    # end of createPhotoBible.getPangoWidth
+
+    if pangoCharacters:
+        allWords = { word for bookObject in BibleObject.books.values() for entry in bookObject._processedLines for word in (entry.getCleanText() or '').split() }
+        allClusters = sorted( { cluster for word in allWords for cluster in splitIntoClusters( INVISIBLE_CHARACTERS_RE.sub( '', word ) ) } | set( '• 0123456789' ) | set( '⁰¹²³⁴⁵⁶⁷⁸⁹ᵃᵇᶜᵈᵉᶠᵍʰ' ) )
+        with ThreadPoolExecutor( max_workers=max( 1, min( MAX_RENDERING_THREADS, BibleOrgSysGlobals.maxProcesses ) ) ) as measuringExecutor:
+            for someWidths in measuringExecutor.map( measureClusters, [allClusters[n:n+50] for n in range( 0, len(allClusters), 50 )] ): clusterWidths |= someWidths
+        clusterWidths.setdefault( ' ', defaultFontSize/4 )
 
 
     def renderCommands( commandList, jpegFilepath ):
@@ -145,10 +295,9 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
         shutil.copy( blankFilepath, jpegFilepath ) # Copy it under its own name
 
         # Run the script on our data
-        if sys.platform.startswith( 'win' ): parameters = [ 'imconvert.exe' ]
-        else: parameters = ['/usr/bin/timeout', '10s', '/usr/bin/convert' ]
-        parameters.extend( commandList )
-        parameters.append( jpegFilepath ) # input file
+        parameters = [CONVERT_PROGRAM] if sys.platform.startswith( 'win' ) else ['/usr/bin/timeout', '10s', CONVERT_PROGRAM]
+        if commandList[-1] == '-composite': parameters.append( jpegFilepath ); parameters.extend( commandList ) # Put our image on top of the input file
+        else: parameters.extend( commandList ); parameters.append( jpegFilepath ) # input file
         parameters.append( jpegFilepath ) # output file
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Parameters", repr(parameters) )
         myProcess = subprocess.Popen( parameters, stdout=subprocess.PIPE, stderr=subprocess.PIPE )
@@ -205,9 +354,22 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
             commands.append( '-fill' ); commands.append( fontcolor )
             lastFontcolor = fontcolor
         commands.append( '-draw' )
-        commands.append( f'text {across},{down} {text!r}' )
+        commands.append( f'text {across},{down} {escapeForDraw( text )}' )
         return commands
     # end of createPhotoBible.renderLine
+
+
+    def renderPangoLines( pangoLines:list[tuple[str,str,list[str],float]] ) -> list:
+        """
+        Returns a list of commands to render all the lines of the page (with their colours, font families, and heights in pixels).
+
+        Pango aligns the lines to the left or the right, depending on the direction mark at the start of each one.
+        """
+        directionMark = '\u200f' if isRightToLeft else '\u200e'
+        markup = ''.join( f'<span font_family="{getPangoFont(families)}" size="{getPangoSize( defaultFontSize if lineText else 1 )}" line_height="{round( height*1024 )}" foreground="{PANGO_COLORS[color]}">'
+                            f'{directionMark}{escapeForPango( lineText )}\n</span>' for lineText,color,families,height in pangoLines )
+        return ['(', '-background','none', '-density',str(PANGO_DENSITY), '-size',f'{maxPangoWidth}x', f'pango:<span>{markup}</span>', ')', '-geometry',f'+{leftPadding}+0', '-composite']
+    # end of createPhotoBible.renderPangoLines
 
 
     #def renderVerseNumbers( givenAcross, down, vnInfo, fontsize, fontname, fontcolor ):
@@ -230,6 +392,7 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
     ## end of createPhotoBible.renderVerseNumbers
 
 
+    chapterUsesPango = False
     def renderPage( BBB:BookCode, C:str, bookName, text, jpegFilepath, fontsize=None ):
         """
         Composes the lines of the page
@@ -250,7 +413,15 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
 
         # Write the heading
         heading = f"{bookName}{'' if C=='-1' else ' '+C}"
-        totalCommands = renderLine( across, down, heading, fontsize, defaultHeadingFontname, topLineColor )
+        pangoLines:list[tuple[str,str,list[str],float]] = []
+        totalCommands = []
+        if chapterUsesPango:
+            pangoLines.append( ('',topLineColor,pangoFamilies,3) ) # Leaves space for any marks above the heading, e.g., Hindi vowel signs
+            pangoLines.append( (heading,topLineColor,pangoHeadingFamilies,leading) )
+        else: totalCommands = renderLine( across, down, heading, fontsize, defaultHeadingFontname, topLineColor )
+        def addLine( lineText:str ) -> None:
+            if chapterUsesPango: pangoLines.append( (lineText,fontcolor,pangoFamilies,leading) )
+            else: totalCommands.extend( renderLine( across, down, lineText, fontsize, defaultTextFontname, fontcolor ) )
         down += leading
         outputLineCount = 1
 
@@ -328,6 +499,8 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
                         for digit,newDigit in verseDigitSubstitutions.items():
                             word = word.replace( digit, newDigit )
                     #assert 'VvV' not in word
+                    joinsLastWord = word.startswith( LINE_JOINER )
+                    if joinsLastWord: word = word[1:]
 
                     if down >= maxDown - leading \
                     or outputLineCount == maxLines - 1: lastLine = True
@@ -360,9 +533,25 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
                         for letter in words[w+1]:
                             if unicodedata.combining(letter): potentialLength -= 1
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Adjusted pL for", BBB, C, repr(word), repr(words[w+1]) )
-                    if potentialLength  >= maxLineCharacters:
+                    isTooLong = potentialLength >= maxLineCharacters
+                    if chapterUsesPango:
+                        lineWidth = getPangoWidth( lineBuffer ) + (0 if verseNumberLast or joinsLastWord or not lineBuffer.lstrip() else clusterWidths[' '])
+                        wordWidth = getPangoWidth( word )
+                        widthLeft = maxPangoWidth - lineWidth
+                        if wordWidth > widthLeft and ( wordWidth > maxPangoWidth*0.9 or wordWidth > maxPangoWidth/3 and UNSPACED_SCRIPTS_RE.search( word ) ):
+                            # Split up a very long word
+                            spaceLeft = widthLeft if widthLeft > maxPangoWidth/3 else maxPangoWidth*0.9 # on the next line
+                            clusters, n, wordWidth = splitIntoClusters( word ), 0, 0
+                            while n < len(clusters)-1 and (n == 0 or wordWidth + getPangoWidth( clusters[n] ) <= spaceLeft):
+                                wordWidth += getPangoWidth( clusters[n] ); n += 1
+                            word, restOfWord = ''.join( clusters[:n] ), ''.join( clusters[n:] )
+                            if restOfWord: words[w:w+1] = [f"{LINE_JOINER if joinsLastWord else ''}{word}", f'{LINE_JOINER}{restOfWord}'] # We'll come to the rest next
+                        isTooLong = lineBuffer.strip() and lineWidth + wordWidth > maxPangoWidth
+                        if isVerseNumber and w < len(words)-1: # Keep the verse number with (at least some of) the next word
+                            isTooLong = isTooLong or lineWidth + wordWidth + min( getPangoWidth( words[w+1] ), maxPangoWidth/3 ) > maxPangoWidth
+                    if isTooLong:
                         # Print this line as we've already got it coz it would be too long if we added the word
-                        totalCommands.extend( renderLine( across, down, lineBuffer, fontsize, defaultTextFontname, fontcolor ) )
+                        addLine( lineBuffer )
                         #if verseNumberList:
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, repr(lineBuffer) )
                             #totalCommands.extend( renderVerseNumbers( across, down, verseNumberList, fontsize, defaultTextFontname, defaultVerseNumberFontcolor ) )
@@ -375,7 +564,7 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
                         if down >= maxDown: break # We're finished
 
                     # Add the word to the line (with preceding space as necessary)
-                    space = '' if verseNumberLast else ' ' # Use a narrow space after verse numbers (didn't work so use nothing)
+                    space = '' if verseNumberLast or joinsLastWord else ' ' # Use a narrow space after verse numbers (didn't work so use nothing)
                     lineBuffer += (space if lineBuffer.lstrip() else '')
                     #if isVerseNumber and colorVerseNumbersFlag:
                         #verseNumberList.append( (len(lineBuffer),word,) )
@@ -387,7 +576,7 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
 
                 # Words in this source text line are all processed
                 if lineBuffer.lstrip(): # do the last line
-                    totalCommands.extend( renderLine( across, down, lineBuffer, fontsize, defaultTextFontname, fontcolor ) )
+                    addLine( lineBuffer )
                     #if verseNumberList:
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, repr(lineBuffer) )
                         #totalCommands.extend( renderVerseNumbers( across, down, verseNumberList, fontsize, defaultTextFontname, defaultVerseNumberFontcolor ) )
@@ -396,12 +585,13 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
                     outputLineCount += 1
             elif textLineCount!=1: # it's a blank line (but not the first line on the page)
                 down += defaultFontSize / 3 # Leave a blank 1/3 line
+                if chapterUsesPango: pangoLines.append( ('',topLineColor,pangoFamilies,defaultFontSize/3) )
                 outputLineCount += 0.4
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, outputLineCount, maxLines, outputLineCount>=maxLines )
             if outputLineCount >= maxLines: break
 
         # Now render all those commands at once
-        queueRendering( totalCommands, jpegFilepath ) # Do all the rendering at once
+        queueRendering( renderPangoLines( pangoLines ) if chapterUsesPango else totalCommands, jpegFilepath ) # Do all the rendering at once
 
         # Find the left-over text
         leftoverText = ''
@@ -423,6 +613,15 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
             and puts them in an appropriate (created) folder.
         """
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"\nrenderChapterText( {BBB}, {C}, {repr(text)}, {jpegFoldername}, {fontsize}, {fontcolor}, {leading} )" )
+
+        nonlocal chapterUsesPango
+        chapterUsesPango = any( char in pangoCharacters for char in set( text ) | set( bookName or '' ) )
+
+        # Don't try to show invisible characters
+        text = INVISIBLE_CHARACTERS_RE.sub( '', text ).replace( '\u202f', '\u00a0' ) # Non-break spaces get changed to ordinary ones later
+        if chapterUsesPango: text = text.replace( '\u200b', f' {LINE_JOINER}' ) # Zero-width spaces show where words can be split
+        else: text = SHAPING_CHARACTERS_RE.sub( '', text ).replace( '\u200b', '' )
+        bookName = INVISIBLE_CHARACTERS_RE.sub( '', bookName or '' ).replace( '\u202f', ' ' ).replace( '\u00a0', ' ' ).replace( '\u200b', '' )
 
         #intC = int( C )
         if namingFormat == 'Short':

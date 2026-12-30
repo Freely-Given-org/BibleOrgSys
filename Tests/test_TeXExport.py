@@ -46,7 +46,7 @@ class TeXExportTestCase(unittest.TestCase):
         self.assertIn( '\\verseNumber{3a}Third \\BibleCharacterStyleWJ{unclosed}', self.texLines ) # Closed at the end of the line
 
     def test_escapesAndNotes(self) -> None:
-        self.assertIn( '\\verseNumber{2}' + 'Costs 5\\% \\& \\$3 \\#1 a\\_b \\{x\\}'
+        self.assertIn( '\\verseNumber{2}' + 'Costs 5\\% \\& \\$3 \\#1 a\\_\\BibleWordBreak{}b \\{x\\}'
                     + '\\BibleFootnote{\\BibleFootnoteAnchor{3:2 }\\BibleCharacterStyleKW{Key:} A \\BibleCharacterStyleBD{bold} note.}'
                     + '\\BibleCrossReference{\\BibleCrossReferenceAnchor{3:2 }Gen 1:1.}', self.texLines )
 
@@ -59,6 +59,33 @@ class TeXExportTestCase(unittest.TestCase):
         self.assertIn( '\\verseNumber{4}custom \\BibleFigure{A caption} end.', ''.join( self.texLines ) )
         self.assertLess( self.texLines.index( '\\BibleTitlePageEnd' ), self.texLines.index( '\\BibleText' ) )
         self.assertLess( self.texLines.index( '\\BibleTextEnd' ), self.texLines.index( '\\BibleBookEnd' ) )
+
+    def test_wordBreaksAndHeaders(self) -> None:
+        self.assertNotIn( '\x1e', ''.join( self.texLines ) ) # Our placeholder
+        for style in ('Bible1','Bible2'): # The class files have to define everything that we use
+            classText = Path( BibleOrgSysGlobals.__file__ ).parent.parent.joinpath( f'ControlFiles/{style}.cls' ).read_text( encoding='utf-8' )
+            for command in ('BibleWordBreak','BibleSyllableBreak','BibleTryScriptFont','BibleScriptText','BibleRTLScriptText','BibleSymbolText','BibleLineBreakLocale','BibleBookName'):
+                self.assertRegex( classText, r'\\(newcommand|DeclareRobustCommand)\{\\'+command+r'\}', f"{command} in {style}" )
+
+    def test_otherScripts(self) -> None:
+        """ The main font only has Latin (and similar) characters. """
+        sourceFolder = self.tempFolder.joinpath( 'scripts' )
+        sourceFolder.mkdir()
+        sourceFolder.joinpath( '08RUTTEST.SFM' ).write_text( '\\id RUT\n\\h Ruth\n\\mt1 रूत\n\\c 1\n\\p\n\\v 1 न्यायियों के दिनों में ◘ தமிழ் end.\n', encoding='utf-8' )
+        bible = USFMBible( sourceFolder, givenAbbreviation='SCR' )
+        bible.load()
+        outputFolder = self.tempFolder.joinpath( 'scriptsOut' )
+        self.assertTrue( bible.toTeX( str(outputFolder) ) )
+        texts = [path.read_text( encoding='utf-8' ) for path in outputFolder.glob( '*RUT*.tex' )]
+        self.assertTrue( texts )
+        for text in texts:
+            self.assertRegex( text, r'\\BibleTryScriptFont.*Deva' )
+            self.assertRegex( text, r'\\BibleTryScriptFont.*Tam' )
+            self.assertNotRegex( text, r'\\BibleTryScriptFont.*Thai' ) # We only want the ones that are used
+            self.assertIn( '\\BibleSymbolText', text )
+        if shutil.which( 'xelatex' ):
+            for logFilepath in outputFolder.glob( '*RUT*.log' ):
+                self.assertNotIn( '\n! ', logFilepath.read_text( encoding='utf-8', errors='replace' ) )
 
     @unittest.skipUnless( shutil.which( 'xelatex' ), "xelatex isn't installed" )
     def test_xelatex(self) -> None:
