@@ -63,7 +63,7 @@ from usfm_markers_py import USFM_PRECHAPTER_MARKERS
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFXBible"
 PROGRAM_NAME = "USFX XML Bible handler"
-PROGRAM_VERSION = '0.43'
+PROGRAM_VERSION = '0.44'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -826,6 +826,7 @@ def createUSFXXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                     xw.writeLineOpen( 'table' )
                     haveOpenTable = True
                 rowXML = getInlineXML( text, extras )
+            elif marker == 'usfm': pass # The USFM version number doesn't apply to USFX (and the schema doesn't allow for it)
             else: # They're all paragraph level now
                 closeParagraph()
                 if marker == 'id':

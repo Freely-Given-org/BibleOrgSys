@@ -55,7 +55,7 @@ from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKER
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleHandler"
 PROGRAM_NAME = "USX XML Bible handler"
-PROGRAM_VERSION = '0.56'
+PROGRAM_VERSION = '0.57'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -576,6 +576,20 @@ def balanceUSXTags( USXFilepath:Path|str ) -> list[str]:
 # end of balanceUSXTags
 
 
+USX_STRONGS_RE = re.compile( r'([HGhg])(\d{1,5}):?([A-Za-z]?)' )
+def getUSXStrongsNumbers( strongsString:str ) -> str:
+    """
+    USX3 requires at least four digits, and a colon before any letter,
+        e.g., H430 becomes H0430, and H1254a,H853 becomes H1254:a,H0853
+
+    Anything that we don't recognise is returned unchanged (e.g., b:H7225).
+    """
+    matches = [USX_STRONGS_RE.fullmatch( bit ) for bit in re.split( r'[,\s]+', strongsString.strip() )]
+    if not all( matches ): return strongsString
+    return ','.join( f"{match.group(1).upper()}{match.group(2).zfill( 4 )}{':' if match.group(3) else ''}{match.group(3).lower()}" for match in matches )
+# end of USXXMLBible.getUSXStrongsNumbers
+
+
 def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationSchema ) -> bool:
     """
     Or toUSX3XML
@@ -618,6 +632,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             """
             attributeDict:dict[str,str] = {}
             for name,value in parseAttributes( USFMmarker, USFMattributes ):
+                if name == 'strong': value = getUSXStrongsNumbers( value )
                 if name not in attributeDict: attributeDict[name] = value
                 elif value != attributeDict[name]: # XML can't have the same attribute twice (but it's harmless if it's just repeated, e.g., x-tw in the UHB)
                     logger.error( f"toUSXXML: Ignored second {name} attribute {value!r} (after {attributeDict[name]!r}) for \\{USFMmarker} in {BBB} {C}:{V}" )

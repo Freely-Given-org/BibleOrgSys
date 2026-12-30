@@ -57,6 +57,23 @@ class MyBibleExportTestCase(unittest.TestCase):
         # The verse before a missing verse isn't lost
         self.assertEqual( chapter15.get(2), 'Fifteen two.' )
 
+    def test_noBlankVerses(self) -> None:
+        """ A missing verse that only had several paragraph breaks appended isn't written. """
+        sourceFolder = self.tempFolder.joinpath( 'source2' )
+        sourceFolder.mkdir()
+        sourceFolder.joinpath( '41MATTEST.SFM' ).write_text( '\\id MAT\n\\c 18\n\\p\n\\v 10 Ten.\n\\v 11 \\f + \\fr 18:11 \\ft Some add a verse.\\f*\n'
+            '\\b\n\\p\n\\v 12 Twelve.\n\\p\n\\v 13\n\\b\n\\p\n\\b\n\\p\n\\v 14 Fourteen.\n', encoding='utf-8' )
+        bible = USFMBible( sourceFolder, givenAbbreviation='TEST' )
+        bible.load()
+        outputFolder = self.tempFolder.joinpath( 'mybible2' )
+        self.assertTrue( bible.toMyBible( outputFolder ) )
+        connection = sqlite3.connect( next( fp for fp in outputFolder.glob( '**/*.SQLite3' ) if '.commentaries.' not in fp.name ) )
+        verses = dict( connection.execute( 'SELECT verse, text FROM verses WHERE chapter=18' ).fetchall() )
+        connection.close()
+        self.assertNotIn( 13, verses )
+        self.assertIn( 'Fourteen.', verses[14] )
+        for text in verses.values(): self.assertTrue( text.replace( '<pb/>', '' ).replace( '<br/>', '' ).strip() )
+
 class MyBibleRoundTripTestCase(unittest.TestCase):
     """ Check that verses, books, and headings aren't lost by exporting to MyBible and then loading the module again. """
 

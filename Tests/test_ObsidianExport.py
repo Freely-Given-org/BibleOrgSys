@@ -50,7 +50,7 @@ class ObsidianExportTestCase(unittest.TestCase):
     def test_chapterNotes(self) -> None:
         self.assertEqual( self.read( '01 Psalms/Psalms 3.md' ),
             '# Psalms 3\n\n[[Psalms]] [[Psalms 4|→]]\n\n### A Lord heading\n\n*By David.*\n\n'
-            '###### 1\nFirst line,\nsecond _extra_ line.[^fn1]\n\n'
+            '###### 1\nFirst line,\nsecond *extra* line.[^fn1]\n\n'
             # Special characters are escaped so that they're not taken for formatting or for a tag
             '###### 2\nCosts &#36;5 & &#35;tag&#95;name &#42;star&#42; Lord.[^xr1]\n\nNew paragraph.\n\n'
             '[^fn1]: **3:1** Or &#60;the&#62; &#42;line&#42;\n[^xr1]: **3:2** Mat 3:1\n' )
