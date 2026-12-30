@@ -23,6 +23,8 @@ CHANGELOG:
     2026-12-29 Export figures, reference targets, peripheral divisions, optional line breaks, study notes (with their categories),
                     and alternate and published numbers as proper USX3 elements and attributes
     2026-12-30 Export standalone custom markers (e.g., \\z1) as <ms> elements, and ignore custom markers when validating
+                    Always write a <book> element, even if the source has no \\id line,
+                        and start a paragraph for any verses that aren't in one
 """
 import os
 from pathlib import Path
@@ -56,7 +58,7 @@ from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKER
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleHandler"
 PROGRAM_NAME = "USX XML Bible handler"
-PROGRAM_VERSION = '0.59'
+PROGRAM_VERSION = '0.60'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1180,6 +1182,8 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
         xw.spaceBeforeSelfcloseTag = True
         xw.start( lineEndings='w', writeBOM=True ) # Try to imitate Paratext output as closely as possible
         xw.writeLineOpen( 'usx', ('version',USXVersion) )
+        if not any( entry.getMarker()=='id' for entry in bkData._processedLines ): # e.g., from a source format without id lines
+            xw.writeLineOpenSelfclose( 'book', [('code',USXAbbrev),('style','id')] ) # The book element is compulsory
         haveOpenPara = paraJustOpened = haveWrittenCP = False
         haveOpenVerse = haveOpenTable = haveOpenRow = haveOpenCell = haveOpenPeriph = False
         gotVP = None
@@ -1237,6 +1241,13 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             if haveOpenTable:
                 xw.writeLineClose( 'table' )
                 haveOpenTable = False
+
+        def _openMissingParagraph() -> None:
+            """ Verses and their text must be inside a paragraph or table, but some sources (e.g., Zefania XML) don't have paragraphs. """
+            nonlocal haveOpenPara, paraJustOpened
+            if haveOpenPara or haveOpenTable: return
+            xw.writeLineOpen( 'para', [('style','p'),('vid',f'{USXAbbrev} {C}:{V}')] if haveOpenVerse else ('style','p') )
+            haveOpenPara = paraJustOpened = True
 
         def _openRow() -> None:
             """ Start a new table row (and a new table if necessary). """
@@ -1359,6 +1370,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             elif marker == 'c~': # Don't really know what this stuff is!!!
                 if not adjText: logger.warning( f"toUSXXML: Missing text for c~ in {BBB} {C}:{V}" ); continue
                 # TODO: We haven't stripped out character fields from within the text — not sure how USX handles them yet
+                _openMissingParagraph()
                 xw.removeFinalNewline( suppressFollowingIndent=True )
                 _writeText( adjText )
             elif marker == 'c#': # Chapter number added for printing
@@ -1369,6 +1381,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 if haveOpenVerse: # Shouldn't happen
                     logger.error( f"toUSXXML: {BBB} {C}:{V} wasn't closed before the next verse" )
                     _closeVerse()
+                _openMissingParagraph()
                 V = adjText
                 haveOpenVerse = True
                 if gotVP: # this is the verse number to be published
@@ -1386,6 +1399,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 if not adjText: logger.critical( f"toUSXXML: Missing text for {marker} in {BBB} {C}:{V}" ); continue
                 # if not paraJustOpened: # copying Paratext style
                 #     xw.removeFinalNewline( suppressFollowingIndent=True )
+                _openMissingParagraph()
                 _writeText( adjText )
                 paraJustOpened = False
                 if haveOpenVerse and lineIndex in lastVerseEndIndexes: _closeVerse() # This text came after a heading in the middle of the verse
@@ -1852,8 +1866,18 @@ def createUSX2XMLFiles( BibleObject, outputFolderpath:Path, controlDict:dict, va
         xw.spaceBeforeSelfcloseTag = True
         xw.start( lineEndings='w', writeBOM=True ) # Try to imitate Paratext output as closely as possible
         xw.writeLineOpen( 'usx', (('version','2.6') if version>=2 else None ) )
+        if not any( entry.getMarker()=='id' for entry in bkData._processedLines ): # e.g., from a source format without id lines
+            xw.writeLineOpenSelfclose( 'book', [('code',USXAbbrev),('style','id')] ) # The book element is compulsory
         haveOpenPara = paraJustOpened = False
         gotVP = None
+
+        def openMissingParagraph() -> None:
+            """ Verses and their text must be inside a paragraph, but some sources (e.g., Zefania XML) don't have paragraphs. """
+            nonlocal haveOpenPara, paraJustOpened
+            if haveOpenPara: return
+            xw.writeLineOpen( 'para', ('style','p') )
+            haveOpenPara = paraJustOpened = True
+
         for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
             marker, originalMarker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getOriginalMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
             text, extras = removeMilestonesAndAttributes( text, extras, keepCustomMarkers=True ) # This format doesn't have them
@@ -1901,6 +1925,7 @@ def createUSX2XMLFiles( BibleObject, outputFolderpath:Path, controlDict:dict, va
             elif marker == 'c~': # Don't really know what this stuff is!!!
                 if not adjText: logger.warning( f"toUSX2XML: Missing text for c~ in {BBB} {C}:{V}" ); continue
                 # TODO: We haven't stripped out character fields from within the text — not sure how USX handles them yet
+                openMissingParagraph()
                 xw.removeFinalNewline( suppressFollowingIndent=True )
                 xw.writeLineText( handleInternalTextMarkersForUSX2(adjText)+xtra, noTextCheck=True ) # no checks coz might already have embedded XML
             elif marker == 'c#': # Chapter number added for printing
@@ -1908,6 +1933,7 @@ def createUSX2XMLFiles( BibleObject, outputFolderpath:Path, controlDict:dict, va
             elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
                 gotVP = adjText # Just remember it for now
             elif marker == 'v':
+                openMissingParagraph()
                 V = adjText
                 if gotVP: # this is the verse number to be published
                     adjText = gotVP
@@ -1922,6 +1948,7 @@ def createUSX2XMLFiles( BibleObject, outputFolderpath:Path, controlDict:dict, va
 
             elif marker in ('v~','XXXp~',):
                 if not adjText: logger.warning( f"toUSX2XML: Missing text for {marker} in {BBB} {C}:{V}" ); continue
+                openMissingParagraph()
                 xw.removeFinalNewline( suppressFollowingIndent=True )
                 xw.writeLineText( handleInternalTextMarkersForUSX2(adjText)+xtra, noTextCheck=True ) # no checks coz might already have embedded XML
             elif getMarkerContentType == 'N' and marker not in USX_OPEN_PARA_MARKERS: # N = never, e.g., b
