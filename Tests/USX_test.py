@@ -52,7 +52,7 @@ PROGRAM_NAME_VERSION_DATE = f'{PROGRAM_NAME_VERSION} {"last modified"} {LAST_MOD
 DEBUGGING_THIS_MODULE = False
 
 
-SCHEMA_FILEPATH = os.path.abspath( os.path.join( os.path.dirname(__file__), '../ExternalSchemas/DerivedFiles/usx_3.0.7.rng' ) )
+SCHEMA_FILEPATH = os.path.abspath( os.path.join( os.path.dirname(__file__), '../ExternalSchemas/DerivedFiles/usx_3.1.rng' ) )
 
 BOS_USX3_EXPORT_FOLDERPATH = Path( '/home/robert/BibleOrgSysData/BOSOutputFiles/BOS_USX3_Export/USX3Files/' )
 

@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 
 from BibleOrgSys import BibleOrgSysGlobals
+from BibleOrgSys.Formats.MarkdownBible import formatEmphasis, ITALIC_OPEN, ITALIC_CLOSE, BOLD_OPEN, BOLD_CLOSE
 from BibleOrgSys.Formats.USFMBible import USFMBible
 
 
@@ -41,15 +42,15 @@ class MarkdownExportTestCase(unittest.TestCase):
     def test_characterFormatting(self) -> None:
         self.assertTrue( self.result )
         self.assertIn( '18 Mətūshā<sup>ʼēl</sup> fathered **Lemek** x word the 3<sup>rd</sup>.[^fn1]', self.lines )
-        self.assertIn( '19 Some _added_ _words_', self.lines ) # Nested markers
+        self.assertIn( '19 Some *added* *words*', self.lines ) # Nested markers
 
     def test_noRepeatedNumbers(self) -> None:
         # The chapter and verse numbers aren't repeated (from the c#, v=, and ¬v lines)
         self.assertEqual( [line for line in self.lines if line], ['Chapter 4', '### Heading',
-            '18 Mətūshā<sup>ʼēl</sup> fathered **Lemek** x word the 3<sup>rd</sup>.[^fn1]', '19 Some _added_ _words_',
+            '18 Mətūshā<sup>ʼēl</sup> fathered **Lemek** x word the 3<sup>rd</sup>.[^fn1]', '19 Some *added* *words*',
             '| Day | Count |', '| --- | ---: |', '| First | 1 |', '| Second\\|x | 22 |',
             '20a After.[^fn2][^xr1] Then[^en1] more[^fn3].', # The published verse number (and the empty cross-reference is ignored)
-            '[^fn1]: **4:18** A **bold** note 3.', '[^fn2]: **4:20** **Keyword:** or _an alternative_ here.',
+            '[^fn1]: **4:18** A **bold** note 3.', '[^fn2]: **4:20** **Keyword:** or *an alternative* here.',
             '[^xr1]: **4:20: a** Mat 3:1; b Luk 3:2.', '[^en1]: **4:20** An end note.', '[^fn3]: Plain note'] )
 
     def test_linesWithOnlyANote(self) -> None:
@@ -96,6 +97,29 @@ class MarkdownExportTestCase(unittest.TestCase):
                 self.assertEqual( lines[tableStart:tableStart+7], expectedTable )
                 self.assertIn( 'After.', ' '.join( lines[tableStart+7:] ) )
                 self.assertFalse( any( '\x1f' in line for line in lines ) )
+
+    def test_emphasis(self) -> None:
+        def f( text:str ) -> str: return formatEmphasis( text.replace( '{', ITALIC_OPEN ).replace( '}', ITALIC_CLOSE ).replace( '[', BOLD_OPEN ).replace( ']', BOLD_CLOSE ) )
+        for text, expected in ( ('a {b} c', 'a *b* c'), ('{ b }c', ' *b* c'), ('x{b}y', 'x*b*y'), ('{a}{b}', '*ab*'), ('{a {b} c}', '*a b c*'),
+                                ('[{b}]', '***b***'), ('[a]{b}', '<strong>a</strong><em>b</em>'), # because **a***b* wouldn't work
+                                ('x{(b)}', 'x<em>(b)</em>'), ('x {(b)} y', 'x *(b)* y'), ('{(b)}x', '<em>(b)</em>x'),
+                                ('a { } b', 'a   b'), ('a {b', 'a *b*'), ('a} b', 'a b'), ('plain', 'plain') ):
+            with self.subTest( text=text ): self.assertEqual( f( text ), expected )
+
+    def test_literalCharacters(self) -> None:
+        """ The text's own underscores and asterisks (e.g., in the OET-LV) aren't taken as emphasis. """
+        sourceFolder = self.tempFolder.joinpath( 'source4' )
+        sourceFolder.mkdir()
+        sourceFolder.joinpath( '08RUTTEST.SFM' ).write_text( '\\id RUT\n\\c 1\n\\s1 A_b *c*\n\\p\n'
+            '\\v 1 the_man \\add was\\add*_Elimelek *star* \\nd Lord\\nd*\\f + \\ft Note_a _b \\fqa quote_\\f*\n', encoding='utf-8' )
+        bible = USFMBible( sourceFolder, givenAbbreviation='TEST' )
+        bible.load()
+        with self.assertNoLogs( 'MarkdownBible', level='ERROR' ):
+            self.assertTrue( bible.toMarkdown( self.tempFolder.joinpath( 'out4' ) ) )
+        lines = self.tempFolder.joinpath( 'out4', 'BOS-BibleWriter-RUT.md' ).read_text( encoding='utf-8' ).splitlines()
+        self.assertIn( '### A_b \\*c\\*', lines )
+        self.assertIn( '1 the_man *was*\\_Elimelek \\*star\\* Lord[^fn1]', lines )
+        self.assertIn( '[^fn1]: Note_a \\_b *quote\\_*', lines )
 # end of MarkdownExportTestCase
 
 

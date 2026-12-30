@@ -265,14 +265,58 @@ impl BookDiscoveryResults {
     }
 }
 
+/// Is it one of the New Testament verses that aren't in the oldest manuscripts, so are often left empty?
+fn is_often_omitted_verse(bbb: &str, chapter: &str, verse: &str) -> bool {
+    match (bbb, chapter) {
+        ("MAT", "16") => matches!(verse, "3"),
+        ("MAT", "17") => matches!(verse, "21"),
+        ("MAT", "18") => matches!(verse, "11"),
+        ("MAT", "23") => matches!(verse, "14"),
+        ("MRK", "7") => matches!(verse, "16"),
+        ("MRK", "9") => matches!(verse, "44" | "46"),
+        ("MRK", "11") => matches!(verse, "26"),
+        ("MRK", "15") => matches!(verse, "28"),
+        ("MRK", "16") => verse.parse::<u8>().is_ok_and(|v| (9..=20).contains(&v)),
+        ("LUK", "17") => matches!(verse, "36"),
+        ("LUK", "22") => matches!(verse, "43" | "44"),
+        ("LUK", "23") => matches!(verse, "17"),
+        ("JHN", "5") => matches!(verse, "4"),
+        ("JHN", "7") => matches!(verse, "53"),
+        ("JHN", "8") => verse.parse::<u8>().is_ok_and(|v| (1..=11).contains(&v)),
+        ("ACT", "8") => matches!(verse, "37"),
+        ("ACT", "15") => matches!(verse, "34"),
+        ("ACT", "24") => matches!(verse, "7"),
+        ("ACT", "28") => matches!(verse, "29"),
+        ("ROM", "16") => matches!(verse, "24"),
+        _ => false,
+    }
+}
+
+/// The verse that we're up to, and whether we've found any text (or a note) in it yet.
+struct OpenVerse { number: String, has_content: bool }
+
+/// Update the results after finding everything in a verse.
+fn finish_verse(open_verse: Option<OpenVerse>, bbb: &str, chapter: &str, results: &mut BookDiscoveryResults) {
+    let Some(OpenVerse { number, has_content }) = open_verse else { return };
+    if has_content {
+        results.completed_verse_count += 1;
+    } else if !is_often_omitted_verse(bbb, chapter, &number) {
+        results.seems_finished = Some(false);
+    }
+}
+
 /// Perform discovery on a single Bible book.
-pub fn discover_book(entries: &InternalBibleEntryList, _bbb: &str) -> BookDiscoveryResults {
+///
+/// A book seems finished if every verse has some text,
+///     or a note (e.g., 'Verse 5 is omitted by the best authorities'),
+///     or isn't in the oldest manuscripts.
+pub fn discover_book(entries: &InternalBibleEntryList, bbb: &str) -> BookDiscoveryResults {
     let mut results = BookDiscoveryResults::new();
+    let mut chapter = "1".to_string(); // Some single chapter books don't have a chapter number
+    let mut open_verse: Option<OpenVerse> = None;
     let mut section_ref_parenth_count: u16 = 0;
     let mut footnotes_period_count: u16 = 0;
     let mut xrefs_period_count: u16 = 0;
-
-    let mut last_marker: Option<String> = None;
 
     for entry in entries.iter() {
         let marker = entry.marker();
@@ -284,8 +328,12 @@ pub fn discover_book(entries: &InternalBibleEntryList, _bbb: &str) -> BookDiscov
         let extras = entry.extras();
 
         if marker == "c" {
+            finish_verse(open_verse.take(), bbb, &chapter, &mut results);
+            chapter = clean_text.split_whitespace().next().unwrap_or("").to_string();
             results.chapter_count = Some(results.chapter_count.unwrap_or(0) + 1);
         } else if marker == "v" {
+            finish_verse(open_verse.take(), bbb, &chapter, &mut results);
+            open_verse = Some(OpenVerse { number: clean_text.split_whitespace().next().unwrap_or("").to_string(), has_content: false });
             results.verse_count = Some(results.verse_count.unwrap_or(0) + 1);
             if results.chapter_count.is_none() {
                 results.chapter_count = Some(1);
@@ -296,9 +344,6 @@ pub fn discover_book(entries: &InternalBibleEntryList, _bbb: &str) -> BookDiscov
             }
         } else if marker == "v~" {
             results.have_verse_text = true;
-            if last_marker == Some("v".to_string()) {
-                results.completed_verse_count += 1;
-            }
         } else if matches!(marker, "mt" | "mt1" | "mt2" | "mt3" | "mt4") {
             results.have_main_headings = true;
             results.main_headings_count += 1;
@@ -328,8 +373,10 @@ pub fn discover_book(entries: &InternalBibleEntryList, _bbb: &str) -> BookDiscov
             results.have_lists = true;
         }
 
-        if last_marker.as_deref() == Some("v") && (marker != "v~" || clean_text.is_empty()) {
-            results.seems_finished = Some(false);
+        if let Some(verse) = open_verse.as_mut()
+        && (marker == "v~" || marker == "tr" || crate::bos_markers::paragraph_markers::is_paragraph(marker))
+        && (!clean_text.is_empty() || extras.is_some_and(|extras| !extras.is_empty())) {
+            verse.has_content = true;
         }
 
         if !clean_text.is_empty() {
@@ -375,8 +422,9 @@ pub fn discover_book(entries: &InternalBibleEntryList, _bbb: &str) -> BookDiscov
                 }
             }
         }
-        last_marker = Some(marker.to_string());
     }
+
+    finish_verse(open_verse, bbb, &chapter, &mut results);
 
     results.unique_word_count = results.all_word_counts.len() as u32;
 
@@ -804,6 +852,23 @@ mod tests {
         let results = discover_bible(&books);
         assert!(results.books["RUT"].have_section_headings);
         assert_eq!(results.all.have_section_headings, 1);
+    }
+
+    #[test]
+    fn test_finished_books() {
+        let start = [("id", "Test"), ("c", "1"), ("p", ""), ("v", "1 First words.")];
+        let finished = |bbb: &str, lines: &[(&str, &str)]| {
+            let results = discover_book(&make_book(bbb, &[&start, lines].concat()), bbb);
+            assert_eq!(results.partly_done, results.seems_finished != Some(true));
+            (results.seems_finished.unwrap(), results.completed_verse_count, results.verse_count.unwrap())
+        };
+        assert_eq!(finished("SIR", &[("v", "2 More words.")]), (true, 2, 2));
+        assert_eq!(finished("SIR", &[("v", "2 \\f + \\fr 1:2 \\ft Verse 2 is omitted by the best authorities.\\f*"), ("v", "3 Words")]), (true, 3, 3));
+        assert_eq!(finished("SIR", &[("v", "2"), ("q1", "Text on the next line"), ("v", "3 Words")]), (true, 3, 3));
+        assert_eq!(finished("SIR", &[("v", "2"), ("v", "3 Words")]), (false, 2, 3));
+        assert_eq!(finished("SIR", &[("v", "2 Words"), ("v", "3")]), (false, 2, 3)); // The last verse
+        assert_eq!(finished("MAT", &[("c", "17"), ("p", ""), ("v", "1 Words"), ("v", "21"), ("v", "22 Words")]), (true, 3, 4)); // Not in the oldest manuscripts
+        assert_eq!(finished("MAT", &[("c", "17"), ("p", ""), ("v", "1"), ("v", "21"), ("v", "22 Words")]), (false, 2, 4));
     }
 
     #[test]

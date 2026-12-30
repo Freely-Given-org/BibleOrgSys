@@ -36,7 +36,7 @@ import usfm_markers_py
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InlineMarkup"
 PROGRAM_NAME = "USFM inline markup functions"
-PROGRAM_VERSION = '0.16'
+PROGRAM_VERSION = '0.17'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 
@@ -315,5 +315,5 @@ def advancePrechapterV( V:str ) -> str:
     But markers like \\iex or \\rem can also follow a verse range (e.g., \\v 38-39)
         and that V isn't a number, so it's left as it is.
     """
-    return str( int(V) + 1 ) if V.isdigit() else V
+    return str( int(V) + 1 ) if V.isdigit() or V=='-1' else V # V starts at -1 (which isdigit() doesn't accept)
 # end of InlineMarkup.advancePrechapterV

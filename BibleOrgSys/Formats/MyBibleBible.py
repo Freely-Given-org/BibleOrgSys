@@ -94,7 +94,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MyBibleBible"
 PROGRAM_NAME = "MyBible Bible format handler"
-PROGRAM_VERSION = '0.37'
+PROGRAM_VERSION = '0.38'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1274,7 +1274,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                         #if composedLine: # don't bother writing blank (unfinished?) verses
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toMyBible: Writing", BBB, nBBB, C, V, marker, repr(line) )
                             #sqlObject.execute( 'INSERT INTO "Bible" VALUES(?,?,?,?)', (nBBB,C,V,composedLine) )
-                    if ourGlobals['lastLine'] in ('<pb/>','<br/>'): ourGlobals['lastLine'] = None # Don't write a missing verse that only had a paragraph break appended
+                    if re.fullmatch( r'(?:<pb/>|<br/>)+', ourGlobals['lastLine'] or '' ): ourGlobals['lastLine'] = None # Don't write a missing verse that only had paragraph breaks appended
                     # Stay one line behind (because paragraph indicators get appended to the previous line)
                     #   but write it even if this verse is missing, else it gets lost
                     if ourGlobals['lastBCV'] is not None \
@@ -1303,7 +1303,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                 ourGlobals['lastLine'] = (ourGlobals['lastLine'] or '') + headingsLine
 
         # Write the last line of the file
-        if ourGlobals['lastLine']: # don't bother writing blank (unfinished?) verses
+        if ourGlobals['lastLine'] and not re.fullmatch( r'(?:<pb/>|<br/>)+', ourGlobals['lastLine'] ): # don't bother writing blank (unfinished?) verses
             sqlObject.execute( 'INSERT INTO verses VALUES(?,?,?,?)', \
                 (ourGlobals['lastBCV'][0],ourGlobals['lastBCV'][1],ourGlobals['lastBCV'][2],ourGlobals['lastLine']) )
             #lineCount += 1

@@ -18,6 +18,8 @@ from pathlib import Path
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.Formats.ESFMBible import ESFMBible
 from BibleOrgSys.Formats.USFMBible import USFMBible
+from BibleOrgSys.Formats.USXXMLBible import removeCustomUSXMarkers
+from BibleOrgSys.BibleWriter import getDefaultSchemaFilepath
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
 
@@ -88,7 +90,7 @@ class CustomMarkersTestCase( unittest.TestCase ):
         bible = self.load()
         self.assertIn( TEXT.splitlines()[-1], self.export( bible, 'toUSFM3' ) )
         with self.assertNoLogs( level=logging.ERROR ): USX = self.export( bible, 'toUSXXML' )
-        self.assertIn( '<char style="z1">Listen to me,</char>', USX )
+        self.assertIn( '<ms style="z1" />Listen to me,', USX )
         self.assertIn( '<char style="zuntr">DOM</char> the <char style="add"><char style="z1hilite">horses</char></char> and <char style="add"><char style="z2hilite">riders</char> too</char> away.', USX )
         with self.assertNoLogs( level=logging.ERROR ): USFX = self.export( bible, 'toUSFXXML' )
         self.assertIn( '<cs sfm="zuntr">DOM</cs> the <add><cs sfm="z1hilite">horses</cs></add> and <add><cs sfm="z2hilite">riders</cs> too</add> away.', USFX )
@@ -96,6 +98,23 @@ class CustomMarkersTestCase( unittest.TestCase ):
         self.assertIn( '<seg type="x-zuntr">DOM</seg>', OSIS )
         self.assertIsNone( CUSTOM_MARKER_RE.search( OSIS ) )
         for filepath in list( self.folder.rglob( '*.usx' ) ) + list( self.folder.rglob( '*.xml' ) ): ElementTree.parse( filepath )
+
+
+    def test_USX_validation_ignores_them( self ) -> None:
+        bible = self.load( TEXT + '\\v 3 \\add \\z2 Go\\add* and stay.\\z0\n' )
+        with self.assertNoLogs( level=logging.ERROR ):
+            results = bible.toUSXXML( self.folder.joinpath( 'validated' ), validationSchema=getDefaultSchemaFilepath( 'DerivedFiles/usx_3.1.rng' ) )
+        self.assertEqual( results[0], 0, results )
+        USX = next( self.folder.joinpath( 'validated' ).rglob( '*JOL.usx' ) ).read_text( encoding='utf-8' )
+        self.assertIn( '<char style="add"><ms style="z2" />Go</char> and stay.<ms style="z0" />', USX )
+        self.assertEqual( removeCustomUSXMarkers( 'a <char style="z1"><char style="add">b</char> c</char> <char style="add">d <char style="z2">e</char></char>' ),
+                                                    'a <char style="add">b</char> c <char style="add">d e</char>' )
+
+    def test_USX_validation_still_finds_other_problems( self ) -> None:
+        bible = self.load( TEXT + '\\qa \\bd \u05D0\\bd* (\\z1hilite Alef\\z1hilite*)\n' )
+        results = bible.toUSXXML( self.folder.joinpath( 'validated' ), validationSchema=getDefaultSchemaFilepath( 'DerivedFiles/usx_3.1.rng' ) )
+        self.assertNotEqual( results[0], 0 )
+        self.assertRegex( results[2], r'JOL\.usx:\d+: ' ) # Not just "-" for the standard input
 
 
     def test_they_can_be_closed_or_not( self ) -> None:

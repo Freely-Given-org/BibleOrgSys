@@ -115,13 +115,14 @@ def _warnAboutEmDashRanges( parseFunction ):
 
 
 BOOKLESS_REFERENCE_RE = re.compile( r'\d+(?:[:.]\d|[a-z]?\s*$|[a-z]?\s*[-–,;])' ) # e.g., 8:0 or 15 or 3-5 but not 1 Chr
+PSALM_TITLE_WORD_RE = re.compile( r' [^\s\d.;,:()]+\.?(?=\s*(?:[;,)]|$))' ) # e.g., the last part of Psa 60 header or Psa 60 title; (in any language)
 MORE_BOOK_NAME_WORDS_RE = re.compile( r'(?: [^\W\d_]+)+(?= \d)' ) # e.g., the last part of Song of Solomon 1:1
 
 
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleReferences"
 PROGRAM_NAME = "Bible References handler"
-PROGRAM_VERSION = '0.39'
+PROGRAM_VERSION = '0.40'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1002,10 +1003,16 @@ class BibleReferenceList( BibleReferenceBase ):
                 elif C and char in self.punctuationDict['chapterBridgeCharacter']:
                     saveStartReference( BBB, C, V, S )
                     status, C, V, S = 7, '', '', '' # Getting chapter range
+                elif C and char==' ' and BBB=='PSA' and (match := PSALM_TITLE_WORD_RE.match( adjustedReferenceString, nn )): # e.g., Psa 60 header
+                    nameEndIndex = match.end() # Skip that word, i.e., we just refer to the psalm
+                elif C and char==self.punctuationDict['chapterSeparator']==self.punctuationDict['bookSeparator']: # Entire chapter followed by something else, e.g., Psa 57; Psa 142
+                    saveReference( BBB, C, V, S, self.referenceList )
+                    S, temp, spaceCount = '', '', 0
+                    status = 4 # We don't know what to expect next
                 else:
                     logging.error( f"Unexpected {char!r} character when getting {BBB} chapter number at position {nnn} in Bible reference {referenceString!r}" )
                     haveErrors = True
-                    break # Seems better to break on this one or else we get an error for every following character (e.g., 'Psa 59 header')
+                    break # Seems better to break on this one or else we get an error for every following character (e.g., 'Psa 59 (header)')
                 continue
             if status == 3: # Getting verse number
                 if char == ' ' and not V:
@@ -1254,6 +1261,9 @@ class BibleReferenceList( BibleReferenceBase ):
                 status = 9
         elif status==3: # Got a C but still getting the V hopefully
             if V: status = 4
+        elif status==4 and temp.isdigit() and self.referenceList and len(self.referenceList[-1])==4 and not self.referenceList[-1][2]: # Another entire chapter, e.g., Gen 5; 6
+            saveReference( BBB, temp, '', '', self.referenceList )
+            status = 9
         elif status==4: # Must have ended with a separator character
             logging.warning( f"Bible reference {referenceString!r} ended with a separator character" )
             haveWarnings = True

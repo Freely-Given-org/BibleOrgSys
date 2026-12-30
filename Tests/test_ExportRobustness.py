@@ -52,8 +52,8 @@ class ExportRobustnessTestCase(unittest.TestCase):
         _xml, root = self.getUSX( '\\id EZR\n\\c 1\n\\p\n\\v 1 \\w Now|x-occurrence="1" x-occurrences="2"\\w*, \\w he|strong="H1"\\w*'
                     ' & \\add \\+w she|lemma="a&b" strong="H2"\\+w*\\add*\\f + \\fr 1:1 \\ft Note.\\f* \\w end|x-occurrence="1" x-occurrences="1"\\w*.\n' )
         self.assertEqual( [(char.text,dict(char.attrib)) for char in root.iter( 'char' ) if char.get( 'style' )=='w'],
-            [('Now', {'style':'w', 'x-occurrence':'1', 'x-occurrences':'2'}), ('he', {'style':'w', 'strong':'H1'}),
-             ('she', {'style':'w', 'lemma':'a&b', 'strong':'H2'}), ('end', {'style':'w', 'x-occurrence':'1', 'x-occurrences':'1'})] )
+            [('Now', {'style':'w', 'x-occurrence':'1', 'x-occurrences':'2'}), ('he', {'style':'w', 'strong':'H0001'}),
+             ('she', {'style':'w', 'lemma':'a&b', 'strong':'H0002'}), ('end', {'style':'w', 'x-occurrence':'1', 'x-occurrences':'1'})] )
         for note in root.iter( 'note' ):
             tail = note.tail; note.clear(); note.tail = tail
         self.assertIn( 'Now, he & she end.', re.sub( r'\s+', ' ', ''.join( root.itertext() ) ) )

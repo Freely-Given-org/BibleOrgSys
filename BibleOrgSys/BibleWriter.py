@@ -121,7 +121,7 @@ from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '1.1.2'
+PROGRAM_VERSION = '1.1.3'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -150,6 +150,18 @@ def setDefaultControlFolderpath( newFolderName:Path ) -> None:
 
 
 MINIMUM_EXPORT_WORKER_BYTES = 500_000_000
+def getDefaultSchemaFilepath( relativeFilepath:str ) -> str|None:
+    """
+    Returns the filepath of our copy of the schema (whatever the current folder is),
+        or None if we don't have it, e.g., if only the Python package was installed.
+    """
+    schemaFilepath = BibleOrgSysGlobals.BOS_LIBRARY_BASE_FOLDERPATH.joinpath( 'ExternalSchemas/', relativeFilepath )
+    if schemaFilepath.is_file(): return str( schemaFilepath )
+    logger.warning( f"BibleWriter: won't validate because there's no {schemaFilepath}" )
+    return None
+# end of BibleWriter.getDefaultSchemaFilepath
+
+
 def getNumExportWorkers( numExports:int ) -> int:
     """
     Returns the number of processes to use for doAllExports.
@@ -739,8 +751,7 @@ class BibleWriter( InternalBible ):
                 logger.warning( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
         self.__adjustControlDict( controlDict )
         if not validationSchema: # We'll use our copy
-            rncFilepath = 'ExternalSchemas/DerivedFiles/usx_2.6.rng'
-            if os.path.exists( rncFilepath ): validationSchema = rncFilepath
+            validationSchema = getDefaultSchemaFilepath( 'DerivedFiles/usx_2.6.rng' )
 
         return createUSX2XMLFiles( getBibleWithoutTableLinks( self ), outputFolderpath, controlDict, validationSchema )
     # end of BibleWriter.toUSX2XML
@@ -776,8 +787,7 @@ class BibleWriter( InternalBible ):
                 logger.warning( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
         self.__adjustControlDict( controlDict )
         if validationSchema != False and not validationSchema: # We'll use our copy
-            rncFilepath = 'ExternalSchemas/DerivedFiles/usx_3.0.7.rng'
-            if os.path.exists( rncFilepath ): validationSchema = rncFilepath
+            validationSchema = getDefaultSchemaFilepath( 'DerivedFiles/usx_3.1.rng' )
 
         return createUSXXMLBible( getBibleWithoutTableLinks( getBibleWithStrongsNumbers( self, fromAlignments=False ) ), outputFolderpath, controlDict, validationSchema )
     # end of BibleWriter.toUSXXML
@@ -809,8 +819,7 @@ class BibleWriter( InternalBible ):
                 logger.warning( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
         self.__adjustControlDict( controlDict )
         if not validationSchema: # We'll use our copy
-            xsdFilepath = 'ExternalSchemas/usfx.xsd'
-            if os.path.exists( xsdFilepath ): validationSchema = xsdFilepath
+            validationSchema = getDefaultSchemaFilepath( 'usfx.xsd' )
 
         return createUSFXXMLFile( getBibleWithoutTableLinks( getBibleWithStrongsNumbers( self ) ), outputFolderpath, controlDict, validationSchema )
     # end of BibleWriter.toUSFXXML
@@ -844,8 +853,7 @@ class BibleWriter( InternalBible ):
                 logger.warning( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
         self.__adjustControlDict( controlDict )
         if not validationSchema: # We'll use our copy
-            xsdFilepath = 'ExternalSchemas/osisCore.2.1.1.xsd'
-            if os.path.exists( xsdFilepath ): validationSchema = xsdFilepath
+            validationSchema = getDefaultSchemaFilepath( 'osisCore.2.1.1.xsd' )
 
         return createOSISXMLFile( getBibleWithoutTableLinks( getBibleWithStrongsNumbers( self ) ), outputFolderpath, controlDict, validationSchema )
     # end of BibleWriter.toOSISXML
@@ -877,8 +885,7 @@ class BibleWriter( InternalBible ):
                 logger.warning( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
         self.__adjustControlDict( controlDict )
         if not validationSchema: # We'll use our copy
-            xsdFilepath = 'ExternalSchemas/zef2005.xsd'
-            if os.path.exists( xsdFilepath ): validationSchema = xsdFilepath
+            validationSchema = getDefaultSchemaFilepath( 'zef2005.xsd' )
 
         return createZefaniaXMLFile( getBibleWithoutTableLinks( getBibleWithStrongsNumbers( self ) ), outputFolderpath, controlDict, validationSchema )
     # end of BibleWriter.toZefaniaXML
@@ -907,8 +914,7 @@ class BibleWriter( InternalBible ):
                 logger.warning( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
         self.__adjustControlDict( controlDict )
         if not validationSchema: # We'll use our copy
-            xsdFilepath = 'ExternalSchemas/haggai_20130620.xsd'
-            if os.path.exists( xsdFilepath ): validationSchema = xsdFilepath
+            validationSchema = getDefaultSchemaFilepath( 'haggai_20130620.xsd' )
 
         from BibleOrgSys.Formats.HaggaiXMLBible import createHaggaiXMLFile
         return createHaggaiXMLFile( getBibleWithoutTableLinks( getBibleWithStrongsNumbers( self ) ), outputFolderpath, controlDict, validationSchema )
@@ -1898,6 +1904,13 @@ class BibleWriter( InternalBible ):
                     logger.critical( f"BibleWriter.doAllExports: {exportName} failed because {malformedFilepath.name} is not well-formed XML: {syntaxError}" )
                     results[exportName] = False
 
+        # XML files that don't match their schema are often still usable, so report them but don't count the export as failed
+        #   (Only the exports that validate their files return a tuple.)
+        invalid = [name for name,result in results.items() if isinstance( result, tuple ) and result[0]]
+        for exportName in invalid:
+            validationErrors = [line for line in str( results[exportName][2] ).splitlines() if ' error : ' in line] or str( results[exportName][2] ).splitlines()
+            logger.error( f"BibleWriter.doAllExports: {exportName} didn't validate against its schema: {len(validationErrors):,} error{'' if len(validationErrors)==1 else 's'}{f', e.g., {validationErrors[0][:300]}' if validationErrors else ''}" )
+
         if BibleOrgSysGlobals.verbosityLevel > 1:
             skipped = [name for name,result in results.items() if result is None]
             failed = [name for name,result in results.items() if result is not None and not result]
@@ -1906,6 +1919,7 @@ class BibleWriter( InternalBible ):
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.doAllExports finished: {len(succeeded)} succeeded, {len(failed)} FAILED ({', '.join(failed)}), {len(skipped)} not requested" )
             else:
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.doAllExports finished all {len(succeeded)} requested exports successfully ({len(skipped)} not requested)" )
+            if invalid: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  but {', '.join(invalid)} didn't validate against {'its schema' if len(invalid)==1 else 'their schemas'}" )
         return results
     # end of BibleWriter.doAllExports
 # end of class BibleWriter

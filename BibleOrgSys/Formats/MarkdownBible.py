@@ -30,6 +30,7 @@ from pathlib import Path
 import logging
 import os
 import re
+import unicodedata
 import zipfile
 
 from BibleOrgSys import BibleOrgSysGlobals
@@ -43,10 +44,10 @@ import usfm_markers_py
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MarkdownBible"
 PROGRAM_NAME = "Markdown Bible exporter"
-PROGRAM_VERSION = '0.05'
+PROGRAM_VERSION = '0.07'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -60,6 +61,7 @@ logger = logging.getLogger( SHORT_PROGRAM_NAME )
 MD_SPECIAL_CHARACTERS = '*_`~$#<>[]' # including [[ ]] which are used in some Greek texts but would be a link in Obsidian
 MD_PROTECT_TABLE = { ord(char):0xE100+n for n,char in enumerate( MD_SPECIAL_CHARACTERS ) }
 MD_RESTORE_TABLE = { 0xE100+n:f'&#{ord(char)};' for n,char in enumerate( MD_SPECIAL_CHARACTERS ) }
+MD_EMPHASIS_PROTECT_TABLE = { ord(char):MD_PROTECT_TABLE[ord(char)] for char in '*_' }
 USFM_CLOSING_MARKER_RE = re.compile( r'(\\\+?[a-z\d-]+\*)' )
 
 def protectSpecialCharacters( text:str ) -> str:
@@ -68,6 +70,95 @@ def protectSpecialCharacters( text:str ) -> str:
     """
     return ''.join( bit if n%2 else bit.translate( MD_PROTECT_TABLE ) for n,bit in enumerate( USFM_CLOSING_MARKER_RE.split( text ) ) )
 # end of MarkdownBible.protectSpecialCharacters
+
+def protectEmphasisCharacters( text:str ) -> str:
+    """
+    Only protect any asterisks (except for the ones in USFM closing markers) and underscores in the text.
+    """
+    return ''.join( bit if n%2 else bit.translate( MD_EMPHASIS_PROTECT_TABLE ) for n,bit in enumerate( USFM_CLOSING_MARKER_RE.split( text ) ) )
+# end of MarkdownBible.protectEmphasisCharacters
+
+
+# Emphasis is marked with single private-use characters while we work on the text, and then converted by formatEmphasis
+ITALIC_OPEN, ITALIC_CLOSE, BOLD_OPEN, BOLD_CLOSE = '\uE1F0', '\uE1F1', '\uE1F2', '\uE1F3'
+EMPHASIS_CHARACTERS = ITALIC_OPEN + ITALIC_CLOSE + BOLD_OPEN + BOLD_CLOSE
+EMPHASIS_RUN_RE = re.compile( f'[{EMPHASIS_CHARACTERS}]+' )
+EMPHASIS_CODES = { ITALIC_OPEN:('*','<em>'), ITALIC_CLOSE:('*','</em>'), BOLD_OPEN:('**','<strong>'), BOLD_CLOSE:('**','</strong>') }
+PROTECTED_ASTERISK, PROTECTED_UNDERSCORE = chr( MD_PROTECT_TABLE[ord('*')] ), chr( MD_PROTECT_TABLE[ord('_')] )
+
+def formatEmphasis( text:str ) -> str:
+    """
+    Convert our private-use emphasis characters to Markdown.
+
+    Uses asterisks because underscores don't work next to letters or numbers.
+    But even asterisks only work if they're next to the right sort of character, e.g., not in word*(added)*
+        (See https://spec.commonmark.org/0.31.2/#emphasis-and-strong-emphasis), so uses HTML for the others.
+    """
+    if not EMPHASIS_RUN_RE.search( text ): return text
+
+    # Remove any emphasis inside the same emphasis, and any unmatched characters
+    pieces, depths = [], { ITALIC_OPEN:0, BOLD_OPEN:0 }
+    for char in text:
+        if char in depths:
+            depths[char] += 1
+            if depths[char] > 1: continue
+        elif char in (ITALIC_CLOSE,BOLD_CLOSE):
+            openChar = ITALIC_OPEN if char==ITALIC_CLOSE else BOLD_OPEN
+            if depths[openChar] == 0: continue
+            depths[openChar] -= 1
+            if depths[openChar] > 0: continue
+        pieces.append( char )
+    text = ''.join( pieces )
+    for openChar,closeChar in ((ITALIC_OPEN,ITALIC_CLOSE), (BOLD_OPEN,BOLD_CLOSE)):
+        if depths[openChar]: text = f'{text.rstrip()}{closeChar}' # It was never closed
+
+    # Move spaces outside the emphasis, remove any that's now empty, and join any that's adjacent
+    lastText = None
+    while text != lastText:
+        lastText = text
+        text = re.sub( f'([{ITALIC_OPEN}{BOLD_OPEN}]+)(\\s+)', r'\2\1', text )
+        text = re.sub( f'(\\s+)([{ITALIC_CLOSE}{BOLD_CLOSE}]+)', r'\2\1', text )
+        for openChar,closeChar in ((ITALIC_OPEN,ITALIC_CLOSE), (BOLD_OPEN,BOLD_CLOSE)):
+            text = text.replace( openChar+closeChar, '' ).replace( closeChar+openChar, '' )
+
+    # Find which ones can't use asterisks
+    def isPunctuation( char:str ) -> bool: return unicodedata.category( char )[0] in 'PS' or unicodedata.category( char ) == 'Co' # including our protected characters
+    runs = list( EMPHASIS_RUN_RE.finditer( text ) )
+    runNumbers = { index:n for n,run in enumerate( runs ) for index in range( run.start(), run.end() ) }
+    partners, openIndexes = {}, {}
+    for index in runNumbers:
+        char = text[index]
+        if char in (ITALIC_OPEN,BOLD_OPEN): openIndexes[char] = index
+        else:
+            openIndex = openIndexes[ITALIC_OPEN if char==ITALIC_CLOSE else BOLD_OPEN]
+            partners[index], partners[openIndex] = openIndex, index
+    HTMLRuns = set()
+    for n,run in enumerate( runs ):
+        beforeChar, afterChar = text[run.start()-1:run.start()] or ' ', text[run.end():run.end()+1] or ' '
+        isAllOpen, isAllClose = not run.group().strip( ITALIC_OPEN+BOLD_OPEN ), not run.group().strip( ITALIC_CLOSE+BOLD_CLOSE )
+        if isAllClose: beforeChar, afterChar = afterChar, beforeChar # The rules are the mirror image
+        if not (isAllOpen or isAllClose) \
+        or isPunctuation( afterChar ) and not beforeChar.isspace() and not isPunctuation( beforeChar ):
+            HTMLRuns.add( n )
+    checkRuns = list( HTMLRuns )
+    while checkRuns: # Both ends (and everything next to them) must be the same type
+        run = runs[checkRuns.pop()]
+        for index in range( run.start(), run.end() ):
+            partnerRun = runNumbers[partners[index]]
+            if partnerRun not in HTMLRuns: HTMLRuns.add( partnerRun ); checkRuns.append( partnerRun )
+
+    return ''.join( EMPHASIS_CODES[char][1 if runNumbers[index] in HTMLRuns else 0] if index in runNumbers else char for index,char in enumerate( text ) )
+# end of MarkdownBible.formatEmphasis
+
+
+def escapeEmphasisCharacters( text:str ) -> str:
+    """
+    Escape any protected asterisks and underscores,
+        except for underscores inside a word which are always taken literally.
+    """
+    text = re.sub( f'(?<=[^\\W_]){PROTECTED_UNDERSCORE}+(?=[^\\W_])', lambda match: '_'*len(match.group()), text )
+    return text.replace( PROTECTED_UNDERSCORE, r'\_' ).replace( PROTECTED_ASTERISK, r'\*' )
+# end of MarkdownBible.escapeEmphasisCharacters
 
 
 def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=False ) -> bool:
@@ -82,17 +173,17 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
     # USFM character markers (which can also be nested, e.g., \\+nd) and their Markdown (with some inline HTML)
     MD_CHARACTER_MARKERS = {
         # Special text
-        'add':('_','_'), 'addpn':('_','_'), 'bk':('_','_'), 'dc':('',''), 'iqt':('_','_'), 'ior':('[',']'),
+        'add':(ITALIC_OPEN,ITALIC_CLOSE), 'addpn':(ITALIC_OPEN,ITALIC_CLOSE), 'bk':(ITALIC_OPEN,ITALIC_CLOSE), 'dc':('',''), 'iqt':(ITALIC_OPEN,ITALIC_CLOSE), 'ior':('[',']'),
         'k':('',''), 'nd':('',''), 'ord':('<sup>','</sup>'), 'pn':('',''), 'png':('',''), 'qt':('',''), 'rq':('',''),
-        'sig':('',''), 'sls':('',''), 'tl':('_','_'), 'wl':('_','_'), 'ta':('',''), 'pl':('**','**'), 'wj':('',''), 'qs':('',''), 'qac':('',''),
+        'sig':('',''), 'sls':('',''), 'tl':(ITALIC_OPEN,ITALIC_CLOSE), 'wl':(ITALIC_OPEN,ITALIC_CLOSE), 'ta':('',''), 'pl':(BOLD_OPEN,BOLD_CLOSE), 'wj':('',''), 'qs':('',''), 'qac':('',''),
         'ca':('(',')'), 'va':('(',')'),
         'litl':('',''), 'lik':('',''), 'liv':('',''), 'liv1':('',''), 'liv2':('',''), 'liv3':('',''),
         # Character styling
-        'bd':('**','**'), 'bdit':('**_','_**'), 'it':('_','_'), 'em':('_','_'), 'no':('',''), 'sc':('',''), 'sup':('<sup>','</sup>'),
+        'bd':(BOLD_OPEN,BOLD_CLOSE), 'bdit':(BOLD_OPEN+ITALIC_OPEN,ITALIC_CLOSE+BOLD_CLOSE), 'it':(ITALIC_OPEN,ITALIC_CLOSE), 'em':(ITALIC_OPEN,ITALIC_CLOSE), 'no':('',''), 'sc':('',''), 'sup':('<sup>','</sup>'),
         # Words, links, and indexes (any attributes are removed first)
-        'w':('_','_'), 'wg':('',''), 'wh':('',''), 'wa':('',''), 'rb':('',''), 'pro':('',''), 'jmp':('',''), 'ndx':('',''), 'xt':('',''),
+        'w':(ITALIC_OPEN,ITALIC_CLOSE), 'wg':('',''), 'wh':('',''), 'wa':('',''), 'rb':('',''), 'pro':('',''), 'jmp':('',''), 'ndx':('',''), 'xt':('',''),
         # Inside notes
-        'fv':('',''), 'fp':(' ',''), 'fw':('',''), 'fdc':('',''), 'xq':('_','_'), 'xk':('',''), 'xta':('',''), 'xot':('',''), 'xnt':('',''), 'xdc':('',''),
+        'fv':('',''), 'fp':(' ',''), 'fw':('',''), 'fdc':('',''), 'xq':(ITALIC_OPEN,ITALIC_CLOSE), 'xk':('',''), 'xta':('',''), 'xot':('',''), 'xnt':('',''), 'xdc':('',''),
         }
     MD_ATTRIBUTES_RE = re.compile( r'\|[^\\|]*(?=\\\+?(?:w|wg|wh|wa|rb|jmp|xt|ref)\*)' ) # e.g., the |strong="H1234" in \\w word|strong="H1234"\\w*
     MD_TABLE_CELL_RE = re.compile( r'\\t[hc]([rc]?)\d+(?:-\d+)? ?' ) # e.g., \\th1, \\tcr2, \\tc1-2
@@ -102,13 +193,16 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
         """
         Convert any USFM character markers (including nested ones) to Markdown.
         """
-        if '\\' not in text: return text
+        if not forObsidian and ('*' in text or '_' in text):
+            text = protectEmphasisCharacters( text )
+        if '\\' not in text: return text if forObsidian else escapeEmphasisCharacters( text )
         text = MD_ATTRIBUTES_RE.sub( '', text )
         for marker,(openMD,closeMD) in MD_CHARACTER_MARKERS.items():
             if f'\\{marker}' in text or f'\\+{marker}' in text:
                 text = text.replace( f'\\{marker} ', openMD ).replace( f'\\+{marker} ', openMD ) \
                             .replace( f'\\{marker}*', closeMD ).replace( f'\\+{marker}*', closeMD )
-        return text
+        text = formatEmphasis( text )
+        return text if forObsidian else escapeEmphasisCharacters( text )
     # end of __formatMarkdownCharacterMarkers
 
     def __formatMarkdownVerseText( BBB:BookCode, C:str, V:str, givenText:str, extras ):
@@ -126,7 +220,7 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
             def escapeAngleBrackets( noteText:str ) -> str:
                 """ Otherwise something like <the> is taken for an HTML tag and isn't displayed. """
                 if forObsidian: return protectSpecialCharacters( noteText )
-                return noteText.replace( '<', '&lt;' ).replace( '>', '&gt;' )
+                return protectEmphasisCharacters( noteText ).replace( '<', '&lt;' ).replace( '>', '&gt;' )
             # end of escapeAngleBrackets
 
 
@@ -161,7 +255,7 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
                             if closeMD: # Close the previous keyword or quotation (before any trailing space)
                                 stripped = fnText.rstrip()
                                 fnText = stripped + closeMD + fnText[len(stripped):]
-                            openMD, closeMD = {'fk':('**','**'), 'fq':('_','_'), 'fqa':('_','_'), 'fl':('**','**')}.get( marker, ('','') )
+                            openMD, closeMD = {'fk':(BOLD_OPEN,BOLD_CLOSE), 'fq':(ITALIC_OPEN,ITALIC_CLOSE), 'fqa':(ITALIC_OPEN,ITALIC_CLOSE), 'fl':(BOLD_OPEN,BOLD_CLOSE)}.get( marker, ('','') )
                             if txt.strip(): fnText += openMD + txt
                             else: fnText += txt; closeMD = ''
                         elif marker in MD_CHARACTER_MARKERS:
@@ -173,7 +267,8 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
                 else: # no internal markers found
                     bits = rawFootnoteContents.split( ' ', 1 )
                     fnText = bits[1] if len(bits)==2 else rawFootnoteContents # assume the caller is the first bit
-                fnText = ' '.join( fnText.split() )
+                fnText = formatEmphasis( ' '.join( fnText.split() ) )
+                if not forObsidian: fnText = escapeEmphasisCharacters( fnText )
                 if not fnText: return '' # Nothing to show
 
                 noteIndexKey = 'nextFootnoteIndex' if noteType=='footnote' else 'nextEndnoteIndex'
@@ -215,7 +310,8 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
                         xrefText = MDxref[2:]
                     else: # don't really know what it is — assume it's all just text
                         xrefText = MDxref
-                xrefText = ' '.join( xrefText.split() )
+                xrefText = formatEmphasis( ' '.join( xrefText.split() ) )
+                if not forObsidian: xrefText = escapeEmphasisCharacters( xrefText )
                 if not xrefText: return '' # Nothing to show
 
                 ourGlobals['nextXRefIndex'] += 1
@@ -313,7 +409,7 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
         text = __formatMarkdownCharacterMarkers( text )
         text = MD_TABLE_CELL_RE.sub( lambda match: MD_TABLE_CELL_SEPARATOR + (match.group(1) or 'l'), text ) # Split up by __formatTableRow
 
-        checkText = text.replace( '<sup>', '' ).replace( '</sup>', '' )
+        checkText = re.sub( r'</?(?:sup|em|strong)>|\\(?=[*_])', '', text )
         if '\\' in checkText or '<' in checkText or '>' in checkText:
             logger.error( f"formatMarkdownVerseText programming error: unprocessed code in {C!r} from {V!r} at {text} {givenText}:{BBB}" )
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
@@ -424,7 +520,9 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
                 inTable = True
             else:
                 formattedText = __formatMarkdownVerseText( BBB, C, V, protectSpecialCharacters( adjText ), extras ).strip() if adjText or extras else ''
-                if re.fullmatch( r'(?:ms|s|is|imt|imte|mte)\d?', marker ):
+                if marker == 'periph': # The title of a peripheral division, e.g., Preface
+                    if formattedText: text = f'{text.rstrip()}\n\n## {formattedText}\n\n'
+                elif re.fullmatch( r'(?:ms|s|is|imt|imte|mte)\d?', marker ):
                     if formattedText: # Verses are level six
                         level = min( 5, int( marker[-1] if marker[-1].isdigit() else 1 ) + (1 if marker.startswith( ('ms','im','mt') ) else 2) )
                         text = f"{text.rstrip()}\n\n{'#'*level} {formattedText}\n\n"
@@ -524,6 +622,9 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                     level = int( marker[-1] )
                     myFile.write( f"\n{'#'*level} {__formatMarkdownCharacterMarkers( adjText )}\n\n" )
+                elif marker == 'periph': # The title of a peripheral division, e.g., Preface
+                    if textBuffer: myFile.write( f"{textBuffer}\n" ); textBuffer = ''
+                    if adjText: myFile.write( f"\n## {__formatMarkdownCharacterMarkers( adjText )}\n" )
                 elif marker in ('s1','s2','s3','s4', 'is1','is2', 'ms1','ms2','ms3', ):
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                     level = int( marker[-1] ) + 2 # so s1 becomes header #3

@@ -42,10 +42,10 @@ import usfm_markers_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleBookHandler"
 PROGRAM_NAME = "USX XML Bible book handler"
-PROGRAM_VERSION = '0.37'
+PROGRAM_VERSION = '0.39'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -346,6 +346,8 @@ class USXXMLBibleBook( BibleBook ):
                 elif attrib == 'closed': # 'true' or 'false'
                     assert value in ('true','false'), f"{value=}"
                     charClosed = value == 'true'
+                elif attrib == 'strong': # USX has a colon before any letter, e.g., H1254:a (which we store as H1254a)
+                    charAttributes.append( f'''strong="{re.sub( r'([HG][0-9]+):([a-z])', r'\1\2', value )}"''' )
                 elif attrib in USX_CHAR_ATTRIBUTES or attrib.startswith( ('a-','x-') ):
                     charAttributes.append( f'{attrib}="{value}"' )
                 else:
@@ -724,6 +726,9 @@ class USXXMLBibleBook( BibleBook ):
                     idLine = idField
                     if element.text and element.text.strip(): idLine += ' ' + element.text
                     self.addLine( 'id', idLine )
+                    if version and version.startswith( '3.' ) and version != '3.0' \
+                    and not any( paraElement.get( 'style' )=='usfm' for paraElement in self.XMLTree.iter( 'para' ) ):
+                        self.addLine( 'usfm', version ) # Don't lose it (3.0 is our default for USFM exports)
                 elif element.tag == 'chapter': # milestone (not a container)
                     loadChapterNumberField( element, location )
                 elif element.tag == 'verse': # milestone (not a container in USX)

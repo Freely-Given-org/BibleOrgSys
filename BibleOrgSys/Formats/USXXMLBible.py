@@ -22,6 +22,7 @@ CHANGELOG:
     2026-12-20 Drop character formatting (e.g., \\sup) from book header paragraphs (e.g., \\h, \\toc1), which USX only allows to contain text
     2026-12-29 Export figures, reference targets, peripheral divisions, optional line breaks, study notes (with their categories),
                     and alternate and published numbers as proper USX3 elements and attributes
+    2026-12-30 Export standalone custom markers (e.g., \\z1) as <ms> elements, and ignore custom markers when validating
 """
 import os
 from pathlib import Path
@@ -55,7 +56,7 @@ from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKER
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleHandler"
 PROGRAM_NAME = "USX XML Bible handler"
-PROGRAM_VERSION = '0.56'
+PROGRAM_VERSION = '0.59'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -68,7 +69,31 @@ FOOTNOTE_CONTENT_MARKER_CLOSERS = tuple( f'{marker}*' for marker in FOOTNOTE_CON
 # A note caller is normally one character, e.g., + or - or a (but a longer word is likely to be the start of the note text)
 NOTE_CALLER_RE = re.compile( r'((?:&[a-z]+;|[^\s<&]){1,2})(?:\s+|(?=<))' )
 
+CHAR_OR_CUSTOM_MILESTONE_TAG_RE = re.compile( r'<char\b[^>]*>|</char>|<ms style="z[^>]*/>' )
+
 logger = logging.getLogger( SHORT_PROGRAM_NAME )
+
+
+def removeCustomUSXMarkers( USXText:str ) -> str:
+    """
+    Remove the tags of custom character fields and milestones, e.g., <char style="zuntr">DOM</char> becomes DOM
+        so that the rest can be validated.
+
+    The USFM/USX documentation says that user extensions (which start with z) aren't part of the standard,
+        and that they can be ignored, but the official schema doesn't allow for them.
+    """
+    openFields:list[bool] = [] # True for custom ones
+
+    def adjustTag( match ) -> str:
+        tag = match.group(0)
+        if tag.startswith( '<ms' ): return ''
+        if tag == '</char>': return '' if openFields and openFields.pop() else tag
+        isCustom = 'style="z' in tag
+        if not tag.endswith( '/>' ): openFields.append( isCustom )
+        return '' if isCustom else tag
+
+    return CHAR_OR_CUSTOM_MILESTONE_TAG_RE.sub( adjustTag, USXText )
+# end of removeCustomUSXMarkers
 
 
 def splitNoteCaller( noteText:str ) -> tuple[str,str]:
@@ -576,6 +601,20 @@ def balanceUSXTags( USXFilepath:Path|str ) -> list[str]:
 # end of balanceUSXTags
 
 
+USX_STRONGS_RE = re.compile( r'([HGhg])(\d{1,5}):?([A-Za-z]?)' )
+def getUSXStrongsNumbers( strongsString:str ) -> str:
+    """
+    USX3 requires at least four digits, and a colon before any letter,
+        e.g., H430 becomes H0430, and H1254a,H853 becomes H1254:a,H0853
+
+    Anything that we don't recognise is returned unchanged (e.g., b:H7225).
+    """
+    matches = [USX_STRONGS_RE.fullmatch( bit ) for bit in re.split( r'[,\s]+', strongsString.strip() )]
+    if not all( matches ): return strongsString
+    return ','.join( f"{match.group(1).upper()}{match.group(2).zfill( 4 )}{':' if match.group(3) else ''}{match.group(3).lower()}" for match in matches )
+# end of USXXMLBible.getUSXStrongsNumbers
+
+
 def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationSchema ) -> bool:
     """
     Or toUSX3XML
@@ -618,6 +657,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             """
             attributeDict:dict[str,str] = {}
             for name,value in parseAttributes( USFMmarker, USFMattributes ):
+                if name == 'strong': value = getUSXStrongsNumbers( value )
                 if name not in attributeDict: attributeDict[name] = value
                 elif value != attributeDict[name]: # XML can't have the same attribute twice (but it's harmless if it's just repeated, e.g., x-tw in the UHB)
                     logger.error( f"toUSXXML: Ignored second {name} attribute {value!r} (after {attributeDict[name]!r}) for \\{USFMmarker} in {BBB} {C}:{V}" )
@@ -744,18 +784,19 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             if '\\z' in adjText or '\\+z' in adjText:
                 # Handle custom (character) markers
                 while True:
-                    matchOpen = re.search( r'\\(\+?)z([\w\d]+?) ', adjText )
+                    matchOpen = re.search( r'\\(\+?)z([\w\d]+)(?: |$)', adjText )
                     if not matchOpen: break
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Matched custom marker open '{matchOpen.group(0)}'" )
                     # adjText = adjText[:matchOpen.start(0)] + f'<char style="z{matchOpen.group(1)}"CLOSED_BIT>' + adjText[matchOpen.end(0):]
-                    adjText = f'{adjText[:matchOpen.start(0)]}<char style="z{matchOpen.group(2)}">{adjText[matchOpen.end(0):]}'
                     # haveOpenChar = True
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "adjText", adjText )
-                    matchClose = re.search( rf'\\{re.escape( matchOpen.group(1) )}z{matchOpen.group(2)}\*', adjText )
-                    if not matchClose: adjText += '</char>' # Standalone ones, e.g., \\z1, are for the rest of the line
+                    adjText, textAfter = adjText[:matchOpen.start(0)], adjText[matchOpen.end(0):]
+                    matchClose = re.search( rf'\\{re.escape( matchOpen.group(1) )}z{matchOpen.group(2)}\*', textAfter )
+                    if not matchClose: # Standalone ones, e.g., \\z1, only mark a place
+                        adjText = f'{adjText}<ms style="z{matchOpen.group(2)}" />{textAfter}'
                     else:
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Matched custom marker close '{matchClose.group(0)}'" )
-                        adjText = f'{adjText[:matchClose.start(0)]}</char>{adjText[matchClose.end(0):]}'
+                        adjText = f'{adjText}<char style="z{matchOpen.group(2)}">{textAfter[:matchClose.start(0)]}</char>{textAfter[matchClose.end(0):]}'
                         # if haveOpenChar:
                         #     adjText = adjText.replace( 'CLOSED_BIT', '' ) # Fix up closed bit since it was specifically closed
                         #     haveOpenChar = False
@@ -1129,13 +1170,16 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             unhandledBooks.append( BBB )
             return
 
-        version = 3.0
+        # The version number from any \usfm line goes in the usx element (and mustn't be in a paragraph of its own)
+        USFMVersion = next( (( entry.getAdjustedText() or '' ).strip() for entry in bkData._processedLines if entry.getMarker()=='usfm'), '' )
+        USXVersion = USFMVersion if re.fullmatch( r'3\.\d+(?:\.\d+)?', USFMVersion ) else '3.0'
+        hasPeripheralDivisions = any( entry.getMarker()=='periph' for entry in bkData._processedLines ) # e.g., FRT and INT
         C, V = '-1', '-1' # So first/id line starts at -1:0
         xw = MLWriter( BibleOrgSysGlobals.makeSafeFilename( f'{USXNumber}{USXAbbrev}.usx' ), filesFolder )
         xw.setHumanReadable()
         xw.spaceBeforeSelfcloseTag = True
         xw.start( lineEndings='w', writeBOM=True ) # Try to imitate Paratext output as closely as possible
-        xw.writeLineOpen( 'usx', (('version','3.0') if version>=3 else None ) )
+        xw.writeLineOpen( 'usx', ('version',USXVersion) )
         haveOpenPara = paraJustOpened = haveWrittenCP = False
         haveOpenVerse = haveOpenTable = haveOpenRow = haveOpenCell = haveOpenPeriph = False
         gotVP = None
@@ -1248,6 +1292,11 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             or (marker=='iot' and processedBibleEntry.isAdded()):
                 continue # Just ignore added markers — not needed here
             if marker == 'cl¤': marker = originalMarker = 'cl' # Our marker for a chapter label (for the whole book) before chapter 1
+            if marker == 'usfm': continue # Already in the usx element
+            if marker == 'ide' and hasPeripheralDivisions: continue # Not allowed before a periph (and the encoding is already in the XML declaration)
+            if marker == 'rem' and hasPeripheralDivisions and not haveOpenPeriph: # Not allowed before a periph either
+                logger.info( f"toUSXXML: Dropped \\rem line before the first \\periph in {BBB}: {text!r}" )
+                continue
             if marker in USFM_PRECHAPTER_MARKERS:
                 if self.doExtraChecking:
                     assert C=='-1' or marker=='rem' or marker.startswith('mte')
@@ -1400,7 +1449,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 logger.error( f"toUSXXML: {BBB} had mismatched character fields so {change}" )
             if syntaxError := getXMLSyntaxError( USXFilepath ):
                 logger.critical( f"toUSXXML: {BBB} USX file is not well-formed XML: {syntaxError}" )
-        if validationSchema: return xw.validate( validationSchema ) # Returns a 3-tuple: intCode, logString, errorLogString
+        if validationSchema: return xw.validate( validationSchema, removeCustomUSXMarkers ) # Returns a 3-tuple: intCode, logString, errorLogString
     # end of toUSXXML.writeUSXBook
 
     # Set-up our Bible reference system
@@ -1812,7 +1861,7 @@ def createUSX2XMLFiles( BibleObject, outputFolderpath:Path, controlDict:dict, va
             or (marker=='iot' and processedBibleEntry.isAdded()):
                 continue # Just ignore added markers — not needed here
             if marker == 'cl¤': marker = originalMarker = 'cl' # Our marker for a chapter label (for the whole book) before chapter 1
-            if marker == 'usfm': continue # USX 2 has no paragraph style for the USFM version (USX 3 does)
+            if marker == 'usfm': continue # USX 2 has no paragraph style for the USFM version (and USX 3 puts it in the usx element)
             if marker in USFM_PRECHAPTER_MARKERS:
                 if BibleObject.doExtraChecking:
                     assert C=='-1' or marker=='rem' or marker.startswith('mte')

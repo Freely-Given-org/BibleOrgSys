@@ -22,6 +22,7 @@ Needs the ImageMagick convert program.
 The code was moved here from BibleWriter.py in December 2026.
 """
 from datetime import datetime
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 import logging
 import os
@@ -40,16 +41,19 @@ from bible_organisational_system import withPublishedVerseNumbers
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "PhotoBible"
 PROGRAM_NAME = "PhotoBible exporter"
-PROGRAM_VERSION = '0.02'
+PROGRAM_VERSION = '0.03'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
 
 
 logger = logging.getLogger( SHORT_PROGRAM_NAME )
+
+
+MAX_RENDERING_THREADS = 8 # Each one runs ImageMagick on one page (and other exports are often running at the same time)
 
 
 def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpath:Path ) -> bool:
@@ -130,11 +134,15 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
 
     def renderCommands( commandList, jpegFilepath ):
         """
-        Given a list of commands, apply them to the existing JPEG file.
+        Given a list of commands, apply them to a new copy of the blank JPEG file.
+
+        This is run in a separate thread, so mustn't use any of the variables that change from page to page.
 
         Returns an errorcode.
         """
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"renderCommands: {commandList} on {jpegFilepath}" )
+
+        shutil.copy( blankFilepath, jpegFilepath ) # Copy it under its own name
 
         # Run the script on our data
         if sys.platform.startswith( 'win' ): parameters = [ 'imconvert.exe' ]
@@ -157,8 +165,20 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
             logger.critical( "renderE: " + programErrorOutputString )
             #with open( os.path.join( outputFolderpath, 'UncompressedScriptErrorOutput.txt" ), 'wt', encoding='utf-8' ) as myFile: myFile.write( programErrorOutputString )
 
+        if returnCode: # e.g., 124 if it timed out (which doesn't give any message)
+            logger.critical( f"toPhotoBible: failed to render {jpegFilepath} (error code {returnCode})" )
         return returnCode
     # end of createPhotoBible.renderCommands
+
+
+    renderingFutures:dict[str,Future] = {} # Filepaths and the (perhaps unfinished) rendering of each page
+    def queueRendering( commandList, jpegFilepath:str ) -> None:
+        """
+        Render the page in another thread, because ImageMagick is much slower than composing the page.
+        """
+        if jpegFilepath in renderingFutures: renderingFutures[jpegFilepath].result() # Don't write the same file from two threads
+        renderingFutures[jpegFilepath] = renderingExecutor.submit( renderCommands, commandList, jpegFilepath )
+    # end of createPhotoBible.queueRendering
 
 
     lastFontcolor = lastFontsize = lastFontname = None # We keep track of these to avoid unnecessary duplicates
@@ -212,8 +232,8 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
 
     def renderPage( BBB:BookCode, C:str, bookName, text, jpegFilepath, fontsize=None ):
         """
-        Creates a "blank" JPEG file
-            and then writes lines across the top of the background image.
+        Composes the lines of the page
+            and then queues them to be written across the top of a copy of the background image.
 
         Returns any left-over text.
 
@@ -223,10 +243,6 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
         lastFontcolor = lastFontsize = lastFontname = None # So we're sure to get the initial commands in the stream
 
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"\nrenderPage( {BBB}, {C}, {repr(bookName)}, {repr(text)}, {jpegFilepath}, {fontsize} )" )
-
-        # Create the blank file
-        shutil.copy( blankFilepath, jpegFilepath ) # Copy it under its own name
-
         if fontsize is None: fontsize = defaultFontSize
         leading = int( defaultLeadingRatio * fontsize )
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Leading is {leading} for {fontsize}" )
@@ -385,7 +401,7 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
             if outputLineCount >= maxLines: break
 
         # Now render all those commands at once
-        renderCommands( totalCommands, jpegFilepath ) # Do all the rendering at once
+        queueRendering( totalCommands, jpegFilepath ) # Do all the rendering at once
 
         # Find the left-over text
         leftoverText = ''
@@ -455,131 +471,133 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
 
     # This is the main code of toPhotoBible
     # Write the JPG files in the appropriate folders
-    for BBB,bookObject in BibleObject.books.items(): # BBB is our three-character book code
-        if BibleOrgSysGlobals.verbosityLevel > 2: # More than usual coz this is slower than most exports
-            vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"toPhotoBible: processing {BibleObject.abbreviation} {BBB}…" )
+    with ThreadPoolExecutor( max_workers=max( 1, min( MAX_RENDERING_THREADS, BibleOrgSysGlobals.maxProcesses ) ) ) as renderingExecutor: # Waits for all the pages at the end
+        for BBB,bookObject in BibleObject.books.items(): # BBB is our three-character book code
+            if BibleOrgSysGlobals.verbosityLevel > 2: # More than usual coz this is slower than most exports
+                vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"toPhotoBible: processing {BibleObject.abbreviation} {BBB}…" )
 
-        internalBibleBookData = withPublishedVerseNumbers( bookObject._processedLines )
+            internalBibleBookData = withPublishedVerseNumbers( bookObject._processedLines )
 
-        # Find a suitable bookname
-        #bookName = BibleObject.getAssumedBookName( BBB )
-        for bookName in (BibleObject.getAssumedBookName(BBB), BibleObject.getLongTOCName(BBB), BibleObject.getShortTOCName(BBB), BibleObject.getBooknameAbbreviation(BBB), ):
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Tried bookName:", repr(bookName) )
-            if bookName is not None and len(bookName)<=maxBooknameLetters: break
-        bookAbbrev = BibleObject.getBooknameAbbreviation( BBB )
-        bookAbbrev = BBB if not bookAbbrev else BibleOrgSysGlobals.makeSafeFilename( bookAbbrev.replace( ' ', '' ) )
+            # Find a suitable bookname
+            #bookName = BibleObject.getAssumedBookName( BBB )
+            for bookName in (BibleObject.getAssumedBookName(BBB), BibleObject.getLongTOCName(BBB), BibleObject.getShortTOCName(BBB), BibleObject.getBooknameAbbreviation(BBB), ):
+                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Tried bookName:", repr(bookName) )
+                if bookName is not None and len(bookName)<=maxBooknameLetters: break
+            bookAbbrev = BibleObject.getBooknameAbbreviation( BBB )
+            bookAbbrev = BBB if not bookAbbrev else BibleOrgSysGlobals.makeSafeFilename( bookAbbrev.replace( ' ', '' ) )
 
-        BBBnum = bos_books_codes_py.get_reference_number( BBB )
-        maxChapters = bos_books_codes_py.get_max_chapters( BBB )
+            BBBnum = bos_books_codes_py.get_reference_number( BBB )
+            maxChapters = bos_books_codes_py.get_max_chapters( BBB )
 
-        # Find a suitable folder name and make the necessary folder(s)
-        if bos_books_codes_py.is_old_testament_nr( BBB ):
-            subfolderName = 'OT/'
-        elif bos_books_codes_py.is_new_testament_nr( BBB ):
-            subfolderName = 'NT/'
-        else:
-            subfolderName = 'Other/'
-        if BBBnum < 100: bookFolderName = f'{BBBnum:02}-{bookAbbrev}/'
-        else: bookFolderName = f'{BBBnum:03}-{bookAbbrev}/' # Should rarely happen
-        bookFolderpath = os.path.join( outputFolderpath, subfolderName, bookFolderName )
-        if not os.access( bookFolderpath, os.F_OK ): os.makedirs( bookFolderpath ) # Make the empty folder if there wasn't already one there
-
-        # First of all, get the text (by chapter) into textBuffer
-        C, V = '-1', '-1' # So first/id line starts at -1:0
-        intC, numVerses = -1, 0
-        lastMarker = gotVP = None
-        textBuffer = ''
-        for entry in internalBibleBookData:
-            marker, cleanText = entry.getMarker(), entry.getCleanText() # Clean text completely ignores formatting and footnotes, cross-references, etc.
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, marker, repr(cleanText) )
-            if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=':
-                continue # Just ignore added markers — not needed here
-            if marker in USFM_PRECHAPTER_MARKERS:
-                if BibleObject.doExtraChecking:
-                    assert C=='-1' or marker=='rem' or marker.startswith('mte')
-                V = advancePrechapterV( V )
-
-            if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie',): # Just ignore these lines
-                ignoredMarkers.add( marker )
-            elif marker in ('mt1','mt2','mt3','mt4','mte1','mte2',
-                            'imt1','imt2','imt3','imt4', 'imte1','imte2', 'periph',): # Simple headings
-                #if textBuffer: textBuffer += '\n'
-                textBuffer += '\n\nHhH' + cleanText + '\n'
-            elif marker in ('s1','s2','s3','s4', 'is1','is2', 'ms1','ms2','ms3', 'sr',): # Simple headings
-                #if textBuffer: textBuffer += '\n'
-                textBuffer += '\n\nSsS' + cleanText + '\n'
-            elif marker in USFM_ALL_INTRODUCTION_MARKERS: # Drop the introduction
-                ignoredMarkers.add( marker )
-
-            elif marker in ('c','cp',): # cp should follow (and thus override) c
-                if textBuffer: renderChapterText( BBB, BBBnum, bookName, bookAbbrev, C, intC, maxChapters, numVerses, textBuffer, bookFolderpath ); textBuffer = ''
-                C, V = cleanText, '0'
-                if marker == 'c':
-                    try: intC = int( C ) # But cp text might not be an integer
-                    except ValueError: logger.critical( f"toPhotoBible: will overwrite chapter {intC} of {BBB} (couldn't process {C!r})" )
-                numVerses = 0
-            elif marker == 'cl': # specific chapter label
-                textBuffer += '\n' + cleanText
-            elif marker in ('c#',): # These are the markers that we can safely ignore for this export
-                ignoredMarkers.add( marker )
-            elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
-                gotVP = cleanText # Just remember it for now
-            elif marker == 'v':
-                V = cleanText
-                if gotVP: # this is a replacement verse number for publishing
-                    cleanText = gotVP
-                    gotVP = None
-                textBuffer += (' ' if textBuffer and textBuffer[-1]!='\n' else '') + 'VvV' + cleanText + ' '
-                numVerses += 1
-
-            elif marker in ('d','qa','sp','cd', 'lit',):
-                #assert cleanText or extras
-                textBuffer += '\n' + cleanText
-            elif marker in ('r','sr','mr',):
-                #numSpaces = ( maxLineCharacters - len(cleanText) ) // 2
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, len(cleanText), "numSpaces:", numSpaces, repr(cleanText) )
-                #textBuffer += '\n' + ' '*numSpaces + cleanText # Roughly centred
-                if lastMarker not in ('s1','s2','s3','s4',): textBuffer += '\n' # Section headings already have one at the end
-                textBuffer += 'RrR' + ' '*((maxLineCharacters+1-len(cleanText))//2) + cleanText + '\n' # Roughly centred
-            elif marker in ('p', 'pi1','pi2','pi3', 'po','pr','pm','pmo','pmc','pmr','cls',
-                            'q1','q2','q3','q4', 'qr','qc','qd','qm1','qm2','qm3','qm4', 'm','mi1','mi2','mi3','im','imi', 'ph1','ph2','ph3','pc',
-                            'li1','li2','li3','li4', 'ip','ipi', 'ili1','ili2', 'iex',):
-                # Just put it on a new line
-                textBuffer += '\n'
-                if marker not in ('m','pmo','pmc','mi1','mi2','mi3','im','imi','ph1','ph2','ph3',): textBuffer += '  ' # Non-break spaces won't be lost later
-                if marker in ('li1','li2','li3','li4', 'ili1','ili2'): textBuffer += '• '
-                if marker in ('ipi','pi1','pm','pmo','pmc','pmr','q1','qm1','ph1','mi1','imi','li1','ili1',): textBuffer += '_I1_'
-                elif marker in ('pi2','q2','qm2','ph2','mi2','li2','ili2',): textBuffer += '_I2_'
-                elif marker in ('pi3','q3','qm3','ph3','mi3','li3'): textBuffer += '_I3_'
-                elif marker in ('q4','qm4','li4'): textBuffer += '_I4_'
-                #if marker == 'q2': textBuffer += ' '
-                #elif marker == 'q3': textBuffer += '  '
-                if marker in ('ip','ipi','ili1','ili2'): textBuffer += cleanText
-                elif BibleOrgSysGlobals.debugFlag: assert not cleanText
-            elif marker == 'tr':
-                #assert cleanText or extras
-                textBuffer += '\n' + cleanText
-            elif marker in ('v~','XXXp~',):
-                #assert cleanText or extras
-                textBuffer += cleanText
-            elif marker in ('b','nb','ib',):
-                if BibleObject.doExtraChecking: assert not cleanText
-                textBuffer += '\n'
-                textBuffer += '\n'
+            # Find a suitable folder name and make the necessary folder(s)
+            if bos_books_codes_py.is_old_testament_nr( BBB ):
+                subfolderName = 'OT/'
+            elif bos_books_codes_py.is_new_testament_nr( BBB ):
+                subfolderName = 'NT/'
             else:
-                if cleanText:
-                    logger.error( f"toPhotoBible: {BibleObject.abbreviation} lost text in {marker} field in {BBB} {C}:{V} {cleanText!r}" )
-                    if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-                unhandledMarkers.add( marker )
-            #if extras and marker not in ('v~','XXXp~',):
-                #logger.critical( f"toPhotoBible: extras not handled for {marker} at {BBB} {C}:{V}" )
-                #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-            lastMarker = marker
-        if textBuffer: renderChapterText( BBB, BBBnum, bookName, bookAbbrev, C, intC, maxChapters, numVerses, textBuffer, bookFolderpath ) # Write the last bit
+                subfolderName = 'Other/'
+            if BBBnum < 100: bookFolderName = f'{BBBnum:02}-{bookAbbrev}/'
+            else: bookFolderName = f'{BBBnum:03}-{bookAbbrev}/' # Should rarely happen
+            bookFolderpath = os.path.join( outputFolderpath, subfolderName, bookFolderName )
+            if not os.access( bookFolderpath, os.F_OK ): os.makedirs( bookFolderpath ) # Make the empty folder if there wasn't already one there
 
-                #if verseByVerse:
-                    #myFile.write( "{} ({}): {!r} {!r} {}\n" \
-                        #.format( entry.getMarker(), entry.getOriginalMarker(), entry.getAdjustedText(), entry.getCleanText(), entry.getExtras() ) )
+            # First of all, get the text (by chapter) into textBuffer
+            C, V = '-1', '-1' # So first/id line starts at -1:0
+            intC, numVerses = -1, 0
+            lastMarker = gotVP = None
+            textBuffer = ''
+            for entry in internalBibleBookData:
+                marker, cleanText = entry.getMarker(), entry.getCleanText() # Clean text completely ignores formatting and footnotes, cross-references, etc.
+                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, V, marker, repr(cleanText) )
+                if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker=='v=':
+                    continue # Just ignore added markers — not needed here
+                if marker in USFM_PRECHAPTER_MARKERS:
+                    if BibleObject.doExtraChecking:
+                        assert C=='-1' or marker=='rem' or marker.startswith('mte')
+                    V = advancePrechapterV( V )
+
+                if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie',): # Just ignore these lines
+                    ignoredMarkers.add( marker )
+                elif marker in ('mt1','mt2','mt3','mt4','mte1','mte2',
+                                'imt1','imt2','imt3','imt4', 'imte1','imte2', 'periph',): # Simple headings
+                    #if textBuffer: textBuffer += '\n'
+                    textBuffer += '\n\nHhH' + cleanText + '\n'
+                elif marker in ('s1','s2','s3','s4', 'is1','is2', 'ms1','ms2','ms3', 'sr',): # Simple headings
+                    #if textBuffer: textBuffer += '\n'
+                    textBuffer += '\n\nSsS' + cleanText + '\n'
+                elif marker in USFM_ALL_INTRODUCTION_MARKERS: # Drop the introduction
+                    ignoredMarkers.add( marker )
+
+                elif marker in ('c','cp',): # cp should follow (and thus override) c
+                    if textBuffer: renderChapterText( BBB, BBBnum, bookName, bookAbbrev, C, intC, maxChapters, numVerses, textBuffer, bookFolderpath ); textBuffer = ''
+                    C, V = cleanText, '0'
+                    if marker == 'c':
+                        try: intC = int( C ) # But cp text might not be an integer
+                        except ValueError: logger.critical( f"toPhotoBible: will overwrite chapter {intC} of {BBB} (couldn't process {C!r})" )
+                    numVerses = 0
+                elif marker == 'cl': # specific chapter label
+                    textBuffer += '\n' + cleanText
+                elif marker in ('c#',): # These are the markers that we can safely ignore for this export
+                    ignoredMarkers.add( marker )
+                elif marker == 'vp#': # This precedes a v field and has the verse number to be printed
+                    gotVP = cleanText # Just remember it for now
+                elif marker == 'v':
+                    V = cleanText
+                    if gotVP: # this is a replacement verse number for publishing
+                        cleanText = gotVP
+                        gotVP = None
+                    textBuffer += (' ' if textBuffer and textBuffer[-1]!='\n' else '') + 'VvV' + cleanText + ' '
+                    numVerses += 1
+
+                elif marker in ('d','qa','sp','cd', 'lit',):
+                    #assert cleanText or extras
+                    textBuffer += '\n' + cleanText
+                elif marker in ('r','sr','mr',):
+                    #numSpaces = ( maxLineCharacters - len(cleanText) ) // 2
+                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, BBB, C, len(cleanText), "numSpaces:", numSpaces, repr(cleanText) )
+                    #textBuffer += '\n' + ' '*numSpaces + cleanText # Roughly centred
+                    if lastMarker not in ('s1','s2','s3','s4',): textBuffer += '\n' # Section headings already have one at the end
+                    textBuffer += 'RrR' + ' '*((maxLineCharacters+1-len(cleanText))//2) + cleanText + '\n' # Roughly centred
+                elif marker in ('p', 'pi1','pi2','pi3', 'po','pr','pm','pmo','pmc','pmr','cls',
+                                'q1','q2','q3','q4', 'qr','qc','qd','qm1','qm2','qm3','qm4', 'm','mi1','mi2','mi3','im','imi', 'ph1','ph2','ph3','pc',
+                                'li1','li2','li3','li4', 'ip','ipi', 'ili1','ili2', 'iex',):
+                    # Just put it on a new line
+                    textBuffer += '\n'
+                    if marker not in ('m','pmo','pmc','mi1','mi2','mi3','im','imi','ph1','ph2','ph3',): textBuffer += '  ' # Non-break spaces won't be lost later
+                    if marker in ('li1','li2','li3','li4', 'ili1','ili2'): textBuffer += '• '
+                    if marker in ('ipi','pi1','pm','pmo','pmc','pmr','q1','qm1','ph1','mi1','imi','li1','ili1',): textBuffer += '_I1_'
+                    elif marker in ('pi2','q2','qm2','ph2','mi2','li2','ili2',): textBuffer += '_I2_'
+                    elif marker in ('pi3','q3','qm3','ph3','mi3','li3'): textBuffer += '_I3_'
+                    elif marker in ('q4','qm4','li4'): textBuffer += '_I4_'
+                    #if marker == 'q2': textBuffer += ' '
+                    #elif marker == 'q3': textBuffer += '  '
+                    if marker in ('ip','ipi','ili1','ili2'): textBuffer += cleanText
+                    elif BibleOrgSysGlobals.debugFlag: assert not cleanText
+                elif marker == 'tr':
+                    #assert cleanText or extras
+                    textBuffer += '\n' + cleanText
+                elif marker in ('v~','XXXp~',):
+                    #assert cleanText or extras
+                    textBuffer += cleanText
+                elif marker in ('b','nb','ib',):
+                    if BibleObject.doExtraChecking: assert not cleanText
+                    textBuffer += '\n'
+                    textBuffer += '\n'
+                else:
+                    if cleanText:
+                        logger.error( f"toPhotoBible: {BibleObject.abbreviation} lost text in {marker} field in {BBB} {C}:{V} {cleanText!r}" )
+                        if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
+                    unhandledMarkers.add( marker )
+                #if extras and marker not in ('v~','XXXp~',):
+                    #logger.critical( f"toPhotoBible: extras not handled for {marker} at {BBB} {C}:{V}" )
+                    #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
+                lastMarker = marker
+            if textBuffer: renderChapterText( BBB, BBBnum, bookName, bookAbbrev, C, intC, maxChapters, numVerses, textBuffer, bookFolderpath ) # Write the last bit
+
+                    #if verseByVerse:
+                        #myFile.write( "{} ({}): {!r} {!r} {}\n" \
+                            #.format( entry.getMarker(), entry.getOriginalMarker(), entry.getAdjustedText(), entry.getCleanText(), entry.getExtras() ) )
+    for future in renderingFutures.values(): future.result() # Raises any exception that happened in the thread
 
     if ignoredMarkers:
         logger.info( f"toPhotoBible: Ignored markers were {ignoredMarkers}" )

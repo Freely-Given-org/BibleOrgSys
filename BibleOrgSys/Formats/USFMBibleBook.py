@@ -34,6 +34,7 @@ CHANGELOG:
                 and guess where to close unclosed character fields (only if mission critical, otherwise they're just reported)
     2026-12-28 Handle text straight after \\ts\\* (e.g., ULT 2CH 6:13) instead of crashing
     2026-12-29 Keep all the words of aligned psalm titles (\\d) and speakers (\\sp) that are spread over several lines (e.g., ULT Psa 3)
+    2026-12-30 Give the correct verse in load messages (it was often the following verse)
     2026-12-24 Keep \\qs* when it's on a line by itself (e.g., ULT Psa 3:2) so that the \\qs field gets closed
 """
 from typing import Any
@@ -49,13 +50,14 @@ from BibleOrgSys.Bible import Bible, BibleBook
 import usfm_markers_py
 from bible_organisational_system import WordLinks
 from BibleOrgSys.Internals.NotKept import countNotKept
+from BibleOrgSys.Internals.InternalBibleBook import getLineCV
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFMBibleBook"
 PROGRAM_NAME = "USFM Bible book handler"
-PROGRAM_VERSION = '0.79'
+PROGRAM_VERSION = '0.80'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -317,7 +319,7 @@ class USFMBibleBook( BibleBook ):
 
             Also convert ~ to a proper non-break space.
 
-            Uses C and V from the surrounding program context to make user messages more useful.
+            NOTE: We're always a line behind, so we have our own C and V here (to make user messages more useful).
 
             Note: for uwAligned data, calls will look something like this:
                     doAddLine( 'XXXp~', '\\w Simon|x-occurrence="1" x-occurrences="1"\\w*' )
@@ -325,6 +327,8 @@ class USFMBibleBook( BibleBook ):
             """
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
                 fnPrint( DEBUGGING_THIS_MODULE, f"doAddLine( '{addMarker}', '{addText}' )" )
+            nonlocal lineC, lineV
+            C, V = lineC, lineV = getLineCV( addMarker, addText, lineC, lineV )
             # assert addText.count('\\w ') == addText.count('\\w*') # Logged around line 445
             # The below is a false assumption
             #   See: \w='480|x-occurrence="1" x-occurrences="1"\w*\w th|x-occurrence="1" x-occurrences="1"\w*' after ULT KI1 6:1
@@ -402,6 +406,7 @@ class USFMBibleBook( BibleBook ):
                         ix = iMIndex + 1 + len(insideMarker) + len(nextSignificantChar) # Get the start of the next text -- the 1 is for the backslash
                         # dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Did a split from {addMarker}:{addText!r} to {marker}:{thisText!r} leaving {insideMarker}:{text[ix:]!r}" )
                         marker = insideMarker # setup for the next line
+                        C, V = lineC, lineV = getLineCV( insideMarker, text[ix:], lineC, lineV )
                 if ix != 0: # We must have separated multiple lines
                     text = text[ix:] # Get the final bit of the line
 
@@ -727,6 +732,7 @@ class USFMBibleBook( BibleBook ):
 
         # Do some important cleaning up before we save the data
         C, V = '-1', '-1' # So first/id line starts at -1:0
+        lineC, lineV = C, V # For doAddLine, which is always a line behind
         lastMarker = lastText = None
         loadErrors:list[str] = []
         repeatedProblems:dict[str,list[str]] = {} # Things that can happen thousands of times, so we only give one error for each in the book
