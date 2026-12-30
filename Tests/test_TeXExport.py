@@ -2,11 +2,15 @@
 Tests for the TeX export (toTeX in BibleWriter.py and Formats/TeXBible.py).
 """
 import unittest
+from unittest.mock import patch
+import re
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 
 from BibleOrgSys import BibleOrgSysGlobals
+from BibleOrgSys.Formats import TeXBible
 from BibleOrgSys.Formats.USFMBible import USFMBible
 
 
@@ -29,7 +33,7 @@ class TeXExportTestCase(unittest.TestCase):
         bible = USFMBible( sourceFolder, givenAbbreviation='TEST' )
         bible.load()
         cls.outputFolder = cls.tempFolder.joinpath( 'out' )
-        with cls().assertNoLogs( 'TeXBible', level='WARNING' ): # Custom markers, e.g., \\zz, don't need a warning
+        with cls().assertNoLogs( 'TeXBible', level='WARNING' if shutil.which( 'xelatex' ) else 'ERROR' ): # Custom markers, e.g., \\zz, don't need a warning
             cls.result = bible.toTeX( str(cls.outputFolder) )
         cls.texLines = cls.outputFolder.joinpath( '00-PSA_BOS-BibleWriter.tex' ).read_text( encoding='utf-8' ).splitlines()
 
@@ -86,6 +90,49 @@ class TeXExportTestCase(unittest.TestCase):
         if shutil.which( 'xelatex' ):
             for logFilepath in outputFolder.glob( '*RUT*.log' ):
                 self.assertNotIn( '\n! ', logFilepath.read_text( encoding='utf-8', errors='replace' ) )
+
+    def exportText( self, name:str, USFMText:str ) -> tuple[Path,str]:
+        """ Returns the output folder and the TeX code of the (only) book """
+        sourceFolder = self.tempFolder.joinpath( name )
+        sourceFolder.mkdir()
+        sourceFolder.joinpath( '08RUTTEST.SFM' ).write_text( USFMText, encoding='utf-8' )
+        bible = USFMBible( sourceFolder, givenAbbreviation=name )
+        bible.load()
+        outputFolder = self.tempFolder.joinpath( f'{name}Out' )
+        self.assertTrue( bible.toTeX( str(outputFolder) ) )
+        return outputFolder, next( outputFolder.glob( '*RUT*.tex' ) ).read_text( encoding='utf-8' )
+
+    def test_rightToLeft(self) -> None:
+        outputFolder, text = self.exportText( 'RTL', '\\id RUT\n\\h Ruth\n\\mt1 רות\n\\c 1\n\\s1 כותרת\n\\p\n\\v 1 ויהי (בימי) some words here שפט השפטים\\f + \\ft See (this) word: ויהי.\\f* ויהי.\n' )
+        self.assertIn( '\\BibleRightToLeft\n', text )
+        self.assertIn( '\\renewcommand{\\BibleHeaderDirection}{L}', text ) # The book name is in English
+        self.assertIn( '\\BibleHebrewText{ויהי} )\\BibleHebrewText{בימי}( \\BibleLTRText{some words here} ', text ) # XeTeX doesn't mirror the brackets
+        self.assertIn( '\\BibleFootnote{\\BibleLTRText{See (this) word: \\BibleHebrewText{ויהי}.}}', text )
+        for logFilepath in outputFolder.glob( '*.log' ): self.assertNotIn( '\n! ', logFilepath.read_text( encoding='utf-8', errors='replace' ) )
+        self.assertNotIn( '\\BibleRightToLeft', '\n'.join( self.texLines ) )
+
+    def test_contents(self) -> None:
+        """ We need headings before we can have a table of contents, and the page numbers have to be right """
+        _outputFolder, text = self.exportText( 'NoHeadings', '\\id RUT\n\\h Ruth\n\\mt1 Ruth\n\\c 1\n\\p\n\\v 1 Some text.\n' )
+        self.assertNotIn( 'BibleBookTableOfContents', text )
+        chapters = ''.join( f'\\c {C}\n\\s1 Heading {C}\n\\p\n' + ''.join( f'\\v {V} {"Some more words. "*20}\n' for V in range( 1, 30 ) ) for C in range( 1, 5 ) )
+        outputFolder, text = self.exportText( 'Headings', f'\\id RUT\n\\h Ruth\n\\mt1 Ruth\n{chapters}' )
+        self.assertIn( '\\BibleBookTableOfContents\n', text )
+        self.assertFalse( list( outputFolder.glob( '*.toc' ) ) + list( outputFolder.glob( '*.aux' ) ) )
+        if not shutil.which( 'xelatex' ) or not shutil.which( 'pdftotext' ): return
+        for style in ('Bible1','Bible2'):
+            pages = subprocess.run( ['pdftotext','-layout',str(next( outputFolder.glob( f'*RUT*.{style}.pdf' ) )),'-'], stdout=subprocess.PIPE, text=True, check=True ).stdout.split( '\f' )
+            contents = re.findall( r'Heading (\d) [. ]+ (\d+)', next( page for page in pages if 'Contents' in page ) )
+            self.assertEqual( [C for C,_pageNumber in contents], ['1','2','3','4'], style )
+            for C,pageNumber in contents:
+                headingPage = next( page for page in pages if re.search( rf'Heading {C}(?! [. ]*\.)', page ) and 'Contents' not in page )
+                self.assertIn( pageNumber, headingPage.lstrip().split( '\n' )[0].split(), f"{style} heading {C}" ) # At the top of the page
+
+    @unittest.skipUnless( shutil.which( 'xelatex' ), "xelatex isn't installed" )
+    def test_timeout(self) -> None:
+        with patch.object( TeXBible, 'TEX_BOOK_TIMEOUT_SECONDS', 0.01 ), self.assertLogs( 'TeXBible', level='ERROR' ) as logs:
+            self.exportText( 'Timeout', '\\id RUT\n\\h Ruth\n\\mt1 Ruth\n\\c 1\n\\p\n\\v 1 Some text.\n' )
+        self.assertIn( "Couldn't make the Bible1 PDF for RUT (xelatex timed out", '\n'.join( logs.output ) )
 
     @unittest.skipUnless( shutil.which( 'xelatex' ), "xelatex isn't installed" )
     def test_xelatex(self) -> None:

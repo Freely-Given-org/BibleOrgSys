@@ -164,8 +164,7 @@ class ExportFallbackTests( unittest.TestCase ):
         from BibleOrgSys.Formats import TeXBible
         from unittest.mock import patch
         thisBible = self.getBible( GEN=GENESIS )
-        with patch.object( TeXBible.subprocess, 'Popen' ) as mockPopen: # We only want the .tex files
-            mockPopen.return_value.communicate.return_value = (b'', b'')
+        with patch.object( TeXBible.shutil, 'which', lambda _name: None ): # We only want the .tex files
             self.assertTrue( thisBible.toTeX( self.folder ) )
         TeXText = next( self.folder.glob( '*GEN*.tex' ) ).read_text( encoding='utf-8' )
         self.assertIn( '\\BibleGreekText{ἐν} \\BibleGreekText{ἀρχῇ}', TeXText )

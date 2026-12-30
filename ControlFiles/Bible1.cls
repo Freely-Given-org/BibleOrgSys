@@ -85,6 +85,8 @@
 
 % Book structure
 \newcommand{\BibleBookName}{} % Shown at the top of each page
+\newcommand{\BibleHeader}[1]{#1}
+\newcommand{\BibleHeaderDirection}{R} % Only used in right-to-left Bibles (and toTeX changes it to L if the book name is in English, etc.)
 \newcommand{\BibleBook}[1]{
   \newpage
   \renewcommand{\BibleBookName}{#1}
@@ -92,9 +94,15 @@
   \centerline{\Huge{#1}}
   \par
 }
+\makeatletter
+\renewcommand{\@pnumwidth}{2em} % Wide enough for three digits
+\renewcommand{\@tocrmarg}{3em}
+\makeatother
 \newcommand{\BibleBookTableOfContents}{
+  \pagenumbering{roman} % So that the number of Contents pages doesn't change the page numbers in it
   \tableofcontents
   \newpage
+  \pagenumbering{arabic}
   \markboth{\BibleBookName}{\BibleBookName} % Not Contents
 }
 \newcommand{\BibleTitlePage}{
@@ -119,13 +127,14 @@
 
 
 % Headings
-\newcommand{\BibleMainSectionHeading}[1]{\section*{\textcolor{headingColour}{#1}}}
-\newcommand{\BibleMainSectionHeadingTwo}[1]{\subsection*{\textcolor{headingColour}{#1}}}
-\newcommand{\BibleMainSectionHeadingThree}[1]{\subsection*{\textcolor{headingColour}{#1}}}
-\newcommand{\BibleSectionHeading}[1]{\subsection*{\textcolor{headingColour}{#1}}}
-\newcommand{\BibleSectionHeadingTwo}[1]{\subsubsection*{\textcolor{headingColour}{#1}}}
-\newcommand{\BibleSectionHeadingThree}[1]{\subsubsection*{\textcolor{headingColour}{#1}}}
-\newcommand{\BibleSectionHeadingFour}[1]{\subsubsection*{\textcolor{headingColour}{#1}}}
+\newcommand{\BibleHeadingText}[1]{\textcolor{headingColour}{#1}}
+\newcommand{\BibleMainSectionHeading}[1]{\section*{\BibleHeadingText{#1}}}
+\newcommand{\BibleMainSectionHeadingTwo}[1]{\subsection*{\BibleHeadingText{#1}}}
+\newcommand{\BibleMainSectionHeadingThree}[1]{\subsection*{\BibleHeadingText{#1}}}
+\newcommand{\BibleSectionHeading}[1]{\subsection*{\BibleHeadingText{#1}}}
+\newcommand{\BibleSectionHeadingTwo}[1]{\subsubsection*{\BibleHeadingText{#1}}}
+\newcommand{\BibleSectionHeadingThree}[1]{\subsubsection*{\BibleHeadingText{#1}}}
+\newcommand{\BibleSectionHeadingFour}[1]{\subsubsection*{\BibleHeadingText{#1}}}
 \newcommand{\BibleIntroSectionHeading}[1]{\subsection*{#1}}
 \newcommand{\BibleIntroSectionHeadingTwo}[1]{\subsubsection*{#1}}
 \newcommand{\BibleSectionReference}[1]{\par{\centering\emph{#1}\par}}
@@ -257,6 +266,33 @@
 \newcommand{\BibleFootnoteAnchor}[1]{\textbf{#1} }
 \newcommand{\BibleCrossReference}[1]{\footnote{#1}}
 \newcommand{\BibleCrossReferenceAnchor}[1]{\textbf{#1} }
+
+
+% Right-to-left Bibles
+%   (toTeX puts this in the preamble of the .tex file if most of the text is right-to-left.)
+%   The bidi package would do this and more, but it's often not installed.
+%   Colours have to belong to the font, because XeTeX puts the parts of a right-to-left line into the PDF in the wrong order for \textcolor.
+\newcommand{\BibleFontColour}{} % So that it's kept when the font changes inside the coloured text
+\DeclareRobustCommand{\BibleColouredText}[2]{{\renewcommand{\BibleFontColour}{\addfontfeatures{Color=#1}}\BibleFontColour #2}}
+\DeclareRobustCommand{\BibleLTRText}[1]{\beginL #1\endL} % Several words in English, etc.
+\makeatletter
+\newcommand{\BibleRightToLeft}{
+  \AddToHook{para/begin}{\beginR} % XeTeX ends it at the end of the paragraph
+  \ifdefined\RLmulticolcolumns\RLmulticolcolumns\fi % Only loaded for the two-column style
+  \DeclareRobustCommand{\BibleHebrewText}[1]{{\BibleHebrewFont\BibleFontColour\beginR ##1\endR}}
+  \DeclareRobustCommand{\BibleRTLScriptText}[2]{{\csname Bible##1Font\endcsname\BibleFontColour\beginR ##2\endR}}
+  \renewcommand{\BibleParagraph}[2]{\par\hangindent=-##1\hangafter=0\noindent\hspace*{##2}}
+  \renewcommand{\BibleHeader}[1]{\csname begin\BibleHeaderDirection\endcsname ##1\csname end\BibleHeaderDirection\endcsname}
+  \renewcommand{\BibleHeadingText}[1]{\BibleColouredText{FF8000}{##1}}
+  \renewcommand{\BibleCharacterStyleWJ}[1]{\BibleColouredText{CC0000}{##1}}
+  \renewcommand{\verseNumber}[1]{\textsuperscript{\BibleColouredText{0080FF}{##1}}~}
+  \renewcommand{\chapterNumber}[1]{% A drop capital would be on the wrong side
+    \markboth{\BibleHeader{\BibleBookName\ ##1}}{\BibleHeader{\BibleBookName\ ##1}}%
+    {\Huge ##1}~}
+  \renewcommand{\footnoterule}{\kern-3pt\hbox to\columnwidth{\hfil\vrule width .4\columnwidth height .4pt}\kern 2.6pt}
+  \renewcommand*{\l@section}[2]{{\parindent=0pt\parfillskip=0pt\leavevmode ##1\nobreak\leaders\hbox{$\m@th\mkern 4.5mu\hbox{.}\mkern 4.5mu$}\hfill\nobreak\hbox to\@pnumwidth{##2\hss}\par}}
+}
+\makeatother
 
 
 % Figures (just the caption for now)

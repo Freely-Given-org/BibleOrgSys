@@ -24,6 +24,7 @@ These are kept in the full and adjusted texts of InternalBibleEntry (so that the
 (They're not in the clean text.)
 """
 import re
+import unicodedata
 
 from bible_organisational_system import parseStrongsNumbers
 from bible_organisational_system import removeMilestonesAndAttributes # Also used from here by other modules
@@ -290,6 +291,22 @@ def cleanVerseText( adjText:str ) -> str:
 FOOTNOTE_CONTENT_MARKERS = ('ft','fq','fqa','fk','fl','fw','fp','fv','fdc','fm','xt') # \xt in a footnote runs until the next marker, like \ft
 FOOTNOTE_CONTENT_MARKER_OPENERS = tuple( f'{marker} ' for marker in FOOTNOTE_CONTENT_MARKERS )
 FOOTNOTE_CONTENT_MARKER_CLOSERS = tuple( f'{marker}*' for marker in FOOTNOTE_CONTENT_MARKERS )
+
+
+def isMostlyRightToLeft( internalBibleBookData ) -> bool:
+    """
+    Returns True if most of the letters in the (first part of the) verse text are right-to-left ones (e.g., Hebrew or Arabic)
+    """
+    numRTL = numLTR = 0
+    for entry in internalBibleBookData:
+        if entry.getMarker() not in ('v~','p~'): continue
+        for char in entry.getCleanText():
+            direction = unicodedata.bidirectional( char )
+            if direction in ('R','AL'): numRTL += 1
+            elif direction == 'L': numLTR += 1
+        if numRTL + numLTR > 5_000: break # That's enough to decide
+    return numRTL > numLTR
+# end of InlineMarkup.isMostlyRightToLeft
 
 
 def getSourceMarker( entry ) -> str:
