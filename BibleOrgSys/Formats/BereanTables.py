@@ -28,6 +28,8 @@ The tables have some small mistakes. Known ones are corrected here.
 
 CHANGELOG:
     2026-12-30 Created from the converter in the Bible Drop Box's makeDemoSubmissions.py
+    2026-12-30 Keep the Strong's numbers of words that were translated together with the previous or next word,
+                and count the Strong's numbers that aren't kept
 """
 from collections import Counter
 from pathlib import Path
@@ -40,7 +42,7 @@ import bos_books_codes_py
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BereanTables"
 PROGRAM_NAME = "Berean Bible tables converter"
-PROGRAM_VERSION = '0.10'
+PROGRAM_VERSION = '0.20'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -70,6 +72,10 @@ NOT_KEPT_COLUMNS = {
     'Hebrew and Greek words': ('WLC / Nestle Base TR RP WH NE NA SBL','MT'),
     'transliterations': ('Translit',),
     'word parsings': ('Parsing','MT Parse') }
+
+# These come instead of a translation (or occasionally before one)
+WITH_PREVIOUS, WITH_NEXT, UNTRANSLATED = '. . .', 'vvv', '-' # The first two are for words that were translated together with the previous/next word
+PLACEHOLDER_REGEX = re.compile( r'^(\(?)\s*(\. \. \.|vvv|-(?=\s|$))\s*' )
 
 FOOTNOTE_CALLER = '\uE000' # Private use character which marks the place of a footnote until the spaces have been fixed
 
@@ -165,6 +171,12 @@ def convertBereanTables( filepaths, workName:str, specifiedBooks:list[str]|None=
         indexes = wordTableIndexes[filepath] if wordTableIndexes else [None]*len(lines)
         assert len(indexes) == len(lines), f"{filepath} {len(indexes)=} {len(lines)=}"
 
+        textColumn = columns[5]
+        def getStrongs( thisRow:list[str] ) -> str:
+            if HebrewColumn is not None and thisRow[HebrewColumn]: return f'H{thisRow[HebrewColumn]}'
+            return f'G{thisRow[GreekColumn]}' if thisRow[GreekColumn] else ''
+
+        verseStrongs:list[str] = []
         currentBookName = converter = None # The converter stays as None for any book that we don't want
         for lineNumber,(line,wordTableIndex) in enumerate( zip( lines, indexes ), start=2 ):
             row = line.split( '\t' )
@@ -192,10 +204,73 @@ def convertBereanTables( filepaths, workName:str, specifiedBooks:list[str]|None=
             if wordTableIndex is None: # These are in the word table for the linked words
                 for description,column in notKeptColumns:
                     if row[column].strip(): converter.notKept[description] += 1
-            strongs = f'H{row[HebrewColumn]}' if HebrewColumn is not None and row[HebrewColumn] else f'G{row[GreekColumn]}' if row[GreekColumn] else ''
+            if wordTableIndexes: strongs = getStrongs( row ) # Most words only use the word table
+            else:
+                if verseId or not verseStrongs: # Look ahead to get all the words of this verse
+                    verseRows = [row]
+                    for nextIndex in range( lineNumber-1, len(lines) ): # (The line numbers started from 2)
+                        nextRow = lines[nextIndex].split( '\t' ) + ['']*len(columnNames) # in case it's too short
+                        if nextRow[columns[0]].strip(): break
+                        verseRows.append( nextRow )
+                    verseStrongs, notKept = _attachNearbyStrongs( [(getStrongs( verseRow ),verseRow[textColumn]) for verseRow in verseRows] )
+                    converter.notKept.update( notKept )
+                    verseStrongs.reverse() # So that we can use pop()
+                strongs = verseStrongs.pop()
             converter.addRow( strongs, wordTableIndex, *( row[column] for column in columns[1:] ) )
         if converter: yield converter.BBB, converter.finish(), converter.notKept
 # end of convertBereanTables
+
+
+def _attachNearbyStrongs( verseRows:list[tuple[str,str]] ) -> tuple[list[str],Counter]:
+    """
+    Given (Strong's number, translation) for each of the words in a verse,
+        returns the Strong's number(s) for each of them, and a dict of how many numbers couldn't be kept.
+
+    The number of a word that was translated together with the previous or next word gets added after that word's own number,
+        e.g., 'the Israelites' (H1121) then '. . .' (H3478) gives 'H1121,H3478' for the first one, and nothing for the second.
+    """
+    results, notKept = [strongs for strongs,_text in verseRows], Counter()
+
+    # Find which rows have translated words, i.e., that aren't all added words in brackets (which don't get Strong's numbers)
+    rowTypes, isAdded = [], False
+    for _strongs,text in verseRows:
+        text = _correctText( text )
+        match = PLACEHOLDER_REGEX.match( text )
+        remainder = re.sub( r'<[^>]*>', '', text[match.end():] if match else text )
+        hasWord = hasAddedWord = False
+        for part in re.split( r'([][{}])', remainder ):
+            if part in ('[','{'): isAdded = True
+            elif part in (']','}'): isAdded = False
+            elif re.search( r'\w', part ):
+                if isAdded: hasAddedWord = True
+                else: hasWord = True
+        rowTypes.append( 'word' if hasWord else 'added' if hasAddedWord else match.group( 2 ) if match else UNTRANSLATED )
+
+    for n,(strongs,_text) in enumerate( verseRows ):
+        if not strongs or rowTypes[n] == 'word': continue
+        results[n] = ''
+        # Follow a chain like '. . .', '. . .' back to the word (or forward for 'vvv')
+        target, direction = n, 0
+        while 0 <= target < len(verseRows) and rowTypes[target] not in ('word','added'):
+            if rowTypes[target] == WITH_NEXT: direction = 1 # Even if we were going back, i.e., 'vvv', '. . .' both go to the next word
+            elif rowTypes[target] == WITH_PREVIOUS and not direction: direction = -1
+            if not direction: break # It's just untranslated
+            target += direction
+        if direction and 0 <= target < len(verseRows) and rowTypes[target] == 'word':
+            results[target] = ','.join( filter( None, (results[target],strongs) ) )
+        else: notKept["Strong's numbers of added words" if rowTypes[n] == 'added' else "Strong's numbers of untranslated words"] += 1
+    return results, notKept
+# end of _attachNearbyStrongs
+
+
+def _correctText( text:str ) -> str:
+    """
+    Fix the known mistakes in the translation of a word.
+    """
+    text = text.strip()
+    for wrong,right in CORRECTIONS.items(): text = text.replace( wrong, right )
+    return text
+# end of _correctText
 
 
 class _BookConverter:
@@ -311,10 +386,7 @@ class _BookConverter:
         for htmlText in (heading, crossReference, paragraph):
             if htmlText.strip(): self.addHTML( htmlText )
         if openQuote.startswith( '<span class=|reftext|>' ): openQuote = '' # The number for verse 1 after a psalm title
-        text = text.strip()
-        for wrong,right in CORRECTIONS.items(): text = text.replace( wrong, right )
-        if text == '-': text = '' # There's no English word for this one
-        text = re.sub( r'^(\(?)\s*(\. \. \.|vvv|-(?=\s|$))\s*', r'\1', text ) # The translation is with one of the words nearby
+        text = PLACEHOLDER_REGEX.sub( r'\1', _correctText( text ) ) # There's no English word for this one, or else it's with one of the words nearby
         if not( openQuote or text or punctuation or closeQuote or footnote or endText ): return
         self.addText( f' {openQuote}' ) # Repeated quote marks at the start of a chapter are inside brackets
         self.rowNumber += 1 # So that two words in a row with the same Strong's number are kept separate

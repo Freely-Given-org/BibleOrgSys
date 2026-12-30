@@ -6,6 +6,7 @@ Tests for loading Berean (BSB/MSB) translation tables without the OET-LV word ta
 
 CHANGELOG:
     2026-12-30 Created
+    2026-12-30 Test the Strong's numbers of words that are translated together with a nearby word
 """
 from pathlib import Path
 import tempfile
@@ -69,6 +70,21 @@ class BereanTablesTestCase(unittest.TestCase):
         self.assertIn( ('v','15 \\w Jesus|strong="G2424"\\w* \\w replied|strong="G611"\\w*, \\wj “\\+w Let it be|strong="G863"\\+w*.”\\wj*'), books['MAT'] )
         self.assertIn( ('v','21 '), books['MAT'] )
         self.assertEqual( [BBB for BBB,_lines,_notKept in convertBereanTables( [filepath], 'Test', ['MAT'] )], ['MAT'] )
+
+    def test_words_translated_together( self ) -> None:
+        """ '. . .' means that the word was translated together with the previous word, and 'vvv' is with the next word """
+        filepath = self.write( 'bsb_tables.tsv', BSB_COLUMNS, [
+            BSB( ' the Israelites ', 'Genesis 1:1', '1', Par='<p class=|reg|>' ), BSB( ' - ', heb='2' ), BSB( ' . . . ', heb='3' ), BSB( ' . . . ', heb='4', pnc=',' ),
+            BSB( ' vvv ', heb='5' ), BSB( ' . . . ', heb='6' ), BSB( ' vvv ', heb='7' ), BSB( ' - ', heb='8' ), BSB( ' did not [ever] go ', heb='9' ),
+            BSB( ' [with them] ', heb='10' ), BSB( ' . . . ', heb='11' ), BSB( '', heb='12' ), BSB( ' vvv him ', heb='13', pnc='.' ),
+            BSB( ' vvv ', 'Genesis 1:2', '14' ), BSB( ' [He ', heb='15' ), BSB( ' said] ', heb='16' ), BSB( ' yes ', heb='17' ), BSB( ' vvv ', heb='18' ), BSB( '' ),
+            BSB( ' . . . ', 'Genesis 1:3', '19' ), BSB( ' Next ', heb='20' ) ] )
+        (_BBB,lines,notKept), = convertBereanTables( [filepath], 'Test' )
+        self.assertEqual( lines[-3:], [
+            ('v','1 \\w the Israelites|strong="H1,H3,H4"\\w*, \\w did not|strong="H9,H5,H6,H7"\\w* \\add ever\\add* \\w go|strong="H9,H5,H6,H7"\\w* \\add with them\\add* \\w him|strong="H13"\\w*.'),
+            ('v','2 \\add He said\\add* \\w yes|strong="H17"\\w*'),
+            ('v','3 \\w Next|strong="H20"\\w*') ] )
+        self.assertEqual( notKept, {"Strong's numbers of untranslated words":7, "Strong's numbers of added words":3} )
 
     def test_nothing_is_dropped_when_linked_to_word_tables( self ) -> None:
         for testament,columnCount,refs in (('OT',19,('GEN_1:1w1',)), ('NT',12,('MAT_3:15w1','MAT_3:15w2'))):
