@@ -85,7 +85,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBibleBook"
 PROGRAM_NAME = "Internal Bible book handler"
-PROGRAM_VERSION = '1.0.14'
+PROGRAM_VERSION = '1.0.15'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -223,6 +223,26 @@ OUR_MAIN_TEXT_LIST_MARKERS = ( 'li','li1','li2','li3','li4' )
 # These formats have USFM markers in the source files (so we can keep them exactly as they are, e.g., s rather than s1).
 #   For any other format, our loader has to choose the markers, so we always use the standard ones.
 OBJECT_TYPES_WITH_USFM_MARKERS = ( 'USFM','USFM2','ESFM', 'USX','USFX', 'uW Notes','uW OBS' )
+
+
+LINE_NUMBER_RE = re.compile( r'\s*([^\s\\]+)' ) # The chapter or verse number at the start of a line, e.g., 9 in 9\f + …
+LINE_VERSE_NUMBER_RE = re.compile( r'\\v ([^\s\\]+)' ) # e.g., \q1 \v 2 …
+
+def getLineCV( marker:str, text:str, C:str, V:str ) -> tuple[str,str]:
+    """
+    Given a line and the C and V of the line before it, returns the C and V of this line.
+
+    Lines before chapter 1 have chapter '-1', with the line number (from '0') as the verse.
+    Used for giving helpful messages while loading.
+    """
+    if marker == 'c':
+        return (match.group(1),'0') if (match := LINE_NUMBER_RE.match( text )) else (C,V)
+    if marker == 'v':
+        return ('1' if C=='-1' else C, match.group(1)) if (match := LINE_NUMBER_RE.match( text )) else (C,V)
+    if match := LINE_VERSE_NUMBER_RE.match( text ): return C, match.group(1)
+    if C == '-1' and marker not in ('headers','intro'): return C, str( int(V) + 1 )
+    return C, V
+# end of getLineCV function
 
 
 class InternalBibleBook:
@@ -1693,7 +1713,7 @@ class InternalBibleBook:
         Other formats are only checked if they have a \\usfm line.
         (USFM2BibleBook has already checked USFM2 files when it loaded them.)
 
-        NOTE: \\mi1 (added in USFM 3.1) isn't noticed here, because it's already been changed to \\mi.
+        NOTE: We look for the original markers, because \\mi (from USFM2) has already been changed to \\mi1 (added in USFM 3.1).
         """
         if self.objectTypeString == 'USFM2': return
 
@@ -1702,7 +1722,7 @@ class InternalBibleBook:
             marker, fullText = entry.getMarker(), entry.getFullText() or ''
             if marker == 'usfm' and declaredVersion is None: declaredVersion = fullText.strip()
             if '¬' in marker or marker in BOS_ALL_CUSTOM_MARKERS: textLines.append( fullText ) # e.g., v~ has the verse text
-            else: textLines.append( f'\\{marker} {fullText}' )
+            else: textLines.append( f'\\{entry.getOriginalMarker() or marker} {fullText}' )
         if declaredVersion is None and self.objectTypeString != 'USFM': return
 
         for marker,count,versionAdded in usfm_markers_py.get_newer_markers( '\n'.join( textLines ), declaredVersion or LAST_USFM2_VERSION ):

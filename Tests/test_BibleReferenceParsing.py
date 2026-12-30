@@ -46,8 +46,23 @@ class BibleReferenceParsingTests( unittest.TestCase ):
 
     def test_unexpected_chapter_character_is_logged_once( self ) -> None:
         with self.assertLogs( level=logging.ERROR ) as logs:
-            self.BRL.parseReferenceString( 'Psa 59 header', 'test' )
+            self.BRL.parseReferenceString( 'Psa 59 (header)', 'test' )
         self.assertEqual( sum( 'chapter number' in line for line in logs.output ), 1, logs.output )
+
+    def test_psalm_titles_and_entire_chapters( self ) -> None:
+        with self.assertNoLogs( level=logging.ERROR ):
+            for referenceString,expectedList in (
+                    ( 'Psa 60 header', [('PSA','60','','')] ),
+                    ( 'Psa 60 शीर्षक.', [('PSA','60','','')] ), # In any language
+                    ( 'Psa 57 header; Psa 142 header', [('PSA','57','',''), ('PSA','142','','')] ),
+                    ( '1Sam 21:7; Psa 52 header', [('SA1','21','7',''), ('PSA','52','','')] ),
+                    ( 'Psa 57; Psa 142', [('PSA','57','',''), ('PSA','142','','')] ),
+                    ( 'Gen 5; 6', [('GEN','5','',''), ('GEN','6','','')] ),
+                    ( 'Gen 5; 6:2; Exo 3', [('GEN','5','',''), ('GEN','6','2',''), ('EXO','3','','')] ),
+                    ):
+                successFlag, _haveWarnings, refList = self.BRL.parseReferenceString( referenceString, 'test' )
+                self.assertTrue( successFlag, referenceString )
+                self.assertEqual( refList, expectedList, referenceString )
 
     def test_contains_verse_range_logs_nothing( self ) -> None:
         self.BRL.parseReferenceString( 'Eze 42:16-19', 'test' )

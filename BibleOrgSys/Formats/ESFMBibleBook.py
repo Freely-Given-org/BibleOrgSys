@@ -39,6 +39,7 @@ CHANGELOG:
     2026-05-11 Switched to usfm_markers_py
     2026-12-18 Only log note markers at the start of a line in strict mode, but still record them as load errors
     2026-12-29 Allow for alternative lines, e.g., \\zalts1
+    2026-12-30 Give the correct verse in load messages (it was often the following verse)
 """
 import os
 from pathlib import Path
@@ -50,6 +51,7 @@ from BibleOrgSys.InputOutput.ESFMFile import ESFMFile
 from BibleOrgSys.Bible import Bible, BibleBook
 import usfm_markers_py
 from BibleOrgSys.Internals.InlineMarkup import VERSE_CHARACTER_MARKER_RE
+from BibleOrgSys.Internals.InternalBibleBook import getLineCV
 from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Reference.BookCode import BookCode
 
@@ -57,7 +59,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ESFMBibleBook"
 PROGRAM_NAME = "ESFM Bible book handler"
-PROGRAM_VERSION = '0.56'
+PROGRAM_VERSION = '0.57'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -389,7 +391,11 @@ class ESFMBibleBook( BibleBook ):
             Also checks for matching underlines.
 
             Also convert ~ to a proper non-break space.
+
+            NOTE: We're always a line behind, so we have our own C and V here (for the messages).
             """
+            nonlocal lineC, lineV
+            C, V = lineC, lineV = getLineCV( originalMarker, original_text, lineC, lineV )
             #if (DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.verbosityLevel > 1) \
                 #and (originalMarker not in ('c','v') or len(original_text)>5): # Don't display for "blank" lines (like '\v 10 ')
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"ESFM doAddLine( {originalMarker!r}, {original_text!r} )" )
@@ -421,6 +427,7 @@ class ESFMBibleBook( BibleBook ):
                         ix = iMIndex + 1 + len(insideMarker) + len(nextSignificantChar) # Get the start of the next text -- the 1 is for the backslash
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Did a split from {originalMarker}:{original_text!r} to {marker}:{thisText!r} leaving {insideMarker}:{text[ix:]!r}" )
                         sourceMarker = insideMarker # setup for the next line
+                        C, V = lineC, lineV = getLineCV( insideMarker, text[ix:], lineC, lineV )
                         marker = usfm_markers_py.to_standard_marker( insideMarker ) or insideMarker
                         if marker != insideMarker:
                             loadErrors.append( f"{self.BBB} {C}:{V} ESFM doesn't allow unnumbered marker within line \\{insideMarker}: {original_text!r}" )
@@ -458,6 +465,7 @@ class ESFMBibleBook( BibleBook ):
 
         # Do some important cleaning up before we save the data
         C, V = '-1', '-1' # So first/id line starts at -1:0
+        lineC, lineV = C, V # For doAddLine, which is always a line behind
         lastMarker = lastText = ''
         loadErrors:list[str] = []
         for marker,original_text in originalBook.lines: # Always process a line behind in case we have to combine lines

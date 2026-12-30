@@ -462,6 +462,7 @@ pub fn get_raw_marker_content_type(marker: &str) -> MarkerContentType {
 /// Get the content type for a processed USFM marker.
 pub fn get_processed_marker_content_type(marker: &str) -> MarkerContentType {
     let raw = normalize_marker(marker);
+    if let Some(other) = alternative_for(raw) { return get_processed_marker_content_type(other); } // e.g., an empty \zaltd just shows where other Bibles have an empty \d
     match raw {
         "b" | "ib" | "ie" | "nb" | "ts" | "v" | "c" | "headers"|"¬headers" | "intro"|"¬intro" | "¬iot" | "chapters"|"¬chapters" => MarkerContentType::Never,
         _ if usfm_markers::get_marker_content_type(raw) == Some('N') => MarkerContentType::Never, // e.g., pb, sd1, esb
@@ -552,6 +553,8 @@ mod tests {
         assert_eq!((alternative_for("zalts1"), alternative_for("zaltd")), (Some("s1"), Some("d")));
         for marker in ["zalt", "zaltnd", "zaltzalts1", "zalt_s1", "zaln-s", "z1", "s1"] { assert_eq!(alternative_for(marker), None, "{marker}"); }
         assert!(is_remark("rem") && is_remark("zaltr") && !is_remark("r"));
+        assert_eq!(get_processed_marker_content_type("zaltd"), MarkerContentType::Sometimes); // Same as \d
+        assert_eq!(get_processed_marker_content_type("zaltr"), MarkerContentType::Always); // Same as \r
     }
 
     #[test]

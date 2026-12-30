@@ -20,9 +20,10 @@ import pytest
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.Formats.USFMBible import USFMBible
 from BibleOrgSys.Formats.USFM2Bible import USFM2Bible
+from BibleOrgSys.Formats.ESFMBible import ESFMBible
 
 
-LAST_MODIFIED_DATE = '2026-12-17' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 
 BOOK_TEXT = r"""\h Genesis
 \toca1 Alternative title
@@ -67,6 +68,27 @@ def test_error_messages( tmp_path ) -> None:
     thisBook = loadBook( USFMBible, tmp_path, '\\usfm 3.0\n' )
     thisBook.checkBook()
     assert thisBook.checkResultsDictionary['USFM Version Errors'][0] == r"GEN '\ref' marker needs USFM 3.1 but file says \usfm 3.0 (found 1)"
+
+
+def test_original_markers_are_checked( tmp_path ) -> None:
+    """ \\mi is an old marker, even though we change it to \\mi1 internally """
+    for marker,expectedCount in (('mi',0), ('mi1',1)):
+        thisBook = loadBook( USFMBible, tmp_path, '\\usfm 3.0\n', f'\\h Genesis\n\\mt1 Genesis\n\\c 1\n\\{marker}\n\\v 1 Text\n' )
+        thisBook.checkBook()
+        errors = thisBook.checkResultsDictionary.get( 'USFM Version Errors', [] )
+        assert len( errors ) == expectedCount, errors
+
+
+@pytest.mark.parametrize( 'BibleClass', (USFMBible, ESFMBible) )
+def test_load_messages_have_the_correct_verse( tmp_path, BibleClass ) -> None:
+    folderpath = tmp_path / 'source'; folderpath.mkdir()
+    folderpath.joinpath( f'X_GEN.{"ESFM" if BibleClass is ESFMBible else "usfm"}' ).write_text( '\\id GEN Test\n\\usfm 3.0\n\\ide UTF-8\n\\h Genesis\n\\toc1 Genesis\n\\toc2 Genesis\n\\toc3 Gen\n\\mt1 Genesis\n'
+            f'\\c 1\n\\p\n\\v 1 Fine\n\\v 2 Text \\s1 Bad\n\\p\n\\v 3 Fine\n\\c 2\n\\p\n\\v 1 Fine\n\\v 2 Text \\s1 Bad\n\\c 3\n\\p\n\\v 1 Fine\n', encoding='utf-8' )
+    thisBible = BibleClass( folderpath, 'Test' )
+    thisBible.preload()
+    thisBible.loadBooks()
+    errors = [error for error in thisBible.books['GEN'].checkResultsDictionary['Load Errors'] if 'NewLine marker' in error]
+    assert [error.split()[1] for error in errors] == ['1:2','2:2'], errors
 
 
 def test_old_markers_give_no_errors( tmp_path ) -> None:
