@@ -20,9 +20,8 @@ The tables are tab-separated files with a row for each Hebrew/Greek word
 They have more information than the publisher's own USFM files:
     the words that were added by the translators, the words of Jesus, and the Strong's numbers.
 
-This only needs the tables themselves. (It's used by CSVBible when a table is discovered by CSVBibleFileCheck,
-    e.g., via UnknownBible. The other Berean loader in CSVBible links the words to the OET-LV word tables,
-    so it needs those files as well, and it leaves out the words of Jesus, etc.)
+This only needs the tables themselves. But if CSVBible gives us row numbers from the OET-LV word tables,
+    then the words are linked to those (with ¦ numbers like an ESFM Bible) instead of having Strong's numbers.
 
 The tables have some small mistakes. Known ones are corrected here.
     Any others are logged, and then we carry on as best we can.
@@ -30,8 +29,8 @@ The tables have some small mistakes. Known ones are corrected here.
 CHANGELOG:
     2026-12-30 Created from the converter in the Bible Drop Box's makeDemoSubmissions.py
 """
+from collections import Counter
 from pathlib import Path
-import html
 import logging
 import re
 
@@ -66,9 +65,45 @@ CORRECTIONS = {
     '[the week[':'[the week]', # Acts 28:14
     }
 
+# There's nowhere in USFM for these
+NOT_KEPT_COLUMNS = {
+    'Hebrew and Greek words': ('WLC / Nestle Base TR RP WH NE NA SBL','MT'),
+    'transliterations': ('Translit',),
+    'word parsings': ('Parsing','MT Parse') }
+
 FOOTNOTE_CALLER = '\uE000' # Private use character which marks the place of a footnote until the spaces have been fixed
 
 VERSE_ID_REGEX = re.compile( r'(.+) (\d+):(\d+)' )
+
+
+# Matches either a word (which is saved as group 1), or else added words inside brackets
+#   (including an unmatched bracket to the end, or from the start)
+WORD_OR_ADDED_WORDS_REGEX = re.compile( r'\[[^\]]*(?:\]|$)|^[^\[]*\]|{[^}]*(?:}|$)|^[^{]*}|([^\W_]+)' )
+def insertWordNumber( text:str, wordTableIndex:int ) -> str:
+    """
+    Append ¦wordTableIndex to each (non-added) word in the given translation text,
+        e.g., ' Many [ in the crowd ]' becomes ' Many¦123 [ in the crowd ]'
+            and ' spread [them]' becomes ' spread¦123 [them]'
+
+    Words inside [square brackets] or {curly braces} never get a word number.
+        An unmatched bracket means that the text was split, e.g., at a paragraph break in Deu 32:43
+            ' Rejoice, [O heavens, with Him,' and 'and let all God’s angels worship Him.]'
+
+    Stand-alone punctuation, e.g., ' )', gets no word number.
+    """
+    return WORD_OR_ADDED_WORDS_REGEX.sub( lambda match: f'{match.group()}¦{wordTableIndex}' if match.group(1) else match.group(), text )
+# end of insertWordNumber
+
+
+# We don't use Python's html module for this, because OpenBibleData has its own html.py which would get imported instead
+CHARACTER_CODE_REGEX = re.compile( r'&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|(amp|lt|gt|quot|nbsp));' )
+NAMED_CHARACTERS = { 'amp':'&', 'lt':'<', 'gt':'>', 'quot':'"', 'nbsp':'\u00A0' }
+def unescapeCharacterCodes( text:str ) -> str:
+    """
+    Convert HTML character codes, e.g., '&#275;' becomes 'ē'
+    """
+    return CHARACTER_CODE_REGEX.sub( lambda match: chr( int(match[1]) ) if match[1] else chr( int(match[2],16) ) if match[2] else NAMED_CHARACTERS[match[3]], text )
+# end of unescapeCharacterCodes
 
 
 def isBereanTableHeader( firstLine:str ) -> bool:
@@ -110,23 +145,28 @@ def getBereanTableBooks( filepath:Path ) -> list[str]:
 # end of getBereanTableBooks
 
 
-def convertBereanTables( filepaths, workName:str, specifiedBooks:list[str]|None=None ) -> dict[str,list[tuple[str,str]]]:
+def convertBereanTables( filepaths, workName:str, specifiedBooks:list[str]|None=None, wordTableIndexes:dict[Path,list[int|None]]|None=None ):
     """
     Convert Berean Bible (BSB/MSB) table(s) into USFM lines.
         MSB comes as separate tables for the OT and NT.
 
-    Returns a dict of BBB: list of (marker,text) lines.
+    wordTableIndexes has a list for each filepath, with the OET-LV word table row number (or None) for each line after the column names.
+
+    Yields the BBB, a list of (marker,text) lines, and a dict of what wasn't kept (for countNotKept), for each book.
     """
-    books:dict[str,list[tuple[str,str]]] = {}
+    finishedBooks = set()
     for filepath in filepaths:
         columnNames, lines = _readTable( filepath )
         columns = [ _findColumn( filepath, columnNames, *names ) for names in ( ('VerseId','Verse'), ('Hdg',), ('Crossref',), ('Par',), ('begQ','“'),
                                 ('BSB version','MSB'), ('pnc','Pnc'), ('endQ','”'), ('footnotes','Footnotes'), ('End text',) ) ]
         HebrewColumn = columnNames.index( 'Str Heb' ) if 'Str Heb' in columnNames else None
         GreekColumn = _findColumn( filepath, columnNames, 'Str Grk', 'MT Strongs' )
+        notKeptColumns = [ (description, columnNames.index( name )) for description,names in NOT_KEPT_COLUMNS.items() for name in names if name in columnNames ]
+        indexes = wordTableIndexes[filepath] if wordTableIndexes else [None]*len(lines)
+        assert len(indexes) == len(lines), f"{filepath} {len(indexes)=} {len(lines)=}"
 
         currentBookName = converter = None # The converter stays as None for any book that we don't want
-        for lineNumber,line in enumerate( lines, start=2 ):
+        for lineNumber,(line,wordTableIndex) in enumerate( zip( lines, indexes ), start=2 ):
             row = line.split( '\t' )
             if len(row) != len(columnNames):
                 logging.error( f"BereanTables: {filepath} line {lineNumber} has {len(row)} columns instead of {len(columnNames)}" )
@@ -139,18 +179,22 @@ def convertBereanTables( filepaths, workName:str, specifiedBooks:list[str]|None=
                 else:
                     bookName, C, V = match.groups()
                     if bookName != currentBookName:
-                        if converter: books[converter.BBB] = converter.finish()
+                        if converter: yield converter.BBB, converter.finish(), converter.notKept
                         currentBookName, converter = bookName, None
                         BBB = bos_books_codes_py.english_name_to_bos_book_code( bookName )
                         if not BBB: logging.critical( f"BereanTables: {filepath} line {lineNumber} has an unknown book {bookName!r}" )
-                        elif BBB in books: logging.critical( f"BereanTables: Ignored repeated {bookName} from {filepath} line {lineNumber}" )
-                        elif not specifiedBooks or BBB in specifiedBooks: converter = _BookConverter( BBB, bookName, workName )
+                        elif BBB in finishedBooks: logging.critical( f"BereanTables: Ignored repeated {bookName} from {filepath} line {lineNumber}" )
+                        elif not specifiedBooks or BBB in specifiedBooks:
+                            finishedBooks.add( BBB )
+                            converter = _BookConverter( BBB, bookName, workName )
                     if converter: converter.startVerse( C, V )
             if converter is None: continue
+            if wordTableIndex is None: # These are in the word table for the linked words
+                for description,column in notKeptColumns:
+                    if row[column].strip(): converter.notKept[description] += 1
             strongs = f'H{row[HebrewColumn]}' if HebrewColumn is not None and row[HebrewColumn] else f'G{row[GreekColumn]}' if row[GreekColumn] else ''
-            converter.addRow( strongs, *( row[column] for column in columns[1:] ) )
-        if converter: books[converter.BBB] = converter.finish()
-    return books
+            converter.addRow( strongs, wordTableIndex, *( row[column] for column in columns[1:] ) )
+        if converter: yield converter.BBB, converter.finish(), converter.notKept
 # end of convertBereanTables
 
 
@@ -162,6 +206,7 @@ class _BookConverter:
         so that the spaces can be fixed before the character markers are added.
     """
     def __init__( self, BBB:str, bookName:str, workName:str ) -> None:
+        self.wordTableIndex, self.notKept = None, Counter()
         self.BBB, self.C, self.V = BBB, '0', '0'
         self.lines:list[list[str]] = [ ['id', f'{bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB ).upper()} - {workName}'],
             ['usfm','3.0'], ['ide','UTF-8'], ['h',bookName], ['toc1',bookName], ['toc2',bookName], ['mt1',bookName] ]
@@ -175,12 +220,18 @@ class _BookConverter:
         logging.error( f"BereanTables: {self.BBB}_{self.C}:{self.V} {message}" )
     # end of _BookConverter.logProblem
 
-    def startVerse( self, C:str, V:str ) -> None:
+    def finishVerse( self ) -> None:
         self.flush()
         if self.isAdded:
             self.logProblem( "has an unclosed bracket" )
             self.isAdded = False
-        # If there's still a pending verse, it's one that isn't in this translation, e.g., Mat 17:21, so we leave it out (like the publisher does)
+        # If there's still a pending verse, it's one that has no text in this translation, e.g., Mat 17:21
+        if self.pendingVerse: self.lines.append( ['v',f'{self.V} '] )
+        self.pendingVerse = False
+    # end of _BookConverter.finishVerse
+
+    def startVerse( self, C:str, V:str ) -> None:
+        self.finishVerse()
         if C != self.C:
             self.lines.append( ['c',C] )
             self.marker = None # Need a new paragraph
@@ -199,7 +250,7 @@ class _BookConverter:
         Handle the headings and paragraphs, etc. (They're not always in the correct column.)
         """
         for tag,originalText in re.findall( r'(<[^>]*>)?([^<]*)', htmlText ):
-            originalText = html.unescape( originalText )
+            originalText = unescapeCharacterCodes( originalText )
             text = originalText.strip()
             if not tag and not text: continue
             match = re.fullmatch( r'<(?:p|span|div) class=\|(\w+)\|>', tag )
@@ -249,10 +300,14 @@ class _BookConverter:
             elif part in (']','}'):
                 if not self.isAdded: self.logProblem( f"has an extra closing bracket in {text!r}" )
                 self.isAdded = False
+            elif strongs and not self.isAdded and self.wordTableIndex is not None: # Link the words instead of using the Strong's number
+                part = re.sub( r'\s+(?=[,.;:?!’”)—])', '', part ) # e.g., '1 ,700' in Judges 8:26
+                self.pieces.append( (insertWordNumber( part, self.wordTableIndex ), False, self.redSpan or self.redParagraph, '') )
             else: self.pieces.append( (part, self.isAdded, self.redSpan or self.redParagraph, '' if self.isAdded else strongs) )
     # end of _BookConverter.addText
 
-    def addRow( self, strongs:str, heading:str, crossReference:str, paragraph:str, openQuote:str, text:str, punctuation:str, closeQuote:str, footnote:str, endText:str ) -> None:
+    def addRow( self, strongs:str, wordTableIndex:int|None, heading:str, crossReference:str, paragraph:str, openQuote:str, text:str, punctuation:str, closeQuote:str, footnote:str, endText:str ) -> None:
+        self.wordTableIndex = wordTableIndex
         for htmlText in (heading, crossReference, paragraph):
             if htmlText.strip(): self.addHTML( htmlText )
         if openQuote.startswith( '<span class=|reftext|>' ): openQuote = '' # The number for verse 1 after a psalm title
@@ -261,14 +316,13 @@ class _BookConverter:
         if text == '-': text = '' # There's no English word for this one
         text = re.sub( r'^(\(?)\s*(\. \. \.|vvv|-(?=\s|$))\s*', r'\1', text ) # The translation is with one of the words nearby
         if not( openQuote or text or punctuation or closeQuote or footnote or endText ): return
-        self.addText( f' {openQuote}'.replace( '[“]', '“' ) ) # The brackets are for repeated quote marks at the start of a chapter
+        self.addText( f' {openQuote}' ) # Repeated quote marks at the start of a chapter are inside brackets
         self.rowNumber += 1 # So that two words in a row with the same Strong's number are kept separate
-        self.addText( text, (strongs, self.rowNumber) if strongs else '' )
+        self.addText( text, (strongs, self.rowNumber) if strongs or wordTableIndex is not None else '' )
         self.addText( punctuation + closeQuote )
         if footnote.strip():
             self.footnotes.append( self.convertFootnote( footnote.strip() ) )
             self.pieces.append( (FOOTNOTE_CALLER, False, self.redSpan or self.redParagraph, '') )
-        endText = endText.replace( '[’’]', '' ) # The quotation continues in the next chapter (where the quote mark is repeated)
         self.addText( f' {endText}' if endText[:1].isalpha() else endText )
         self.addText( ' ' )
     # end of _BookConverter.addRow
@@ -285,7 +339,7 @@ class _BookConverter:
                 if '<' in part or '|' in part:
                     self.logProblem( f"has unexpected codes in footnote {footnote!r}" )
                     part = re.sub( r'<[^>]*>', '', part ).replace( '|', '' )
-                part = html.unescape( part )
+                part = unescapeCharacterCodes( part )
                 result += f'\\+it {part}\\+it*' if isItalic else part
         if isItalic: self.logProblem( f"has unclosed italics in footnote {footnote!r}" )
         return f"\\f + \\fr {self.C}:{'0' if self.marker=='d' else self.V} \\ft {result}\\f*"
@@ -346,7 +400,7 @@ class _BookConverter:
     # end of _BookConverter.flush
 
     def finish( self ) -> list[tuple[str,str]]:
-        self.flush()
+        self.finishVerse()
         return [(marker,text) for marker,text in self.lines]
     # end of _BookConverter.finish
 # end of _BookConverter class

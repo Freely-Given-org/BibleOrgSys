@@ -49,6 +49,7 @@ CHANGELOG:
     2026-12-28 Skip empty verses when each book is in a separate file (RP-GNT v4.0.0 has them for omitted verses)
     2026-12-30 Berean (BSB/MSB) tables which are discovered by CSVBibleFileCheck no longer need the OET-LV word tables:
                 they keep the words of Jesus, added words, blank lines, and their own Strong's numbers (see BereanTables.py)
+                Tables that are linked to the OET-LV word tables now keep all of that information as well
                 Fix Berean lines that start in the middle of a table entry (they started before the verse), e.g., Deu 32:43
 """
 from pathlib import Path
@@ -64,14 +65,14 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.OriginalLanguages import Hebrew, Greek
-from BibleOrgSys.Formats.BereanTables import isBereanTableHeader, getBereanTableBooks, convertBereanTables
+from BibleOrgSys.Formats.BereanTables import isBereanTableHeader, getBereanTableBooks, convertBereanTables, insertWordNumber
 import bos_books_codes_py
 
 
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "CSVBible"
 PROGRAM_NAME = "CSV Bible format handler"
-PROGRAM_VERSION = '0.63'
+PROGRAM_VERSION = '0.64'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -137,60 +138,6 @@ def alignVerseWordsToWordTable( verseWords:list[tuple[int,str]], tableWords:list
 
     return result
 # end of alignVerseWordsToWordTable
-
-
-SQUARE_BRACKETED_REGEX = re.compile( r'\[[^\]]*(?:\]|$)|^[^\[]*\]' ) # Also matches an unmatched bracket to the end, or from the start
-CURLY_BRACED_REGEX = re.compile( r'{[^}]*(?:}|$)|^[^{]*}' )
-def insertWordNumber( text:str, wordTableIndex:int ) -> str:
-    """
-    Append ¦wordTableIndex to each (non-added) word in the given translation text,
-        e.g., ' Many [ in the crowd ]' becomes ' Many¦123 [ in the crowd ]'
-            and ' spread [them]' becomes ' spread¦123 [them]'
-
-    Words inside [square brackets] or {curly braces} never get a word number.
-
-    Stand-alone punctuation, e.g., ' )', gets no word number.
-    """
-    result = text.rstrip( ' ' ) # Trailing spaces would stop the final-character handling below from progressing
-    trailingSpaces = text[len(result):]
-    insertionIndex = len(result)
-    while insertionIndex > 0:
-        insertionIndex -= 1
-        if insertionIndex < 1: break
-        # print( f"        {insertionIndex=} {result[insertionIndex]=} from ({len(result)}) {result=}")
-        if insertionIndex==len(result)-1: # it's the final character of the string
-            if result[insertionIndex] in ']}': # then it's an added word and we don't want a word number on it
-                continue
-            while insertionIndex > 1 and result[insertionIndex] in ',.?!’)—”…\'': # then it's final punctuation
-                insertionIndex -= 1
-            if result[insertionIndex] in ']}': # then it's an added word and we don't want a word number on it
-                continue
-            if result[insertionIndex] == ' ': # it's stand-alone final punctuation, e.g., ' tetrarch )'
-                insertionIndex += 1 # so the next loop handles the space like any other word boundary
-                continue
-            if not result[insertionIndex].isalpha() and not result[insertionIndex].isdigit():
-                continue # it's only punctuation, e.g., ' )'
-            result = f'{result[:insertionIndex+1]}¦{wordTableIndex}{result[insertionIndex+1:]}'
-        # Else we're not at the final character of the string
-        elif not result[insertionIndex].isalpha() and not result[insertionIndex].isdigit():
-            if result[insertionIndex] in '[{(“‘': # then it's an opening punctuation and we don't want a word number on it
-                continue
-            insertionIndex -= 1
-            if result[insertionIndex] in ']}[{': # then it's an added word or a free-standing opening bracket and we don't want a word number on it
-                continue
-            while result[insertionIndex] in ',.?!’”[(-…': # then it's word-ending punctuation character(s) or stand=alone punctuation
-                insertionIndex -= 1
-            if result[insertionIndex] in ']}) ': # then it's an added word or stand-alone punctuation (with space), and we don't want a word number on it
-                continue
-            assert result[insertionIndex].isalpha() or result[insertionIndex].isdigit()
-            result = f'{result[:insertionIndex+1]}¦{wordTableIndex}{result[insertionIndex+1:]}'
-    # Remove any word numbers that got put on added words, e.g., ' [the¦123 Sea]', ' [ in¦123 the¦123 crowd¦123 ]', or ' {as¦123 well}'
-    # An unmatched bracket means that the text was split, e.g., at a paragraph break in Deu 32:43 ' Rejoice, [O heavens, with Him,' and 'and let all God’s angels worship Him.]'
-    for addedWordsRegex in (SQUARE_BRACKETED_REGEX, CURLY_BRACED_REGEX):
-        result = addedWordsRegex.sub( lambda match: match.group().replace( f'¦{wordTableIndex}', '' ), result )
-    return f'{result}{trailingSpaces}'
-# end of insertWordNumber
-
 
 
 def isBereanTableFile( folderpath, filename:str ) -> bool:
@@ -690,7 +637,7 @@ class CSVBible( Bible ):
         """
         Does the work of loading a Berean word table TSV (exported from a downloaded Excel spreadsheet) file into memory.
         """
-        from csv import DictReader
+        from csv import DictReader, QUOTE_NONE
         from BibleOrgSys.Formats.ESFMBibleBook import ESFMBibleBook
 
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
@@ -828,131 +775,6 @@ class CSVBible( Bible ):
             dPrint('Info', DEBUGGING_THIS_MODULE, f"Column headers: ({len(tsv_column_headers)}): {tsv_column_headers}")
         assert len(tsv_column_headers) >= 20
 
-        lastMarker = lastText = None
-        def addLine( marker:str, text:str, ref:str, bookObject) -> None:
-            """
-            """
-            nonlocal lastMarker, lastText
-            # if ref.startswith( 'GEN_1:' ):
-            #     print( f"{ref} addLine( {marker=}, {text=} )" )
-            assert '  ' not in text, f"{ref} addLine( {marker=}, {text=} )"
-            bookObject.addLine( marker, text )
-            lastMarker, lastText = marker, text
-            if marker=='v' and text.rstrip().isdigit(): # no text
-                lastText = None # To force appendToLastLine() to do an lstrip()
-            # if ref.startswith( 'MAT_1:3' ): assert False, "We want to stop here"
-        # end of addLine
-            
-        def appendToLastLine( extraText:str, ref:str, bookObject) -> None:
-            """
-            """
-            nonlocal lastText
-            if not lastText: extraText = extraText.lstrip()
-            # if ref.startswith( 'GEN_1:' ):
-            #     print( f"{ref} {lastMarker=} appendToLastLine( {extraText=} ) with {lastText=}" )
-            assert '  ' not in extraText, f"{ref} appendToLastLine( {extraText=} )"
-            bookObject.appendToLastLine( extraText )
-            lastText = extraText
-        # end of addLine
-            
-        def cleanAndCheckVerseText( originalVerseText:str ) -> str:
-            thisVerseText = originalVerseText.replace( '{}', '' ).replace( '[]', '' ) # Remove superfluous empty fields
-            if includeADDfields: # Seems printed BSB doesn't distinguish added fields
-                assert '{}' not in thisVerseText and '[]' not in thisVerseText, f"{fgRef} {thisVerseText=}"
-                thisVerseText = thisVerseText.replace( '[', '\\add ').replace( ']', '\\add*').replace( '{', '\\add ').replace( '}', '\\add*')
-            if not includeWJfield:
-                thisVerseText = thisVerseText.replace( '\\wj ', '' ).replace( '\\wj*', '' ) # wj is too troublesome and not particularly desired anyway
-            # Now clean up the line
-            thisVerseText = ( thisVerseText
-                                .replace( '“', ' “' ).replace( '‘', ' ‘' )
-                                # Haven't figured out yet what the following two fields are supposed to mean
-                                .replace( 'vvv', '' ) # Sometimes we have something like ' vvv him' (Gen 35:18) so it gets in this far
-                                .replace( '...', '…' )
-                                .replace( '. . .', '' ) # Sometimes we have something like ' . . . 40,500' (Num 26:18) so it gets in this far
-                                .replace( ' - ', ' ' ).replace( ' -', ' ' )
-            # )
-            # if not thisVerseText.startswith(' \\qs '):
-            #     thisVerseText = thisVerseText.strip()
-            # thisVerseText = ( thisVerseText
-                            .replace( '    ', ' ' ).replace( '   ', ' ' ).replace( '  ', ' ' )
-                            .replace( '“ ', '“' ).replace( '‘ ', '‘' ).replace( ' ”', '”' ).replace( ' ’', '’' )
-                            .replace( ' \\f ', '\\f ' ).replace( ' \\f*', '\\f*' ).replace( ' \\x ', '\\x ' ).replace( ' \\x*', '\\x*' )
-                            .replace( ' \\add*', '\\add*' ).replace( ' \\wj*', '\\wj*' ).replace( ' \\qs*', '\\qs*' ).replace( ' \\it*', '\\it*' )
-                            .replace( ' —', '—' ).replace( '— ', '—' )
-                                .replace( '\\+it—', '\\+it —' ) # Repairs the above
-                            # .replace( '\\qs\\qs* His loving devotion endures forever.', '\\qs His loving devotion endures forever.\\qs*' ) # Response in Psa 136
-                            )
-            if '\\qs\\qs* His¦' in thisVerseText and thisVerseText.endswith('.') and thisVerseText.count('.')==1:
-                thisVerseText = thisVerseText.replace( '\\qs\\qs* His¦', '\\qs His¦').replace( '.', '.\\qs*' )
-            for punctuation in ',.?!;:':
-                thisVerseText = thisVerseText.replace( f' {punctuation}', punctuation )
-            # thisVerseText = thisVerseText.replace( '\\ft.', '\\ft .' ) # Fix an overzealous correction from the above loop at 1Chr 17:19 footnote with '...'
-
-            # Final checks
-            # print( f"  {fgRef} {thisVerseText=}")
-            for htmlCode in ('<i>','</i>','<b>','<em>'):
-                assert htmlCode not in thisVerseText, f"{fgRef} Illegal {htmlCode=} in {thisVerseText=}"
-            for errorSequence in ('  ', ',“', '“ ', '‘ ', ' ”', ' ’', ' \\f ', ' \\f*', ' \\x ', ' \\x*'):
-                assert errorSequence not in thisVerseText, f"{fgRef} Illegal {errorSequence=} in {thisVerseText=}"
-            for warningSequence in ('{', '}'):
-                if warningSequence in thisVerseText: logging.warning( f"{fgRef} {warningSequence=} in {thisVerseText=}" )
-            for charMarker in ( 'add', 'wj', 'qs', 'it','em','bd','bdit', 'f','x'):
-                assert thisVerseText.count( f'\\{charMarker} ' ) == thisVerseText.count( f'\\{charMarker}*' ), f"{fgRef} {charMarker=} {thisVerseText.count( f'\\{charMarker} ' )} {thisVerseText.count( f'\\{charMarker}*' )} in {thisVerseText=} from {originalVerseText=}"
-                assert thisVerseText.count( f'\\+{charMarker} ' ) == thisVerseText.count( f'\\+{charMarker}*' ), f"{fgRef} +{charMarker=} {thisVerseText.count( f'\\+{charMarker} ' )} {thisVerseText.count( f'\\+{charMarker}*' )} in {thisVerseText=} from {originalVerseText=}"
-            # assert thisVerseText.strip() == thisVerseText, f"Strip failed on {fgRef} {thisVerseText=}"
-            assert '|' not in thisVerseText and '<' not in thisVerseText and '>' not in thisVerseText, f"{fgRef} {thisVerseText=}"
-            assert '{}' not in thisVerseText and '[]' not in thisVerseText, f"{fgRef} {thisVerseText=}"
-            assert '. .' not in thisVerseText and 'vvv' not in thisVerseText, f"{fgRef} {thisVerseText=}"
-            assert ' ¦' not in thisVerseText and ',¦' not in thisVerseText, f"{fgRef} {thisVerseText=}"
-            # print( f"cleanAndCheckVerseText is returning {thisVerseText=}" )
-            return thisVerseText
-        # end of cleanAndCheckVerseText
-
-        def appendWordNumber( fgWRef:str, originalLanguageWord:str, text:str ) -> str:
-            """
-            Also uses word_table_filename and self.abbreviatedWordTables
-            """
-            # if fgWRef.startswith('MRK'): print( f"  appendWordNumber( {fgWRef=} {originalLanguageWord=} {text=} ) for {self.abbreviation}" )
-            assert fgWRef and fgWRef.count('w')==1, f"appendWordNumber( {fgWRef=} {originalLanguageWord=} {text=} )"
-            assert originalLanguageWord and originalLanguageWord.strip()==originalLanguageWord, f"appendWordNumber( {fgWRef=} {originalLanguageWord=} {text=} )"
-            # return '' # Uncomment this line to disable word numbers
-
-            if text in (' . . .',' -',' vvv',' ( -',' ( vvv'): # this word is untranslated so don't bother with a word number
-                return text
-            if not text.strip(): # Nothing to do for an empty field (occurs in MSB NT)
-                return text
-
-            text = ( text.replace( ' ”', '”' ).replace( ' ,', ',' ).replace( ' [,', '[,' ).replace( ' — ', '—' ).replace( ' —', '—' ).replace( '‘ ', '‘' ) # Remove extra space
-                         .replace( '1 ,700', '1,700' ) # Jdg 8:26 w7
-                         .replace( '. . .', '' ) # Sometimes we have something like ' . . . 40,500' (Num 26:18) so it gets in this far
-                         .replace( 'vvv', '' )
-                         .replace( '...', '…' )
-                         .replace( '  ', ' ' )
-                )
-            assert text and not text.endswith(' '), f"{fgWRef} {originalLanguageWord=} {text=}"
-            
-            # if fgWRef.startswith('MRK'): print( f"{fgWRef} {originalLanguageWord=} got {text=}")
-            verseAlignment = wordTableAlignments.get( fgRef )
-            if verseAlignment is None:
-                logging.error( f"Why couldn't Berean {self.abbreviation} appendWordNumber( {fgWRef}, {originalLanguageWord=} ) find a table entry ???" )
-                return text
-            fgwRefWordNumber = int( fgWRef.split('w')[1] )
-            wordTableIndex = verseAlignment.get( fgwRefWordNumber )
-            if wordTableIndex is None: # This word is probably not in the OET-LV (SR/UHB) text
-                wordMatchCounts['unmatched'] += 1
-                logging.info( f"appendWordNumber() {self.abbreviation} couldn't match {fgWRef=} {originalLanguageWord=} {text=} to the word table" )
-                return text
-            # Check that the alignment pre-pass worked with the same word as we have here
-            tableWordKey = getTableWordKey( self.abbreviatedWordTables[word_table_filename][wordTableIndex][1], isOT )
-            if tableWordKey != getVerseWordKey( originalLanguageWord, isOT ):
-                wordMatchCounts['unmatched'] += 1
-                logging.error( f"appendWordNumber() {self.abbreviation} alignment mismatch for {fgWRef=} {originalLanguageWord=} {text=} with {wordTableIndex=} {tableWordKey=}" )
-                return text
-            wordMatchCounts['matched'] += 1
-            return insertWordNumber( text, wordTableIndex )
-        # end of appendWordNumber
-
-
         verseWordKeyCache:dict[tuple[str,bool],str] = {}
         def getVerseWordKey( originalLanguageWord:str, isOT:bool ) -> str:
             """
@@ -975,7 +797,7 @@ class CSVBible( Bible ):
             return abbreviatedTableWord.removesuffix('ס') if isOT else abbreviatedTableWord.lower()
         # end of getTableWordKey
 
-        def buildWordTableAlignments() -> dict[str,dict[int,int]]:
+        def buildWordTableIndexes() -> list[int|None]:
             """
             Go through the Berean table and collect the original-language words for each verse,
                 (numbered by their position in the Berean original-language text,
@@ -985,16 +807,16 @@ class CSVBible( Bible ):
             The word numbers differ between the two texts wherever a word is added, omitted or reordered,
                 so this finds the word-table row for most words even when the positions don't match.
 
-            Uses the same word numbering (Sort column minus the offset from the blank rows) as the main loop below.
-
-            Returns a dict with verse references as keys and dicts of {wordNumberInVerse: wordTableIndex} as values.
+            Returns a list with the word table row number (or None) for each row of the Berean table.
             """
             verseWords:dict[str,list[tuple[int,str]]] = {}
             verseIsOT:dict[str,bool] = {}
+            rowWords:list[tuple[str,int]|None] = [] # The verse reference and word number for each row
             offset = 0
             ref = None
             refIsOT = wanted = False
-            for row in DictReader( tsv_lines, delimiter='\t' ):
+            for row in DictReader( tsv_lines, delimiter='\t', quoting=QUOTE_NONE ):
+                rowWords.append( None )
                 isBSBTable = ' BSB version ' in row
                 verseId = row['VerseId' if isBSBTable else 'Verse']
                 if verseId: # Occurs on the first word in the verse
@@ -1003,7 +825,7 @@ class CSVBible( Bible ):
                     refC, refV = bits[-1].split( ':', 1 )
                     ref = f'{refBBB}_{refC}:{refV}'
                     refIsOT = bos_books_codes_py.is_old_testament_nr( refBBB )
-                    if ref == 'MAT_1:1': offset = 0 # Special case for start of NT (as in the main loop)
+                    if ref == 'MAT_1:1': offset = 0 # Special case for start of NT
                     wanted = not self.specifiedBooks or refBBB in self.specifiedBooks
                 sortColumnName = 'Heb Sort' if isBSBTable and refIsOT else 'Greek Sort'
                 originalLanguageWord = row['WLC / Nestle Base TR RP WH NE NA SBL' if isBSBTable else 'MT']
@@ -1014,13 +836,14 @@ class CSVBible( Bible ):
                 wordNumberInVerse = int( float( row[sortColumnName] ) ) - offset
                 verseWords.setdefault( ref, [] ).append( (wordNumberInVerse, getVerseWordKey( originalLanguageWord, refIsOT )) )
                 verseIsOT[ref] = refIsOT
+                rowWords[-1] = (ref, wordNumberInVerse)
 
             alignments:dict[str,dict[int,int]] = {}
             for ref, words in verseWords.items():
                 refIsOT = verseIsOT[ref]
                 tableFilename = WORD_TABLE_FILENAMES[0 if refIsOT else 1]
                 try: startIx, endIx = word_table_indexes[tableFilename][ref]
-                except KeyError: continue # appendWordNumber() will log an error if it's needed
+                except KeyError: continue # The verse numbers are different in the word table
                 tableWords:list[tuple[int,int,str]] = []
                 for tableIx in range( startIx, endIx+1 ):
                     tableRef, tableWord = self.abbreviatedWordTables[tableFilename][tableIx]
@@ -1028,503 +851,28 @@ class CSVBible( Bible ):
                     if tableBCVRef != ref or not tableWordNumberString.isdigit(): continue
                     tableWords.append( (tableIx, int(tableWordNumberString), getTableWordKey( tableWord, refIsOT )) )
                 alignments[ref] = alignVerseWordsToWordTable( words, tableWords )
-            return alignments
-        # end of buildWordTableAlignments
 
-        wordTableAlignments = buildWordTableAlignments() if self.ESFMWordTables else {}
-        wordMatchCounts = {'matched':0, 'unmatched':0}
+            wordCount = sum( 1 for rowWord in rowWords if rowWord )
+            result = [alignments.get( rowWord[0], {} ).get( rowWord[1] ) if rowWord else None for rowWord in rowWords]
+            unmatchedCount = wordCount - sum( 1 for wordTableIndex in result if wordTableIndex is not None )
+            if unmatchedCount:
+                logging.warning( f"CSVBible {self.abbreviation} {filepath.name}: {unmatchedCount:,} of {wordCount:,} original-language words couldn't be matched to the word table (so they have Strong's numbers instead)" )
+            return result
+        # end of buildWordTableIndexes
 
+        wordTableIndexes = { filepath: buildWordTableIndexes() }
 
-        # Read each row and convert groups of rows into our pseudo-USFM internal format
-        includeADDfields, includeWJfield = False, False # These tables use [] for added words (but there's MANY mistakes e.g., using { or } sometimes)
-        BBB = lastBBB = thisVerseText = None
-        wordBSBOffset = 0 # Used to calculate word numbers within a verse
-        fgRef = C = V = vStr = None
-        wJ = qs = False
-        currentBBB = None
-        skipCurrentBook = False # True while a row belongs to a book that was NOT requested
-        dict_reader = DictReader( tsv_lines, delimiter='\t' )
-        for n, row in enumerate( dict_reader, start=1 ):
-            # if fgRef and fgRef.startswith( 'GEN_1:' ):
-            # print( f"\n{n}: {row}" )
-            # if fgRef == 'GEN_1:2': assert False, "We want to stop here"
-
-            # BibleHub improved some column names around December 2025
-            verseIdColumnName, openQuoteColumnName, closeQuoteColumnName = ('VerseId','begQ','endQ') if ' BSB version ' in row else ('Verse','“','”')
-
-            if skipCurrentBook and not row[verseIdColumnName]:
-                # Skip content rows belonging to a book that wasn't requested ...
-                if row.get( ' BSB version ' ) or row.get( 'MSB' ) or row.get( 'Hdg' ) \
-                   or row.get( 'Par' ) or row.get( 'Crossref' ):
-                    continue
-                # ... but still process the cheap blank (placeholder) rows so that the
-                #    running wordBSBOffset stays correct for the next requested book.
-                #    (Falls through to the per-word try block below which just updates wordBSBOffset.)
-
-            if row[verseIdColumnName]: # Occurs on the first word in the verse
-                if vStr: # Write the last verse number
-                    addLine( 'v', f'{vStr.strip()} ', fgRef, thisBook )
-                    vStr = None
-                if thisVerseText: # Write the last verse text
-                    # thisBook.appendToLastLine( cleanAndCheckVerseText( thisVerseText ) )
-                    appendToLastLine( cleanAndCheckVerseText( thisVerseText ), fgRef, thisBook )
-                # if fgRef == 'JHN_3:13': assert False, "We want to stop here"
-                thisVerseText = ''
-
-                bits = row[verseIdColumnName].split( ' ' )
-                bookName, CV = ' '.join( bits[:-1] ), bits[-1]
-                C, V = CV.split( ':', 1 )
-                vStr = V # Tells us that we need to print it
-                BBB = bos_books_codes_py.english_name_to_bos_book_code( bookName )
-                if self.specifiedBooks and BBB not in self.specifiedBooks:
-                    skipCurrentBook = True # Skip every row for this non-requested book (incl. its word rows above)
-                    currentBBB = BBB
-                    # Remember this book's testament so we can keep maintaining wordBSBOffset
-                    #   from its cheap blank (placeholder) rows as we skip past it.
-                    isOT = bos_books_codes_py.is_old_testament_nr( BBB )
-                    isNT = bos_books_codes_py.is_new_testament_nr( BBB )
-                    vStr = None # Don't carry any pending verse over from a book we're skipping
-                    continue # Only load the requested books
-                skipCurrentBook = False
-                currentBBB = BBB
-
-                # print( f"  {BBB} {C}:{V} with {self.specifiedBooks=}")
-                assert BBB, f"{n} {row[verseIdColumnName]=}"
-                fgRef = f'{BBB}_{C}:{V}'
-                if fgRef == 'MAT_1:1': wordBSBOffset = 0 # Special case for start of NT
-                chapterNumber, verseNumber = int(C), int(V)
-                isOT = bos_books_codes_py.is_old_testament_nr( BBB )
-                isDC = bos_books_codes_py.is_deuterocanon_nr( BBB )
-                isNT = bos_books_codes_py.is_new_testament_nr( BBB )
-                assert not isDC
-                word_table_filename = WORD_TABLE_FILENAMES[0 if isOT else 1]
-                # print( f"\n\n\n{fgRef} {word_table_filename=} {word_table_indexes[word_table_filename][fgRef]=}" )
-
-                if BBB != lastBBB: # We've started a new book
-                    if lastBBB: # Better save the last book
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 3:
-                            dPrint( 'Info', DEBUGGING_THIS_MODULE, f"Stashing previous {self.abbreviation} book: {thisBook.BBB=}…" )
-                        self.stashBook( thisBook )
-                    thisBook = (ESFMBibleBook if self.ESFMWordTables else BibleBook)( self, BBB )
-                    # thisBook.objectNameString = 'CSV Bible Book object'
-                    # thisBook.objectTypeString = 'CSV'
-                    # lastBookNumber = bookNumber
-                    lastChapterNumber = lastVerseNumber = -1
-                    lastBBB = BBB
-                    addLine( 'id', bos_books_codes_py.bos_book_code_to_usfm_abbrev(BBB), fgRef, thisBook )
-                    addLine( 'usfm', '3.0', fgRef, thisBook )
-                    addLine( 'ide', 'UTF-8', fgRef, thisBook )
-                    if self.ESFMWordTables:
-                        addLine( 'rem', f'ESFM v0.7 {BBB}', fgRef, thisBook )
-                        wordTableFilename = f"OET-LV_{'OT' if isOT else 'NT'}_word_table.tsv"
-                        addLine( 'rem', f'WORDTABLE {wordTableFilename}', fgRef, thisBook )
-                        thisBook.ESFMWordTableFilename = wordTableFilename
-                    addLine( 'h', bookName, fgRef, thisBook )
-                    addLine( 'toc1', bookName, fgRef, thisBook )
-                    addLine( 'toc2', bookName, fgRef, thisBook )
-                    addLine( 'mt1', bookName, fgRef, thisBook )
-                    
-                if chapterNumber != lastChapterNumber: # We've started a new chapter
-                    if BibleOrgSysGlobals.debugFlag: assert chapterNumber > lastChapterNumber or BBB=='ESG' # Esther Greek might be an exception
-                    if chapterNumber == 0:
-                        logging.info( f"Have chapter zero in {self.givenName} {BBB} {C}:{V}" )
-                    addLine( 'c', C, fgRef, thisBook )
-                    lastChapterNumber = chapterNumber
-                    lastVerseNumber = -1
-            elif skipCurrentBook:
-                # Content rows of a non-requested book were already skipped at the top.
-                #    A pure blank (placeholder) row reaching here only updates wordBSBOffset.
-                if row.get( 'footnotes' ) or row.get( 'End text' ):
-                    continue # residual content on a non-requested book's word row
-                else:
-                    pass # let the blank row fall through to maintain wordBSBOffset
-
-            try: # BSB
-                if row['WLC / Nestle Base TR RP WH NE NA SBL']:
-                    originalLanguageWord = row['WLC / Nestle Base TR RP WH NE NA SBL'].replace('׃','')
-                else: # it's one of those nine blank rows between each verse
-                    try: wordBSBOffset = int( row['Heb Sort' if isOT else 'Greek Sort'] ) #+ (1 if isNT else 0)
-                    except ValueError: wordBSBOffset = int( float( row['Heb Sort' if isOT else 'Greek Sort'] ) )
-            except KeyError: # Must be MSB NT
-                if row['MT']:
-                    originalLanguageWord = row['MT']
-                else: # it's one of those nine blank rows between each verse
-                    wordBSBOffset = int( row['Greek Sort'] )
-
-            if qs and thisVerseText: # Close the last verse
-                # thisBook.appendToLastLine( '\\qs*' )
-                thisVerseText = f'{thisVerseText}\\qs*'
-                qs = False
-
-            if row['Hdg']:
-                # print( f"  {n} {row['Hdg']=}" )
-                if vStr and thisVerseText: # Write the last verse number
-                    addLine( 'v', f'{vStr.strip()} ', fgRef, thisBook )
-                    vStr = None
-                if thisVerseText: # Write the last verse or the previous part of the verse
-                    # thisBook.appendToLastLine( cleanAndCheckVerseText( thisVerseText ) )
-                    appendToLastLine( cleanAndCheckVerseText( thisVerseText ), fgRef, thisBook )
-                    thisVerseText = ''
-                    lastMarker = None
-                # Easier to process these next ones by hand rather than trying to divide them up programmatically
-                if row['Hdg'] == '<p class=|suphdg|>BOOK I <p class=|pshdg|>Psalms 1–41 <p class=|hdg|>The Two Paths':
-                    addLine( 'ms1', 'BOOK I', fgRef, thisBook )
-                    addLine( 'mr', 'Psalms 1–41', fgRef, thisBook )
-                    addLine( 's1', 'The Two Paths', fgRef, thisBook )
-                elif row['Hdg'] == '<p class=|suphdg|>BOOK II <p class=|pshdg|>Psalms 42–72 <p class=|hdg|>As the Deer Pants for the Water':
-                    addLine( 'ms1', 'BOOK II', fgRef, thisBook )
-                    addLine( 'mr', 'Psalms 42–72', fgRef, thisBook )
-                    addLine( 's1', 'As the Deer Pants for the Water', fgRef, thisBook )
-                elif row['Hdg'] == '<p class=|suphdg|>BOOK III <p class=|pshdg|>Psalms 73–89 <p class=|hdg|>Surely God Is Good to Israel':
-                    addLine( 'ms1', 'BOOK III', fgRef, thisBook )
-                    addLine( 'mr', 'Psalms 73–89', fgRef, thisBook )
-                    addLine( 's1', 'Surely God Is Good to Israel', fgRef, thisBook )
-                elif row['Hdg'] == '<p class=|suphdg|>BOOK IV <p class=|pshdg|>Psalms 90–106 <p class=|hdg|>From Everlasting to Everlasting':
-                    addLine( 'ms1', 'BOOK IV', fgRef, thisBook )
-                    addLine( 'mr', 'Psalms 90–106', fgRef, thisBook )
-                    addLine( 's1', 'From Everlasting to Everlasting', fgRef, thisBook )
-                elif row['Hdg'] == '<p class=|suphdg|>BOOK V <p class=|pshdg|>Psalms 107–150 <p class=|hdg|>Thanksgiving for Deliverance':
-                    addLine( 'ms1', 'BOOK V', fgRef, thisBook )
-                    addLine( 'mr', 'Psalms 107–150', fgRef, thisBook )
-                    addLine( 's1', 'Thanksgiving for Deliverance', fgRef, thisBook )
-                elif row['Hdg'] == '<p class=|hdg|>Your Word Is a Lamp to My Feet<p class=|acrostic|>&#1488;<br> ALEPH':
-                    addLine( 's1', 'Your Word Is a Lamp to My Feet', fgRef, thisBook )
-                    addLine( 'qa', '&#1488 ALEPH', fgRef, thisBook )
-                elif row['Hdg'] == '<p class=|hdg|>Thirty Sayings of the Wise<p class=|subhdg|>Saying 1':
-                    addLine( 's1', 'Thirty Sayings of the Wise', fgRef, thisBook )
-                    addLine( 's2', 'Saying 1', fgRef, thisBook )
-                elif row['Hdg'] == '<p class=|hdg|>Do Not Envy<p class=|indent1stline|><p class=|subhdg|>Saying 20':
-                    addLine( 's1', 'Do Not Envy', fgRef, thisBook )
-                    addLine( 's2', 'Saying 20', fgRef, thisBook )
-                    addLine( 'q1', '', fgRef, thisBook )
-                elif row['Hdg'] == '<p class=|hdg|>The Bride’s Admiration<p class=|ihdg|>The Bride':
-                    addLine( 's1', 'The Bride’s Admiration', fgRef, thisBook )
-                    addLine( 'sp', 'The Bride', fgRef, thisBook )
-                elif row['Hdg'] == '<p class=|hdg|>Solomon Admires His Bride<p class=|ihdg|>The Bridegroom':
-                    addLine( 's1', 'Solomon Admires His Bride', fgRef, thisBook )
-                    addLine( 'sp', 'The Bridegroom', fgRef, thisBook )
-                elif row['Hdg'] == '<p class=|hdg|>The Bride and Her Beloved<p class=|ihdg|>The Bridegroom':
-                    addLine( 's1', 'The Bride and Her Beloved', fgRef, thisBook )
-                    addLine( 'sp', 'The Bridegroom', fgRef, thisBook )
-                elif row['Hdg'] == '<p class=|hdg|>Together in the Garden<p class=|ihdg|>The Friends':
-                    addLine( 's1', 'Together in the Garden', fgRef, thisBook )
-                    addLine( 'sp', 'The Friends', fgRef, thisBook )
-
-                elif row['Hdg'].startswith( '<p class=|hdg|>' ):
-                    headingText = row['Hdg'][15:]
-                    assert '|' not in headingText and '<' not in headingText and '>' not in headingText
-                    addLine( 's1', headingText.lstrip(), fgRef, thisBook )
-                elif row['Hdg'].startswith( '<p class=|subhdg|>' ):
-                    headingText = row['Hdg'][18:]
-                    assert '|' not in headingText and '<' not in headingText and '>' not in headingText
-                    addLine( 's2', headingText.lstrip(), fgRef, thisBook )
-                elif row['Hdg'].startswith( '<p class=|ihdg|>' ):
-                    headingText = row['Hdg'][16:]
-                    assert '|' not in headingText and '<' not in headingText and '>' not in headingText
-                    addLine( 'sp', headingText.lstrip(), fgRef, thisBook )
-                elif row['Hdg'].startswith( '<p class=|acrostic|>' ): # &#1489;<br> BETH'
-                    headingText = row['Hdg'][20:].replace( ';<br>', '' )
-                    assert '|' not in headingText and '<' not in headingText and '>' not in headingText
-                    addLine( 'qa', headingText.lstrip(), fgRef, thisBook )
-                elif row['Hdg'].startswith( '<p class=|pshdg|>' ): # Hab 3:19
-                    headingText = row['Hdg'][17:]
-                    assert '|' not in headingText and '<' not in headingText and '>' not in headingText
-                    addLine( 'pc', headingText.lstrip(), fgRef, thisBook  )
-
-                elif row['Hdg'] == '<p class=|list2|>': # Seems to be in the WRONG COLUMN at 1Chr 1:5
-                    addLine( 'li2', '', fgRef, thisBook )
-                elif row['Hdg'] == '<p class=|tab1stline|>': # Seems to be in the WRONG COLUMN at Psa 72:20
-                    addLine( 'pmo', '', fgRef, thisBook )
-                elif row['Hdg'] == '<span class=|red|>': # Seems to be in the WRONG COLUMN at Mat 27:63
-                    wJ = True
-                else: raise ValueError( f"Bad Hdg: {row}")
-
-            if row['Crossref']:
-                if row['Crossref'].startswith( '<br /><span class=|cross|>' ):
-                    sectionCrossRef = row['Crossref'][26:].replace( '</span>', '' ).replace( '</a>', '' )
-                    link_REGEX = re.compile( '<a href =\\|[^|]+?\\|>' )
-                    sectionCrossRef = link_REGEX.sub( '', sectionCrossRef ) # Remove the HTML anchors
-                    # thisBook.addLine( 'r', sectionCrossRef )
-                    addLine( 'r', sectionCrossRef.lstrip(), fgRef, thisBook )
-                elif row['Crossref'] == '<p class=|indent1|>': # Seems to be in the WRONG COLUMN at Pro 26:24
-                    addLine( 'q1', '', fgRef, thisBook )
-                elif row['Crossref'] == '<p class=|reg|>': # Seems to be in the WRONG COLUMN at Jer 38:7
-                    addLine( 'm', '', fgRef, thisBook )
-                elif row['Crossref'] == '<p class=|red|>': # Seems to be in the WRONG COLUMN at Mat 25:16
-                    addLine( 'm', '', fgRef, thisBook )
-                    wJ = True
-                else: raise ValueError( f"Bad Crossref: {row}")
-
-            if row['Par'] and row['Par'] != ' ': # Eze 40:49
-                if vStr and thisVerseText and lastMarker not in ('d',): # Write the last verse number
-                    addLine( 'v', f'{vStr.strip()} ', fgRef, thisBook )
-                    vStr = None
-                if thisVerseText: # Write the last verse or the previous part of the verse
-                    # thisBook.appendToLastLine( cleanAndCheckVerseText( thisVerseText ) )
-                    appendToLastLine( cleanAndCheckVerseText( thisVerseText ), fgRef, thisBook )
-                    thisVerseText = ''
-                    lastMarker = None
-                if row['Par'] == '<p class=|subhdg|>Saying 7<p class=|indent1stline|>':
-                    addLine( 's2', 'Saying 7', fgRef, thisBook )
-                    addLine( 'q1', '', fgRef, thisBook )
-                elif row['Par'].endswith( '<p class=|reg|>' ): # lstrip needed at Num 4:21 and endswith needed at Num 24:20
-                    # thisBook.addLine( 'm', '' )
-                    addLine( 'm', '', fgRef, thisBook )
-                elif row['Par'] == '<p class=|tab1stline|>':
-                    addLine( 'pmo', '', fgRef, thisBook )
-                elif row['Par'] == '<p class=|tab1|>': # First one at 1 Kings 5:4
-                    addLine( 'pmo', '', fgRef, thisBook )
-                elif row['Par'] == '<p class=|indent1stline|>' or row['Par'] == '<p class=|indent1stline|> ': # Isa 1:2
-                    addLine( 'q1', '', fgRef, thisBook )
-                elif row['Par'] == '<p class=|indent1|>':
-                    addLine( 'q1', '', fgRef, thisBook )
-                elif row['Par'] == '<p class=|indent2|>':
-                    addLine( 'q2', '', fgRef, thisBook )
-                elif row['Par'] == '<p class=|list1stline|>':
-                    addLine( 'li1', '', fgRef, thisBook )
-                elif row['Par'] == '<p class=|list1|>':
-                    addLine( 'li1', '', fgRef, thisBook )
-                elif row['Par'] == '<p class=|list2|>':
-                    addLine( 'li2', '', fgRef, thisBook )
-                elif row['Par'] == '<p class=|inscrip|>':
-                    addLine( 'pc', '', fgRef, thisBook )
-                elif row['Par'] == '<p class=|reg|><div class=|inscrip|>': # Mat 27:37
-                    addLine( 'b', '', fgRef, thisBook )
-                    addLine( 'pc', '', fgRef, thisBook )
-                elif row['Par'] == '<br />':
-                    assert fgRef in ('MAT_27:37', 'JHN_19:19', 'REV_17:5')
-                    addLine( 'pc', '', fgRef, thisBook )
-                elif row['Par'] == '<p class=|selah|>':
-                    # thisBook.appendToLastLine( '\\qs ' )
-                    thisVerseText = f'{thisVerseText} \\qs '
-                    qs = True
-                elif row['Par'] == '<p class=|pshdg|>':
-                    addLine( 'd', '', fgRef, thisBook  )
-                elif row['Par'] == '<p class=|reg|><span class=|red|>':
-                    addLine( 'm', '', fgRef, thisBook )
-                    wJ = True
-                elif row['Par'] == '<p class=|indent1stlinered|>' or row['Par'] == '<p class=|indentred1|>':
-                    addLine( 'q1', '', fgRef, thisBook )
-                    wJ = True
-                elif row['Par'] == '<p class=|indentred2|>':
-                    addLine( 'q2', '', fgRef, thisBook )
-                    wJ = True
-                elif row['Par'] == '<p class=|tab1stlinered|>': # Rev 2:1
-                    addLine( 'pmo', '', fgRef, thisBook )
-                    wJ = True
-                elif row['Par'] == '<p class=|red|>':
-                    addLine( 'm', '', fgRef, thisBook )
-                    wJ = True
-                elif row['Par'] == '<span class=|red|>':
-                    wJ = True
-                else: raise ValueError( f"Bad Par: {row['Par']=} from {row}")
-
-            if ' BSB version ' in row and row[' BSB version ']:
-                # TODO: We need to fix NT word numbers here I think
-                try: thisSortNumber = int(row['Heb Sort' if isOT else 'Greek Sort'])
-                except ValueError: thisSortNumber = int( float( row['Heb Sort' if isOT else 'Greek Sort'] ) )
-                wordNumberInVerse = thisSortNumber - wordBSBOffset
-                if DEBUGGING_THIS_MODULE and fgRef.startswith( 'MAT' ): print( f"{row=}\n  {fgRef} {thisSortNumber=} {wordBSBOffset=} -> {wordNumberInVerse=}" )
-                if ( fgRef not in ('NUM_26:1','SA1_21:15','NEH_7:68', 'MRK_10:24')
-                # and BBB not in ('MAT','MRK','LUK','JHN','ACT','ROM','CO1','CO2','GAL','EPH','PHP','COL')
-                ):
-                                #  'MAT_7:20','MAT_12:48','MAT_17:22','MAT_17:26','MAT_18:12','MAT_23:15',
-                                #  'MRK_1:14','MRK_3:4','MRK_7:17','MRK_9:8','MRK_9:45','MRK_9:47','MRK_10:24',
-                                #  'LUK_2:48','ACT_8:38','ROM_16:25','GAL_1:1'):
-                    assert wordNumberInVerse >= 1, f"From {fgRef} {thisSortNumber=} ({wordBSBOffset=}) got {wordNumberInVerse=} for {row[' BSB version ']=}"
-
-                original_text = ( row[' BSB version ']
-                                    # I just guessed at these BSB fixes, so they really need checking out properly
-                                    # (I presume that having different opening and closing [] and {} is a human error and not some code for something special ???)
-                                    .replace( '{He did this]', '{He did this}' ) # Josh 4:24
-                                    .replace( '[the Israelites learned', '[the] Israelites learned' ) # Josh 9:16
-                                    .replace( '[Is [it] because', '[Is it] because' ) # 2 Kings 1:3
-                                    .replace( 'as his garment [could hold', 'as his garment [could] hold' ) # 2 Kings 4:39
-                                    .replace( '{Amaziah]', '{Amaziah}' ) # 2 Kings 14:19
-                                    .replace( 'to [Baruch}', 'to [Baruch]' ) # Jer 45:4
-                                    .replace( '[as though they were rams', '[as though] they were rams' ) # Eze 39:18
-                                    .replace( '{does] this', '{does} this' ) # Mrk 8:12
-                                    .replace( '[Do} not', '[Do] not' ) # Luk 9:50
-                                    .replace( '{do] not', '{do} not' ) # Luk 10:20
-                                    .replace( '{did] His', '{did} His' ) # Act 2:31
-                                    .replace( '{After] the', '{After} the' ) # Act 16:6
-                                    .replace( '[the week[', '[the week]' ) # Act 28:14
-                                    .replace( '[When}', '[When]' ) # Act 28:15
-                                    .replace( '{Let] the', '{Let} the' ) # Col 3:15
-                                )
-                # print( f"From {thisSortNumber=} ({wordBSBOffset=}) got {wordNumberInVerse=} for {originalLanguageWord=} {original_text=}" )
-                assert original_text.count( '[' ) == original_text.count( ']' ), f"    {n} {BBB} {C}:{V} {original_text=}"
-                assert original_text.count( '<i>' ) == original_text.count( '</i>' ), f"    {n} {BBB} {C}:{V} {original_text=}"
-                # print( f"    {n} {BBB} {C}:{V}w{wordNumberInVerse} {original_text=}" ); assert False, "We want to stop here"
-                fgWRef = f'{fgRef}w{wordNumberInVerse}'
-                if '<' in original_text: # e.g., a q2 in the middle of a verse
-                    for tt, textBit in enumerate( original_text.split( '<' ) ):
-                        # print( f"      {n} {BBB} {C}:{V} {tt} {textBit=}" )
-                        text = textBit.rstrip()
-                        for paragraphCode, paragraphMarker in (('p class=|indent2|>','q2'), ('p class=|list2|>','li2')):
-                            if text.startswith( paragraphCode ):
-                                # Write the previous part of the verse first, so that the new line starts in the correct place
-                                if thisVerseText:
-                                    if vStr:
-                                        addLine( 'v', f'{vStr.strip()} ', fgRef, thisBook )
-                                        vStr = None
-                                    appendToLastLine( cleanAndCheckVerseText( thisVerseText ), fgRef, thisBook )
-                                    thisVerseText = ''
-                                addLine( paragraphMarker, '', fgRef, thisBook )
-                                text = text[len(paragraphCode):]
-                                break
-                        if wJ and text.endswith('</span>'): text = text[:-7]
-                        assert '|' not in text and '<' not in text and '>' not in text and '/' not in text
-                        textWithWordNumber = appendWordNumber( fgWRef, originalLanguageWord, text )
-                        textEntry = f"{'\\wj ' if wJ and row[openQuoteColumnName] else ''}{row[openQuoteColumnName]}{textWithWordNumber}{row['pnc']}{row[closeQuoteColumnName]}{'\\wj*' if wJ and row[closeQuoteColumnName] else ''}"
-                        assert '|' not in textEntry and '<' not in textEntry and '>' not in textEntry and '/' not in textEntry
-                        # print( f"      {n} {BBB} {C}:{V} {textEntry=}" )
-                        if textEntry:
-                            thisVerseText = f'{thisVerseText} {textEntry.lstrip()}'
-                            # thisBook.appendToLastLine( textEntry )
-                    if '\\wj*' in textEntry:
-                        wJ = False
-                    footnoteText = ( row['footnotes']
-                                        .replace( ' for Elihu</i>', ' for <i>Elihu</i>' ) # 1 Chr 6:27 x2
-                                        .replace('<i>','\\+it ').replace('</i>','\\+it*')
-                                        .replace( '<span class=|fnv|>', '\\xt ', ).replace( '</span>', '\\ft ', )
-                                    )
-                    assert '|' not in footnoteText and '<' not in footnoteText and '>' not in footnoteText and '/' not in footnoteText, f"{BBB} {C}:{V} {footnoteText=}\n from {row['footnotes']}"
-                    footnote = f'\\f + \\fr {C}:{V} \\ft {footnoteText}\\f*' if row['footnotes'] else ''
-                    assert '|' not in footnote and '<' not in footnote and '>' not in footnote and '/' not in footnote, f"{BBB} {C}:{V} {footnote=} from {row['footnotes']}"
-                    textEntry = f"{footnote}{row['End text']}"
-                    if textEntry:
-                        assert '|' not in textEntry and '<' not in textEntry and '>' not in textEntry and '/' not in textEntry
-                        # print( f"      {n} {fgWRef} appended (without html now) {textEntry=}" )
-                        thisVerseText = f'{thisVerseText} {textEntry.lstrip()}'
-                        # thisBook.appendToLastLine( textEntry )
-                else: # should be just a simple text string (without any HTML)
-                    text = original_text.rstrip()
-                    assert '|' not in text and '<' not in text and '>' not in text and '/' not in text
-
-                    footnoteText = ( row['footnotes']
-                                        .replace( ' for Elihu</i>', ' for <i>Elihu</i>' ) # 1 Chr 6:27 x2
-                                        .replace( '</i>Gaza</i>', '<i>Gaza</i>' ) # 1 Chr 7:28
-                                        .replace('<i>','\\+it ').replace('</i>','\\+it*')
-                                        .replace( '<span class=|fnv|>', '\\xt ', ).replace( '</span>', '\\ft ', )
-                                    )
-                    assert '|' not in footnoteText and '<' not in footnoteText and '>' not in footnoteText, f"{BBB} {C}:{V} {footnoteText=}\n from {row['footnotes']}"
-                    footnote = f'\\f + \\fr {C}:{V} \\ft {footnoteText}\\f*' if row['footnotes'] else ''
-                    assert '|' not in footnote and '<' not in footnote and '>' not in footnote, f"{BBB} {C}:{V} {footnote=} from {row['footnotes']}"
-                    if row[openQuoteColumnName].startswith( '<span class=|reftext|><a href=|#|><b>' ) and row[openQuoteColumnName].endswith( '</b></a></span>' ): # A verse number after a d in PSA
-                        assert BBB == 'PSA'
-                        row[openQuoteColumnName] = ''
-                    if '</span>' in row['pnc']: # Mat 17:20
-                        assert BBB in ('MAT','MRK','LUK','JHN','CO1')
-                        assert wJ
-                        row['pnc'] = row['pnc'].replace( '</span>', '\\wj*' )
-                    if '</span>' in row[closeQuoteColumnName]: # Luk 17:14
-                        assert BBB in ('LUK','JHN')
-                        assert wJ
-                        row[closeQuoteColumnName] = row[closeQuoteColumnName].replace( '</span>', '\\wj*' )
-                    if '</span>' in row['End text']: # Mat 3:14
-                        assert BBB in ('MAT','MRK','LUK','JHN','ACT','CO1','CO2','HEB','REV')
-                        # assert wJ # Do we have this wrong then at Mat 19:6 ????
-                        row['End text'] = row['End text'].replace( '</span>', '' if footnote else '\\wj*' )
-                    elif row['End text'] == '</div>': # Mat 27:37
-                        assert fgRef in ('MAT_27:37','MRK_15:26','LUK_23:38','JHN_19:19','ACT_17:23','REV_17:5','REV_19:16') # inscriptions
-                        row['End text'] = ''
-                    textWithWordNumber = appendWordNumber( fgWRef, originalLanguageWord, text )
-                    textEntry = f"{'\\wj ' if wJ and row[openQuoteColumnName] else ''}{row[openQuoteColumnName]}{textWithWordNumber}{row['pnc']}{row[closeQuoteColumnName]}{'\\wj*' if wJ and row[closeQuoteColumnName] else ''}{footnote}{row['End text']}"
-                    # print( f"      {n} {BBB} {C}:{V} whole {textEntry=}" )
-                    if textEntry:
-                        assert '|' not in textEntry and '<' not in textEntry and '>' not in textEntry, f"{BBB} {C}:{V} {textEntry=}\n from {row}"
-                        # print( f"      {n} {fgWRef} appended {textEntry=}" )
-                        thisVerseText = f'{thisVerseText} {textEntry.lstrip()}'
-                        # thisBook.appendToLastLine( textEntry )
-                    if '\\wj*' in textEntry:
-                        wJ = False
-            elif 'MSB' in row and row['MSB'] and row['MSB'] != ' ': # and row['MSB'] != ' . . . ' and row['MSB'] != ' - ' and row['MSB'] != ' vvv ':
-                thisSortNumber = int( row['Greek Sort'] )
-                wordNumberInVerse = thisSortNumber - wordBSBOffset
-                assert wordNumberInVerse >= 1, f"From {fgRef} {thisSortNumber=} ({wordBSBOffset=}) got {wordNumberInVerse=} for {original_text=}"
-                original_text = row['MSB']
-                assert original_text.count( '[' ) == original_text.count( ']' ), f"    {n} {BBB} {C}:{V} {original_text=}"
-                assert original_text.count( '<i>' ) == original_text.count( '</i>' ), f"    {n} {BBB} {C}:{V} {original_text=}"
-                # print( f"    {n} {BBB} {C}:{V} {original_text=}" )
-                fgWRef = f'{fgRef}w{wordNumberInVerse}'
-                if '<' in original_text: # e.g., a q2 in the middle of a verse
-                    assert False, "We want to stop here"
-                    for tt, textBit in enumerate( original_text.split( '<' ) ):
-                        # print( f"      {n} {BBB} {C}:{V} {tt} {textBit=}" )
-                        text = textBit.rstrip()
-                        if text.startswith( 'p class=|indent2|>' ):
-                            thisBook.addLine( 'q2', '' )
-                            text = text[18:]
-                        elif text.startswith( 'p class=|list2|>' ):
-                            thisBook.addLine( 'li2', '' )
-                            text = text[18:]
-                        if wJ and text.endswith('</span>'): text = text[:-7]
-                        assert '|' not in text and '<' not in text and '>' not in text and '/' not in text
-                        textWithWordNumber = appendWordNumber( fgWRef, originalLanguageWord, text )
-                        textEntry = f"{'\\wj ' if wJ and row[openQuoteColumnName] else ''}{row[openQuoteColumnName]}{textWithWordNumber}{row['Pnc']}{row[closeQuoteColumnName]}{'\\wj*' if wJ and row[closeQuoteColumnName] else ''}"
-                        assert '|' not in textEntry and '<' not in textEntry and '>' not in textEntry and '/' not in textEntry
-                        # print( f"      {n} {BBB} {C}:{V} {textEntry=}" )
-                        if textEntry:
-                            thisVerseText = f'{thisVerseText} {textEntry.lstrip()}'
-                            # thisBook.appendToLastLine( textEntry )
-                    if '\\wj*' in textEntry:
-                        wJ = False
-                    footnoteText = row['Footnotes'].replace('<i>','\\+it ').replace('</i>','\\+it*') \
-                                        .replace( '<span class=|fnv|>', '\\xt ', ).replace( '</span>', '\\ft ', )
-                    assert '|' not in footnoteText and '<' not in footnoteText and '>' not in footnoteText and '/' not in footnoteText, f"{BBB} {C}:{V} {footnoteText=}\n from {row['Footnotes']}"
-                    footnote = f'\\f + \\fr {C}:{V} \\ft {footnoteText}\\f*' if row['Footnotes'] else ''
-                    assert '|' not in footnote and '<' not in footnote and '>' not in footnote and '/' not in footnote, f"{BBB} {C}:{V} {footnote=} from {row['Footnotes']}"
-                    textEntry = f"{footnote}{row['End text']}"
-                    if textEntry:
-                        assert '|' not in textEntry and '<' not in textEntry and '>' not in textEntry and '/' not in textEntry
-                        # print( f"      {n} {BBB} {C}:{V} appended {textEntry=}" )
-                        thisVerseText = f'{thisVerseText} {textEntry.lstrip()}'
-                        # thisBook.appendToLastLine( textEntry )
-                else: # should be just a simple text string (without any HTML)
-                    text = original_text.rstrip()
-                    assert '|' not in text and '<' not in text and '>' not in text and '/' not in text
-                    footnoteText = row['Footnotes'].replace('<i>','\\+it ').replace('</i>','\\+it*') \
-                                        .replace( '<span class=|fnv|>', '\\xt ', ).replace( '</span>', '\\ft ', )
-                    assert '|' not in footnoteText and '<' not in footnoteText and '>' not in footnoteText, f"{BBB} {C}:{V} {footnoteText=}\n from {row['Footnotes']}"
-                    footnote = f'\\f + \\fr {C}:{V} \\ft {footnoteText}\\f*' if row['Footnotes'] else ''
-                    assert '|' not in footnote and '<' not in footnote and '>' not in footnote, f"{BBB} {C}:{V} {footnote=} from {row['Footnotes']}"
-                    if '</span>' in row['Pnc']: # Mat 18:23
-                        assert BBB in ('MAT','MRK','LUK','JHN','CO1')
-                        assert wJ
-                        row['Pnc'] = row['Pnc'].replace( '</span>', '\\wj*' )
-                    if '</span>' in row[closeQuoteColumnName]: # Mat 17:21
-                        assert BBB in ('MAT','MRK','LUK','JHN')
-                        assert wJ
-                        row[closeQuoteColumnName] = row[closeQuoteColumnName].replace( '</span>', '\\wj*' )
-                    if '</span>' in row['End text']: # Mat 3:15
-                        assert BBB in ('MAT','MRK','LUK','JHN','ACT','CO1','CO2','HEB','REV')
-                        # assert wJ # Do we have this wrong then at Mat 19:6 ????
-                        row['End text'] = row['End text'].replace( '</span>', '' if footnote else '\\wj*' )
-                    elif row['End text'] == '</div>': # Mat 27:37
-                        assert fgRef in ('MAT_27:37','MRK_15:26','LUK_23:38','JHN_19:19','ACT_17:23','REV_17:5','REV_19:16') # inscriptions
-                        row['End text'] = ''
-                    textWithWordNumber = appendWordNumber( fgWRef, originalLanguageWord, text )
-                    textEntry = f"{'\\wj ' if wJ and row[openQuoteColumnName] else ''}{row[openQuoteColumnName]}{textWithWordNumber}{row['Pnc']}{row[closeQuoteColumnName]}{'\\wj*' if wJ and row[closeQuoteColumnName] else ''}{footnote}{row['End text']}"
-                    # print( f"      {n} {BBB} {C}:{V} whole {textEntry=}" )
-                    if textEntry:
-                        assert '|' not in textEntry and '<' not in textEntry and '>' not in textEntry
-                        thisVerseText = f'{thisVerseText} {textEntry.lstrip()}'
-                        # thisBook.appendToLastLine( textEntry )
-                    if '\\wj*' in textEntry:
-                        wJ = False
-
-        if lastBBB: # Save the final book
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 3:
-                dPrint( 'Info', DEBUGGING_THIS_MODULE, f"Stashing final {self.abbreviation} book: {thisBook.BBB=}…" )
+        for BBB,lines,notKept in convertBereanTables( [filepath], self.givenName, self.specifiedBooks, wordTableIndexes ):
+            thisBook = ESFMBibleBook( self, BBB )
+            for description,count in notKept.items(): countNotKept( description, count )
+            thisBook.ESFMWordTableFilename = WORD_TABLE_FILENAMES[0 if bos_books_codes_py.is_old_testament_nr( BBB ) else 1]
+            for marker,text in lines:
+                thisBook.addLine( marker, text )
+                if marker == 'ide':
+                    thisBook.addLine( 'rem', f'ESFM v0.7 {BBB}' )
+                    thisBook.addLine( 'rem', f'WORDTABLE {thisBook.ESFMWordTableFilename}' )
             self.stashBook( thisBook )
-
-        totalWordCount = wordMatchCounts['matched'] + wordMatchCounts['unmatched']
-        if wordMatchCounts['unmatched']:
-            logging.warning( f"CSVBible {self.abbreviation} {filepath.name}: {wordMatchCounts['unmatched']:,} of {totalWordCount:,} translated words couldn't be matched to the word table (use logging level INFO to list them)" )
-        elif totalWordCount:
-            vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"CSVBible {self.abbreviation} {filepath.name}: All {totalWordCount:,} translated words matched to the word table" )
-    # end of CSVBible._loadBereanWoordTable
+    # end of CSVBible._loadBereanSpreadsheetTable
 
     def _loadBereanTables( self ) -> None:
         """
@@ -1532,10 +880,11 @@ class CSVBible( Bible ):
 
         (Unlike _loadBereanSpreadsheetTable(), the words aren't linked to the OET-LV word tables.)
         """
-        for BBB,lines in convertBereanTables( self.bereanTableFilepaths, self.givenName, self.specifiedBooks ).items():
+        for BBB,lines,notKept in convertBereanTables( self.bereanTableFilepaths, self.givenName, self.specifiedBooks ):
             thisBook = BibleBook( self, BBB )
             thisBook.objectNameString = 'CSV Bible Book object'
             thisBook.objectTypeString = 'CSV'
+            for description,count in notKept.items(): countNotKept( description, count )
             for marker,text in lines: thisBook.addLine( marker, text )
             self.stashBook( thisBook )
     # end of CSVBible._loadBereanTables

@@ -32,7 +32,7 @@ OT_ROWS = [
     BSB( ' In the beginning ', 'Genesis 1:1', '7225', Hdg='<p class=|hdg|>The Creation', Par='<p class=|reg|>',
             Crossref='<br /><span class=|cross|>(<a href =|../john/1.htm|>John 1:1–5</a>; <a href =|../hebrews/11.htm|>Hebrews 11:1–3</a>)</span>' ),
     BSB( ' God ', heb='430' ), BSB( ' - ', heb='853' ), BSB( ' created ', heb='1254', pnc='.' ), BSB( '' ),
-    BSB( ' [It] was ', 'Genesis 1:2', '1961', Par='<p class=|reg|>' ), BSB( ' good ', heb='2896', pnc=',', footnotes='Or <i>fine</i>' ),
+    BSB( ' [It] was ', 'Genesis 1:2', '1961', Par='<p class=|reg|>' ), BSB( ' good ', heb='2896', pnc=',', footnotes='Or <i>f&#299;ne</i>' ),
     BSB( ' {and} so on <p class=|indent2|>with more ', heb='3651', pnc='.' ) ]
 NT_ROWS = [
     BSB( ' Jesus ', 'Matthew 3:15', grk='2424', Par='<p class=|reg|>' ), BSB( ' replied ', grk='611', pnc=',' ),
@@ -59,22 +59,36 @@ class BereanTablesTestCase(unittest.TestCase):
         filepath = self.write( 'bsb_tables.tsv', BSB_COLUMNS, OT_ROWS + NT_ROWS )
         self.assertTrue( isBereanTableHeader( filepath.read_text( encoding='utf-8' ).split( '\n' )[0] ) )
         self.assertEqual( getBereanTableBooks( filepath ), ['GEN','MAT'] )
-        books = convertBereanTables( [filepath], 'Test' )
+        books = { BBB:lines for BBB,lines,_notKept in convertBereanTables( [filepath], 'Test' ) }
         self.assertEqual( books['GEN'][0], ('id','GEN - Test') )
         self.assertEqual( books['GEN'][7:], [ ('c','1'), ('s1','The Creation'), ('r','(John 1:1–5; Hebrews 11:1–3)'), ('m',''),
             ('v','1 \\w In the beginning|strong="H7225"\\w* \\w God|strong="H430"\\w* \\w created|strong="H1254"\\w*.'),
             ('b',''), ('m',''),
-            ('v','2 \\add It\\add* \\w was|strong="H1961"\\w* \\w good|strong="H2896"\\w*,\\f + \\fr 1:2 \\ft Or \\+it fine\\+it*\\f* \\add and\\add* \\w so on|strong="H3651"\\w*'),
+            ('v','2 \\add It\\add* \\w was|strong="H1961"\\w* \\w good|strong="H2896"\\w*,\\f + \\fr 1:2 \\ft Or \\+it fīne\\+it*\\f* \\add and\\add* \\w so on|strong="H3651"\\w*'),
             ('q2','\\w with more|strong="H3651"\\w*.') ] )
         self.assertIn( ('v','15 \\w Jesus|strong="G2424"\\w* \\w replied|strong="G611"\\w*, \\wj “\\+w Let it be|strong="G863"\\+w*.”\\wj*'), books['MAT'] )
-        self.assertFalse( any( marker=='v' and text.startswith( '21' ) for marker,text in books['MAT'] ) )
-        self.assertEqual( list( convertBereanTables( [filepath], 'Test', ['MAT'] ) ), ['MAT'] )
+        self.assertIn( ('v','21 '), books['MAT'] )
+        self.assertEqual( [BBB for BBB,_lines,_notKept in convertBereanTables( [filepath], 'Test', ['MAT'] )], ['MAT'] )
+
+    def test_nothing_is_dropped_when_linked_to_word_tables( self ) -> None:
+        for testament,columnCount,refs in (('OT',19,('GEN_1:1w1',)), ('NT',12,('MAT_3:15w1','MAT_3:15w2'))):
+            rows = [[ref,word] + ['x']*(columnCount-2) for ref,word in zip( refs, ('ιησους','ειπεν') )]
+            (self.folder / f'OET-LV_{testament}_word_table.tsv').write_text( '\n'.join( '\t'.join( row ) for row in [['Ref']+['x']*(columnCount-1)] + rows ), encoding='utf-8' )
+        original = 'WLC / Nestle Base TR RP WH NE NA SBL'
+        words = [ {**row, 'Greek Sort':str(n), original:word} for n,(row,word) in enumerate( zip( NT_ROWS, ('ιησους','ἄλλος','ειπεν','','συ') ), start=1 ) ]
+        words[2]['End text'] = '[’’]'
+        filepath = self.write( 'bsb_tables.tsv', BSB_COLUMNS, words )
+        bible = CSVBible( filepath, 'Test', 'BSB', encoding='utf-8' )
+        with self.assertLogs( level='WARNING' ): bible.loadBooks()
+        bible.toESFM( self.folder / 'exported' )
+        exported = next( (self.folder / 'exported').glob( '*.ESFM' ) ).read_text( encoding='utf-8' )
+        for text in ('WORDTABLE OET-LV_NT_word_table.tsv', 'Jesus¦1', '|strong="G611"', '\\wj “Let¦2 it¦2 be¦2.”\\wj*', '\\add ’’\\add*', '\\v 21'): self.assertIn( text, exported )
 
     def test_mistakes_are_logged_without_losing_words( self ) -> None:
         filepath = self.write( 'bsb_tables.tsv', BSB_COLUMNS, [
             BSB( ' [Unclosed ', 'Genesis 1:1', '1' ), BSB( ' next] ', 'Genesis 1:2', '2', Par='<p class=|strange|>', footnotes='<i>bad' ),
             BSB( ' lost ', 'Rubbish 1:1', '3' ), BSB( ' <b>bold ', 'Exodus 1:1', '4', Par='<p class=|reg|>' ) ] )
-        with self.assertLogs( level='ERROR' ) as logs: books = convertBereanTables( [filepath], 'Test' )
+        with self.assertLogs( level='ERROR' ) as logs: books = { BBB:lines for BBB,lines,_notKept in convertBereanTables( [filepath], 'Test' ) }
         self.assertEqual( list( books ), ['GEN','EXO'] )
         text = ' '.join( text for _marker,text in books['GEN'] + books['EXO'] )
         for word in ('Unclosed','next','bold'): self.assertIn( word, text )
@@ -121,7 +135,7 @@ class BereanTablesTestCase(unittest.TestCase):
         bible.loadBooks()
         bible.toUSFM3( self.folder / 'exported' )
         exported = next( (self.folder / 'exported').glob( '*.usfm' ) ).read_text( encoding='utf-8' )
-        self.assertRegex( exported, r'\\li1 *\n\\v 17 Lud, and Aram\. *\n\\li2 \[The sons of Aram:\] Uz\. *\n' )
+        self.assertRegex( exported, r'\\li1 *\n\\v 17 Lud, and Aram\. *\n\\li2 \\add The sons of Aram:\\add\* Uz\. *\n' )
 
     def test_no_abbreviation( self ) -> None:
         (self.folder / 'test.csv').write_text( 'Book,Chapter,Verse,Scripture\n1,1,1,In the beginning\n', encoding='utf-8' )
