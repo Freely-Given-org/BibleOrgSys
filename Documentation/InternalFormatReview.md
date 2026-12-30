@@ -191,7 +191,7 @@ for speech in book.getSpans( kind='speech' ):
     print( speech.C, speech.V, speech.who, speech.text ) # 1 1 Pilate “What is truth?”
 ```
 
-- **Notes** have their marker, caller, category, origin reference and parts, along with their place in the clean text. Study notes (`\ef`, `\efe` and `\ex`) keep their own markers.
+- **Notes** have their marker, caller, category, origin reference and parts, along with their place in the clean text. Study notes (`\ef`, `\efe` and `\ex`) keep their own markers. The clean text of a note (`getCleanText()`) only keeps the `\fr` or `\xo` in front of the origin reference.
 - **`reference`** is text with a target, from `\ref`, `\xt …|…` or `\jmp`, including inside notes. `targetRange` gives the first and last verses, e.g., `(('MIC','6','8'), ('MIC','6','9'))`.
 - **`link`** is a `\jmp` to anything else, e.g., a web page.
 - **`speech`** has the speaker's name from `\qt-s`, and can go on for several lines. `\wj` gives the subtype `wordsOfJesus`, with each line separate.

@@ -53,6 +53,8 @@ def _resolve_metadata(value, namespace) -> str|None:
         return PARATEXT_SYSTEMS.get(name) or (name if name in get_default_mapping_engine().get_system_names() else None)
     if namespace == 'osis' and name == 'Bible.KJV':
         return 'KJV'  # Recognised count-only profile, never an alias for eng.
+    if namespace == 'osis' and name == 'Bible.MT':
+        return 'org'  # Masoretic numbering, e.g., the Open Scriptures Hebrew Bible (WLC)
     return name if name and _known_system(name) else None
 
 

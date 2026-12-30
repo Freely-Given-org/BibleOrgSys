@@ -380,6 +380,8 @@ pub fn add_nesting_markers(
     };
 
     let verse_has_ended = |start_idx: usize, entries: &[InternalBibleEntry]| {
+        // The verse can continue after any number of blank lines (but if there's a section heading first, we end it before the heading)
+        let blank_lines_continue = matches!(entries[start_idx].marker(), "b" | "nb") || paragraph_markers::is_paragraph(entries[start_idx].marker());
         for entry in entries.iter().skip(start_idx + 1) {
             let m = entry.marker();
             if matches!(m, "v" | "c") {
@@ -389,6 +391,7 @@ pub fn add_nesting_markers(
                 return false;
             }
             if m == "v="
+                || (m == "b" && blank_lines_continue)
                 || heading_markers::is_heading(m)
                 || paragraph_markers::is_paragraph(m)
                 || main_text_list_markers::is_main_text_list(m)
@@ -931,6 +934,12 @@ pub fn add_nesting_markers(
                 Some(_curr_lvl) => {
                     // Shallower level: close deeper items and sub-list containers down to new_level
                     close_lists_down_to(new_level, &mut open_markers, &mut open_list_levels, &mut new_lines);
+                    if open_list_levels.last() != Some(&new_level) {
+                        // The deeper list came first, e.g., li2 then li1, so there's no list open for this level yet
+                        new_lines.push(InternalBibleEntry::simple("list", new_level.to_string()));
+                        open_markers.push(CompactString::from("list"));
+                        open_list_levels.push(new_level);
+                    }
                     open_markers.push(marker_owned.clone());
                 }
             }
@@ -2152,6 +2161,44 @@ mod tests {
                 "¬chapters"
             ]
         );
+    }
+
+    fn nested_markers(entries: &[(&str, &str)]) -> Vec<String> {
+        let mut list = InternalBibleEntryList::new();
+        for (marker, text) in entries { list.push(InternalBibleEntry::simple(*marker, *text)); }
+        add_additional_markers(list, "Test entries", "GEN").iter()
+            .map(|entry| if matches!(entry.marker(), "list" | "¬list") { format!("{}{}", entry.marker(), entry.clean_text()) } else { entry.marker().to_string() })
+            .skip_while(|marker| marker != "c").collect()
+    }
+
+    #[test]
+    fn test_deeper_list_level_comes_first() {
+        // Every list item must be in a list of its own level, even if a deeper level came first
+        assert_eq!(nested_markers(&[("id", "GEN"), ("c", "1"), ("p", ""), ("v", "1"), ("v~", "Text"),
+                ("li2", ""), ("v~", "a"), ("li1", ""), ("v~", "b"), ("li2", ""), ("v~", "c"), ("li1", ""), ("v~", "d"), ("p", ""), ("v", "2"), ("v~", "End")]),
+            ["c", "p", "v", "v~", "¬p",
+                "list2", "li2", "v~", "¬li2", "¬list2",
+                "list1", "li1", "v~", "list2", "li2", "v~", "¬li2", "¬list2", "¬li1", "li1", "v~", "¬v", "¬li1", "¬list1",
+             "p", "v", "v~", "¬v", "¬p", "¬c", "¬chapters"]);
+        // Skipping a level
+        assert_eq!(nested_markers(&[("id", "GEN"), ("c", "1"), ("p", ""), ("v", "1"), ("v~", "Text"),
+                ("li1", ""), ("v~", "a"), ("li3", ""), ("v~", "b"), ("li2", ""), ("v~", "c")]),
+            ["c", "p", "v", "v~", "¬p",
+                "list1", "li1", "v~", "list3", "li3", "v~", "¬li3", "¬list3", "list2", "li2", "v~", "¬li2", "¬list2", "¬li1", "¬list1", "¬v", "¬c", "¬chapters"]);
+    }
+
+    #[test]
+    fn test_verse_continues_after_blank_lines() {
+        // The verse only ends once, no matter how many blank lines are inside it
+        for (blank_lines, empty_paragraph) in [(0, false), (1, false), (2, false), (3, false), (1, true), (2, true)] {
+            let mut entries = vec![("id", "GEN"), ("c", "1"), ("p", ""), ("v", "1"), ("v~", "Text")];
+            if empty_paragraph { entries.push(("q1", "")); }
+            entries.extend(vec![("b", ""); blank_lines]);
+            entries.extend([("p", ""), ("v~", "more text."), ("v", "2"), ("v~", "Two")]);
+            let markers = nested_markers(&entries);
+            assert_eq!(markers.iter().filter(|marker| *marker == "¬v").count(), 2, "{markers:?}");
+            assert!(markers.join(" ").ends_with("p v~ ¬v v v~ ¬v ¬p ¬c ¬chapters"), "{markers:?}");
+        }
     }
 
     #[test]

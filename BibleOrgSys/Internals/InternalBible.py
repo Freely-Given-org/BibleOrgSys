@@ -83,10 +83,10 @@ import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBible"
 PROGRAM_NAME = "Internal Bible handler"
-PROGRAM_VERSION = '1.00'
+PROGRAM_VERSION = '1.01'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -96,6 +96,9 @@ JSON_INDENT = 0 # None gives smallest file (no newlines), then 0, 1, 2, ....
 
 
 InternalBibleProperties = {} # Used for diagnostic reasons
+
+# Files that don't have any information about the Bible itself (or that are read separately, i.e., the Paratext settings)
+UNINFORMATIVE_FILE_EXTENSIONS = ('.css','.ttf','.otf','.woff','.woff2','.bak','.tmp','.log','.ext','.ssf')
 
 NOT_KEPT_KEY = 'Information Not Kept Counts' # In the 'Loading' part of the check results
 EXPORTS_NOT_KEPT_KEY = 'Information Not Kept Lines' # Under 'Exporting' in the check results
@@ -1059,6 +1062,24 @@ class InternalBible(BibleVersificationMixin):
             description = tidyDescription( description )
             self.notKeptCounts[description] = self.notKeptCounts.get( description, 0 ) + count
     # end of InternalBible.countNotKept
+
+
+    def countUnusedFiles( self, usedFilenames ) -> None:
+        """
+        Count any files in our source folder that the importer didn't use, e.g., ‘copr.htm’ or ‘media.yaml’,
+            because they might have information that the user expected us to load.
+
+        Files that only affect the display (or are backups, etc.) aren't counted.
+        """
+        usedFilenames = { os.path.basename( filename ) for filename in usedFilenames if filename }
+        unusedFilenames = sorted( path.name for path in Path( self.sourceFolder ).iterdir()
+                                    if path.name not in usedFilenames and path.is_file() and path.name.lower() != 'settings.xml'
+                                    and not path.name.startswith( '.' ) and not path.name.endswith( '~' )
+                                    and path.suffix.lower() not in UNINFORMATIVE_FILE_EXTENSIONS )
+        if unusedFilenames:
+            description = tidyDescription( f"unused files ({', '.join( f'‘{filename}’' for filename in unusedFilenames )})" )
+            self.notKeptCounts[description] = len(unusedFilenames) # Not added to it, in case the books get loaded again
+    # end of InternalBible.countUnusedFiles
 
 
     def collectNotKeptCounts( self ) -> None:

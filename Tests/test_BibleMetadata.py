@@ -101,7 +101,9 @@ class BibleMetadataTestCase( unittest.TestCase ):
         self.assertEqual( [licence.value for licence in record.licences], ['CC BY-SA 4.0'] )
         self.assertEqual( [(source.identifier,source.language,source.version,source.role) for source in record.sources],
                             [('asv','en','1901','source'),('tw','en','','related'),('uhb','hbo','3.0.0','related')] )
-        self.assertFalse( bible.suppliedMetadata ) # So nothing else is affected
+        self.assertEqual( list( bible.suppliedMetadata ), ['uW'] ) # All of the manifest is saved with the Bible
+        self.assertEqual( bible.suppliedMetadata['uW']['Manifest']['dublin_core']['identifier'], 'abc' )
+        self.assertEqual( (bible.name,bible.settingsDict), ('Test',{}) ) # So nothing else is affected
 
     def test_DBL( self ) -> None:
         record = self.makeRecord( { 'DBL':{ 'identification':{ 'name':'English Name', 'nameLocal':'Local Name', 'abbreviation':'ABC', 'dateCompleted':'2004-01-01' },

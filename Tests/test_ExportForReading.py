@@ -3,7 +3,7 @@
 """
 Tests for things that are lost or displayed badly in the formats that are made for reading:
     lettered verses, explanatory text inside chapters, psalm titles, long book names,
-    and the slashes between the parts of Hebrew words.
+    angle brackets in the text, and the slashes between the parts of Hebrew words.
 Plus the matching parts of the USX3 and OSIS exports.
 """
 import logging
@@ -14,6 +14,9 @@ import unittest
 import unittest.mock
 
 from BibleOrgSys import BibleOrgSysGlobals
+from BibleOrgSys.Formats.BibleDoorBible import createBibleDoorCHTMLFiles
+from BibleOrgSys.Formats.ESFMBible import ESFMBible
+from BibleOrgSys.Formats.HTML5Bible import formatHTMLVerseText
 from BibleOrgSys.Formats.OSISXMLBible import convertUSFMCharacterMarkersToOSIS
 from BibleOrgSys.Formats.TeXBible import TEX_CYRILLIC_BREAK_RE, TEX_WORD_BREAK_RE, getTeXHeaderName
 from BibleOrgSys.Formats.USFMBible import USFMBible
@@ -95,6 +98,28 @@ class ExportForReadingTests( unittest.TestCase ):
         text = next( outputFolder.glob( '00-GEN*.tex' ) ).read_text( encoding='utf-8' )
         self.assertIn( f'\\BibleBook[{{Gen}}]{{{longName}}}', text )
         self.assertIn( 'без\\BibleHyphenBreak{}рас\\BibleHyphenBreak{}суд\\BibleHyphenBreak{}ному', text )
+
+    def test_angle_brackets( self ) -> None:
+        """ Browsers don't display something like <dust/dirt> if it's not escaped """
+        sourceFolder = self.folderpath.joinpath( 'source' ); sourceFolder.mkdir()
+        sourceFolder.joinpath( 'GEN.ESFM' ).write_text( '\\id GEN Test\n\\usfm 3.0\n\\h Genesis\n\\mt1 Title <t1>\n\\io1 Outline <t2> \\ior 1:2\\ior*\n\\c 1\n\\ms1 Major <t3>\n\\s1 Section <t4>\n\\r (Exo 1:1 <t5>)\n\\p\n'
+                    '\\v 1 Some <t6>\\f + \\fr 1:1 \\ft Note <t7>\\f* \\add more <t8>\\add* 5 < 6\\f + \\ft Last\\f*.\n\\tr \\th1 Head <t9>\n\\tr \\tc1 Cell\n\\sp Speaker <t0>\n\\q1\n\\v 2 Two\n', encoding='utf-8' )
+        bible = ESFMBible( sourceFolder, givenAbbreviation='TEST' ) # The other loaders can change them to quote marks
+        bible.load()
+        bible.toHTML5( self.folderpath.joinpath( 'html' ) ); bible.toMarkdown( self.folderpath.joinpath( 'md' ) )
+        createBibleDoorCHTMLFiles( bible, self.folderpath.joinpath( 'bd' ) )
+        HTMLText = next( self.folderpath.joinpath( 'html' ).glob( '**/*GEN*.html' ) ).read_text( encoding='utf-8' )
+        markdownText = next( self.folderpath.joinpath( 'md' ).glob( '**/*GEN*.md' ) ).read_text( encoding='utf-8' )
+        BibleDoorText = ''.join( path.read_text( encoding='utf-8' ) for path in self.folderpath.joinpath( 'bd', 'BySection.1.CHTML' ).glob( '*.chtml' ) )
+        for name,text in (('HTML5',HTMLText), ('Markdown',markdownText), ('BibleDoor',BibleDoorText)):
+            for n in range( 10 ):
+                with self.subTest( name=name, n=n ):
+                    self.assertNotIn( f'<t{n}>', text )
+                    if name != 'BibleDoor' or n != 2: self.assertIn( f'&lt;t{n}&gt;', text )
+            self.assertIn( '5 &lt; 6', text )
+            self.assertNotRegex( text, '[\x02\x03\ue100-\ue1ff]' ) # Our temporary characters
+        self.assertRegex( markdownText, r'Some &lt;t6&gt;\[\^\w+\] \*more &lt;t8&gt;\* 5 &lt; 6\[\^\w+\]\.' ) # The notes are still in the right places
+        self.assertEqual( formatHTMLVerseText( 'GEN', '1', '1', '<a> \\nd b\\nd*', None, {} ), '&lt;a&gt; <span class="divineName">b</span>' )
 
     def test_Hebrew_word_parts( self ) -> None:
         bible = self.loadBible( GEN='\\c 1\n\\p\n\\v 1 בְּ/רֵאשִׁ֖ית בָּרָ֣א\\f + \\ft Or ב/ר\\f* הַ/שָּׁמַ֖יִם\\x - \\xt Exo 1:1\\x* and/or.\n',

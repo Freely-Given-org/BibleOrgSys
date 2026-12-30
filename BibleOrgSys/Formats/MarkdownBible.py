@@ -25,6 +25,9 @@ Each verse has its own (level 6) heading, so it can be linked to or embedded,
     e.g., [[Genesis 1#3]] or ![[Genesis 1#3]] (See https://help.obsidian.md/links)
 
 The code was moved here from BibleWriter.py in December 2026.
+
+CHANGELOG:
+    2026-12-31 Escape any angle brackets in the text, e.g., <dust/dirt>, so that the words are displayed
 """
 from pathlib import Path
 import logging
@@ -45,10 +48,10 @@ import usfm_markers_py
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MarkdownBible"
 PROGRAM_NAME = "Markdown Bible exporter"
-PROGRAM_VERSION = '0.07'
+PROGRAM_VERSION = '0.08'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -79,6 +82,14 @@ def protectEmphasisCharacters( text:str ) -> str:
     return ''.join( bit if n%2 else bit.translate( MD_EMPHASIS_PROTECT_TABLE ) for n,bit in enumerate( USFM_CLOSING_MARKER_RE.split( text ) ) )
 # end of MarkdownBible.protectEmphasisCharacters
 
+MD_ANGLE_BRACKETS_PROTECT_TABLE = { ord(char):MD_PROTECT_TABLE[ord(char)] for char in '<>' }
+def protectAngleBrackets( text:str ) -> str:
+    """
+    Protect any angle brackets in the text, e.g., <dust/dirt>, because otherwise they're taken for an HTML tag and aren't displayed.
+    """
+    return text.translate( MD_ANGLE_BRACKETS_PROTECT_TABLE ) if '<' in text or '>' in text else text
+# end of MarkdownBible.protectAngleBrackets
+
 
 # Emphasis is marked with single private-use characters while we work on the text, and then converted by formatEmphasis
 ITALIC_OPEN, ITALIC_CLOSE, BOLD_OPEN, BOLD_CLOSE = '\uE1F0', '\uE1F1', '\uE1F2', '\uE1F3'
@@ -86,6 +97,7 @@ EMPHASIS_CHARACTERS = ITALIC_OPEN + ITALIC_CLOSE + BOLD_OPEN + BOLD_CLOSE
 EMPHASIS_RUN_RE = re.compile( f'[{EMPHASIS_CHARACTERS}]+' )
 EMPHASIS_CODES = { ITALIC_OPEN:('*','<em>'), ITALIC_CLOSE:('*','</em>'), BOLD_OPEN:('**','<strong>'), BOLD_CLOSE:('**','</strong>') }
 PROTECTED_ASTERISK, PROTECTED_UNDERSCORE = chr( MD_PROTECT_TABLE[ord('*')] ), chr( MD_PROTECT_TABLE[ord('_')] )
+PROTECTED_LESS_THAN, PROTECTED_GREATER_THAN = chr( MD_PROTECT_TABLE[ord('<')] ), chr( MD_PROTECT_TABLE[ord('>')] )
 
 def formatEmphasis( text:str ) -> str:
     """
@@ -154,11 +166,12 @@ def formatEmphasis( text:str ) -> str:
 
 def escapeEmphasisCharacters( text:str ) -> str:
     """
-    Escape any protected asterisks and underscores,
+    Escape any protected asterisks, underscores, and angle brackets,
         except for underscores inside a word which are always taken literally.
     """
     text = re.sub( f'(?<=[^\\W_]){PROTECTED_UNDERSCORE}+(?=[^\\W_])', lambda match: '_'*len(match.group()), text )
-    return text.replace( PROTECTED_UNDERSCORE, r'\_' ).replace( PROTECTED_ASTERISK, r'\*' )
+    return text.replace( PROTECTED_UNDERSCORE, r'\_' ).replace( PROTECTED_ASTERISK, r'\*' ) \
+                .replace( PROTECTED_LESS_THAN, '&lt;' ).replace( PROTECTED_GREATER_THAN, '&gt;' )
 # end of MarkdownBible.escapeEmphasisCharacters
 
 
@@ -400,7 +413,7 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
 
 
         # __formatMarkdownVerseText main code
-        text = handleExtras( givenText, extras )
+        text = handleExtras( givenText if forObsidian else protectAngleBrackets( givenText ), extras )
         if '//' in text: text = USFM_OPTIONAL_LINE_BREAK_RE.sub( ' ', text )
 
         text = __formatMarkdownCharacterMarkers( text )
@@ -624,7 +637,7 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
                         myFile.write( f"\n{'#'*level} {formattedText}\n\n" )
                 elif marker == 'periph': # The title of a peripheral division, e.g., Preface
                     if textBuffer: myFile.write( f"{textBuffer}\n" ); textBuffer = ''
-                    if adjText: myFile.write( f"\n## {__formatMarkdownCharacterMarkers( adjText )}\n" )
+                    if adjText: myFile.write( f"\n## {__formatMarkdownCharacterMarkers( protectAngleBrackets( adjText ) )}\n" )
                 elif marker in ('s1','s2','s3','s4', 'is1','is2', 'ms1','ms2','ms3', ):
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                     level = int( marker[-1] ) + 2 # so s1 becomes header #3

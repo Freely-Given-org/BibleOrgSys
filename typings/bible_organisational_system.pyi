@@ -542,7 +542,7 @@ class InternalBibleExtra:
     - myType: The type string ('fn', 'en', 'xr', 'fig', 'str', 'sem', 'ww', 'vp')
     - index: Position in the adjusted text where this was extracted
     - noteText: Full text with USFM markers
-    - cleanNoteText: Plain text without markers
+    - cleanNoteText: Plain text without markers (except that notes keep \fr and \xo in front of their origin reference)
     """
     def __init__(self, my_type: str, index_to_adj_text: int, note_text: str, clean_note_text: str, location: str | None = None) -> None:
         """
@@ -552,7 +552,7 @@ class InternalBibleExtra:
         myType: Type string ('fn', 'en', 'xr', 'fig', 'str', 'sem', 'ww', 'vp')
         indexToAdjText: Position in adjusted text
         noteText: Full note text with USFM markers
-        cleanNoteText: Clean note text without markers
+        cleanNoteText: Clean note text without markers (except for \fr and \xo)
         location: Location string for error messages (not stored)
         """
 
@@ -588,7 +588,10 @@ class InternalBibleExtra:
         """Get the note text (older Python name, same as getFullText)."""
 
     def getCleanText(self) -> str:
-        """Get the clean note text, i.e., without any markers or ESFM word numbers (Python compat)."""
+        """
+        Get the clean note text, i.e., without any ESFM word numbers or markers,
+        except for the \fr or \xo in front of the origin reference of a note.
+        """
 
     def getTextWithWordNumbers(self) -> str:
         """Get the clean note text including any ESFM word numbers, e.g., `Nod¦1621+1623`."""

@@ -26,13 +26,16 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleMetadata"
 PROGRAM_NAME = "Bible Metadata record"
-PROGRAM_VERSION = '0.10'
+PROGRAM_VERSION = '0.11'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
+
+
+MANIFEST_FILENAME = 'manifest.yaml' # From Door43, i.e., unfoldingWord
 
 
 
@@ -421,13 +424,14 @@ def _getTextDirection( bible ) -> str:
 # end of BibleMetadata._getTextDirection
 
 
-def _loadManifest( bible ) -> dict[str,Any]:
+def loadManifest( folder ) -> dict[str,Any]:
     """
     Bibles from unfoldingWord are ordinary USFM files, but they have a manifest.yaml file with them.
+
+    Returns an empty dictionary if there isn't one (or it's some other kind of manifest).
     """
-    folder = getattr( bible, 'sourceFolder', None )
     if not folder: return {}
-    manifestFilepath = Path( folder, 'manifest.yaml' )
+    manifestFilepath = Path( folder, MANIFEST_FILENAME )
     if not manifestFilepath.is_file(): return {}
     import yaml
     try: manifest = yaml.safe_load( manifestFilepath.read_text( encoding='utf-8' ) )
@@ -435,7 +439,7 @@ def _loadManifest( bible ) -> dict[str,Any]:
         logging.error( f"BibleMetadata: Unable to use {manifestFilepath}: {err}" )
         return {}
     return manifest if isinstance( manifest, dict ) and isinstance( manifest.get( 'dublin_core' ), dict ) else {}
-# end of BibleMetadata._loadManifest
+# end of BibleMetadata.loadManifest
 
 
 def makeBibleMetadata( bible ) -> BibleMetadata:
@@ -473,7 +477,7 @@ def makeBibleMetadata( bible ) -> BibleMetadata:
             collector.add( 'names', information.get( 'Description' ), f'{metadataType}: Description' )
             collector.addKnownFields( information, metadataType, ('description',) )
         else: collector.addKnownFields( information, metadataType )
-    if 'uW' not in supplied: collector.addManifest( _loadManifest( bible ) )
+    if 'uW' not in supplied: collector.addManifest( loadManifest( getattr( bible, 'sourceFolder', None ) ) ) # The USFM importer has already saved it
     if 'Project' in supplied: collector.add( 'names', supplied['Project'].get( 'ProjectName' ), 'Project: ProjectName', 'project' )
 
     # Zefania and Haggai have these as attributes of the Bible itself
