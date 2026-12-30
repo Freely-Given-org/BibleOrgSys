@@ -19,6 +19,7 @@ Now powered by Rust for high-performance text generation.
 """
 import os
 import logging
+import re
 from pathlib import Path
 from xml.parsers import expat
 
@@ -37,10 +38,10 @@ from bible_organisational_system import InternalBibleExtraList
 ESCAPE_MAP = { '&':'&amp;', '"':'&quot;', '<':'&lt;', '>':'&gt;' } # Must match the Rust escapeCharacters
 
 
-LAST_MODIFIED_DATE = '2026-12-24' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MLWriter"
 PROGRAM_NAME = "XML/HTML Writer"
-PROGRAM_VERSION = '0.54'
+PROGRAM_VERSION = '0.55'
 PROGRAM_NAME_VERSION = f'{PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -362,9 +363,13 @@ class MLWriter:
     # end of MLWriter.autoClose
 
 
-    def validate( self, schemaFilepath:Path|str ) -> tuple:
+    def validate( self, schemaFilepath:Path|str, adjustFunction=None ) -> tuple:
         """
         Validate the just closed file against the given schema (pathname or URL).
+
+        If an adjustFunction is given, the text that it returns is what gets validated (but the file isn't changed),
+            e.g., to leave out extensions that the schema doesn't know about.
+            (It shouldn't change the number of lines, so that the line numbers in any error messages are still right.)
 
         Returns a 3-tuple: the xmllint return code (or 1 if xmllint isn't installed), program output, and error output.
         """
@@ -374,7 +379,11 @@ class MLWriter:
         if self._outputType == 'XML':
             import subprocess # for running xmllint
             schemaFilepath = str(schemaFilepath)
-            parameters = [ '/usr/bin/xmllint', '--noout', '--relaxng' if '.rng' in schemaFilepath else '--schema', schemaFilepath, str(self._outputFilePath) ]
+            parameters = [ '/usr/bin/xmllint', '--noout', '--relaxng' if '.rng' in schemaFilepath else '--schema', schemaFilepath, '-' if adjustFunction else str(self._outputFilePath) ]
+            inputBytes = None
+            if adjustFunction:
+                with open( self._outputFilePath, 'rt', encoding='utf-8', newline='' ) as xmlFile:
+                    inputBytes = adjustFunction( xmlFile.read() ).encode( 'utf-8' )
             # Schemas like OSIS import http://www.w3.org/2001/xml.xsd, but libxml2 2.13 and later can't fetch over http,
             #   so the schema failed to compile and nothing was validated. Our catalog points to our local copy.
             ourCatalogFilepath = Path( __file__ ).resolve().parent.parent.joinpath( 'DataFiles/', 'XMLSchemas/', 'catalog.xml' )
@@ -382,8 +391,8 @@ class MLWriter:
                             or ('file:///etc/xml/catalog' if os.path.isfile( '/etc/xml/catalog' ) else '')
             xmllintEnvironment = { **os.environ, 'XML_CATALOG_FILES': f"{ourCatalogFilepath.as_uri()} {otherCatalogs}".rstrip() }
             try:
-                checkProcess = subprocess.Popen( parameters, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=xmllintEnvironment )
-                checkProgramOutputBytes, checkProgramErrorOutputBytes = checkProcess.communicate()
+                checkProcess = subprocess.Popen( parameters, stdin=subprocess.PIPE if adjustFunction else None, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=xmllintEnvironment )
+                checkProgramOutputBytes, checkProgramErrorOutputBytes = checkProcess.communicate( inputBytes )
                 returnCode = checkProcess.returncode
             except FileNotFoundError:
                 errorMsg = f"MLWriter.validate is unable to open {parameters[0]!r}"
@@ -394,6 +403,8 @@ class MLWriter:
             if checkProgramOutputBytes: checkProgramOutputString = f"{self._filename}:\n{checkProgramOutputBytes.decode( encoding='utf-8', errors='replace' )}"
             if checkProgramErrorOutputBytes:
                 tempString = checkProgramErrorOutputBytes.decode( encoding='utf-8', errors='replace' )
+                if adjustFunction: # Put the filepath into the messages
+                    tempString = re.sub( r'^-(?=:\d+: | validates$| fails to validate$)', lambda _match: str(self._outputFilePath), tempString, flags=re.MULTILINE )
                 if tempString.count('\n')>1 or not tempString.endswith('validates\n'):
                     checkProgramErrorOutputString = f'{self._filename}:\n{tempString}'
             xmllintError = ("No error", "Unclassified", "Error in DTD", "Validation error", "Validation error", "Error in schema compilation", "Error writing output", "Error in pattern", "Error in reader registration", "Out of memory")
