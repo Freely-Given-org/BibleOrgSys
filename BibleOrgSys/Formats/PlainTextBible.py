@@ -34,10 +34,10 @@ from bible_organisational_system import withPublishedVerseNumbers
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "PlainTextBible"
 PROGRAM_NAME = "Plain text Bible exporter"
-PROGRAM_VERSION = '0.03'
+PROGRAM_VERSION = '0.04'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -127,7 +127,7 @@ def createPlainTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
                 marker, text = entry.getMarker(), plainTextWithAlternateNumbers( entry ) # Clean text has no notes or character formatting
                 if marker.startswith('¬') or marker in ('c#','v='):
                     continue # silent ignore some of our added markers
-                if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('r','d','sp','cp','ie'):
+                if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('r','sp','cp','ie'):
                     ignoredMarkers.add( marker ) # Just ignore these lines
                 elif marker == 'h':
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
@@ -155,6 +155,10 @@ def createPlainTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
                         gotVP = None
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                     myFile.write( f"\n{text} " )
+                elif marker == 'd': # Psalm titles are part of the text, so put them on their own line
+                    if text:
+                        if textBuffer: myFile.write( f"{textBuffer}" )
+                        textBuffer = '\n' + MULTIPLE_SPACES_RE.sub( ' ', text )
                 elif marker in ('p','pi1','pi2','pi3', 's1','s2','s3','s4', 'ms1','ms2','ms3',): # Drop out these fields
                     ignoredMarkers.add( marker )
                 elif text:

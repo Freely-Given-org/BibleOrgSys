@@ -80,10 +80,10 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "theWordBible"
 PROGRAM_NAME = "theWord Bible format handler"
-PROGRAM_VERSION = '0.68'
+PROGRAM_VERSION = '0.69'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1469,7 +1469,7 @@ def theWordComposeVerseLine( BBB:BookCode, C:str, V:str, verseData, ourGlobals )
                 composedLine += f' <sup>({text})</sup> ' # Put the additional verse number into the text in parenthesis
             continue
 
-        if marker in theWordIgnoredIntroMarkers:
+        if marker in theWordIgnoredIntroMarkers and marker != 'iex': # Intro/explanatory text can be inside a chapter
             logging.error( f"theWordComposeVerseLine: Found unexpected {marker} introduction marker at {BBB} {C}:{V} {text!r}" )
 
         if marker in THEWORD_HEADING_FORMATS:
@@ -1487,6 +1487,9 @@ def theWordComposeVerseLine( BBB:BookCode, C:str, V:str, verseData, ourGlobals )
             addText( theWordAdjustLine( BBB,C,V, text, ourGlobals ) )
         elif marker in ('cd','sp',):
             if text: composedLine += f'<i>{theWordAdjustLine(BBB,C,V,text,ourGlobals)}</i>'
+        elif marker == 'iex':
+            addBreak( '<CM>' )
+            if text: composedLine += f'<i>{theWordAdjustLine(BBB,C,V,text,ourGlobals).strip()}</i>'
         else: # Keep the text of anything else (so it's not lost)
             ourGlobals['unhandledMarkers'].add( marker )
             if usfm_markers_py.is_newline_marker( marker ): addBreak( '<CM>' )

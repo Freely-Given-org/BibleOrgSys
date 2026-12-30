@@ -25,6 +25,7 @@ CHANGELOG:
     2026-12-30 Export standalone custom markers (e.g., \\z1) as <ms> elements, and ignore custom markers when validating
                     Always write a <book> element, even if the source has no \\id line,
                         and start a paragraph for any verses that aren't in one
+    2026-12-31 Nest any reference or verse number fields in footnotes inside the footnote text (because that's what USX3 requires)
 """
 import os
 from pathlib import Path
@@ -55,10 +56,10 @@ from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
 from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleHandler"
 PROGRAM_NAME = "USX XML Bible handler"
-PROGRAM_VERSION = '0.60'
+PROGRAM_VERSION = '0.61'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -476,7 +477,7 @@ class USXXMLBible( Bible ):
 
 
 IOR_RE = re.compile( r'<char style="ior">(.+?)</char>' )
-NOTE_FIELD_RE = re.compile( r'\\(\+?)(?!(?:f[a-z]*|x[a-z]+) )([a-y][a-z]*[1-5]?) ([^\\|]*)(?:\|([^\\]*))?\\\1\2\*' ) # A character field inside a note (excludes \\ft, \\xt, etc.)
+NOTE_FIELD_RE = re.compile( r'\\(\+?)(?:(?!(?:f[a-z]*|x[a-z]+) )|(?<=\\\+)(?=f[vm] ))([a-y][a-z]*[1-5]?) ([^\\|]*)(?:\|([^\\]*))?\\\1\2\*' ) # A character field inside a note (excludes \\ft, \\xt, etc., except for nested \\+fv and \\+fm)
 USX_CHAR_TAG_RE = re.compile( r'<char style="([^"]+)"[^>]*>|</char>' )
 # The text of these comes in the following v~ or p~ line(s), even for ones like cls, lit, pmo, and qr that must always have some text
 USX_OPEN_PARA_MARKERS = frozenset( USFM_BIBLE_PARAGRAPH_MARKERS ) | {'lh','lf','nb'}
@@ -508,6 +509,62 @@ def getUSFMBookCode( BBB:BookCode|None ) -> str:
 REF_BIT_RE = re.compile( r'(\s*)((?:[1-4]\s?)?[A-Z][A-Za-z]+\.?\s)?(\d.*?)(\s+(?:\([^)]*\)|header))?(\s*\.?)$' ) # leading space, book name, list of items, note, e.g., (LXX), final period
 REF_ITEM_RE = re.compile( r'(\d{1,3})(?::(\d{1,3}))?([a-e]?)(?:([-–])(\d{1,3})(?::(\d{1,3}))?([a-e]?))?$' ) # e.g., 3, 3:4, 3:4b, 3-5, 3:4-6, 3:4–5:6
 REF_SEPARATOR_RE = re.compile( r'(,\s?)' )
+# USX3 only allows these <char> styles directly inside notes, with all others (e.g., xt or fv in a footnote) having to be nested inside one of these
+USX3_FOOTNOTE_CHAR_STYLES = ('fr','ft','fk','fqa','fq','fl','fw','fdc','fp')
+USX3_XREF_CHAR_STYLES = ('xop','xo','xta','xt','xk','xq','xot','xnt','xdc')
+USX_CHAR_TAG_RE = re.compile( r'<char style="([^"]+)"([^>]*)>|</char>' )
+
+def nestUSX3NoteChars( noteXML:str ) -> str:
+    """
+    Given the XML of a footnote, nest any character styles that aren't allowed directly inside a <note>, e.g.,
+            <char style="ft" closed="false">See </char><char style="xt">3:4</char><char style="ft" closed="false">.</char>
+        becomes
+            <char style="ft" closed="false">See <char style="xt">3:4</char>.</char>
+
+    Custom styles (starting with z) and styles that belong to the other kind of note are left as they are.
+    """
+    def needsNesting( style:str ) -> bool:
+        return style not in USX3_FOOTNOTE_CHAR_STYLES and style not in USX3_XREF_CHAR_STYLES[:3] + USX3_XREF_CHAR_STYLES[4:] and style[0] != 'z'
+
+    # Divide the note into [style, attributes, contents] for each outside <char>, with style being None for anything between them
+    parts:list[list] = []
+    depth = pos = 0
+    for match in USX_CHAR_TAG_RE.finditer( noteXML ):
+        if match.group( 1 ): # It's an opening tag
+            if depth == 0:
+                if match.start() > pos: parts.append( [None, '', noteXML[pos:match.start()]] )
+                parts.append( [match.group( 1 ), match.group( 2 ), ''] )
+                pos = match.end()
+            depth += 1
+        else:
+            depth -= 1
+            if depth < 0: return noteXML # Something's wrong, so don't make it worse
+            if depth == 0:
+                parts[-1][2] = noteXML[pos:match.start()]
+                pos = match.end()
+    if depth or not any( style and needsNesting( style ) for style,_attributes,_contents in parts ): return noteXML # This is the usual case
+    parts.append( [None, '', noteXML[pos:]] )
+
+    newParts:list[list] = []
+    isNested = False # True if the last one of our new parts ends with something that we nested
+    for style,attributes,contents in parts:
+        previousStyle = newParts[-1][0] if newParts else None
+        if style and needsNesting( style ):
+            nestedXML = f'<char style="{style}"{attributes.replace( ' closed="false"', '' )}>{contents}</char>'
+            if previousStyle in USX3_FOOTNOTE_CHAR_STYLES and previousStyle != 'fr' and (style != 'xt' or previousStyle in ('ft','fp')):
+                newParts[-1][2] += nestedXML
+            else: newParts.append( ['ft', ' closed="false"', nestedXML] )
+            isNested = True
+        elif isNested and style == 'ft' and previousStyle in ('ft','fp'): # It's just the continuation of the text
+            newParts[-1][2] += contents
+            isNested = False
+        else:
+            newParts.append( [style, attributes, contents] )
+            isNested = False
+    return ''.join( f'<char style="{style}"{attributes}>{contents}</char>' if style else contents for style,attributes,contents in newParts )
+# end of nestUSX3NoteChars
+
+
 def makeRefs( BBB:BookCode, C:str, V:str, BRL, text:str ) -> str:
     """
     Used for ior and xt fields to make computer-readable ref fields,
@@ -727,7 +784,8 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             """
             def convertField( match ) -> str:
                 return f'<char style="{match.group(2)}"{_getAttributeString( match.group(2), match.group(4) )}>{match.group(3)}</char>' \
-                        if match.group(2) in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers else match.group(0)
+                        if match.group(2) in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers \
+                        or (match.group(1) and match.group(2) in ('fv','fm')) else match.group(0)
 
             noteText = USFM_MILESTONE_RE.sub( _convertMilestone, noteText )
             if 'ref ' in noteText: noteText = USX_REFERENCE_FIELD_RE.sub( _convertReferenceField, noteText )
@@ -1079,7 +1137,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                     USXfootnoteXML += f' closed="false">{makeRefs( BBB, C,V, self.genericBRL, adjToken )}</char>'
                 USXfootnoteXML += '</note>'
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, '', USXfootnote, USXfootnoteXML )
-                return USXfootnoteXML
+                return nestUSX3NoteChars( USXfootnoteXML )
             # end of toUSXXML._processFootnote
 
 

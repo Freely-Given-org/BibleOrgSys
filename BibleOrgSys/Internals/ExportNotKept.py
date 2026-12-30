@@ -149,7 +149,7 @@ NOT_KEPT_BY_EXPORT = {
         'toSwordSearcher','toDrupalBible','toAccordance',),
     'ranges under headings': ('toVPL','toSPB','toEasyWorshipBible','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote','toSwordSearcher',
         'toDrupalBible','toAccordance',),
-    'psalm titles': ('toText','toVPL','toSPB','toEasyWorshipBible','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote','toSwordSearcher',
+    'psalm titles': ('toVPL','toSPB','toEasyWorshipBible','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote','toSwordSearcher',
         'toDrupalBible',),
     'speaker headings': ('toText','toVPL','toSPB','toEasyWorshipBible','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote',
         'toSwordSearcher','toDrupalBible','toAccordance',),

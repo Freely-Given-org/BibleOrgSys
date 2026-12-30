@@ -35,6 +35,8 @@ CHANGELOG:
     2026-12-29 Keep the information about the Bible separate from the other works in the header, and keep word IDs, reference targets, and the attributes of words in readings
     2026-12-28 Export the Strong's numbers and lemmas of words (as <w> elements), which also puts them in the Sword modules
                 Write unfoldingWord Greek numbers as real Strong's numbers, e.g., G09760 as G976
+    2026-12-31 Fix invalid exports of \\wj inside \\tl, \\iex inside a paragraph, and list items that start with a deeper level,
+                    and don't log critical errors for lettered verses (e.g., 35a) which are exported correctly
     2026-12-20 Export \\add (and \\wj) inside \\sig as segments, because OSIS doesn't allow transChange (or q) inside signed
 """
 import logging
@@ -66,10 +68,10 @@ from bible_organisational_system import parseOsis, parseReferenceTarget
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.88'
+PROGRAM_VERSION = '0.89'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -3898,7 +3900,7 @@ OSIS_DISALLOWED_CHILDREN:dict[str,tuple[str,...]] = {
     'note':('transChange','signed'), 'hi':('transChange','q','signed'), 'reference':('transChange','q','reference','signed'),
     'l':('signed',), 'title':('signed',), 'item':('signed',), 'seg':('signed',), 'w':('transChange','q','reference','signed','w'),
     'divineName':('transChange','q','reference','signed'), 'name':('transChange','q','reference','signed'),
-    'foreign':('signed',), 'transChange':('signed',), 'catchWord':('signed',), 'rdg':('signed',),
+    'foreign':('q','signed',), 'transChange':('signed',), 'catchWord':('signed',), 'rdg':('signed',),
     'speaker':('transChange','q','seg','hi','signed'), # So any markup is dropped (but the text is kept)
     'signed':('transChange','q','signed'), # e.g., \add inside \sig (in OET-RV PHM) becomes <seg type="x-add">
     }
@@ -3915,6 +3917,8 @@ OSIS_NOTE_WRAPPERS:dict[str,str] = { # These can contain other note markers
     'fdc':'<seg editions="dc">', 'xdc':'<seg editions="dc">', 'xot':'<seg type="x-ot">', 'xnt':'<seg type="x-nt">', }
 OSIS_NOTE_MARKER_RE = re.compile( r'\\(\+?)([a-z][a-z0-9]*)(?:(\*)| ?)' ) # A space after an opening marker isn't part of the text
 USFM_TABLE_CELL_RE = re.compile( r'\\(t[hc])([rc]?)\d+(?:-\d+)? ?' ) # e.g., \th1 \tcr2 \tc3-4 (OSIS has no column spans)
+USFM_FOREIGN_WORDS_OF_JESUS_RE = re.compile( r'\\(\+?)([tw]l) \\\+?wj ([^\\]*)\\\+?wj\*(\s*)\\\1\2\*' ) # e.g., \tl \+wj Talitha koum!\+wj*\tl*
+OSIS_VERSE_NUMBER_RE = re.compile( r'\d+[a-z]*' ) # Includes lettered verses, e.g., 35a in 1 Kings 2 in the Septuagint
 USFM_CHARACTER_MARKER_RE = re.compile( r'\\(\+?)([a-z][a-z0-9]*)(\*|\s|$)' )
 
 
@@ -3951,6 +3955,7 @@ def convertUSFMCharacterMarkersToOSIS( text:str, context:str='p', location:str='
     """
     if '\\' not in text: return text
     if '\\*' in text: text = USFM_MILESTONE_RE.sub( '', text ) # OSIS milestones don't carry the same information
+    if 'wj*' in text: text = USFM_FOREIGN_WORDS_OF_JESUS_RE.sub( r'\\\1wj \\+\2 \3\\+\2*\\\1wj*\4', text ) # OSIS doesn't allow <q> inside <foreign>
     output:list[str] = []
     openStack:list[tuple[str,str,str,int]] = [] # (USFMMarker, OSISTag, closeString, outputIndexOfOpen)
 
@@ -4384,21 +4389,21 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
             #verseText = text[offset:] # Get the rest of the string which is the verse text
             if '-' in verseNumberString:
                 bits = verseNumberString.split('-')
-                if len(bits)!=2 or not bits[0].isdigit() or not bits[1].isdigit(): logging.critical( f"toOSIS: {BibleObject.abbreviation} doesn't handle verse number of form {chapterRef!r} yet for {verseNumberString}" )
+                if len(bits)!=2 or not OSIS_VERSE_NUMBER_RE.fullmatch( bits[0] ) or not OSIS_VERSE_NUMBER_RE.fullmatch( bits[1] ): logging.critical( f"toOSIS: {BibleObject.abbreviation} doesn't handle verse number of form {chapterRef!r} yet for {verseNumberString}" )
                 toOSISGlobals['verseRef']  = chapterRef + '.' + bits[0]
                 verseRef2 = chapterRef + '.' + bits[1]
                 sID    = toOSISGlobals['verseRef'] + '-' + verseRef2
                 osisID = toOSISGlobals['verseRef'] + ' ' + verseRef2
             elif ',' in verseNumberString:
                 bits = verseNumberString.split(',')
-                if len(bits)<2 or not bits[0].isdigit() or not bits[1].isdigit(): logging.critical( f"toOSIS: {BibleObject.abbreviation} doesn't handle verse number of form {chapterRef!r} yet for {verseNumberString}" )
+                if len(bits)<2 or not OSIS_VERSE_NUMBER_RE.fullmatch( bits[0] ) or not OSIS_VERSE_NUMBER_RE.fullmatch( bits[1] ): logging.critical( f"toOSIS: {BibleObject.abbreviation} doesn't handle verse number of form {chapterRef!r} yet for {verseNumberString}" )
                 sID = toOSISGlobals['verseRef'] = chapterRef + '.' + bits[0]
                 osisID = ''
                 for bit in bits: # Separate the OSIS ids by spaces
                     osisID += ' ' if osisID else ''
                     osisID += chapterRef + '.' + bit
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Hey comma verses {sID!r} {osisID!r}" )
-            elif verseNumberString.isdigit():
+            elif OSIS_VERSE_NUMBER_RE.fullmatch( verseNumberString ):
                 sID = osisID = toOSISGlobals['verseRef'] = chapterRef + '.' + verseNumberString
             else:
                 logging.critical( f"toOSIS: {BibleObject.abbreviation} doesn't handle verse number of form {chapterRef!r} yet for {verseNumberString}" )
@@ -4555,6 +4560,8 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                 closeImplicit( ('l','p') ) # Close any paragraphs that don't have BOS end markers
                 if openStack and openStack[-1][0] == 'ili-list' and marker not in ('ili1','ili2',):
                     closeTop()
+                if openStack and openStack[-1][0] == 'li-list' and marker not in ('list','lh','lf') and marker[:2] != 'li':
+                    closeTop()
                 if marker not in OSIS_POETRY_MARKERS: closeImplicit( ('lg',) )
 
             if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie',):
@@ -4574,8 +4581,13 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                 else: logging.error( f"toOSIS: {toOSISGlobals['verseRef']} Have a blank {marker} field—ignoring it" )
             elif marker in OSIS_INTRO_PARAGRAPH_MARKERS: # These don't have BOS end markers
                 attribInfo = [('type',f'x-{marker}'),('canonical',"false")] if marker=='iex' else None if marker=='ip' else ('type',f'x-{marker}')
-                adjustedText = processXRefsAndFootnotes( text, extras )
-                writerObject.writeLineOpenClose( 'p', checkOSISText(adjustedText), attribInfo, noTextCheck=True )
+                if openStack and openStack[-1][1] in ('p','l','item'): # We can't have a paragraph inside these, e.g., an \\iex in the middle of a chapter
+                    if text or extras:
+                        adjustedText = processXRefsAndFootnotes( text, extras, context='seg' )
+                        writerObject.writeLineText( f'<lb/><seg type="x-{marker}">{checkOSISText( adjustedText, "seg" )}</seg><lb/>', noTextCheck=True )
+                else:
+                    adjustedText = processXRefsAndFootnotes( text, extras )
+                    writerObject.writeLineOpenClose( 'p', checkOSISText(adjustedText), attribInfo, noTextCheck=True )
             elif marker == 'iot':
                 if canOpenDiv( marker ): openElement( marker, 'div', ('type',"outline") )
                 if text: writerObject.writeLineOpenClose( 'title', checkOSISText( processXRefsAndFootnotes( text, extras ), 'title' ) )
@@ -4590,6 +4602,8 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                 adjustedText = processXRefsAndFootnotes( text, extras, 0, 'item' )
                 writerObject.writeLineOpenClose( 'item', checkOSISText( adjustedText, 'item' ), ('type','x-indent-'+marker[-1]), noTextCheck=True )
             elif marker in ('li1','li2','li3','li4', 'lim1','lim2','lim3','lim4', 'lf',):
+                if not openStack or openStack[-1][1] != 'list': # The BOS nesting didn't put this one inside a 'list', e.g., an li1 after an li2
+                    openElement( 'li-list', 'list', explicit=False )
                 openElement( marker, 'item', ('type', 'x-indent-'+marker[-1] if marker.startswith('li') else f'x-lim-indent-{marker[-1]}' if marker.startswith('lim') else f'x-{marker}') )
                 if text or extras: writeText( text, extras, 0 )
             elif marker == 'lh': # List header
@@ -4655,11 +4669,11 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                     writerObject.writeLineOpenClose( 'title', checkOSISText( adjustedText, 'title' ), [('canonical','true'),('type','psalm')], noTextCheck=flag )
             elif marker=='r':
                 makeRoomForTitle()
-                if openStack and openStack[-1][1] != 'div': logging.error( f"toOSIS: Didn't expect reference 'r' marker after {toOSISGlobals['verseRef']}" )
+                if openStack and openStack[-1][1] != 'div': logging.info( f"toOSIS: Didn't expect reference 'r' marker after {toOSISGlobals['verseRef']}" )
                 if text: writerObject.writeLineOpenClose( 'title', checkOSISText( processXRefsAndFootnotes( text, extras ), 'title' ), ('type',"parallel") ) # Section cross-reference
             elif marker=='sr':
                 makeRoomForTitle()
-                if openStack and openStack[-1][1] != 'div': logging.error( f"toOSIS: Didn't expect reference 'sr' marker after {toOSISGlobals['verseRef']}" )
+                if openStack and openStack[-1][1] != 'div': logging.info( f"toOSIS: Didn't expect reference 'sr' marker after {toOSISGlobals['verseRef']}" )
                 if text:
                     writerObject.writeLineOpen( 'title', ('type','scope') )
                     writerObject.writeLineOpenClose( 'reference', checkOSISText( processXRefsAndFootnotes( text, extras, context='reference' ), 'reference' ) )
