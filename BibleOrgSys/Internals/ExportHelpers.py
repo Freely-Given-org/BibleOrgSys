@@ -10,6 +10,9 @@ Helpers for export formats that are more limited than our internal Bibles:
     getBibleWithoutTableLinks() is for every format except ESFM (and our own ones), so they don't have word numbers
         and other codes in them that only make sense with a word table.
 
+    getBibleForReading() is for formats that are made for reading, so also without the slashes that
+        the Open Scriptures Hebrew Bible has between the parts of its words, e.g., בְּ/רֵאשִׁ֖ית.
+
     joinLetteredVerses() is for formats that only allow plain numbers for verses,
         so verses like 50a and 50b (after verse 50) can be included at the end of verse 50.
 
@@ -19,22 +22,24 @@ Helpers for export formats that are more limited than our internal Bibles:
     getAlignedTexts() and getAlignmentMilestones() are for formats that can store unfoldingWord alignments.
 
 CHANGELOG:
+    2026-12-31 Added getBibleForReading()
     2026-12-26 First version
 """
 from __future__ import annotations
+from bisect import bisect_left
 import copy
 import logging
 import re
 from collections.abc import Iterable, Iterator, Sequence
 
-from bible_organisational_system import InternalBibleEntry, getEntriesWithoutTableLinks
+from bible_organisational_system import InternalBibleEntry, InternalBibleEntryList, InternalBibleExtra, InternalBibleExtraList, getEntriesWithoutTableLinks
 
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ExportHelpers"
 PROGRAM_NAME = "BOS export helpers"
-PROGRAM_VERSION = '0.03'
+PROGRAM_VERSION = '0.04'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -93,6 +98,54 @@ def getBibleWithoutTableLinks( BibleObject ):
     newBible.books = { BBB:newBooks.get( BBB, bookObject ) for BBB,bookObject in BibleObject.books.items() }
     return newBible
 # end of ExportHelpers.getBibleWithoutTableLinks
+
+
+HEBREW_WORD_PART_DIVIDER_RE = re.compile( '(?<=[\u0590-\u05ff\u034f\u200d])/(?=[\u0590-\u05ff])' ) # But not the // optional line break
+NOTE_MARKER_RE = re.compile( r'\\\+?[a-z][a-z0-9]*\*? ?' )
+
+def getBibleForReading( BibleObject ):
+    """
+    The same as getBibleWithoutTableLinks(), but if the text of any books has slashes between the parts of Hebrew words,
+        i.e., prefixes and suffixes in the Open Scriptures Hebrew Bible (WLC), then those books also don't have the slashes.
+    (Books that only have them in the notes aren't changed, because there they could be, e.g., showing alternatives.)
+
+    The given Bible is never changed.
+    """
+    def joinWordParts( text:str ) -> str: return HEBREW_WORD_PART_DIVIDER_RE.sub( '', text )
+
+    BibleObject = getBibleWithoutTableLinks( BibleObject )
+    newBooks = {}
+    for BBB,bookObject in BibleObject.books.items():
+        if not any( '/' in (text := entry.getAdjustedText() or '') and HEBREW_WORD_PART_DIVIDER_RE.search( text ) for entry in bookObject._processedLines ):
+            continue # This is the usual case
+        newEntries = []
+        for entry in bookObject._processedLines:
+            adjustedText, extras = entry.getAdjustedText() or '', entry.getExtras()
+            if '/' in (entry.getOriginalText() or '') or '/' in adjustedText or extras:
+                newExtras = None
+                if extras:
+                    dividerIndexes = [match.start() for match in HEBREW_WORD_PART_DIVIDER_RE.finditer( adjustedText )]
+                    newExtras = InternalBibleExtraList()
+                    for extra in extras: # Those after a slash have to move
+                        cleanText = extra.getCleanText()
+                        if '\\' in cleanText: cleanText = NOTE_MARKER_RE.sub( '', cleanText ) # We might not be allowed to put markers into a new extra
+                        newExtras.append( InternalBibleExtra( extra.getType(), extra.getIndex() - bisect_left( dividerIndexes, extra.getIndex() ),
+                                                                joinWordParts( extra.getText() ), joinWordParts( cleanText ) ) )
+                entry = InternalBibleEntry( entry.getMarker(), entry.getOriginalMarker(), joinWordParts( entry.getOriginalText() or '' ),
+                                            joinWordParts( adjustedText ), newExtras, joinWordParts( entry.getCleanText() or '' ) )
+            newEntries.append( entry )
+        newBook = newBooks[BBB] = copy.copy( bookObject )
+        newBook._processedLines, newBook._annotations = InternalBibleEntryList( newEntries ), None
+        newBook._indexedSectionsFlag = False
+        if bookObject._indexedCVFlag: # The index has its own reference to the entries
+            newBook._indexedCVFlag = False
+            newBook.makeBookCVIndex()
+    if not newBooks: return BibleObject
+
+    newBible = copy.copy( BibleObject )
+    newBible.books = { BBB:newBooks.get( BBB, bookObject ) for BBB,bookObject in BibleObject.books.items() }
+    return newBible
+# end of ExportHelpers.getBibleForReading
 
 
 LETTERED_VERSE_RE = re.compile( r'(\d+)[A-Za-z]+' )

@@ -97,7 +97,7 @@ pub fn export_to_text(
 
                 // 2. Often ignored header markers
                 let is_ignored_header = OFTEN_IGNORED_USFM_HEADER_MARKERS.contains(&marker)
-                    || matches!(marker, "r" | "d" | "sp" | "cp" | "ie");
+                    || matches!(marker, "r" | "sp" | "cp" | "ie");
 
                 if is_ignored_header {
                     local_ignored.insert(marker.to_string());
@@ -151,6 +151,13 @@ pub fn export_to_text(
                         text_buffer.clear();
                     }
                     content.push_str(&format!("\n{} ", v_num));
+                } else if marker == "d" { // Psalm titles are part of the text, so put them on their own line
+                    if !text.is_empty() {
+                        content.push_str(&text_buffer);
+                        text_buffer.clear();
+                        text_buffer.push('\n');
+                        push_with_single_spaces(&mut text_buffer, text);
+                    }
                 } else if matches!(
                     marker,
                     "p" | "pi1" | "pi2" | "pi3" | "s1" | "s2" | "s3" | "s4" | "ms1" | "ms2" | "ms3"

@@ -91,10 +91,10 @@ from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisational
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MyBibleBible"
 PROGRAM_NAME = "MyBible Bible format handler"
-PROGRAM_VERSION = '0.38'
+PROGRAM_VERSION = '0.39'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1107,7 +1107,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                 continue
 
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toMyBible.composeVerseLine:", BBB, C, V, marker, text )
-            if marker in theWordIgnoredIntroMarkers:
+            if marker in theWordIgnoredIntroMarkers and marker != 'iex': # Intro/explanatory text can be inside a chapter
                 logging.error( f"toMyBible.composeVerseLine: Found unexpected {marker} introduction marker at {BBB} {C}:{V} {repr(text)}" )
                 if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
                     vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toMyBible.composeVerseLine:", BBB, C, V, marker, text, verseData )
@@ -1199,6 +1199,8 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
             elif marker in ( 'li1', 'li2', 'li3', 'li4', ): # Put each list item on a new line
                 composedLine += ('<br/>• ' if composedLine else '• ') + adjustLine(BBB,C,V,text)
             elif marker == 'cd': composedLine += '<i>'+adjustLine(BBB,C,V,text)+'</i>'
+            elif marker in theWordIgnoredIntroMarkers and marker not in OFTEN_IGNORED_USFM_HEADER_MARKERS: # Mostly iex -- Don't lose the text, e.g., 'We have not yet translated 10:1b-4.'
+                if text: composedLine += ('<br/>' if composedLine else '') + '<i>'+adjustLine(BBB,C,V,text).replace('<i>','').replace('</i>','').strip()+'</i><br/>'
             elif marker in ( 'v~', 'XXXp~', ):
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, lastMarker )
                 if vCount==0 and marker=='v~': # Text before the first verse of a chapter, e.g., SIR 51 (and our importer recognises the italics)

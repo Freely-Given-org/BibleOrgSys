@@ -24,7 +24,11 @@ If a verse has a section heading in the middle of it (e.g., Song of Songs 1:4),
 Psalm titles (\\d) that the mappings don't handle (e.g., KJV titles have no verse number)
     are put just before the first verse of the psalm.
 
+If the native numbers are used and there's lettered verses (e.g., 1a and 1b, or 35 then 35a) that no whole number gets to,
+    they're included with the numbered verse beside them, so no text is lost.
+
 CHANGELOG:
+    2026-12-31 Don't lose lettered verses (e.g., 1b or 35a) when native numbers are used
     2026-12-29 Don't lose psalm titles that the versification mappings don't handle
     2026-12-27 Any headings just before a chapter number go with the first verse of that chapter
     2026-12-26 Keep all of a verse together if it has a section heading in the middle
@@ -32,6 +36,7 @@ CHANGELOG:
 """
 from __future__ import annotations
 import logging
+import re
 
 from BibleOrgSys.Internals.ExportHelpers import getVerseEndIndexes, splitOffPreviousVerse
 from BibleOrgSys.Reference.BibleVersificationMappings import VersificationMappingError, get_default_mapping_engine
@@ -39,10 +44,10 @@ from BibleOrgSys.Reference.BookCode import BookCode
 from BibleOrgSys.BibleOrgSysGlobals import vPrint
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ExportVersificationMapper"
 PROGRAM_NAME = "BOS export versification mapper"
-PROGRAM_VERSION = '0.04'
+PROGRAM_VERSION = '0.05'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -117,12 +122,28 @@ class ExportVersificationMapper:
         bookObject = self.BibleObject.books.get( BBB )
         verseContinuations = ({},set()) if bookObject is None else self._getVerseContinuations( BBB, bookObject )
 
-        def getNativeVerseData( C:int, V:int ):
-            if bookObject is None: return None
-            try: entries = list( bookObject.getContextVerseData( (BBB,str(C),str(V),) )[0] )
+        letteredNeighbours = {} if bookObject is None else self._getLetteredNeighbours( BBB, bookObject )
+
+        def getVerseEntries( C:str, Vlabel:str ) -> list|None:
+            try: entries = list( bookObject.getContextVerseData( (BBB,C,Vlabel,) )[0] )
             except KeyError: return None
-            entries = self._keepVerseTogether( str(C), entries, verseContinuations )
-            if includeChapterHeadings and self._isFirstVerse( bookObject, str(C), str(V) ):
+            return self._keepVerseTogether( C, entries, verseContinuations )
+        # end of getVerseEntries
+
+        def getNativeVerseData( C:int, V:int|str ):
+            """ V can also be an actual native verse label, e.g., '35a', but then we return only that verse. """
+            if bookObject is None: return None
+            if (entries := getVerseEntries( str(C), str(V) )) is None: return None
+            firstLabel = str(V)
+            if isinstance( V, int ) and (str(C),V) in letteredNeighbours:
+                before, after = letteredNeighbours[(str(C),V)]
+                entries = [entry for label in before for entry in getVerseEntries( str(C), label ) or []] \
+                        + entries \
+                        + [entry for label in after for entry in getVerseEntries( str(C), label ) or []]
+            if isinstance( V, int ): # Allow for the first verse being something like 1-2 or 1a
+                firstLabel = next( ((entry.getCleanText() or '').strip() for entry in entries if entry.getMarker()=='v'), firstLabel )
+                if self._getVerseNumbers( firstLabel )[:1] != [V]: firstLabel = str(V)
+            if includeChapterHeadings and self._isFirstVerse( bookObject, str(C), firstLabel ):
                 return self._getChapterHeadings( BBB, bookObject, str(C) ) + entries
             return entries
         # end of getNativeVerseData
@@ -136,6 +157,47 @@ class ExportVersificationMapper:
         return lambda C, V: plan.get( (int(C),int(V)) )
     # end of ExportVersificationMapper.getBookVerseDataFunction
 
+
+    @staticmethod
+    def _getVerseNumbers( Vlabel:str ) -> list[int]:
+        """ Returns the first and last verse numbers from a verse label, e.g., '7-8a' gives [7,8] """
+        return [int(digits) for digits in re.findall( r'\d+', Vlabel )]
+
+    def _getLetteredNeighbours( self, BBB:BookCode, bookObject ) -> dict[tuple[str,int],tuple[list[str],list[str]]]:
+        """
+        Finds the native verses that can't be found by looking up any whole verse number, e.g., 35a if there's also a 35,
+                or 1b if there's also a 1a (because looking up 1 gives 1a).
+
+        Returns a dict of (C,V) -> (labels of any that come before that verse, labels of any that come after it).
+        """
+        neighbours:dict[tuple[str,int],tuple[list[str],list[str]]] = {}
+        if all( V.isdigit() for _C,V in bookObject._CVIndex ): return neighbours # This is the usual case
+        nativeKeys = [key for key,_entry in sorted( bookObject._CVIndex.items(), key=lambda item:item[1].getEntryIndex() )]
+        keyIndexes = { key:index for index,key in enumerate( nativeKeys ) }
+
+        def findLabel( C:str, V:int ) -> str|None:
+            """ Which native verse do we get if we look up this number? """
+            if (C,str(V)) in keyIndexes: return str(V)
+            try: entries = bookObject.getContextVerseData( (BBB,C,str(V),) )[0]
+            except KeyError: return None
+            return next( (label for entry in entries if entry.getMarker()=='v' and (C,label:=(entry.getCleanText() or '').strip()) in keyIndexes), None )
+        # end of findLabel
+
+        for C,Vlabel in nativeKeys:
+            if not C.isdigit() or C=='0' or Vlabel.isdigit(): continue
+            numbers = self._getVerseNumbers( Vlabel )
+            if not numbers or numbers[0] < 1: continue
+            foundLabels = [findLabel( C, V ) for V in range( numbers[0], max( numbers[-1], numbers[0] )+1 )]
+            if Vlabel in foundLabels: continue
+            foundIndex, V = next( ((ix,numbers[0]+ix) for ix,label in enumerate( foundLabels ) if label), (None,None) )
+            if foundIndex is None:
+                logging.error( f"{self.exporterName}: {BBB} {C}:{Vlabel} can't be put with any numbered verse" )
+                continue
+            foundLabel = foundLabels[foundIndex]
+            before, after = neighbours.setdefault( (C,(self._getVerseNumbers( foundLabel ) or [V])[0]), ([],[]) )
+            (before if keyIndexes[(C,Vlabel)] < keyIndexes[(C,foundLabel)] else after).append( Vlabel )
+        return neighbours
+    # end of ExportVersificationMapper._getLetteredNeighbours
 
     @staticmethod
     def _isFirstVerse( bookObject, C:str, Vlabel:str ) -> bool:

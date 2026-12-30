@@ -25,6 +25,7 @@ CHANGELOG:
                     allow line breaks inside long joined words, e.g., the_surface_of, and show the book and chapter at the top of each page
     2026-12-30 Run xelatex twice so that the contents are right (but on several books at once), leave out empty contents,
                     and set out right-to-left Bibles from right to left
+    2026-12-31 Allow long book names to take several lines (with a shorter name at the top of each page), and hyphenate long Cyrillic words
 """
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
@@ -47,10 +48,10 @@ from bible_organisational_system import withPublishedVerseNumbers
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "TeXBible"
 PROGRAM_NAME = "TeX Bible exporter"
-PROGRAM_VERSION = '0.05'
+PROGRAM_VERSION = '0.06'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -116,9 +117,32 @@ TEX_SYLLABLE_BREAK_RES = {
     'Malayalam': re.compile( '(?<=[\u0d00-\u0d7f]{3})(?<!\u0d4d)(?=[\u0d15-\u0d39][\u0d00-\u0d7f]{2})' ),
     }
 
-# Allow lines to break after these characters inside joined words, e.g., the_surface_of, and=the=earth, or earth/land (but not the // optional line break)
-TEX_WORD_BREAK_RE = re.compile( r'(?<!\s)(?:[_=]|(?<!/)/(?!/))(?!\s)' )
+# Similarly for long Cyrillic words, except that these get a hyphen before a consonant and vowel, i.e., after a vowel or between two consonants (which suits the Slavic languages)
+TEX_LONG_CYRILLIC_WORD_RE = re.compile( '[\u0400-\u0481\u048a-\u052f\u0300-\u036f]{10,}' )
+TEX_CYRILLIC_VOWELS, TEX_CYRILLIC_CONSONANTS = '[аеёиоуыэюяєіїѣѵ]', '[бвгґджзклмнпрстфхцчшщ]'
+TEX_CYRILLIC_BREAK_RE = re.compile( '(?<=[\u0400-\u052f\u0300-\u036f]{3})'
+                        + ''.join( ('(?:(?<=',TEX_CYRILLIC_VOWELS,')|(?<=',TEX_CYRILLIC_VOWELS,'[\u0300-\u036f])|(?<=',TEX_CYRILLIC_VOWELS,TEX_CYRILLIC_CONSONANTS,'))') )
+                        + f'(?={TEX_CYRILLIC_CONSONANTS}{TEX_CYRILLIC_VOWELS}[\u0400-\u052f])', re.IGNORECASE )
+
+# Allow lines to break after these characters inside joined words, e.g., the_surface_of, and=the=earth, earth/land, or by÷faith (but not the // optional line break)
+TEX_WORD_BREAK_RE = re.compile( r'(?<!\s)(?:[_=÷]|(?<!/)/(?!/))(?!\s)' )
 TEX_WORD_BREAK_PLACEHOLDER = '\x1e'
+
+MAX_TEX_HEADER_NAME_LENGTH = 45 # The book name has to fit at the top of each page (along with the chapter number)
+
+def getTeXHeaderName( bookNames:list[str] ) -> str:
+    """
+    Choose the book name to go at the top of each page:
+        the first one that will fit on the line or else the shortest one, shortened if necessary.
+    """
+    plainNames = [plainName for bookName in bookNames if (plainName := re.sub( r'\\\+?[a-z][a-z0-9-]*(?:\*|[ \n]|$)', '', bookName ).strip())]
+    for plainName in plainNames:
+        if len(plainName) <= MAX_TEX_HEADER_NAME_LENGTH: return plainName
+    if not plainNames: return ''
+    shortenedName = min( plainNames, key=len )[:MAX_TEX_HEADER_NAME_LENGTH]
+    if ' ' in shortenedName: shortenedName = shortenedName.rsplit( ' ', 1 )[0]
+    return f'{shortenedName}…'
+# end of getTeXHeaderName
 
 
 def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath:Path ) -> bool:
@@ -260,6 +284,7 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
             plainText = TEX_RTL_BRACKET_RE.sub( lambda match: TEX_MIRRORED_BRACKETS[match.group()], plainText ) # XeTeX doesn't do this
         escapedText = ''.join( TEX_ESCAPES.get( char, char ) for char in plainText ).replace( '//', '\\allowbreak{}' )
         escapedText = GREEK_OR_HEBREW_RE.sub( markScript, escapedText )
+        escapedText = TEX_LONG_CYRILLIC_WORD_RE.sub( lambda match: TEX_CYRILLIC_BREAK_RE.sub( r'\\BibleHyphenBreak{}', match.group() ), escapedText )
         return TEX_SCRIPT_RE.sub( markOtherScript, escapedText ) if usedScripts else escapedText
 
     def texText( givenText:str ) -> str:
@@ -396,9 +421,10 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
                         inTitlePage = False
 
                 writeTeXHeader( bookFile )
-                bookName = texText( bookObject.getAssumedBookNames()[0] )
-                if isRightToLeft: writeBoth( f"\\renewcommand{{\\BibleHeaderDirection}}{{{'L' if isLeftToRightText( bookObject.getAssumedBookNames()[0] ) else 'R'}}}\n" )
-                writeBoth( f"\n\\BibleBook{{{bookName}}}\n" )
+                bookNames = bookObject.getAssumedBookNames()
+                headerName = getTeXHeaderName( bookNames ) # Long names don't fit at the top of the page
+                if isRightToLeft: writeBoth( f"\\renewcommand{{\\BibleHeaderDirection}}{{{'L' if isLeftToRightText( headerName ) else 'R'}}}\n" )
+                writeBoth( f"\n\\BibleBook[{{{texText( headerName )}}}]{{{texText( bookNames[0] )}}}\n" )
                 entries = withPublishedVerseNumbers( bookObject._processedLines )
                 haveContents = any( entry.getMarker() in sMarkerTranslate or entry.getMarker()=='periph' for entry in entries )
                 if haveContents: bookFile.write( "\n\\BibleBookTableOfContents\n" )

@@ -1,5 +1,5 @@
 % Bible2.cls
-%   Last modified: 2026-12-30 by RJH (also update date in ProvidesClass below)
+%   Last modified: 2026-12-31 by RJH (also update date in ProvidesClass below)
 %
 % XeTeX class for layout of two-column Bibles
 %
@@ -10,7 +10,7 @@
 % file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 \NeedsTeXFormat{LaTeX2e}
-\ProvidesClass{Bible}[2026/12/30 custom Bible class]
+\ProvidesClass{Bible}[2026/12/31 custom Bible class]
 \LoadClass{book}
 \RequirePackage{xltxtra} % Extra customizations for XeLaTeX -- automatically loads fontspec and xunicode
 \RequirePackage{color}
@@ -55,6 +55,7 @@
 % Line breaking
 \DeclareRobustCommand{\BibleWordBreak}{\penalty\exhyphenpenalty\hskip0pt\relax} % Used inside long joined words, e.g., the_surface_of
 \DeclareRobustCommand{\BibleSyllableBreak}{\discretionary{}{}{}} % For scripts without hyphenation patterns, e.g., Tamil
+\DeclareRobustCommand{\BibleHyphenBreak}{\-} % For alphabets without hyphenation patterns, e.g., Cyrillic
 \setlength{\emergencystretch}{3em} % Loose lines are better than text in the margin
 
 
@@ -89,12 +90,12 @@
 \newcommand{\BibleBookName}{} % Shown at the top of each page
 \newcommand{\BibleHeader}[1]{#1}
 \newcommand{\BibleHeaderDirection}{R} % Only used in right-to-left Bibles (and toTeX changes it to L if the book name is in English, etc.)
-\newcommand{\BibleBook}[1]{
+\newcommand{\BibleBook}[2][]{% The optional parameter is a shorter name for the top of each page
   \newpage
   \renewcommand{\BibleBookName}{#1}
-  \markboth{#1}{#1}
-  \centerline{\Huge{#1}}
-  \par
+  \ifx\BibleBookName\empty\renewcommand{\BibleBookName}{#2}\fi
+  \markboth{\BibleBookName}{\BibleBookName}
+  {\centering\Huge #2\par} % Long names can take several lines
 }
 \makeatletter
 \renewcommand{\@pnumwidth}{2em} % Wide enough for three digits
