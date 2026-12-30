@@ -105,6 +105,7 @@ CHANGELOG:
     2026-11-18 pickleObject writes via a temporary file, so a failed or interrupted pickle
                 can't leave a truncated .pickle file behind (which would look newer than its sources)
     2026-12-29 The CheckXML.. functions also count what isn't kept when a file is loaded
+    2026-12-30 Added getWorkerSettings() and setWorkerSettings() for multiprocessing workers
 """
 import sys
 import logging
@@ -114,6 +115,7 @@ from pathlib import Path
 import pickle
 from datetime import datetime
 import unicodedata
+from typing import Any
 from argparse import ArgumentParser, Namespace
 import configparser
 
@@ -169,10 +171,10 @@ BOOKLIST_88 = BOOKLIST_OT39 + BOOKLIST_DC22 + BOOKLIST_NT27
 assert len( BOOKLIST_88 ) == 88
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleOrgSysGlobals"
 PROGRAM_NAME = "BibleOrgSys (BOS) Globals"
-PROGRAM_VERSION = '1.00'
+PROGRAM_VERSION = '1.01'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1828,6 +1830,38 @@ def preloadCommonData() -> None:
     assert len(internal_SFMs_to_remove) >= 160
     internal_SFMs_to_remove.sort( key=len, reverse=True ) # List longest first
 # end of BibleOrgSysGlobals.preloadCommonData
+
+
+def getWorkerSettings() -> dict[str,Any]:
+    """
+    Returns the current settings, ready to be given to setWorkerSettings() in a new process.
+    """
+    return { 'verbosityLevel':verbosityLevel, 'debugFlag':debugFlag, 'strictCheckingFlag':strictCheckingFlag,
+             'missionCriticalFlag':missionCriticalFlag, 'maxProcesses':maxProcesses,
+             'commandLineArguments':commandLineArguments, 'havePreloadedCommonData':bool(USFMParagraphMarkers) }
+# end of BibleOrgSysGlobals.getWorkerSettings
+
+
+def setWorkerSettings( workerSettings:dict[str,Any], isPoolWorker:bool=True ) -> None:
+    """
+    Use the settings from the main process (from getWorkerSettings()) in a new process.
+
+    This is needed because the default since Python 3.14 (on Linux) is 'forkserver',
+        so new processes start with the default settings, e.g., maxProcesses is 1.
+
+    The workers in a multiprocessing pool aren't allowed to start their own processes
+        so alreadyMultiprocessing is set for them (but they can still use threads and external programs).
+    """
+    global maxProcesses, alreadyMultiprocessing, commandLineArguments
+    setVerbosity( workerSettings['verbosityLevel'] )
+    setDebugFlag( workerSettings['debugFlag'] )
+    setStrictCheckingFlag( workerSettings['strictCheckingFlag'] )
+    setMissionCriticalFlag( workerSettings['missionCriticalFlag'] )
+    maxProcesses = workerSettings['maxProcesses']
+    alreadyMultiprocessing = isPoolWorker
+    commandLineArguments = workerSettings['commandLineArguments']
+    if workerSettings['havePreloadedCommonData'] and not USFMParagraphMarkers: preloadCommonData()
+# end of BibleOrgSysGlobals.setWorkerSettings
 
 
 def getProcessMemoryBytes() -> int|None:

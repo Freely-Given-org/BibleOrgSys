@@ -92,9 +92,11 @@ CHANGELOG:
     2026-12-25 Added Accordance and YET (Quick Bible) exports
     2026-12-26 Added Online Bible export
     2026-12-29 Export Strong's numbers from word tables, alignments, and numbers by themselves
+    2026-12-30 doAllExports: give our settings to the worker processes, and run toODF at the same time as the other exports
 """
 from typing import Any
 import os
+import sys
 import logging
 from pathlib import Path
 from datetime import datetime
@@ -121,7 +123,7 @@ from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '1.1.3'
+PROGRAM_VERSION = '1.1.4'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -150,6 +152,7 @@ def setDefaultControlFolderpath( newFolderName:Path ) -> None:
 
 
 MINIMUM_EXPORT_WORKER_BYTES = 500_000_000
+MINIMUM_WORKERS_FOR_PARALLEL_ODF = 4 # With less than this, toODF runs after the other exports have finished
 def getDefaultSchemaFilepath( relativeFilepath:str ) -> str|None:
     """
     Returns the filepath of our copy of the schema (whatever the current folder is),
@@ -180,6 +183,31 @@ def getNumExportWorkers( numExports:int ) -> int:
         numWorkers = numAffordableWorkers
     return numWorkers
 # end of getNumExportWorkers
+
+
+def _setUpExportProcess( workerSettings:dict[str,Any], controlFolderpath:Path, isPoolWorker:bool=True ) -> None:
+    """
+    Only used in doAllExports for multiprocessing.
+
+    Runs first in each new process, to use the same settings as the main process.
+    """
+    global defaultControlFolderpath
+    BibleOrgSysGlobals.setWorkerSettings( workerSettings, isPoolWorker )
+    defaultControlFolderpath = controlFolderpath
+# end of _setUpExportProcess
+
+
+def _runODFExportProcess( BibleObject, outputFolderpath:Path|str, workerSettings:dict[str,Any], controlFolderpath:Path ) -> None:
+    """
+    Only used in doAllExports for multiprocessing.
+
+    Runs toODF in its own process (not in the pool, because toODF has its own timeout for each book).
+
+    The exit code is 0 if it succeeded.
+    """
+    _setUpExportProcess( workerSettings, controlFolderpath, isPoolWorker=False )
+    sys.exit( 0 if BibleObject._tryODFExport( outputFolderpath ) else 1 )
+# end of _runODFExportProcess
 
 
 def findMalformedXMLFiles( folderpath:Path|str ) -> list[tuple[Path,str]]:
@@ -1412,6 +1440,23 @@ class BibleWriter( InternalBible ):
     # end of BibleWriter.doExportHelper
 
 
+    def _tryODFExport( self, outputFolderpath:Path|str ) -> bool:
+        """
+        Only used in doAllExports for multiprocessing.
+
+        Runs toODF, but catches and reports any exceptions.
+        """
+        # Timeout is now done per book inside the toODF function
+        try: return self.toODF( outputFolderpath )
+        except Exception as err:
+            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.toODF: Unexpected {err}: {traceback.format_exc()})' )
+            logger.error( f"toODF: Oops, failed with {err}!" )
+            from BibleOrgSys.Formats.ODFBible import killLibreOfficeServiceManager
+            killLibreOfficeServiceManager()
+            return False
+    # end of BibleWriter._tryODFExport
+
+
     def doAllExports( self, givenOutputFolderName=None, wantPhotoBible=None, wantODFs=None, wantPDFs=None,
                             wantUSFM2:bool=False, wantUSX2:bool=False ) -> dict[str,bool]:
         """
@@ -1594,9 +1639,15 @@ class BibleWriter( InternalBible ):
                                     SwSOutputFolder, DrOutputFolder, accordanceOutputFolder, YETOutputFolder, onlineBibleOutputFolder, ]
             assert len(self.__outputFolders) == len(self.__outputProcesses)
             numWorkers = getNumExportWorkers( len(self.__outputProcesses) )
+            runODFAlongside = wantODFs and numWorkers >= MINIMUM_WORKERS_FOR_PARALLEL_ODF
+            if runODFAlongside: numWorkers -= 1 # Because the ODF process has its own copy of the Bible object as well
             vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.doAllExports: Running {len(self.__outputProcesses)} exports on {numWorkers} CPUs" )
             if BibleOrgSysGlobals.verbosityLevel > 1:
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  NOTE: Outputs (including error and warning messages) from various exports may be interspersed." )
+            workerSettings = BibleOrgSysGlobals.getWorkerSettings()
+            if runODFAlongside: # Do this one separately (coz it often locks up, so it has its own timeouts)
+                ODFProcess = multiprocessing.Process( target=_runODFExportProcess, args=(self, ODFOutputFolder, workerSettings, defaultControlFolderpath) )
+                ODFProcess.start()
             BibleOrgSysGlobals.alreadyMultiprocessing = True
             # With no timeout safeguard
             #with multiprocessing.Pool( processes=BibleOrgSysGlobals.maxProcesses ) as pool: # start worker processes
@@ -1619,7 +1670,8 @@ class BibleWriter( InternalBible ):
             processorFactor = 1.0 # Make bigger for a slower CPU, or can make smaller for a fast one
             timeoutSeconds = max( 60, int(timeoutFactor*len(self.books)*processorFactor) ) # (was 1200s=20m but failed for projects with > 66 books)
             # Use a new process for each export so that memory from the previous export is always released
-            pool = multiprocessing.Pool( processes=numWorkers, maxtasksperchild=1 )
+            pool = multiprocessing.Pool( processes=numWorkers, maxtasksperchild=1,
+                                            initializer=_setUpExportProcess, initargs=(workerSettings, defaultControlFolderpath) )
             asyncResultObject = pool.map_async( self.doExportHelper, zip(self.__outputProcesses,self.__outputFolders), chunksize=1 ) # have the pool do our loads
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "async results1 are", asyncResultObject )
             pool.close() # Can't add more workers to the pool now
@@ -1648,31 +1700,11 @@ class BibleWriter( InternalBible ):
                 RoundtripXMLExportResult, BebliaExportResult, BibleQuoteExportResult,
                 swExportResult, tWExportResult, MySwExportResult, ESwExportResult, MyBExportResult, SwSExportResult,
                 DrExportResult, AccordanceExportResult, YETExportResult, OnlineBibleExportResult ) = results
-            if wantODFs: # Do this one separately (coz it's so much longer, plus often locks up)
-                # Timeout is now done per book inside the toODF function
-                #if BibleOrgSysGlobals.alreadyMultiprocessing or 'win' in sys.platform: # SIGALRM doesn't work
-                try: ODFExportResult = self.toODF( ODFOutputFolder )
-                except Exception as err:
-                    ODFExportResult = False
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE,
-                        f'BibleWriter.toODF: Unexpected {err}: {traceback.format_exc()})' )
-                    logger.error( f"toODF: Oops, failed with {err}!" )
-                    from BibleOrgSys.Formats.ODFBible import killLibreOfficeServiceManager
-                    killLibreOfficeServiceManager()
-                #else: # *nix system hopefully
-                    #timeoutSeconds = int(60*len(self.books)*processorFactor) # (was 1200s=20m but failed for projects with > 66 books)
-                    #def TimeoutHandler( signum, frame ):
-                        #logger.critical( "A task went too long!" )
-                        #raise Exception( "Timed out" )
-
-                    #signal.signal( signal.SIGALRM, TimeoutHandler )
-                    #signal.alarm( timeoutSeconds )
-                    #try: ODFExportResult = self.toODF( ODFOutputFolder )
-                    #except Exception as err:
-                        #ODFExportResult = False
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "BibleWriter.doAllExports.toODF Unexpected error:", sys.exc_info()[0], err)
-                        #killLibreOfficeServiceManager()
-                        #logger.error( "BibleWriter.doAllExports.toODF: Oops, failed!" )
+            if runODFAlongside:
+                ODFProcess.join()
+                if ODFProcess.exitcode not in (0,1): logger.critical( f"BibleWriter.doAllExports: toODF process died with exit code {ODFProcess.exitcode}" )
+                ODFExportResult = ODFProcess.exitcode == 0
+            elif wantODFs: ODFExportResult = self._tryODFExport( ODFOutputFolder )
 
         else: # Just single threaded and not debugging
             try: pickledBibleOutputResult = self.toPickledBible( pickledBibleOutputFolder )
