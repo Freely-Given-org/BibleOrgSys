@@ -243,8 +243,10 @@ fn read_first_lines(path: &Path, count: usize) -> Vec<String> {
 }
 
 /// Is this a line like `Ge 1:1 In the beginning` or `41001001<tab>In the beginning`
+///         or `Genesis 1:1<tab>In the beginning` (from BibleHub.com -- the text can be empty if there's no OT)
 ///     (the same as _detectVPLType in VPLBible.py)?
 fn is_vpl_line(line: &str) -> bool {
+    if line.starts_with("Genesis 1:1\t") { return true; }
     let Some((first, rest)) = line.split_once([' ', '\t']) else { return false; };
     if first.len() == 8 && first.chars().all(|c| c.is_ascii_digit()) { return true; }
     if !(2..=5).contains(&first.chars().count()) || !first.chars().all(char::is_alphanumeric) { return false; }
@@ -1028,6 +1030,8 @@ mod tests {
             ("epub", "export.epub", "", BibleFormat::EPUB),
             ("opensong", "KJV", "<?xml version=\"1.0\"?>\n<bible n=\"Test\">\n<b n=\"Genesis\">\n", BibleFormat::OpenSong),
             ("vplbcv", "Test.txt", "Ge 1:1 In the beginning\nGe 1:2-3 And\n", BibleFormat::VPL),
+            ("vplbiblehub", "slt.txt", "\u{feff}SLT\nSmith's Literal Translation\nGenesis 1:1\tIn the beginning\n", BibleFormat::VPL),
+            ("vplbiblehubnt", "blb.txt", "Berean Literal Bible, Copyright\t\nThis is a draft.\t\nVerse\tBerean Literal Bible\nGenesis 1:1\t\n", BibleFormat::VPL),
             ("vpldigits", "Test.txt", "# language_name: Test\n41001001\tThe beginning\n", BibleFormat::VPL),
         ] {
             let dir = make_folder(&format!("own_{name}"), &[(filename, contents)]); // (Other tests running in parallel also have an esfm folder)

@@ -110,6 +110,9 @@ CHANGELOG:
     2025-09-26 Improved vplType 6 file handling for BLB and MSB
     2026-06-22 Added USFM id lines, etc. at beginning of each book
     2026-12-21 Added vplType 7 file handling for SoftProjector .spb files
+    2026-12-30 vplType 6 (BibleHub.com) improvements, e.g., for BLB: leave out books that don't have any text (e.g., an unfinished OT),
+                convert <i> to \\add, and keep the book names, work name, and header information
+                Also put the USFM book code in uppercase in id lines (for all types)
 """
 from pathlib import Path
 import logging
@@ -129,10 +132,10 @@ from BibleOrgSys.Internals.ExportHelpers import joinLetteredVerses
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "VPLBible"
 PROGRAM_NAME = "VPL Bible format handler"
-PROGRAM_VERSION = '0.62'
+PROGRAM_VERSION = '0.63'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -306,12 +309,12 @@ def VPLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool=Fal
         for thisFilename in sorted( foundSubfiles ):
             if thisFilename.endswith( ('.txt', '.spb') ):
                 if strictCheck or BibleOrgSysGlobals.strictCheckingFlag:
-                    firstLines = BibleOrgSysGlobals.peekIntoFile( thisFilename, tryFolderName )
+                    firstLines = BibleOrgSysGlobals.peekIntoFile( thisFilename, tryFolderName, numLines=4 )
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, '2', repr(firstLine) )
                     if firstLines is None: continue # seems we couldn't decode the file
-                    if firstLines and firstLines[0]==BibleOrgSysGlobals.BOM:
+                    if firstLines and firstLines[0] and firstLines[0][0]==BibleOrgSysGlobals.BOM:
                         logging.info( f"VPLBibleFileCheck: Detected Unicode Byte Order Marker (BOM) in {thisFilename}" )
-                        firstLines = firstLines[1:] # Remove the Unicode Byte Order Marker (BOM)
+                        firstLines[0] = firstLines[0][1:] # Remove the Unicode Byte Order Marker (BOM)
                     vplType = _detectVPLType( firstLines )
                     if vplType:
                         if BibleOrgSysGlobals.debugFlag:
@@ -476,6 +479,7 @@ class VPLBible( Bible ):
         lastVerseText = ''
         thisBook = psalmTitle = None
         skippedBooks = set()
+        bookHasText = True # Only gets set to False for vplType 6
         spbBooksDict = {}
         inSpbVerses = False
         with open( filepath, 'rt', encoding=self.encoding ) as myFile: # Automatically closes the file when done
@@ -717,7 +721,7 @@ class VPLBible( Bible ):
                             thisBook = BibleBook( self, BBB )
                             thisBook.objectNameString = 'VPL Bible Book object'
                             thisBook.objectTypeString = 'VPL'
-                            thisBook.addLine( 'id', bos_books_codes_py.bos_book_code_to_usfm_abbrev(BBB) )
+                            thisBook.addLine( 'id', bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB ).upper() )
                             thisBook.addLine( 'usfm', '3.0' )
                             thisBook.addLine( 'ide', 'UTF-8' )
                             try: numChapters = len( BOSx.getNumVersesList( BBB ) )
@@ -791,13 +795,16 @@ class VPLBible( Bible ):
                         elif lineNumber == 2: # This is probably the work name
                             blankLineCount = 0
                             self.workName = line
-                        else: dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  Ignoring {line=}" )
+                        elif line.strip():
+                            logging.warning( f"VPLBible.load6 is skipping unknown line {lineNumber}: {line!r}" )
+                            countNotKept( 'unknown lines' )
                     else:
                         ref, text = line.split( '\t' )
                         if ':' not in ref or len(ref) > 30:
                             if chapterNumber==0 and verseNumber==0:
-                                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 2:
-                                    dPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  Ignoring supposedly bad {line=}" )
+                                if ref.strip() == 'Verse' and text.strip(): self.workName = text.strip() # It's the column headings
+                                elif line.strip(): # It's information about the work, e.g., copyright or draft status
+                                    settingsDict['INFORMATION'] = '\n'.join( filter( None, (settingsDict.get( 'INFORMATION' ), ' '.join( line.split() )) ) )
                                 continue
                             else:
                                 raise ValueError( f"Ignoring unexpected{line=} from {filepath}" )
@@ -811,19 +818,22 @@ class VPLBible( Bible ):
                             assert False, "We want to stop here"
                         if newBBB != lastBBB:
                             if lastBBB is not None:
-                                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                                    vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Saving {BBB} book…" )
-                                self.stashBook( thisBook )
-                            BBB = newBBB
+                                if bookHasText:
+                                    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+                                        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Saving {BBB} book…" )
+                                    self.stashBook( thisBook )
+                                else: skippedBooks.add( BBB )
+                            BBB, bookHasText = newBBB, False
                             assert BBB
                             thisBook = BibleBook( self, BBB )
                             thisBook.objectNameString = 'VPL Bible Book object'
                             thisBook.objectTypeString = 'VPL'
-                            thisBook.addLine( 'id', bos_books_codes_py.bos_book_code_to_usfm_abbrev(BBB) )
+                            thisBook.addLine( 'id', bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB ).upper() )
                             thisBook.addLine( 'usfm', '3.0' )
                             thisBook.addLine( 'ide', 'UTF-8' )
                             try: numChapters = len( BOSx.getNumVersesList( BBB ) )
                             except KeyError: numChapters = None # Not in the versification system, e.g., some deuterocanonical books
+                            for marker in ('h','toc1','mt1'): thisBook.addLine( marker, refB )
                             lastBBB, lastChapterNumberString, lastChapterNumber = BBB, None, 0
 
                         chapterNumberString, verseNumberString = refCV.split( ':' )
@@ -839,6 +849,8 @@ class VPLBible( Bible ):
 
                         verseNumber = int( verseNumberString )
                         assert verseNumber == lastVerseNumber+1
+                        text = re.sub( r'<i>(.*?)</i>', r'\\add \1\\add*', text ) # Italics are the words added by the translators
+                        if text.strip(): bookHasText = True
                         thisBook.addLine( 'v', f'{verseNumberString} {text}' )
                         lastVerseNumber = verseNumber
                     continue # We've done all our VPL type #6 processing above
@@ -930,7 +942,7 @@ class VPLBible( Bible ):
                         thisBook = BibleBook( self, BBB )
                         thisBook.objectNameString = 'VPL Bible Book object'
                         thisBook.objectTypeString = 'VPL'
-                        thisBook.addLine( 'id', bos_books_codes_py.bos_book_code_to_usfm_abbrev(BBB) )
+                        thisBook.addLine( 'id', bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB ).upper() )
                         thisBook.addLine( 'usfm', '3.0' )
                         thisBook.addLine( 'ide', 'UTF-8' )
                         lastBBB, lastChapterNumber, lastVerseNumber = BBB, 0, 0
@@ -968,7 +980,7 @@ class VPLBible( Bible ):
                             thisBook = BibleBook( self, BBB )
                             thisBook.objectNameString = 'VPL Bible Book object'
                             thisBook.objectTypeString = 'VPL'
-                            thisBook.addLine( 'id', bos_books_codes_py.bos_book_code_to_usfm_abbrev(BBB) )
+                            thisBook.addLine( 'id', bos_books_codes_py.bos_book_code_to_usfm_abbrev( BBB ).upper() )
                             thisBook.addLine( 'usfm', '3.0' )
                             thisBook.addLine( 'ide', 'UTF-8' )
                             try: numChapters = len( BOSx.getNumVersesList( BBB ) )
@@ -1026,7 +1038,10 @@ class VPLBible( Bible ):
                     countNotKept( 'unknown lines before a book' )
 
         # Save the final book
-        if thisBook is not None:
+        if not bookHasText: skippedBooks.add( BBB )
+        if vplType == 6 and skippedBooks:
+            logging.info( f"VPLBible.load6 left out {len(skippedBooks)} books which don't have any text" )
+        if thisBook is not None and bookHasText:
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
                 vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Saving {BBB} book…" )
             self.stashBook( thisBook )
