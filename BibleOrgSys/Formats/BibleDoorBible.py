@@ -34,7 +34,8 @@ import zipfile
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import vPrint, dPrint
 from BibleOrgSys.BibleWriter import PROGRAM_NAME_VERSION as BW_PROGRAM_NAME_VERSION
-from BibleOrgSys.Formats.HTML5Bible import HTML_TABLE_CELL_RE, HTML_TABLE_CELL_PLACEHOLDER_RE, formatHTMLVerseText, ipHTMLClassDict, pqHTMLClassDict
+from BibleOrgSys.Formats.HTML5Bible import HTML_TABLE_CELL_RE, HTML_TABLE_CELL_PLACEHOLDER_RE, formatHTMLVerseText, hideAngleBrackets, showAngleBrackets, \
+                                            ipHTMLClassDict, pqHTMLClassDict
 from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, advancePrechapterV
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BookCode import BookCode
@@ -44,10 +45,10 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_M
                             USFM_ALL_SECTION_HEADING_MARKERS, USFM_ALL_TITLE_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleDoorBible"
 PROGRAM_NAME = "BibleDoor Bible exporter"
-PROGRAM_VERSION = '0.04'
+PROGRAM_VERSION = '0.05'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -928,7 +929,7 @@ def createBibleDoorCHTMLFiles( BibleObject, outputFolderpath:Path ) -> bool:
                 if BibleOrgSysGlobals.debugFlag:
                     assert BBB in ('FRT','INT','BAK','OTH',)
                     assert text and not extras
-                thisHTML += f'<p class="peripheralContent">{text}</p>'
+                thisHTML += f'<p class="peripheralContent">{showAngleBrackets( hideAngleBrackets( text ) )}</p>'
             elif marker in ('mte1','mte2', 'imte1','imte2',):
                 if pOpen:
                     if BibleObject.doExtraChecking: assert sOpen
@@ -1055,7 +1056,7 @@ def createBibleDoorCHTMLFiles( BibleObject, outputFolderpath:Path ) -> bool:
                 if marker == 'r': rClass = 'sectionCrossReference'
                 elif marker == 'sr': rClass = 'sectionReferenceRange'
                 elif marker == 'mr': rClass = 'majorSectionReferenceRange'
-                thisHTML += f'<p class="{rClass}">{text}</p>'
+                thisHTML += f'<p class="{rClass}">{showAngleBrackets( hideAngleBrackets( text ) )}</p>'
             elif marker == 'd': # descriptive title or Hebrew subtitle
                 if text or extras:
                     thisHTML = f'<p class="descriptiveTitle">{formatHTMLVerseText( BBB, C, V, text, extras, BDGlobals )}</p>'
@@ -1063,7 +1064,7 @@ def createBibleDoorCHTMLFiles( BibleObject, outputFolderpath:Path ) -> bool:
                 if text or extras:
                     thisHTML = f'<p class="acrosticHeading">{formatHTMLVerseText( BBB, C, V, text, extras, BDGlobals )}</p>'
             elif marker == 'sp': # speaker
-                thisHTML = f'<p class="speaker">{text}</p>'
+                thisHTML = f'<p class="speaker">{showAngleBrackets( hideAngleBrackets( text ) )}</p>'
 
             elif marker in ('p','po','m','pmo','pm','pmc','pmr','pi1','pi2','pi3','mi1','mi2','mi3','cls','pc','pr','ph1','ph2','ph3','lit',) \
             or marker in ('q1','q2','q3','q4','qr','qc','qd','qm1','qm2','qm3',):

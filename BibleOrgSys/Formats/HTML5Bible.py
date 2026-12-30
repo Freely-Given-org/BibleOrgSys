@@ -19,6 +19,9 @@ Module for exporting a Bible as a set of HTML5 pages,
     createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defaultControlFolderpath:Path, validationSchema:str|None=None, humanReadable:bool=True )
 
 The code was moved here from BibleWriter.py in December 2026.
+
+CHANGELOG:
+    2026-12-31 Escape any angle brackets in the text, e.g., <dust/dirt>, so that browsers display the words
 """
 from datetime import datetime
 import html
@@ -45,10 +48,10 @@ import usfm_markers_py
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "HTML5Bible"
 PROGRAM_NAME = "HTML5 Bible exporter"
-PROGRAM_VERSION = '0.04'
+PROGRAM_VERSION = '0.05'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -196,6 +199,12 @@ def escapeNoteText( noteText:str ) -> str:
     noteText = re.sub( r'&(?!#?\w+;)', '&amp;', noteText )
     return noteText.replace( '<', '&lt;' ).replace( '>', '&gt;' ).replace( '"', '&quot;' )
 # end of HTML5Bible.escapeNoteText
+
+
+# These are like escapeNoteText but for the main text, where the angle brackets have to be replaced by single characters at first
+#   so that the notes still fit in the right places (Must match hide_angle_brackets and show_angle_brackets in export.rs)
+def hideAngleBrackets( text:str ) -> str: return text.replace( '<', '\x02' ).replace( '>', '\x03' )
+def showAngleBrackets( HTMLText:str ) -> str: return HTMLText.replace( '\x02', '&lt;' ).replace( '\x03', '&gt;' )
 
 
 def formatHTMLVerseText( BBB:BookCode, C:str, V:str, givenText:str, extras:InternalBibleExtraList, ourGlobals:dict ):
@@ -462,7 +471,7 @@ def formatHTMLVerseText( BBB:BookCode, C:str, V:str, givenText:str, extras:Inter
 
 
     # __formatHTMLVerseText main code
-    text = handleExtras( givenText, extras, ourGlobals )
+    text = handleExtras( hideAngleBrackets( givenText ), extras, ourGlobals )
 
     text = convertUSFMCharacterMarkersToHTML( text, BBB, C, V )
 
@@ -471,7 +480,7 @@ def formatHTMLVerseText( BBB:BookCode, C:str, V:str, givenText:str, extras:Inter
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
             vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"formatHTMLVerseText: unprocessed backslash code in {C!r} from {V!r} at {text} {givenText}:{BBB}" )
         if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
-    return text
+    return showAngleBrackets( text )
 # end of HTML5Bible.formatHTMLVerseText
 
 
@@ -720,7 +729,7 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
 
             Replaces only the first reference.
             """
-            text = text.replace( '\\ior ', '<span class="outlineReferenceRange">' ).replace( '\\ior*', '</span>' )
+            text = showAngleBrackets( hideAngleBrackets( text ) ).replace( '\\ior ', '<span class="outlineReferenceRange">' ).replace( '\\ior*', '</span>' )
             match = re.search( '([1-9][0-9]{0,2}):([1-9][0-9]{0,2})', text )
             if match:
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, '0', repr(match.group(0)) )
@@ -860,7 +869,7 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
                 if marker == 'r': rClass = 'sectionCrossReference'
                 elif marker == 'sr': rClass = 'sectionReferenceRange'
                 elif marker == 'mr': rClass = 'majorSectionReferenceRange'
-                if text: writerObject.writeLineOpenClose( 'p', createSectionCrossReference(text, BBB), ('class',rClass), noTextCheck=True )
+                if text: writerObject.writeLineOpenClose( 'p', showAngleBrackets( createSectionCrossReference( hideAngleBrackets( text ), BBB ) ), ('class',rClass), noTextCheck=True )
             elif marker == 'd': # descriptive title or Hebrew subtitle
                 if text or extras: writerObject.writeLineOpenClose( 'p', formatHTMLVerseText( BBB, C, V, text, extras, ourGlobals ), ('class','descriptiveTitle'), noTextCheck=haveExtraFormatting )
             elif marker == 'qa': # acrostic heading, e.g., in PSA 119

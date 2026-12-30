@@ -291,6 +291,19 @@ fn escape_note_text(note_text: &str) -> Cow<'_, str> {
     })
 }
 
+/// Hide any angle brackets in the text of a line, e.g., `<dust/dirt>`, because a browser takes them for an unknown tag and doesn't display it.
+///
+/// They're replaced by control characters (which are also single bytes, so the notes still fit in the right places)
+///     until show_angle_brackets is used after we've added our own tags.
+fn hide_angle_brackets(text: &str) -> Cow<'_, str> {
+    if text.contains(['<', '>']) { Cow::Owned(text.replace('<', "\u{2}").replace('>', "\u{3}")) } else { Cow::Borrowed(text) }
+}
+
+/// Change the characters from hide_angle_brackets to HTML
+fn show_angle_brackets(text: String) -> String {
+    if text.contains(['\u{2}', '\u{3}']) { text.replace('\u{2}', "&lt;").replace('\u{3}', "&gt;") } else { text }
+}
+
 /// Change any links to web or email addresses, e.g., `\jmp Song 25|link-href="https://…"\jmp*`, to `\x1d` target `\x1f` text `\x1c`
 ///     (so they survive while the text is formatted) ready for finish_links or remove_links.
 ///
@@ -527,6 +540,9 @@ fn process_xref(
     xref_html5
 }
 
+/// Formats the text of one line, including any notes and character markers.
+///
+/// Any angle brackets that aren't from our own tags must already be hidden by hide_angle_brackets.
 fn format_html_verse_text(
     bbb: &str,
     c: &str,
@@ -650,7 +666,7 @@ fn format_html_verse_text(
         }).into_owned();
     }
 
-    finish_links(&balance_html_spans(&text)).into_owned()
+    show_angle_brackets(finish_links(&balance_html_spans(&text)).into_owned())
 }
 
 static HTML_SPAN_TAG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<span[ >]|</span>").unwrap());
@@ -1052,6 +1068,7 @@ pub fn export_to_html5(
                     Some(extras) => remove_milestones_and_attributes_with_extras(entry.adjusted_text(), extras, keep),
                     None => (remove_milestones_and_attributes(entry.adjusted_text(), keep), None),
                 };
+                let new_text = hide_angle_brackets(&new_text);
                 let text = new_text.as_ref();
                 let extras = new_extras.as_ref().or(entry.extras());
                 let has_extras = entry.has_extras();
@@ -1223,7 +1240,7 @@ pub fn export_to_html5(
                         } else {
                             text.to_string()
                         };
-                        let _ = writer.write_line_open_close("p", &resolved, Some(&[("class", r_class)]));
+                        let _ = writer.write_line_open_close("p", &show_angle_brackets(resolved), Some(&[("class", r_class)]));
                     }
                 } else if marker == "d" {
                     close_blocks!();

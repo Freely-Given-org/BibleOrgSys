@@ -369,6 +369,23 @@ class FormatLoadingTests(BibleTestCase):
                 else:
                     self.assertEqual(b.convertToReferenceVersification(*ref(), detailed=True).status, MappingStatus.UNSUPPORTED)
 
+    def test_osis_masoretic_text(self) -> None:
+        for raw, supplied, status, name in [
+                ('Bible.MT', None, 'declared', 'org'),
+                ('Bible.MT', 'org', 'declared', 'org'), # e.g., Versification=org from the Bible Drop Box
+                ('Bible.MT', 'eng', 'conflict', None),
+                ('Bible', 'org', 'unresolved', None)]:
+            with self.subTest(raw=raw, supplied=supplied):
+                path = self.folder / 'Bible.xml'
+                osis(path, value=raw)
+                b = OSISXMLBible(path)
+                b.loadBooks()
+                if supplied: b._recordVersificationMetadata('Test', 'Versification', supplied)
+                self.assertEqual(b.getVersificationDeclaration()['status'], status)
+                self.assertEqual(b.getVersificationSystemName(), name)
+                if name: self.assertEqual(b.convertToReferenceVersification('PSA','51','3'), ('PSA','51','3',None))
+                self.assertFalse([error for error in getattr(b, 'loadErrors', []) if 'refSystem' in str(error)])
+
     def test_osis_missing_own_work_does_not_use_other_work(self) -> None:
         path = self.folder / 'Bible.xml'
         osis(path, work='NotThisBible')

@@ -183,8 +183,9 @@ profile or infer inheritance. ESFM offers the explicit declaration API; its own
 metadata conventions are unchanged.
 
 OSIS exact BOS names are recognised. `Bible.KJV` is recognised as historical BOS
-`KJV`, which has verified NT conversions but no OT/Apocrypha conversion. Generic `Bible` and other unverified identifiers
-are unresolved. The work-aware header scan runs before either native or Python
+`KJV`, which has verified NT conversions but no OT/Apocrypha conversion. `Bible.MT` (used by the
+Open Scriptures Hebrew Bible) is recognised as the Masoretic numbering, i.e., `org`. Generic `Bible`
+and other unverified identifiers are unresolved. The work-aware header scan runs before either native or Python
 text parsing and before parallel workers are started. Multi-file disagreements
 therefore survive loading. Flat `suppliedMetadata['OSIS']['RefSystem']` values are
 not used, because older parsers may have overwritten them with another work's
