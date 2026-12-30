@@ -69,6 +69,7 @@ impl From<PyProcessLinesOptions> for ProcessLinesOptions {
     fn from(py_opts: PyProcessLinesOptions) -> Self {
         Self {
             replace_angle_brackets: py_opts.replace_angle_brackets,
+            replace_single_angle_brackets: false, // process_lines decides this for each book
             replace_straight_double_quotes: py_opts.replace_straight_double_quotes,
             strict_checking: py_opts.strict_checking,
             object_type: py_opts.object_type.into(),
