@@ -148,6 +148,9 @@
 
 
 % Chapter and verse numbers
+\newcommand{\BibleChapterLabel}[2]{% The number for the page headers, and the label to display instead of it, e.g., Psalm 3
+  \markboth{\BibleBookName\ #1}{\BibleBookName\ #1}%
+  \par\medskip{\centering\textbf{#2}\par}\nobreak}
 \newcommand{\chapterNumber}[1]{%
   \markboth{\BibleBookName\ #1}{\BibleBookName\ #1}%
   \lettrine[lines=2,nindent=0pt]{#1}{}%
@@ -287,6 +290,9 @@
   \renewcommand{\BibleHeadingText}[1]{\BibleColouredText{FF8000}{##1}}
   \renewcommand{\BibleCharacterStyleWJ}[1]{\BibleColouredText{CC0000}{##1}}
   \renewcommand{\verseNumber}[1]{\textsuperscript{\BibleColouredText{0080FF}{##1}}~}
+  \renewcommand{\BibleChapterLabel}[2]{%
+    \markboth{\BibleHeader{\BibleBookName\ ##1}}{\BibleHeader{\BibleBookName\ ##1}}%
+    \par\medskip{\centering\textbf{##2}\par}\nobreak}
   \renewcommand{\chapterNumber}[1]{% A drop capital would be on the wrong side
     \markboth{\BibleHeader{\BibleBookName\ ##1}}{\BibleHeader{\BibleBookName\ ##1}}%
     {\Huge ##1}~}

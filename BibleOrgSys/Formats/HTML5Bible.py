@@ -21,6 +21,7 @@ Module for exporting a Bible as a set of HTML5 pages,
 The code was moved here from BibleWriter.py in December 2026.
 
 CHANGELOG:
+    2026-12-31 Write any chapter labels (instead of the chapter numbers), and handle extra footnote paragraphs
     2026-12-31 Escape any angle brackets in the text, e.g., <dust/dirt>, so that browsers display the words
 """
 from datetime import datetime
@@ -51,7 +52,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_M
 LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "HTML5Bible"
 PROGRAM_NAME = "HTML5 Bible exporter"
-PROGRAM_VERSION = '0.05'
+PROGRAM_VERSION = '0.06'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -281,7 +282,7 @@ def formatHTMLVerseText( BBB:BookCode, C:str, V:str, givenText:str, extras:Inter
                         originCV = origin
                         if originCV and originCV[-1] in (':','.'): originCV = originCV[:-1]
                         originCV = originCV.strip()
-                    elif marker == 'ft':
+                    elif marker in ('ft','fp'):
                         fnText += txt
                         fnTitle += txt
                     elif marker == 'fk':
@@ -813,13 +814,21 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
             # Now markers in the main text
             elif marker == 'c':
                 C, V = text, '0' # Verse IDs need this one, not any published chapter number
+                haveChapterLabel = False
                 if haveOpenVerse: writerObject.writeLineClose( 'span' ); haveOpenVerse = False
                 if extras: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toHTML5: have extras at c at",BBB,C)
                 # What should we put in here — we don't need/want to display it, but it's a place to jump to
                 writerObject.writeLineOpenClose( 'span', ' ', [('class','chapterStart'),('id','CS'+text)] )
             elif marker == 'cp': # ignore this for now… XXXXXXXXXXXXXXXXXXXXXXXXX
                 ignoredMarkers.add( marker )
+            elif marker == 'cl': # The label for this chapter (instead of the chapter number)
+                if haveOpenVerse: writerObject.writeLineClose( 'span' ); haveOpenVerse = False
+                if haveOpenParagraph: writerObject.writeLineClose( 'p' ); haveOpenParagraph = False
+                if text or extras:
+                    writerObject.writeLineOpenClose( 'p', formatHTMLVerseText( BBB, C, V, text, extras, ourGlobals ), [('class','chapterLabel'),('id','CT'+C)], noTextCheck=True )
+                    haveChapterLabel = True
             elif marker == 'c#':
+                if haveChapterLabel: continue
                 if extras: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toHTML5: have extras at c# at",BBB,C)
                 if not haveOpenParagraph:
                     #logger.warning( f"toHTML5: Have chapter number {text} outside a paragraph in {BBB} {C}:{V}" )
@@ -912,7 +921,7 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
                 if text or extras:
                     writerObject.writeLineOpenClose( 'span', formatHTMLVerseText( BBB, C, V, text, extras, ourGlobals ), ('class','verseText'), noTextCheck=True )
 
-            elif marker in ('nb','cl','vp#',): # These are the markers that we can safely ignore for this export
+            elif marker in ('nb','cl¤','vp#',): # These are the markers that we can safely ignore for this export
                 if BibleOrgSysGlobals.debugFlag and marker=='nb': assert not text and not extras
                 ignoredMarkers.add( marker )
             else:

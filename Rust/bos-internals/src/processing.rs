@@ -499,7 +499,7 @@ pub fn process_lines(
             .unwrap_or_else(|| crate::bos_markers::normalize_marker(source_marker));
         let (marker, original_marker) = map_invalid_marker_level(standard_marker, || format!("{work_name} {bos_book_code} {chapter_num_str}:{verse_num_str}"), invalid_level_mode);
         let original_marker = if original_marker == standard_marker { source_marker } else { original_marker };
-        log::info!("process_lines: Processing marker {} '{}' with text '{}'", n, marker, text);
+        log::debug!("process_lines: Processing marker {} '{}' with text '{}'", n, marker, text);
         // println!("process_lines: Processing marker {} with text '{}'", marker, text);
         // if text.contains("O Yahweh, do not rebuke me in your anger,") {
         //     println!("process_lines: Found {} {} raw line with {} {}='{}'", work_name, bos_book_code, n-2, raw_lines.get(n-2).unwrap().0, raw_lines.get(n-2).unwrap().1);
