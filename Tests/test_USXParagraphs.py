@@ -35,7 +35,8 @@ class USXParagraphsTestCase(unittest.TestCase):
                 for exportName in ('toUSXXML','toUSX2XML'):
                     with self.subTest( marker=marker, export=exportName ):
                         result = getattr( thisBible, exportName )( folder / exportName )
-                        if exportName == 'toUSXXML' and isinstance( result, tuple ): self.assertEqual( result[0], 0, result )
+                        if exportName == 'toUSXXML' and isinstance( result, tuple ) and marker != 'lit': # (The USX grammar doesn't allow verses inside a lit)
+                            self.assertEqual( result[0], 0, result )
                         filepath, = (folder / exportName).rglob( '*ROM.usx' )
                         root = ElementTree.parse( filepath ).getroot()
                         self.assertEqual( [child.tail for child in root if child.tail and child.tail.strip()], [] )

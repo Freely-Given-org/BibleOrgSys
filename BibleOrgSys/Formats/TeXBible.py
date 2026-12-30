@@ -38,10 +38,10 @@ from bible_organisational_system import withPublishedVerseNumbers
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "TeXBible"
 PROGRAM_NAME = "TeX Bible exporter"
-PROGRAM_VERSION = '0.02'
+PROGRAM_VERSION = '0.03'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -292,7 +292,8 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
                 pendingChapterNumber = None # Written at the start of the first verse text (not before any Psalm title, etc.)
                 C, V = '-1', '-1' # So first/id line starts at -1:0
                 gotVP = None
-                for entry in withPublishedVerseNumbers( bookObject._processedLines ):
+                entries = withPublishedVerseNumbers( bookObject._processedLines )
+                for entryIndex,entry in enumerate( entries ):
                     marker, text = entry.getMarker(), entry.getFullText()
                     text, _ = removeMilestonesAndAttributes( text )
                     if '¬' in marker or marker in BOS_CUSTOM_NESTING_MARKERS or marker == 'v=':
@@ -339,6 +340,15 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
                             writeBoth( f"\\verseNumber{{{texText(gotVP or text)}}}" ) # no NL
                         gotVP = None
 
+                    elif marker == 'periph': # The title of a peripheral division, e.g., Preface
+                        endTitlePage()
+                        nextMarker = next( (laterEntry.getMarker() for laterEntry in entries[entryIndex+1:] if '¬' not in laterEntry.getMarker() and laterEntry.getMarker() not in BOS_CUSTOM_NESTING_MARKERS), None )
+                        if nextMarker in mtMarkerTranslate and not haveIntro and not inText: # Keep it on the same page as the main title
+                            writeBoth( "\n\\BibleTitlePage\n" )
+                            inTitlePage = True
+                        if text: # which can still include attributes, e.g., |id="preface"
+                            writeBoth( f"\n\\BibleMainSectionHeading{{{texText(entry.getCleanText())}}}\n" )
+                            bookFile.write( f"\\addcontentsline{{toc}}{{section}}{{{texText(entry.getCleanText())}}}\n" )
                     elif marker in sMarkerTranslate:
                         endTitlePage()
                         writeBoth( f"\n\\{sMarkerTranslate[marker]}{{{texText(text)}}}\n" )

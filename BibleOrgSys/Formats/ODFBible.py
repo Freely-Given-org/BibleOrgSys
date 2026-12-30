@@ -42,10 +42,10 @@ import usfm_markers_py
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ODFBible"
 PROGRAM_NAME = "ODF Bible exporter"
-PROGRAM_VERSION = '0.02'
+PROGRAM_VERSION = '0.03'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1448,8 +1448,8 @@ def createODFFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
             elif marker in titleODFStyleDict:
                 styleName = titleODFStyleDict[marker]
                 insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME )
-            elif marker in ('ms1','ms2','ms3',):
-                styleName = f'Major Section Heading {marker[-1]}'
+            elif marker in ('ms1','ms2','ms3','periph'): # The title of a peripheral division (e.g., Preface) is a major heading
+                styleName = f"Major Section Heading {1 if marker=='periph' else marker[-1]}"
                 insertODFParagraph( BBB, C, V, styleName, adjText, extras, document, textCursor, DEFAULT_ODF_CHARACTER_STYLE_NAME ) # Not the paragraph style name, which isn't a character style
                 inTextParagraph = False
             elif marker in ipODFStyleDict:

@@ -55,7 +55,7 @@ from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKER
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleHandler"
 PROGRAM_NAME = "USX XML Bible handler"
-PROGRAM_VERSION = '0.57'
+PROGRAM_VERSION = '0.58'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1144,13 +1144,16 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             unhandledBooks.append( BBB )
             return
 
-        version = 3.0
+        # The version number from any \usfm line goes in the usx element (and mustn't be in a paragraph of its own)
+        USFMVersion = next( (( entry.getAdjustedText() or '' ).strip() for entry in bkData._processedLines if entry.getMarker()=='usfm'), '' )
+        USXVersion = USFMVersion if re.fullmatch( r'3\.\d+(?:\.\d+)?', USFMVersion ) else '3.0'
+        hasPeripheralDivisions = any( entry.getMarker()=='periph' for entry in bkData._processedLines ) # e.g., FRT and INT
         C, V = '-1', '-1' # So first/id line starts at -1:0
         xw = MLWriter( BibleOrgSysGlobals.makeSafeFilename( f'{USXNumber}{USXAbbrev}.usx' ), filesFolder )
         xw.setHumanReadable()
         xw.spaceBeforeSelfcloseTag = True
         xw.start( lineEndings='w', writeBOM=True ) # Try to imitate Paratext output as closely as possible
-        xw.writeLineOpen( 'usx', (('version','3.0') if version>=3 else None ) )
+        xw.writeLineOpen( 'usx', ('version',USXVersion) )
         haveOpenPara = paraJustOpened = haveWrittenCP = False
         haveOpenVerse = haveOpenTable = haveOpenRow = haveOpenCell = haveOpenPeriph = False
         gotVP = None
@@ -1263,6 +1266,8 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             or (marker=='iot' and processedBibleEntry.isAdded()):
                 continue # Just ignore added markers — not needed here
             if marker == 'cl¤': marker = originalMarker = 'cl' # Our marker for a chapter label (for the whole book) before chapter 1
+            if marker == 'usfm': continue # Already in the usx element
+            if marker == 'ide' and hasPeripheralDivisions: continue # Not allowed before a periph (and the encoding is already in the XML declaration)
             if marker in USFM_PRECHAPTER_MARKERS:
                 if self.doExtraChecking:
                     assert C=='-1' or marker=='rem' or marker.startswith('mte')
@@ -1827,7 +1832,7 @@ def createUSX2XMLFiles( BibleObject, outputFolderpath:Path, controlDict:dict, va
             or (marker=='iot' and processedBibleEntry.isAdded()):
                 continue # Just ignore added markers — not needed here
             if marker == 'cl¤': marker = originalMarker = 'cl' # Our marker for a chapter label (for the whole book) before chapter 1
-            if marker == 'usfm': continue # USX 2 has no paragraph style for the USFM version (USX 3 does)
+            if marker == 'usfm': continue # USX 2 has no paragraph style for the USFM version (and USX 3 puts it in the usx element)
             if marker in USFM_PRECHAPTER_MARKERS:
                 if BibleObject.doExtraChecking:
                     assert C=='-1' or marker=='rem' or marker.startswith('mte')

@@ -1093,7 +1093,10 @@ pub fn export_to_html5(
                     let _ = writer.write_line_open_close("p", " ", Some(&[("class", "introductionBlankParagraph")]));
                 } else if marker == "periph" {
                     close_blocks!();
-                    let _ = writer.write_line_open_close("p", " ", Some(&[("class", "peripheralContent")]));
+                    if !text.is_empty() || has_extras { // The title of the division, e.g., Preface
+                        let formatted = format_html_verse_text(bbb, &c, &v, text, extras, &mut globals);
+                        let _ = writer.write_line_open_close("h2", &formatted, Some(&[("class", "peripheralContent")]));
+                    }
                 } else if matches!(marker, "mte1" | "mte2" | "imte1" | "imte2") {
                     close_blocks!();
                     if !text.is_empty() || has_extras {

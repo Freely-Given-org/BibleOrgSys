@@ -60,6 +60,35 @@ class ExportValidationTestCase(unittest.TestCase):
         USFM = ''.join( filepath.read_text( encoding='utf-8-sig', errors='replace' ) for filepath in self.tempFolder.joinpath( 'usfm' ).rglob( '*' ) if filepath.is_file() and filepath.suffix != '.zip' )
         self.assertIn( 'strong="H1254a,H0853"', USFM )
 
+    @unittest.skipUnless( Path( '/usr/bin/xmllint' ).exists(), 'xmllint is not installed' )
+    def test_USXCrossReferenceInsideCharacterField(self) -> None:
+        bible = self.load( SOURCE_USFM.replace( 'Second verse.', '\\wj Words\\x - \\xo 1:2 \\xt Exo 1:1.\\x* here\\wj*.' ) )
+        result = bible.toUSXXML( self.tempFolder.joinpath( 'usx' ) )
+        self.assertEqual( result[0], 0, result )
+
+    @unittest.skipUnless( Path( '/usr/bin/xmllint' ).exists(), 'xmllint is not installed' )
+    def test_USXVersionAndPeripheralDivisions(self) -> None:
+        """ The USFM version goes in the usx element, and there can't be any headers before a periph. """
+        for name, USFM in ( ('ordinary', SOURCE_USFM.replace( '\\usfm 3.0', '\\usfm 3.1' )),
+                            ('periph', '\\id FRT\n\\usfm 3.1\n\\ide UTF-8\n\\periph Preface|id="preface"\n\\mt1 Title\n\\p Text.\n') ):
+            with self.subTest( name=name ):
+                sourceFolder = self.tempFolder.joinpath( name )
+                sourceFolder.mkdir()
+                sourceFolder.joinpath( f"{'FRT' if name=='periph' else '08RUT'}TEST.SFM" ).write_text( USFM, encoding='utf-8' )
+                bible = USFMBible( sourceFolder, givenAbbreviation='TEST' )
+                bible.load()
+                outputFolder = self.tempFolder.joinpath( f'{name}USX' )
+                result = bible.toUSXXML( outputFolder )
+                self.assertEqual( result[0], 0, result )
+                USXFilepath = next( outputFolder.glob( '**/*.usx' ) )
+                USX = USXFilepath.read_text( encoding='utf-8-sig' )
+                self.assertIn( '<usx version="3.1">', USX )
+                self.assertNotIn( 'style="usfm"', USX )
+                self.assertEqual( 'style="ide"' in USX, name != 'periph' )
+                bible2 = USXXMLBible( USXFilepath.parent, givenAbbreviation='TEST' )
+                bible2.load()
+                self.assertEqual( [entry.getAdjustedText() for bookObject in bible2.books.values() for entry in bookObject._processedLines if entry.getMarker()=='usfm'], ['3.1'] )
+
     def test_missingSchema(self) -> None:
         with self.assertLogs( 'BibleWriter', level='WARNING' ):
             self.assertIsNone( BibleWriter.getDefaultSchemaFilepath( 'NoSuchSchema.xsd' ) )

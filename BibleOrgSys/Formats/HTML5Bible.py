@@ -46,7 +46,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_M
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "HTML5Bible"
 PROGRAM_NAME = "HTML5 Bible exporter"
-PROGRAM_VERSION = '0.03'
+PROGRAM_VERSION = '0.04'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -780,7 +780,7 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
                 if BibleOrgSysGlobals.debugFlag:
                     assert BBB in ('FRT','INT','BAK','OTH',)
                     assert text and not extras
-                writerObject.writeLineOpenClose( 'p', ' ', ('class','peripheralContent') )
+                if text: writerObject.writeLineOpenClose( 'h2', liveLocal(text), ('class','peripheralContent'), noTextCheck=True ) # The title of the division, e.g., Preface
             elif marker in ('mte1','mte2', 'imte1','imte2',):
                 if haveOpenParagraph: writerObject.writeLineClose( 'p' ); haveOpenParagraph = False
                 if text: writerObject.writeLineOpenClose( 'h1', text, ('class','endTitle'+marker[3]) )

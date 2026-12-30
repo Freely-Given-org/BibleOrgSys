@@ -47,7 +47,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_M
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MarkdownBible"
 PROGRAM_NAME = "Markdown Bible exporter"
-PROGRAM_VERSION = '0.06'
+PROGRAM_VERSION = '0.07'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -520,7 +520,9 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
                 inTable = True
             else:
                 formattedText = __formatMarkdownVerseText( BBB, C, V, protectSpecialCharacters( adjText ), extras ).strip() if adjText or extras else ''
-                if re.fullmatch( r'(?:ms|s|is|imt|imte|mte)\d?', marker ):
+                if marker == 'periph': # The title of a peripheral division, e.g., Preface
+                    if formattedText: text = f'{text.rstrip()}\n\n## {formattedText}\n\n'
+                elif re.fullmatch( r'(?:ms|s|is|imt|imte|mte)\d?', marker ):
                     if formattedText: # Verses are level six
                         level = min( 5, int( marker[-1] if marker[-1].isdigit() else 1 ) + (1 if marker.startswith( ('ms','im','mt') ) else 2) )
                         text = f"{text.rstrip()}\n\n{'#'*level} {formattedText}\n\n"
@@ -620,6 +622,9 @@ def createMarkdownFiles( BibleObject, outputFolderpath:Path, forObsidian:bool=Fa
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                     level = int( marker[-1] )
                     myFile.write( f"\n{'#'*level} {__formatMarkdownCharacterMarkers( adjText )}\n\n" )
+                elif marker == 'periph': # The title of a peripheral division, e.g., Preface
+                    if textBuffer: myFile.write( f"{textBuffer}\n" ); textBuffer = ''
+                    if adjText: myFile.write( f"\n## {__formatMarkdownCharacterMarkers( adjText )}\n" )
                 elif marker in ('s1','s2','s3','s4', 'is1','is2', 'ms1','ms2','ms3', ):
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                     level = int( marker[-1] ) + 2 # so s1 becomes header #3

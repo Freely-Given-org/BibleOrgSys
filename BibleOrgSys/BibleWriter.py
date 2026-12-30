@@ -787,7 +787,7 @@ class BibleWriter( InternalBible ):
                 logger.warning( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
         self.__adjustControlDict( controlDict )
         if validationSchema != False and not validationSchema: # We'll use our copy
-            validationSchema = getDefaultSchemaFilepath( 'DerivedFiles/usx_3.0.7.rng' )
+            validationSchema = getDefaultSchemaFilepath( 'DerivedFiles/usx_3.1.rng' )
 
         return createUSXXMLBible( getBibleWithoutTableLinks( getBibleWithStrongsNumbers( self, fromAlignments=False ) ), outputFolderpath, controlDict, validationSchema )
     # end of BibleWriter.toUSXXML
