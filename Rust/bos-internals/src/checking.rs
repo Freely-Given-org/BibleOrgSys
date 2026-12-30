@@ -802,6 +802,11 @@ fn has_closing_punctuation(text: &str) -> bool {
     false
 }
 
+/// Does this line contain a picture (e.g., a logo on a title page), so it doesn't need any text?
+fn has_figure(entry: &InternalBibleEntry) -> bool {
+    entry.extras().is_some_and(|extras| extras.iter().any(|extra| extra.extra_type() == bos_markers::ExtraType::Figure))
+}
+
 /// Port of `InternalBibleBook.doCheckHeadings`.
 pub fn do_check_headings(
     entries: &InternalBibleEntryList,
@@ -834,6 +839,7 @@ pub fn do_check_headings(
 
         if marker.starts_with("mt") {
             if text.is_empty() {
+                if has_figure(entry) { continue; }
                 heading_errors.push(format!("{} Missing title text for marker \\{}", line_location, entry.original_marker()));
                 results.add_priority_error(59, bos_book_code, &chapter, &verse, "Missing title text".to_string());
             } else if check_style && (text.ends_with('.') || text.ends_with('።')) {
@@ -842,6 +848,7 @@ pub fn do_check_headings(
             }
         } else if matches!(marker, "s1" | "s2" | "s3" | "s4" | "qa") {
             if text.is_empty() {
+                if has_figure(entry) { continue; }
                 heading_errors.push(format!("{} Missing heading text for marker \\{}", line_location, entry.original_marker()));
                 results.add_priority_error(58, bos_book_code, &chapter, &verse, "Missing heading text".to_string());
             } else if check_style && (text.ends_with('.') || text.ends_with('።')) {
@@ -899,6 +906,7 @@ pub fn do_check_introduction(
 
         if matches!(marker, "imt1" | "imt2" | "imt3" | "imt4" | "is1" | "is2") {
             if clean_text.is_empty() {
+                if has_figure(entry) { continue; }
                 intro_errors.push(format!("{} Missing heading text for marker \\{}", line_location, entry.original_marker()));
                 results.add_priority_error(39, bos_book_code, &chapter, &verse, "Missing heading text".to_string());
             } else if check_style && (clean_text.ends_with('.') || clean_text.ends_with('።')) {
@@ -907,6 +915,7 @@ pub fn do_check_introduction(
             }
         } else if marker == "iot" && !entry.is_added() {
             if clean_text.is_empty() {
+                if has_figure(entry) { continue; }
                 intro_errors.push(format!("{} Missing outline title text for marker \\{}", line_location, entry.original_marker()));
                 results.add_priority_error(38, bos_book_code, &chapter, &verse, "Missing outline title text".to_string());
             } else if check_style && (clean_text.ends_with('.') || clean_text.ends_with('።')) {
@@ -915,6 +924,7 @@ pub fn do_check_introduction(
             }
         } else if matches!(marker, "ip" | "ipi" | "im" | "imi") {
             if clean_text.is_empty() {
+                if has_figure(entry) { continue; }
                 intro_errors.push(format!("{} Missing introduction text for marker \\{}", line_location, entry.original_marker()));
                 results.add_priority_error(36, bos_book_code, &chapter, &verse, "Missing introduction text".to_string());
             } else if check_style && !clean_text.ends_with(':') && !has_closing_punctuation(clean_text) {

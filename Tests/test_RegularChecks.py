@@ -21,7 +21,7 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.Formats.USFMBible import USFMBible
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 
 HEADERS = '\\id GEN Test\n\\usfm 3.0\n\\h Genesis\n\\toc1 Genesis\n\\mt1 Genesis\n'
 
@@ -91,6 +91,19 @@ def test_repeated_load_errors_are_combined( tmp_path ) -> None:
     errors = getErrors( tmp_path, '\\c 1\n\\p\n\\v 1 One\n\\f + \\fr 1:1 \\ft Note\\f*\n\\ts\\*\n\\v 2 Two\n\\f + \\fr 1:2 \\ft Note\\f*\n' )
     assert sorted( errors['Load Errors'] ) == ["GEN 1:1 Removed '\\ts\\*' Door43 chunking marker",
                                                "GEN Found '\\f' note marker at beginning of line 2 times: 1:1, 1:2"]
+
+
+def test_pictures_do_not_need_text( tmp_path ) -> None:
+    figure = '\\fig |src="logo.png" size="span" alt="Our logo"\\fig*'
+    chapter = '\\c 1\n\\p\n\\v 1 One\n'
+    lines = ''.join( f'\\{marker} {{}}\n' for marker in ('mt4','imt1','ip') )
+    assert getErrors( tmp_path, lines.format( figure, figure, figure ) + chapter ) == {}
+    errors = getErrors( tmp_path, lines.format( '', '', '' ) + chapter )
+    assert errors['Heading Errors'] == ['GEN -1:-1 Missing title text for marker \\mt4']
+    assert len( errors['Introduction Errors'] ) == 2
+    # A footnote isn't a title
+    errors = getErrors( tmp_path, '\\mt4 \\f + \\ft Note.\\f*\n' + chapter )
+    assert errors['Heading Errors'] == ['GEN -1:-1 Missing title text for marker \\mt4']
 
 
 def test_text_is_only_checked_if_requested( tmp_path ) -> None:
