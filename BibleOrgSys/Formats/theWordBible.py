@@ -36,6 +36,13 @@ Also, custom tags:
     <WH1234> and <WG1234> for Strong's numbers (after the word)
 After the verse lines come the module information lines (key=value, with a final \\ to continue on the next line).
 
+Many modules define extra tags of their own (see the verse.rule lines in their information lines), e.g.,
+    <V c:v>, <A c.v>, <WTH5:20> or a coloured (c:v) for the verse numbers of another versification
+    <V1{>…<V1}><V2…>, <V1>…</V1><V2>…</V2>, <VX…>, <v>…</v><NB>…<Nb>, <AF…>…<AU…> for variant readings
+    <K>…<k><R>…<r> for words that are written (ketiv) but read (qere) differently
+    <z1>…<z2> for the words that the following footnote is about
+Whatever these mean is converted to USFM where USFM has somewhere for it. Anything else is counted (see Internals/NotKept.py).
+
 When BOS exports a module, verse bridges and extra verses (that don't fit the KJV versification)
     have their verse numbers in parenthesis at the start, e.g., <sup>(3-4)</sup>,
     and the following lines in the bridge are left blank.
@@ -53,6 +60,7 @@ e.g.,
 import logging
 import html
 import io
+import unicodedata
 import os
 from pathlib import Path
 import re
@@ -75,7 +83,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "theWordBible"
 PROGRAM_NAME = "theWord Bible format handler"
-PROGRAM_VERSION = '0.67'
+PROGRAM_VERSION = '0.68'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -630,39 +638,227 @@ def resettheWordMargins( ourGlobals, setKey=None ) -> None:
 
 
 THEWORD_HEADING_MARKERS = ('mt1','mt2','mt3','mt4','ms1','ms2','ms3','s1','s2','s3','s4','r','d','sr','mr',)
-THEWORD_XREFS_RE = re.compile( r'(?:<RX ?\d{1,2}\.\d{1,3}\.\d{1,3}[a-z]?(?:[+.-](?:\d{1,3}:)?(?:\d{1,3}[a-z]?|ff))?>)+' )
+THEWORD_XREFS_RE = re.compile( r'(?:<AX [^<>]+>|<RX ?\d{1,2}\.\d{1,3}\.\d{1,3}[a-z]?(?:[+.-](?:\d{1,3}:)?(?:\d{1,3}[a-z]?|ff))?>)+' )
 THEWORD_XREF_RE = re.compile( r'<RX ?(\d{1,2})\.(\d{1,3})\.(\d{1,3}[a-z]?)(?:[+.-](?:(\d{1,3}):)?(\d{1,3}[a-z]?|ff))?>' ) # e.g., <RX 1.2.3>, <RX 1.2.3-4>, <RX 1.2.3-4:5>, <RX 1.2.3-ff>
 THEWORD_VERSE_BRIDGE_START_RE = re.compile( r'\s*<sup>\((\d{1,3})[-–](\d{1,3})\)</sup>\s*' )
 THEWORD_EXTRA_VERSE_RE = re.compile( r'\s*<sup>\((\d{1,3}(?:[-–]\d{1,3})?)\)</sup>\s*' )
 
-THEWORD_WORD_TAGS_RE = re.compile( r'([^\s<>]+)((?:<W[GHT][^>]*>)+)' )
+THEWORD_WORD_TAGS_RE = re.compile( r'([^\s<>]+)((?:<(?:W[GHT]|l=)[^>]*>)+)' )
+THEWORD_REFERENCE_TAGS_RE = re.compile( r'<W(?:T?[GH])(\d{1,3})[:-](\d{1,3}(?:[a-z]|-)?)>' ) # Not Strong's numbers, but verse numbers, e.g., <WTH5:20>, <WTG21-44>
+THEWORD_CLOSING_THEN_WORD_TAGS_RE = re.compile( r'((?:<(?:F[iro]|/(?:i|b|u|em|font|sup))>)+)((?:<(?:W[GHT]|l=)[^>]*>)+)' )
+THEWORD_WORD_TAGS_FIRST_RE = re.compile( r'(^|\s|<(?!W|l=)[^<>]*>)((?:<W[GH][^>]*>)+)((?:\s|<(?!W|l=|R|T|A)[^<>]*>)*)([^\s<>]+)' )
 
 def _convertTheWordWordTags( match ) -> str:
     """
-    Convert a word followed by theWord Strong's number and/or morphology tags, e.g., βιβλος<WG976><WTN-NSF>,
-        into a USFM word field, e.g., \\w βιβλος|strong="G976" x-morph="N-NSF"\\w*
+    Convert a word followed by theWord Strong's number, morphology, and/or lemma tags,
+            e.g., βιβλος<WG976><WTN-NSF l="βιβλος"> or בָּרָ֣א<WH1254><l=ברא>
+        into a USFM word field, e.g., \\w βιβλος|lemma="βιβλος" strong="G976" x-morph="N-NSF"\\w*
     """
     word, tags = match.group(1), match.group(2)
-    strongs = [f'{prefix}{number}' for prefix, number in re.findall( r'<W([GH])(\d+[a-z]?)>', tags )]
-    morphs = re.findall( r'<WT([^>\s]+)[^>]*>', tags )
+    lemmas, strongs, morphs = [], [], []
+    for tag in re.findall( r'<([^>]*)>', tags ):
+        if tag.startswith( 'l=' ): lemmas.append( tag[2:] )
+        elif (tagMatch := re.fullmatch( r'W([GH])(\d+[a-z]?)', tag )): strongs.append( tagMatch.group(1)+tagMatch.group(2) )
+        elif (tagMatch := re.fullmatch( r'W[GHT]([^\s\d]\S*)(?:\s+l="([^"]*)")?\s*', tag )): # Some modules have the odd <WGn-gsm> instead of <WTn-gsm>
+            if tagMatch.group(1) not in morphs: morphs.append( tagMatch.group(1) )
+            if tagMatch.group(2): lemmas.append( tagMatch.group(2) )
+        elif tag not in ('WG','WH','WT'): # There's nothing in those ones
+            countNotKept( 'Strong’s number or morphology tags that we can’t understand' )
     attributes = []
+    lemmas = [lemma.strip().replace( '"', '”' ) for lemma in lemmas if lemma.strip()]
+    if lemmas: attributes.append( f'lemma="{",".join(lemmas)}"' )
     if strongs: attributes.append( f'strong="{",".join(strongs)}"' )
     if morphs: attributes.append( f'x-morph="{",".join(morphs)}"' )
     if not attributes: return word
-    word, punctuation = re.match( r'(.*?\w)(\W*)$', word ).groups() if re.search( r'\w', word ) else (word, '')
-    return f"\\w {word}|{' '.join(attributes)}\\w*{punctuation}"
+    # Leave any punctuation outside of the word field (but accents and vowel points are part of the word)
+    end = len( word )
+    while end and unicodedata.category( word[end-1] )[0] not in 'LMN': end -= 1
+    if not end: end = len( word )
+    return f"\\w {word[:end]}|{' '.join(attributes)}\\w*{word[end:]}"
 # end of _convertTheWordWordTags
+
+
+def convertTheWordWordTags( line:str ) -> str:
+    """
+    Convert all the Strong's number, morphology, and lemma tags in the line to USFM word fields.
+
+    This must be done before the character formatting tags are converted.
+    """
+    line = re.sub( r'<wh>([^\s<>]+)(\s+[^<>]*)((?:<(?:W|l=)[^<>]*>)+)', r'\1\3\2', line ) # Shoroshim can have a section mark after the word
+    line = line.replace( '<wt>', '' ).replace( '<wh>', '' ) # These just mark the start of a word
+    while True: # Put the word tags right beside the word, e.g., <FR>Suffer<Fr><WG863> or <FI>was<Fi><WH1961>
+        line, count = THEWORD_CLOSING_THEN_WORD_TAGS_RE.subn( r'\2\1', line )
+        if not count: break
+    line = THEWORD_WORD_TAGS_FIRST_RE.sub( r'\1\3\4\2', line ) # The number for an untranslated word before the first word, e.g., <WG1161> In<WG1722>
+    line = line.replace( '<Fr><FR>', '' ).replace( '<Fo><FO>', '' ) # kjv ends and restarts these at every word
+    line = re.sub( r'(<W[GH]\d[^<>]*>)(\s*[?!.,:;»”’"\')\]]+)((?:\s*<W[GH][^<>]*>)+)', r'\1\3\2', line ) # Numbers can't belong to punctuation
+    line = THEWORD_WORD_TAGS_RE.sub( _convertTheWordWordTags, line )
+    line = re.sub( '<W[GHT]>', '', line ) # Nothing in these ones
+    line = removeAndCount( '<W[GHT][^>]*>', line, 'Strong’s numbers and morphology codes that aren’t beside a word' )
+    line = removeAndCount( '<l=[^>]*>', line, 'lemmas that aren’t beside a word' )
+    return line
+# end of convertTheWordWordTags
+
+
+def _removeTheWordTags( text:str ) -> str:
+    """
+    Get the plain words out of some text, e.g., for quoting the words that a footnote is about.
+    """
+    return ' '.join( re.sub( r'<[^<>]*>', '', re.sub( r'<R[FX].*?<R[fx]>', '', text ) ).replace( '|', ' ' ).split() )
+# end of _removeTheWordTags
+
+
+def _makeTheWordVariantNote( mainText:str, variantText:str ) -> str:
+    """
+    Make a footnote for a variant reading.
+
+    The variant can have its own tags in guillemets, e.g., «wt»εγνω«WG1097»«RF q="β."»«Rf»
+        where the footnote caller is the code for the manuscript(s) or edition(s).
+    """
+    variantText = variantText.replace( '«', '<' ).replace( '»', '>' )
+    sources = [source.strip() for source in re.findall( r'<RF q="?([^">]*)"?>', variantText )]
+    sources += [note.strip() for note in re.findall( r'<RF[^>]*>(.*?)<Rf>', variantText )]
+    sources = f" ({', '.join( source for source in sources if source )})" if any( sources ) else ''
+    variantText = ' '.join( re.sub( r'<RF[^>]*>.*?<Rf>', '', variantText ).replace( '|', ' ' ).split() )
+    mainText = _removeTheWordTags( mainText )
+    return '<RF>' + (f'\\fq {mainText}\\ft ' if mainText else '') + (f'Variant{sources}: {variantText}' if variantText else f'Variant{sources}: omitted') + '<Rf>'
+# end of _makeTheWordVariantNote
+
+
+THEWORD_WORD_READING_RE = re.compile( r'<AF[^⸂⸄>]([^>]*)>(\s*[^\s<>]*)' ) # For the next word
+THEWORD_PHRASE_READING_RE = re.compile( r'<AF[⸂⸄]([^>]*)>(.*?)<AU[⸃⸅]>' ) # For all of the words up to the closing mark
+THEWORD_UNFINISHED_READING_RE = re.compile( r'<AF[⸂⸄]([^>]*)>(\s*[^\s<>]*)' ) # The closing mark is in a later verse
+def _convertTheWordReadings( match ) -> str:
+    """
+    Convert SBLGNT alternative readings, e.g., <AF⸂{\\b Βόες... Βόες} WH NIV ] Βοὸς... Βοὸς Treg>Βόες ἐκ τῆς Ῥαχάβ, Βόες<AU⸃>
+        into a footnote after the word(s) they're about.
+    """
+    details, words = match.groups()
+    details = re.sub( r'\{\\b ([^{}]*)\}\s*', r'\\fq \1\\ft ', details ).strip()
+    return f'{words}<RF>{details}<Rf>'
+# end of _convertTheWordReadings
+
+
+def _convertTheWordQuotedWords( match ) -> str:
+    """
+    Quote the words between <z1> and <z2> in the footnote which follows them.
+    """
+    words, between, note = match.groups()
+    quote = _removeTheWordTags( words )
+    return f'{words}{between}<RF>\\fq {quote}\\ft {note}<Rf>' if quote else f'{words}{between}<RF>{note}<Rf>'
+# end of _convertTheWordQuotedWords
+
+
+def _convertTheWordModuleTags( myName, BBB:BookCode, C:int, V:int, line:str ) -> str:
+    """
+    Convert the special tags that particular modules use
+        into either USFM or into the standard theWord tags.
+    """
+    def alternativeVerse( match ) -> str:
+        alternativeC, alternativeV = match.groups()
+        alternativeV = re.sub( '^0+(?=[0-9])', '', alternativeV )
+        if alternativeC != 'P': alternativeC = re.sub( '^0+(?=[0-9])', '', alternativeC )
+        if (alternativeC,alternativeV) == (str(C),str(V)): return '' # It's just the number of this verse
+        return f'\\va {alternativeC}:{alternativeV}\\va* '
+
+    # Verse numbers from another versification
+    line = re.sub( r'<V (\d{1,3}|P):(\d{1,3})>\s*', alternativeVerse, line ) # cpdv, czebible21 (P is for a prologue)
+    line = re.sub( r'<A ?(\d{1,3})[:.](\d{1,3})>\s*', alternativeVerse, line ) # Tanakh1917, Shoroshim
+    line = THEWORD_REFERENCE_TAGS_RE.sub( alternativeVerse, line ).replace( '\\va*  ', '\\va* ' ) # gersch, frecrl, gerelb, vulgate
+    line = re.sub( r'<\d{1,2}-[A-Z][A-Za-z ]+\.(\d{1,3})[.:](\d{1,3})>\s*', alternativeVerse, line ) # Tanakh1917, e.g., <22-Song of Songs.01.02>
+    line = re.sub( r'<font color=[^>]+>\((\d{1,3}):(\d{1,3}[a-z]?)\)\s*</font>\s*', alternativeVerse, line ) # lxxe, fpr1776, geneva
+    line = re.sub( r'\(<(\d{1,3})>\)\s*', r'\\va \1\\va* ', line ) # afr1953
+
+    # Psalm titles
+    if BBB=='PSA' and V==1:
+        line = re.sub( r'^\s*<font color=[^>]+>((?:[^<>]|</?F[Ii]>)+)</font>\s*(?=[^\s<>]|<F)', r'<TS3>\\NL*\\d \1<Ts>', line ).replace( '<TS3>\\NL*\\d ', '\\NL*\\d ' ) # sparvg10
+    if myName == 'ebr': # Rotherham has titles in angle brackets
+        line = re.sub( r'^\s*<(BOOK [^<>]+)>\s*¶?\s*', r'\\NL*\\ms1 \1<Ts>', line )
+        if BBB=='PSA' and V==1:
+            line = re.sub( r'^((?:\\NL\*\\ms1 [^<>]+<Ts>)?)\s*<((?!TS|PI|PF|CI|CM|CL|FI)[^<>]+)>\s*(?=[^\s<>])', r'\1\\NL*\\d \2<Ts>', line )
+
+    # Variant readings
+    if '<V' in line:
+        line = re.sub( r'<V1\{>(.*?)<V1\}>\s?<V2([^<>]*)>', lambda m: m.group(1) + _makeTheWordVariantNote( m.group(1), m.group(2) ), line ) # tr, tra
+        line = re.sub( r'<V1\{>(.*?)<V1\}>', r'\1', line )
+        line = re.sub( r'([^\s<>]*)((?:<(?:W|l=)[^<>]*>)*)<VX([^<>]*)>', lambda m: m.group(1) + m.group(2) + _makeTheWordVariantNote( m.group(1), m.group(3) ), line ) # tr, tra
+        line = re.sub( r'<V1>\s*\|?((?:(?!</?V).)*?)\|?\s*</V1>\s*\|?\s*<V2>(.*?)</V2>', lambda m: m.group(1).strip() + _makeTheWordVariantNote( m.group(1), m.group(2) ), line ) # whnu
+        line = re.sub( r'<V1>\s*\|?(.*?)\|?\s*</V1>\s*\|?', lambda m: m.group(1).strip() + _makeTheWordVariantNote( m.group(1), '' ), line )
+        line = re.sub( r'\s*<V2>(.*?)</V2>', lambda m: _makeTheWordVariantNote( '', m.group(1) ), line )
+        line = re.sub( r'<V2([^<>]+)>', lambda m: _makeTheWordVariantNote( '', m.group(1) ), line )
+    if '<NB>' in line: # greek (All of the variants are in the text with the codes for their sources after each one)
+        line = re.sub( r'<v>(.*?)</v>\s*<NB>(.*?)<Nb>', lambda m: f'{m.group(1)}<RF>\\fq {_removeTheWordTags( m.group(1) )}\\ft {m.group(2)}<Rf>', line )
+    if '<AF' in line: # sblgnt
+        for readingRE in (THEWORD_WORD_READING_RE, THEWORD_PHRASE_READING_RE, THEWORD_UNFINISHED_READING_RE): # Phrases can have words with their own readings
+            line = readingRE.sub( _convertTheWordReadings, line )
+    line = line.replace( '<AU⟦>', '⟦' ).replace( '<AU⟧>', '⟧' ) # These brackets are for text that's thought to be a later addition
+    line = removeAndCount( '<AU(.)>', line, 'alternative reading marks (after a word)' ) # Any that don't have a matching start
+
+    # Hebrew words that are written one way (ketiv) but read another way (qere)
+    if '<K>' in line or '<R>' in line: # Shoroshim (We use the same style as the unfoldingWord Hebrew Bible)
+        line = re.sub( r'<wh>(?=<[KR]>)', '', line )
+        line = re.sub( r'((?:<K>[^<>]*<k>(?:<[Wl][^<>]*>)*\s*)+)<R>([^<>]*)<r>((?:<[Wl][^<>]*>)*)', # There can be two written words for one read word
+                        lambda m: m.group(1).replace( '<K>', '' ).replace( '<k>', '' ).rstrip() + f'<RF>Q {m.group(2)}{m.group(3)}<Rf>', line )
+        line = re.sub( r'<R>(.*?)<r>((?:<[Wl][^<>]*>)*)', r'\1\2<RF>Read (qere) but not written<Rf>', line )
+        line = re.sub( r'<K>(.*?)<k>((?:<[Wl][^<>]*>)*)', r'\1\2<RF>Written (ketiv) but not read<Rf>', line )
+
+    # Notes
+    line = re.sub( r'<WT[GH](\d[^<>]*)>', r'<RF>\1<Rf>', line ) # frecrl, e.g., katsan<WTH400> (the number in digits)
+    line = re.sub( r'<CT>(.*?)<CG>', r'<RF>\1<Rf>', line ) # alb, e.g., <CT>aaa part missing<CG>
+    line = re.sub( r'<sync type="[^">]*" value="([^">]*)" ?/>', r'<RF>\1<Rf>', line ) # spasev
+    if '<z1>' in line: # leb
+        for _repeat in range( 5 ): # These can be inside each other
+            line, count = re.subn( r'<z1>((?:(?!<z1>|<z2>).)*)<z2>([^\w<>]*)<RF(?: q=[^>]*)?>(.*?)<Rf>', _convertTheWordQuotedWords, line )
+            if not count: break
+    line = removeAndCount( '<z1>', line, 'marks for the words that a footnote is about' ).replace( '<z2>', '' )
+    return line
+# end of _convertTheWordModuleTags
+
+
+THEWORD_CHARACTER_MARKER_RE = re.compile( r'\\(NL\*)|\\(\+?)([a-z]+[0-9]?)(\*?)' )
+THEWORD_NESTABLE_MARKERS = ('add','qt','wj','w','bd','it','em','ul','sup','ord','sc','qac','nd','jmp','va')
+def nestCharacterMarkers( line:str ) -> str:
+    """
+    USFM needs a plus sign on character markers that are inside other character markers,
+        e.g., \\wj \\w Suffer|strong="G863"\\w*\\wj* must be \\wj \\+w Suffer|strong="G863"\\+w*\\wj*
+        and the same for words inside footnotes.
+    """
+    openMarkers, inNote = [], False
+    def adjust( match ) -> str:
+        nonlocal inNote
+        newline, _plus, marker, star = match.groups()
+        if newline: openMarkers.clear(); inNote = False; return match.group(0)
+        if marker in ('f','x'):
+            inNote = not star
+            openMarkers.clear() if star else None
+            return match.group(0)
+        if marker not in THEWORD_NESTABLE_MARKERS: return match.group(0)
+        if star:
+            for ix in range( len(openMarkers)-1, -1, -1 ):
+                if openMarkers[ix][0] == marker: return f'\\{openMarkers.pop( ix )[1]}{marker}*'
+            return match.group(0) # It was opened on a previous line
+        plus = '+' if openMarkers or (inNote and marker=='w') else ''
+        openMarkers.append( (marker,plus) )
+        return f'\\{plus}{marker}'
+    return THEWORD_CHARACTER_MARKER_RE.sub( adjust, line )
+# end of nestCharacterMarkers
 
 
 def _convertTheWordXrefs( match ) -> str:
     """
-    Convert a sequence of theWord cross-reference tags, e.g., <RX 19.90.2><RX 43.1.1-3>,
+    Convert a sequence of theWord cross-reference tags (with maybe some <AX …> ones), e.g., <RX 19.90.2><RX 43.1.1-3>,
         into a USFM cross-reference, e.g., \\x - \\xt Ps 90:2; John 1:1-3\\x*
     """
     refs = []
-    for bookNumber, C, V, C2, V2 in THEWORD_XREF_RE.findall( match.group(0) ):
+    for tag in re.findall( '<[^<>]+>', match.group(0) ):
+        if tag.startswith( '<AX' ): # A reference to a book outside of the 66 books (given in the module's own language), e.g., <AX Siir.39:16>
+            refs.append( re.sub( r'\.(?=\d)', '. ', tag[3:-1].strip(), count=1 ) )
+            continue
+        bookNumber, C, V, C2, V2 = THEWORD_XREF_RE.fullmatch( tag ).groups( '' )
         BBB = bos_books_codes_py.get_bos_book_code_from_reference_number( int(bookNumber) )
-        if not BBB or BBB == 'UNK': continue
+        if not BBB or BBB == 'UNK':
+            countNotKept( 'cross-references to unknown books' )
+            continue
         bookName = bos_books_codes_py.get_sbl_abbreviation( BBB ) or BBB
         refs.append( f'{bookName} {C}:{V}' + ('ff' if V2=='ff' else f'-{C2}:{V2}' if C2 else f'-{V2}' if V2 else '') )
     return f"\\x - \\xt {'; '.join(refs)}\\x*" if refs else ''
@@ -726,43 +922,20 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
     line = line.replace( '<CM><CI>', '<CI>' ) # 20cNT
     line = line.replace( '<CI><CI>', '<CI>' ) # Tanakh1917.ot
     line = line.replace( '<CM><TS', '<TS' ) # 20cNT, gertextbibel
-    line = line.replace( '(<12>) ', '' ).replace( '(<13>) ', '' ) # afr1953
-    match = re.search( '<CT>(.+?)<CG> ', line ) # Lots found in alb
-    if match:
-        logging.warning( f"Removed {myName} {BBB} {C}:{V} unknown field {repr(line[match.start():match.end()])} from {repr(originalLine)}" )
-        line = line[:match.start()] + line[match.end():]
-        countNotKept( '‘CT’ fields' )
-    line = line.replace( ' <CLX>', '' ) # Undocumented what this means
     line = line.replace( '</<sup>>', '</sup>' ) # aleppo
+    line = _convertTheWordModuleTags( myName, BBB, C, V, line )
+    line = removeAndCount( ' ?<CLX>', line, '‘CLX’ tags' ) # aleppo has these after {ר} (undocumented what they mean)
     if line.endswith( '<CI><PI2>' ): line = line[:-5] # remove <PI2> from Tanakh1917
-    line = line.replace( '<26-Ezekiel.21:3>', '' ) # Tanakh1917
     #if '\xa0' in line: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, myName, BBB, C, V, repr(originalLine) ); assert False, "We want to stop here"
     line = line.replace( '\xa0', ' ' ) # NBSpace? Not sure what this is (in aleppo and arm1967 and others?)
     if line.endswith( ' <CM>\t' ): line = line.replace( ' <CM>\t', '<CM>' ) # asv
-    line = removeAndCount( '<V (\\d{1,3}):(\\d{1,3})>', line, 'alternative verse numbers' ) # cpdv for some verses
-    line = removeAndCount( '<V P:(\\d{1,2})>', line, 'alternative verse numbers' ) # cpdv for some prologue verses
-    if '<RX' in line: line = THEWORD_XREFS_RE.sub( _convertTheWordXrefs, line ) # e.g., <RX 43.3.16> in dutsv, fpr1933
+    if '<RX' in line or '<AX' in line: line = THEWORD_XREFS_RE.sub( _convertTheWordXrefs, line ) # e.g., <RX 43.3.16> in dutsv, fpr1933
     #line = line.replace( '<BOOK THE FIRST> ', '' ) # ebr
-    line = line.replace( ' /a>', '' ) # jfa-rc(pt)
+    line = removeAndCount( '(?<!<) /a>', line, 'broken links' ) # jfa-rc(pt)
     line = line.replace( '?>> A', '? A' ).replace( 'viu>.', 'viu.' ) # romorthodox
-    line = re.sub( '<V1{>(.*?)<V1}>', r'\1', line ) # tr.nt
-    line = removeAndCount( '<V2(.+?)>', line, 'second variants' ) # remove variant 2 from tr.nt
     line = line.replace( '<CM> <CM> <TS>', '<TS>' ).replace( '<CM> <CM>', '<CM>' ) # web
 
-    # Not sure what <A represents, but it's often at the beginning of a line and messes up other tests
-    #   so lets remove them here
-    line = removeAndCount( '<AX (.+?)>', line, '‘A’ (verse reference) tags' ) # fpr1933
-    line = removeAndCount( '<A(\\d{1,3}):(\\d{1,2})>', line, '‘A’ (verse reference) tags' )
-    line = removeAndCount( '<A (\\d{1,3})\\.(\\d{1,2})>', line, '‘A’ (verse reference) tags' )
-    #if '<A' in line:
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "line3", repr(originalLine), '\n', repr(line) )
-        #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-    line = re.sub( '<22-Song of Songs\\.(\\d{1,2})\\.(\\d{1,2})>', '', line ) # Tanakh1917
-    line = line.replace( '<z1>', '' ).replace( '<z2>', '' ) # footnote referent text in leb
-    line = removeAndCount( '<AF(.)(.*?)>', line, 'alternative readings' ) # sblgnt.nt seems to have alternatives immediately before the word
-    line = removeAndCount( '<AU(.)>', line, 'alternative reading marks (after a word)' ) # sblgnt.nt seems to have this immediately after the word
     line = re.sub( r'<a href=(["\']?)([^"\'>]+)\1[^>]*>(.+?)</a>', r'\\jmp \3|link-href="\2"\\jmp*', line ) # slt.ont has these html links
-    line = removeAndCount( '<sync type="(.+?)" value="(.+?)" />', line, 'media links' ) # spasev.ont has these links
 
 
     # Adjust paragraph formatting at the beginning of lines
@@ -802,6 +975,7 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
     line = line.replace('<TS3><i>(','\\NL*\\r (').replace(')</i>',')') # The TS3 ending will be covered below
 
     # Adjust line formatting
+    if line.startswith( ('\\NL*\\d ','\\NL*\\ms1 ') ): myGlobals['haveParagraph'] = False # Don't need a paragraph marker before these headings
     if C==1 and V==1 and originalLine and originalLine[0]=='<': # These are right at the beginning of the book
         line = line.replace('<TS>','\\NL*\\mt1 ').replace('<Ts>','\\NL*')
         line = line.replace('<TS1>','\\NL*\\mt1 ').replace('<Ts1>','\\NL*') # Start marker and then a newline at end
@@ -815,6 +989,10 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
         line = line.replace('<TS3>','\\NL*\\s3 ').replace('<Ts3>','\\NL*')
     # Some (poor) modules end even the numbered TS fields with just <Ts>!!!
 
+    # Convert Strong's numbers, morphology, and lemmas (before the character formatting so that the words are still separate)
+    if '<W' in line or '<w' in line or '<l=' in line:
+        line = convertTheWordWordTags( line ).lstrip()
+
     # Adjust character formatting with USFM equivalents
     line = line.replace('<FI>','\\add ').replace('<Fi>','\\add*')
     line = line.replace('<FO>','\\qt ').replace('<Fo>','\\qt*')
@@ -822,27 +1000,16 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
     line = line.replace('<CI><FR><PF1>','\\NL*\\p \\wj ') # in 20cNT
     line = line.replace('<FR>','\\wj ').replace('<Fr>','\\wj*')
     line = line.replace('<FU>','\\ul ').replace('<Fu>','\\ul*') # Not USFM
-    line = line.replace('<RF>','\\f \\ft ').replace('<Rf>','\\f*')
+    line = line.replace('<RF>\\fq ','\\f + \\fq ').replace('<RF>','\\f + \\ft ').replace('<Rf>','\\f*')
     line = line.replace('<RX>','\\x ').replace('<Rx>','\\x*')
 
     #Now the more complex ones that need regexs
     #line = line.replace('<RF q=*>','\\f * \\ft ').replace('<Rf>','\\f*')
     #if '<RF' in line:
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "line1", repr(originalLine), '\n', repr(line) )
-    line = re.sub( '<RF q=(.)>', r'\\f \1 \\ft ', line )
+    line = re.sub( '<RF q=["\']?([^"\'\\s>]{1,3})["\']?>', r'\\f \1 \\ft ', line )
+    line = re.sub( '<RF q=["\']?([^"\'>]*)["\']?>', r'\\f + \\ft \1 ', line ) # Longer ones are really text
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "line2", repr(originalLine), '\n', repr(line) )
-    if '<W' in line: line = THEWORD_WORD_TAGS_RE.sub( _convertTheWordWordTags, line ) # Strong's numbers and morphology
-    line = removeAndCount( '<W[GHT][^>]*>', line, 'Strong’s numbers and morphology codes that aren’t after a word' ) # Any left (not after a word)
-    line = line.replace( '<wh>','' )
-    if '<WH' in line or '<wh' in line:
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "line4", repr(originalLine), '\n', repr(line) )
-        #assert False, "We want to stop here"
-    line = removeAndCount( '<l=(.+?)>', line, 'lemmas' )
-    if '<l=' in line:
-        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "line5", repr(originalLine), '\n', repr(line) )
-        #assert False, "We want to stop here"
 
     # Simple HTML tags (with no semantic info)
     line = line.replace('<b>','\\bd ').replace('</b>','\\bd*')
@@ -851,9 +1018,11 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
     line = line.replace('<u>','\\ul ').replace('</u>','\\ul*') # Not USFM
     line = line.replace( ' <BR> ', '\\NL*\\m ' ).replace( '<BR> ', '\\NL*\\m ' ).replace( '<BR>', '\\NL*\\m ' )
     line = re.sub( r' ?<br ?/?> ?', '\\\\NL*\\\\m ', line )
-    line = line.replace('<sup>','\\ord ').replace('</sup>','\\ord*') # Not proper USFM meaning
+    line = line.replace('<sup>','\\sup ').replace('</sup>','\\sup*')
     line = re.sub('<font size=-1>(.+?)</font>', r'\\sc \1\\sc*', line ) # This causes nested markers in aleppo
     line = re.sub('<font size=\\+1>(.+?)</font>', r'\\em \1\\em*', line )
+    if BBB in theWordNTBooks: # Red text in the New Testament is the words of Jesus
+        line = re.sub( '<font color=["\']?(?:red|#?ff0000)["\']?>(.+?)</font>', r'\\wj \1\\wj*', line, flags=re.IGNORECASE )
     countNotKept( 'text colours', line.count( '<font color=' ) )
     line = re.sub( '<font color=(.+?)>(.+?)</font>', r'\2', line )
     line = re.sub( '<font color=(.+?)>', '', line ).replace( '</font>','' ) # asv has <font color="850000"> with the closing on the next line
@@ -911,8 +1080,6 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
     line = re.sub( r'<PF([0-7])>(?:<PI([0-7])>)?', lambda match: f'\\NL*\\q{min(4,int(match.group(2)) if match.group(2) else int(match.group(1))+1) or 1} ', line ) # Other first-line indents, e.g., <PF1> after <PF0> for poetry
     line = line.replace( '<CI>', '\\NL*\\m ' )
 
-    line = line.replace( '<K>','').replace('<k>','')
-    line = line.replace( '<R>','').replace('<r>','')
     countNotKept( 'subscripts', line.count( '<sub>' ) )
     line = line.replace( '<sub>','').replace('</sub>','')
 
@@ -932,6 +1099,7 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
 
 
     if '&' in line: line = html.unescape( line ) # e.g., &lt; &gt; &amp;
+    if line.count( '\\' ) > 2: line = nestCharacterMarkers( line )
     line = line.replace( '\\NL*\\NL*', '\\NL*' ) # Don't need double-ups
     if line.startswith( '\\NL*' ): line = line[4:] # Don't need nl at start of line
     if line.endswith( '\\p \\NL*'): line = line[:-5] # Don't need nl and then space at end of line
@@ -977,6 +1145,7 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
                         vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "leftovers", repr(leftovers) )
                         assert marker in ('mt1','mt2','mt3', 's1','s2','s3', 'q1','q2','q3', 'r')
                     if usfm_markers_py.is_newline_marker( marker ):
+                        if marker == 'd': addChapterOne() # Psalm titles belong inside the chapter
                         if writtenV or marker in THEWORD_HEADING_MARKERS or marker.startswith( 'mt' ):
                             bookObject.addLine( marker, bits[1] )
                         else: # The verse starts with a new paragraph (or poetry line)
@@ -991,7 +1160,9 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
                         if afterHeading: bookObject.addLine( 'p', '' ); afterHeading = False
                         bookObject.addLine( 'v', f'{vText} {segment}' )
                         writtenV = True
-                    else: leftovers += segment
+                    else: # This starts with a character marker, e.g., \\wj
+                        if afterHeading: bookObject.addLine( 'p', '' ); afterHeading = False
+                        bookObject.addLine( 'v~', segment )
             else: # What is segment is blank (\\NL* at end of line)???
                 addChapterOne()
                 if afterHeading and (leftovers+segment).strip(): bookObject.addLine( 'p', '' ); afterHeading = False
@@ -1109,7 +1280,7 @@ class theWordBible( Bible ):
                         lineCount += 1
                         if lineCount==1 and originalLine and originalLine[0]==BibleOrgSysGlobals.BOM:
                             logging.info( "      theWordBible.load: Detected Unicode Byte Order Marker (BOM)" )
-                            originalLine = originalLine[1:] # Remove the Unicode Byte Order Marker (BOM)
+                            originalLine = originalLine.lstrip( BibleOrgSysGlobals.BOM ) # Remove the Unicode Byte Order Marker (BOM) -- some modules have two
                         if originalLine and originalLine[-1]=='\n': originalLine=originalLine[:-1] # Removing trailing newline character
                         line = originalLine
                         #lastLine = line

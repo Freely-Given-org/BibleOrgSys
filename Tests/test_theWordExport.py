@@ -8,7 +8,8 @@ import tempfile
 from pathlib import Path
 
 from BibleOrgSys import BibleOrgSysGlobals
-from BibleOrgSys.Formats.theWordBible import theWordBible, theWordXrefTags, makeTheWordBookNameMap, \
+from BibleOrgSys.Internals.NotKept import takeNotKeptCounts
+from BibleOrgSys.Formats.theWordBible import handleRTFLine, theWordBible, theWordXrefTags, makeTheWordBookNameMap, \
                     theWordAdjustLine, _appendTheWordBreak, theWordOTBookLines, theWordOTTotalLines, theWordNTTotalLines, \
                     THEWORD_XREFS_RE, _convertTheWordXrefs, THEWORD_WORD_TAGS_RE, _convertTheWordWordTags
 from BibleOrgSys.Formats.USFMBible import USFMBible
@@ -161,7 +162,61 @@ class theWordReaderTestCase(unittest.TestCase):
         self.assertIn( ('ww', 'βιβλος|strong="G976" x-morph="N-NSF"'), extras )
         self.assertIn( ('ww', 'γενεσεως|strong="G1078"'), extras )
         self.assertIn( ('xr', '- \\xt Gen 21:3; Gen 25:26-28'), extras )
-        self.assertIn( ('fn', '\\ft Or, \\it birth\\it*.'), extras )
+        self.assertIn( ('fn', '+ \\ft Or, \\it birth\\it*.'), extras )
+
+
+class theWordModuleTagsTestCase(unittest.TestCase):
+    """ Lines in the styles found in particular theWord modules """
+
+    def convert( self, line:str, BBB:str='MAT', C:int=2, V:int=1, name:str='test' ) -> list:
+        class Collector:
+            def __init__( self ) -> None: self.lines = []
+            def addLine( self, marker, text ) -> None: self.lines.append( f'{marker} {text}'.rstrip() )
+        takeNotKeptCounts() # Forget any old ones
+        collector = Collector()
+        handleRTFLine( name, BBB, C, V, line, collector, {'haveParagraph':False} )
+        self.notKept = dict( takeNotKeptCounts() )
+        return [entry for entry in collector.lines if entry != f'c {C}']
+
+    def test_wordTags( self ) -> None:
+        self.assertEqual( self.convert( '<wt>βιβλος<WG976><WTN-NSF l="βιβλος">, <wt>ο<WG3588><WTT-NSM l="ο">' ),
+                    ['v 1 \\w βιβλος|lemma="βιβλος" strong="G976" x-morph="N-NSF"\\w*, \\w ο|lemma="ο" strong="G3588" x-morph="T-NSM"\\w*'] )
+        self.assertEqual( self.convert( '<FO>Behold<Fo><WG2400><FO>, a virgin<Fo><WG3933>' ), # Used to give \\w Behold\\qt|strong="G2400"\\w**
+                    ['v 1 \\qt \\+w Behold|strong="G2400"\\+w*, a \\+w virgin|strong="G3933"\\+w*\\qt*'] )
+        self.assertEqual( self.convert( '<WG1161> In<WG1722> those' ), ['v 1 \\w In|strong="G1161,G1722"\\w* those'] )
+        self.assertEqual( self.convert( '<wh>יְשׁוּפְךָ֣<WH7779><l=שׁוף> <wh>עָקֵֽב׃    ס  <WH6119><l=עקב>', 'GEN' ), # The vowel point stays in the word
+                    ['v 1 \\w יְשׁוּפְךָ֣|lemma="שׁוף" strong="H7779"\\w* \\w עָקֵֽב|lemma="עקב" strong="H6119"\\w*׃    ס'] )
+        self.assertEqual( self.notKept, {} )
+
+    def test_ketivQere( self ) -> None:
+        self.assertEqual( self.convert( '<wh><K>הוצא<k><WH3318> <wh><R>הַיְצֵ֣א<r><WH3318> <wh>אִתָּ֑ךְ<WH854>', 'GEN' ),
+                    ['v 1 \\w הוצא|strong="H3318"\\w*\\f + \\ft Q \\+w הַיְצֵ֣א|strong="H3318"\\+w*\\f* \\w אִתָּ֑ךְ|strong="H854"\\w*'] )
+
+    def test_alternativeVerseNumbers( self ) -> None:
+        for tag in ('<V 32:3>','<A32:3>','<A 32.3>','<WTH32:3> ','<WTH32-3> ','<font color=blue>(32:3)</font> ','<22-Song of Songs.32.03>'):
+            with self.subTest( tag ): self.assertEqual( self.convert( f'{tag}Text', 'GEN' ), ['v 1 \\va 32:3\\va* Text'] )
+        self.assertEqual( self.convert( '<22-Song of Songs.02.01>Text', 'SNG' ), ['v 1 Text'] ) # It's the same verse
+        self.assertEqual( self.notKept, {} )
+
+    def test_variants( self ) -> None:
+        self.assertEqual( self.convert( '<V1{>εγινωσκεν<V1}><V2«wt»εγνω«WG1097»«RF q="β."»«Rf»> αυτην' ),
+                    ['v 1 εγινωσκεν\\f + \\fq εγινωσκεν\\ft Variant (β.): \\+w εγνω|strong="G1097"\\+w*\\f* αυτην'] )
+        self.assertEqual( self.convert( 'τον <V1>| αχας </V1> |<V2> αχαζ | </V2> δε' ), ['v 1 τον αχας\\f + \\fq αχας\\ft Variant: αχαζ\\f* δε'] )
+        self.assertEqual( self.convert( '<v>δαυιδ</v><NB>αβ<Nb> <v>δαβιδ</v><NB>τσ<Nb>' ), ['v 1 δαυιδ\\f + \\fq δαυιδ\\ft αβ\\f* δαβιδ\\f + \\fq δαβιδ\\ft τσ\\f*'] )
+        self.assertEqual( self.convert( 'τὸν <AF⸂{\\b Βόες... Βόες} WH ] Βοὸς RP>Βόες ἐκ <AF⸀{\\b τῆς} WH ] omit RP>τῆς, Βόες<AU⸃> δὲ' ),
+                    ['v 1 τὸν Βόες ἐκ τῆς,\\f + \\fq τῆς\\ft WH ] omit RP\\f* Βόες\\f + \\fq Βόες... Βόες\\ft WH ] Βοὸς RP\\f* δὲ'] )
+        self.assertEqual( self.notKept, {} )
+
+    def test_notes( self ) -> None:
+        self.assertEqual( self.convert( 'the <z1>edge of the <FI>sword<Fi><z2>.”<RF>Literally “mouth”<Rf>' ), ['v 1 the edge of the \\add sword\\add*.”\\f + \\fq edge of the sword\\ft Literally “mouth”\\f*'] )
+        self.assertEqual( self.convert( 'loi.<RX 1.9.6><AX Viis.2:23>' ), ['v 1 loi.\\x - \\xt Gen 9:6; Viis. 2:23\\x*'] )
+        self.assertEqual( self.convert( '<CT>aaa part missing<CG> Dhe' ), ['v 1 \\f + \\ft aaa part missing\\f* Dhe'] )
+
+    def test_titlesAndColours( self ) -> None:
+        self.assertEqual( self.convert( '<font color=green>«<FI>Salmo<Fi> de David»</font> ¡Oh Jehová!', 'PSA' ), ['d «\\add Salmo\\add* de David»', 'p', 'v 1 ¡Oh Jehová!'] )
+        self.assertEqual( self.convert( 'He said, <font color="red">Come.</font>' ), ['v 1 He said, \\wj Come.\\wj*'] )
+        self.assertEqual( self.convert( '<font color=green>Come.</font>' ), ['v 1 Come.'] )
+        self.assertEqual( self.notKept, {'text colours':1} )
 
 
 if __name__ == '__main__':
