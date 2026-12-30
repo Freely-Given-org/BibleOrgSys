@@ -13,7 +13,7 @@ use crate::error::ValidationError;
 use crate::esfm::{NUMBER_MARK, remove_word_numbers};
 use crate::have_strict_checking_flag;
 use crate::marker_ids::MarkerId;
-use crate::processing::{clean_note_text_with_word_numbers, clean_text_with_word_numbers};
+use crate::processing::{clean_extra_text_with_word_numbers, clean_text_with_word_numbers};
 use crate::rkyv_with::{BoxStrAsString, MarkerAsString, U32AsUsize};
 
 /// Represents an "extra" element that was extracted from the main text flow.
@@ -26,7 +26,7 @@ use crate::rkyv_with::{BoxStrAsString, MarkerAsString, U32AsUsize};
 /// - `extra_type`: The type of extra (footnote, cross-ref, etc.)
 /// - `index`: Position in the adjusted text where this extra was extracted
 /// - `note_text`: Full text including USFM markers
-/// - `clean_note_text`: Plain text without USFM markers
+/// - `clean_note_text`: Plain text without USFM markers (except that notes keep `\fr` and `\xo` in front of their origin reference)
 ///
 /// # Example
 ///
@@ -62,7 +62,7 @@ impl InternalBibleExtra {
     /// Returns `ValidationError` if:
     /// - `note_text` is empty
     /// - `note_text` contains newlines
-    /// - `clean_note_text` contains backslashes
+    /// - `clean_note_text` contains backslashes (except for `\fr` and `\xo`)
     pub fn new(
         extra_type: ExtraType,
         index: usize,
@@ -79,7 +79,7 @@ impl InternalBibleExtra {
         if note_text.contains('\n') || note_text.contains('\r') {
             return Err(ValidationError::InvalidNewlineInNote);
         }
-        if clean_note_text.contains('\\') {
+        if clean_note_text.replace(r"\fr ", "").replace(r"\xo ", "").contains('\\') {
             return Err(ValidationError::BackslashInCleanText(format!("{} extra: '{}'", extra_type, clean_note_text)));
         }
 
@@ -98,7 +98,7 @@ impl InternalBibleExtra {
     /// The caller must ensure:
     /// - `note_text` is not empty
     /// - `note_text` contains no newlines
-    /// - `clean_note_text` contains no backslashes
+    /// - `clean_note_text` contains no backslashes (except for `\fr` and `\xo`)
     #[inline]
     pub fn new_unchecked(
         extra_type: ExtraType,
@@ -160,7 +160,7 @@ impl InternalBibleExtra {
 
     /// Get the clean note text including any ESFM word numbers.
     pub fn text_with_word_numbers(&self) -> Cow<'_, str> {
-        with_word_numbers(&self.note_text, &self.clean_note_text, clean_note_text_with_word_numbers)
+        with_word_numbers(&self.note_text, &self.clean_note_text, |text| clean_extra_text_with_word_numbers(self.extra_type, text))
     }
 
     /// Get the clean text (alias for `clean_note_text`).

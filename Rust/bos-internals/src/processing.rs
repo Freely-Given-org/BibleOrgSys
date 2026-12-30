@@ -158,6 +158,13 @@ pub(crate) fn main_word_fields(text: &str) -> Vec<std::ops::Range<usize>> {
     WORD_FIELD_RE.find_iter(text).map(|field| field.range()).filter(|field| !notes.iter().any(|note| note.contains(&field.start))).collect()
 }
 
+/// Any marker, along with the asterisk or space after it
+///
+/// Custom ESFM markers such as \z2hilite exceed six characters. Consume the
+///     complete marker name so its tail cannot become part of a word or word ID.
+/// Table cells that span several columns, e.g., \tc1-2, also have a hyphen and a second number.
+static MARKER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\(t[hc][rc]?[0-9]+-[0-9]+|\+?[a-z0-9]+)(\*| )?").unwrap());
+
 /// Makes the clean text from the adjusted text by removing all the markers (and anything else that's not part of the text, including ESFM word numbers)
 pub(crate) fn clean_text(adjusted_text: &str, marker: &str) -> String {
     clean_text_with_word_numbers(&remove_word_numbers(adjusted_text), marker)
@@ -167,21 +174,46 @@ pub(crate) fn clean_text(adjusted_text: &str, marker: &str) -> String {
 pub(crate) fn clean_text_with_word_numbers(adjusted_text: &str, marker: &str) -> String {
     let readable_text = remove_non_text_fields(adjusted_text, marker);
     let text = remove_milestones_and_attributes(&readable_text, Keep::NOTHING);
-    // Custom ESFM markers such as \z2hilite exceed six characters. Consume the
-    // complete marker name so its tail cannot become part of a word or word ID.
-    // Table cells that span several columns, e.g., \tc1-2, also have a hyphen and a second number.
-    static MARKER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\(?:t[hc][rc]?[0-9]+-[0-9]+|\+?[a-z0-9]+)(?:\*| )?").unwrap());
     MARKER_RE.replace_all(text.trim_start(), "").into_owned()
 }
 
-/// Makes the clean text of a footnote or cross-reference
+/// Makes the clean text of a footnote or cross-reference by removing the categories, attributes, and all the markers
+///     except for `\fr` and `\xo` (so that the origin reference can still be told apart from the text of the note)
 pub(crate) fn clean_note_text(note: &str) -> String { clean_note_text_with_word_numbers(&remove_word_numbers(note)) }
 
 /// The same as the clean text of the note, but still with any ESFM word numbers
 pub(crate) fn clean_note_text_with_word_numbers(note: &str) -> String {
     static TARGET_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\\+?(?:xt|jmp) ([^\\|]*)\|[^\\]*\\\+?(?:xt|jmp)\*").unwrap());
+    if !note.contains('\\') { return note.to_string(); }
     let note = if note.contains('|') { TARGET_RE.replace_all(note, "$1") } else { Cow::Borrowed(note) }; // e.g., \xt Gen 1:2|GEN 1:2\xt*
-    remove_reference_markers(&remove_note_category(&note)).replace(r"\ft ", "").replace(r"\xt ", "").replace(r"\fqa ", "")
+    let note = remove_note_category(&note);
+    let note = remove_reference_markers(&note);
+    let note = remove_milestones_and_attributes(&note, Keep::NOTHING);
+
+    let mut result = String::with_capacity(note.len());
+    let mut last_pos = 0;
+    let mut in_origin = false;
+    for caps in MARKER_RE.captures_iter(&note) {
+        let (field, name, ending) = (caps.get(0).unwrap(), &caps[1], caps.get(2).map_or("", |ending| ending.as_str()));
+        result.push_str(&note[last_pos..field.start()]);
+        last_pos = field.end();
+        if matches!(name, "fr" | "xo") {
+            in_origin = ending != "*";
+            if in_origin { result.push_str(field.as_str()); }
+        } else if ending != "*" {
+            // Don't join the words of two paragraphs, or join the origin reference to the text, e.g., \fr 1:2\ft Text
+            if (name == "fp" || in_origin) && result.ends_with(|c: char| !c.is_whitespace()) { result.push(' '); }
+            in_origin = false;
+        }
+    }
+    result.push_str(&note[last_pos..]);
+    result
+}
+
+/// Makes the clean text of any extra: only footnotes and cross-references have fields inside them that need cleaning
+///     (figures and words, etc. need to keep their attributes)
+pub(crate) fn clean_extra_text_with_word_numbers(extra_type: ExtraType, text: &str) -> String {
+    if matches!(extra_type, ExtraType::Footnote | ExtraType::Endnote | ExtraType::CrossRef) { clean_note_text_with_word_numbers(text) } else { text.to_string() }
 }
 
 /// Port of Python `_processLineFix`.
@@ -337,7 +369,7 @@ pub fn line_fix_and_move_extras_out(
             }
             closed_content
         } else { Cow::Borrowed(content) };
-        let clean_note = clean_note_text(&content);
+        let clean_note = clean_extra_text_with_word_numbers(extra_type, &remove_word_numbers(&content));
 
         let extra = InternalBibleExtra::new_unchecked(extra_type, final_adj_char_count, content.as_ref(), clean_note);
         extras.push(extra);
@@ -690,6 +722,22 @@ mod tests {
     use bos_books_codes::{is_new_testament_nr, is_old_testament_nr};
 
     use super::*;
+
+    #[test]
+    fn test_clean_note_text() {
+        for (note, clean) in [
+            (r"+ \fr 1:2 \fq go: \ft Or, \fqa run\fqa*; or \+it walk\+it* there.", r"+ \fr 1:2 go: Or, run; or walk there."),
+            (r"- \xo 1:2 \xt \ref Mic 6:8|MIC 6:8\ref*; \+xt Gen 1:2|GEN 1:2\+xt*", r"- \xo 1:2 Mic 6:8; Gen 1:2"),
+            (r"+ \fr 1:2\ft Text\fp Next \fv 3\fv*para.", r"+ \fr 1:2 Text Next 3para."), // Mustn't join words
+            (r"+ \fr 1:2\fr* \ft Heb. \fqa lamp\ft , that is", r"+ \fr 1:2 Heb. lamp, that is"),
+            (r#"+ \cat People\cat*\ft The \+w word|strong="H1"\+w* \qt-s |who="Jesus"\*here"#, "+ The word here"),
+            (r"+ \fqa orphan\fqa* \fqa* end", "+ orphan  end"),
+            ("+ No markers", "+ No markers"),
+        ] { assert_eq!(clean_note_text(note), clean, "{note}"); }
+        assert_eq!(clean_note_text_with_word_numbers(r"+ \fr 1:2 \ft The \+nd Lord¦12\+nd*¦13"), r"+ \fr 1:2 The Lord¦12¦13");
+        // Other extras aren't notes, so must keep everything
+        assert_eq!(clean_extra_text_with_word_numbers(ExtraType::Figure, r#"cap|src="a.jpg""#), r#"cap|src="a.jpg""#);
+    }
     use std::fs::File;
     use std::io::{BufRead, BufReader};
 
@@ -881,9 +929,9 @@ mod tests {
         assert_eq!(extras[0].extra_type(), ExtraType::Footnote);
         assert_eq!(
             extras[0].clean_note_text(),
-            "+ \\fr 150:? Hebrew \\+it hallelujah\\+it*"
+            "+ \\fr 150:? Hebrew hallelujah"
         );
-        assert_eq!(extras[0].clean_text(), "+ \\fr 150:? Hebrew \\+it hallelujah\\+it*");
+        assert_eq!(extras[0].clean_text(), "+ \\fr 150:? Hebrew hallelujah");
 
         let (adj_text, clean_text, extras) = line_fix_and_move_extras_out(
             r"\f + \fr 8:28 \ft Note: KJB: Exod.8.32\f* and¦29089= Parˊoh¦29090 =he¦29089_made¦29089_unresponsive¦29089 \untr DOM¦29091\untr* his/its¦29093=heart¦29093 also¦29094 at¦29095÷time¦29095 (the)¦29096÷this¦29096 and¦29097=not¦29097 he¦29098_let¦29098_go¦29098 \untr DOM¦29099\untr* the¦29101÷people¦29101.",

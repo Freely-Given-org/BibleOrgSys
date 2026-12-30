@@ -469,9 +469,10 @@ class OSISXMLBible( Bible ):
                 with multiprocessing.Pool( processes=BibleOrgSysGlobals.maxProcesses ) as pool: # start worker processes
                     results = pool.map( self._loadBookFileMP, self.possibleFilenames ) # have the pool do our loads
                     assert len(results) == len(self.possibleFilenames)
-                    for bBook,bookLoadErrors in results:
+                    for bBook,bookLoadErrors,headerInformation in results:
                         if bBook is not None: self.stashBook( bBook ) # Saves them in the correct order
                         loadErrors += bookLoadErrors
+                        self.__saveHeaderInformation( *headerInformation )
                 BibleOrgSysGlobals.alreadyMultiprocessing = False
             else: # Just single threaded
                 for filename in self.possibleFilenames:
@@ -493,6 +494,7 @@ class OSISXMLBible( Bible ):
             self.checkResultsDictionary['Load Errors'] = loadErrors
             #if BibleOrgSysGlobals.debugFlag: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "loadErrors", len(loadErrors), loadErrors ); assert False, "We want to stop here"
         self.applySuppliedMetadata( 'OSIS' ) # Copy some to self.settingsDict
+        if self.possibleFilenames: self.countUnusedFiles( self.possibleFilenames ) # i.e., if we were given a folder
         self.doPostLoadProcessing()
     # end of OSISXMLBible.loadBooks()
 
@@ -553,7 +555,7 @@ class OSISXMLBible( Bible ):
     # end of OSISXMLBible.loadBook function
 
 
-    def _loadBookFileMP( self, XMLBookFilename ) -> BibleBook:
+    def _loadBookFileMP( self, XMLBookFilename ) -> tuple[BibleBook|None,list[str],tuple[dict,dict,list]]:
         """
         Multiprocessing version!
         Load the requested book if it's not already loaded (but doesn't save it as that is not safe for multiprocessing)
@@ -572,8 +574,23 @@ class OSISXMLBible( Bible ):
         assert len(result) == 1 # only one book
         assert len(result[0]) == 2 # book and errors
         if result[0][0] is not None: result[0][0].collectNotKeptCounts() # because we're being run by another process
-        return result[0]
+        # Also return the information from the header, because our changes to self are lost when this process ends
+        return result[0] + ((self.suppliedMetadata['OSIS'], self.suppliedMetadata.get( 'OSISOtherWorks', {} ), self.suppliedMetadata.get( 'OSISHeader', {} ).get( 'Fields', [] )),)
     # end of OSISXMLBible._loadBookFileMP function
+
+
+    def __saveHeaderInformation( self, metadata:dict, otherWorks:dict, headerFields:list ) -> None:
+        """
+        Save the information from the header of a file.
+
+        If there are several files, they usually have much the same header.
+        """
+        self.suppliedMetadata['OSIS'].update( metadata )
+        if otherWorks: self.suppliedMetadata.setdefault( 'OSISOtherWorks', {} ).update( otherWorks )
+        if headerFields:
+            allFields = self.suppliedMetadata.setdefault( 'OSISHeader', {} ).setdefault( 'Fields', [] )
+            allFields.extend( field for field in headerFields if field not in allFields )
+    # end of OSISXMLBible.__saveHeaderInformation
 
 
     def __loadFileQuickly( self, OSISFilepath ) -> list[tuple[BibleBook|None,list[str]]]:
@@ -629,11 +646,7 @@ class OSISXMLBible( Bible ):
         loadedBooks = [book for book,_errors in bookList if book is not None]
         for description,count in results['notKeptOutsideBooks'].items():
             (loadedBooks[0] if severalFiles and loadedBooks else self).countNotKept( description, count )
-        if 'metadata' in results: self.suppliedMetadata['OSIS'].update( results['metadata'] )
-        if results.get( 'otherWorks' ): self.suppliedMetadata.setdefault( 'OSISOtherWorks', {} ).update( results['otherWorks'] )
-        if results.get( 'headerFields' ):
-            allFields = self.suppliedMetadata.setdefault( 'OSISHeader', {} ).setdefault( 'Fields', [] )
-            allFields.extend( field for field in results['headerFields'] if field not in allFields ) # If there are several files, they usually have much the same header
+        self.__saveHeaderInformation( results.get( 'metadata', {} ), results.get( 'otherWorks', {} ), results.get( 'headerFields', [] ) )
         return bookList
     # end of OSISXMLBible.__loadFileQuickly
 

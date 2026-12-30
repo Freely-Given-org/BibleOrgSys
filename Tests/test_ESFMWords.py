@@ -63,7 +63,7 @@ class ESFMWordsTestCase(unittest.TestCase):
         self.assertNotIn( '\\', texts[0] ) # No formatting
         self.assertNotIn( 'Or,', texts[0] ) # No notes
         self.assertEqual( texts[-1], '≈“Go¦4”' )
-        self.assertIn( 'it left¦4', [extra.getTextWithWordNumbers() for entry in book._processedLines for extra in entry.getExtras() or []][0] )
+        self.assertIn( 'Or, left¦4', [extra.getTextWithWordNumbers() for entry in book._processedLines for extra in entry.getExtras() or []][0] )
 
     def describe( self, book:InternalBibleBook ) -> tuple[list,list,list]:
         """ Everything that we get from the ESFM codes """

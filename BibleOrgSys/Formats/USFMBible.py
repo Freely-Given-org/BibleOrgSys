@@ -34,6 +34,7 @@ from BibleOrgSys.Formats.USFMBibleBook import USFMBibleBook
 from BibleOrgSys.Bible import Bible
 from BibleOrgSys.Reference.BookCode import BookCode
 from BibleOrgSys.BibleWriter import PROGRAM_VERSION as BW_PROGRAM_VERSION
+from BibleOrgSys.Internals.BibleMetadata import MANIFEST_FILENAME, loadManifest
 from BibleOrgSys.Internals.ExportHelpers import getAlignedTexts
 from BibleOrgSys.Internals.InlineMarkup import getSourceMarker
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
@@ -42,10 +43,10 @@ import usfm_markers_py
 
 
 
-LAST_MODIFIED_DATE = '2026-12-26' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFMBible"
 PROGRAM_NAME = "USFM Bible handler"
-PROGRAM_VERSION = '0.82'
+PROGRAM_VERSION = '0.83'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -501,6 +502,9 @@ class USFMBible( Bible ):
             vPrint( 'Never', DEBUGGING_THIS_MODULE, "USFMFilenamesObject", self.USFMFilenamesObject )
 
         if self.suppliedMetadata is None: self.suppliedMetadata = {}
+        # Save all the information from Door43 so that it's still there after the Bible is saved
+        #   (but we don't use applySuppliedMetadata() because that would change the names)
+        if (manifest := loadManifest( self.sourceFolder )): self.suppliedMetadata['uW'] = { 'Manifest':manifest }
         #if self.ssfFilepath is None: # it might have been loaded first
             ## Attempt to load the SSF file
             ##self.suppliedMetadata, self.settingsDict = {}, {}
@@ -647,6 +651,9 @@ class USFMBible( Bible ):
         else:
             logging.critical( "USFMBible: " + f"No books to load in folder '{self.sourceFolder}'!" )
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, self.getBookList() )
+        usedFilenames = [filename for _BBB,filename in self.maximumPossibleFilenameTuples]
+        if self.suppliedMetadata and 'uW' in self.suppliedMetadata: usedFilenames.append( MANIFEST_FILENAME )
+        self.countUnusedFiles( usedFilenames )
         self.doPostLoadProcessing()
     # end of USFMBible.loadBooks
 

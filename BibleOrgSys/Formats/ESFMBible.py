@@ -71,10 +71,10 @@ import bos_books_codes_py
 import usfm_markers_py
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ESFMBible"
 PROGRAM_NAME = "ESFM Bible handler"
-PROGRAM_VERSION = '0.83'
+PROGRAM_VERSION = '0.84'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -628,7 +628,13 @@ class ESFMBible( Bible ):
             for someKey,someEntry in self.semanticDict.items():
                 if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
                     vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"\n{someKey}: {someEntry}" )
-        if self.loadAuxiliaryFiles: self.lookForAuxiliaryFilenames()
+        if self.loadAuxiliaryFiles:
+            self.lookForAuxiliaryFilenames()
+            if self.books and not str(self.sourceFolder).startswith( 'https://' ): # then it's a local folder
+                usedFilenames = [filename for _BBB,filename in self.maximumPossibleFilenameTuples]
+                for bookObject in self.books.values():
+                    usedFilenames += [bookObject.ESFMWorkDataFilename, bookObject.ESFMFileDataFilename, bookObject.ESFMWordTableFilename]
+                self.countUnusedFiles( usedFilenames )
         self.doPostLoadProcessing()
     # end of ESFMBible.loadBooks
 

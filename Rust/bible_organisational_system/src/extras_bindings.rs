@@ -14,7 +14,7 @@ use bos_internals::{ExtraType, InternalBibleExtra, InternalBibleExtraList};
 /// - myType: The type string ('fn', 'en', 'xr', 'fig', 'str', 'sem', 'ww', 'vp')
 /// - index: Position in the adjusted text where this was extracted
 /// - noteText: Full text with USFM markers
-/// - cleanNoteText: Plain text without markers
+/// - cleanNoteText: Plain text without markers (except that notes keep \fr and \xo in front of their origin reference)
 #[pyclass(name = "InternalBibleExtra", module = "bible_organisational_system", from_py_object)]
 #[derive(Clone)]
 pub struct PyInternalBibleExtra {
@@ -30,7 +30,7 @@ impl PyInternalBibleExtra {
     ///     myType: Type string ('fn', 'en', 'xr', 'fig', 'str', 'sem', 'ww', 'vp')
     ///     indexToAdjText: Position in adjusted text
     ///     noteText: Full note text with USFM markers
-    ///     cleanNoteText: Clean note text without markers
+    ///     cleanNoteText: Clean note text without markers (except for \fr and \xo)
     ///     location: Location string for error messages (not stored)
     #[new]
     #[pyo3(signature = (my_type, index_to_adj_text, note_text, clean_note_text, location=None))]
@@ -106,7 +106,8 @@ impl PyInternalBibleExtra {
         self.inner.note_text()
     }
 
-    /// Get the clean note text, i.e., without any markers or ESFM word numbers (Python compat).
+    /// Get the clean note text, i.e., without any ESFM word numbers or markers,
+    ///     except for the \fr or \xo in front of the origin reference of a note.
     fn getCleanText(&self) -> &str {
         self.inner.clean_note_text()
     }

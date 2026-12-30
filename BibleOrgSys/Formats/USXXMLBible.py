@@ -467,6 +467,7 @@ class USXXMLBible( Bible ):
                         #if ' ' in assumedBookNameLower: self.combinedBookNameDict[assumedBookNameLower.replace(' ','')] = BBB # Store the deduced book name (lower case without spaces)
             #if self.books: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"USXXMLBible.loadBooks: Found {len(self.books)} irregularly named USX files" )
 
+        self.countUnusedFiles( self.possibleFilenameDict.values() )
         self.doPostLoadProcessing()
     # end of USXXMLBible.loadBooks
 
