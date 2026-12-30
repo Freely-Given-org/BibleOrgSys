@@ -62,7 +62,7 @@ class ExportWorkerSettingsTests( unittest.TestCase ):
                                                 args=(FakeBible( result ), folderpath, self.workerSettings, self.controlFolderpath) )
                 process.start(); process.join()
                 self.assertEqual( process.exitcode, 0 if result else 1 )
-                # alreadyMultiprocessing must be False else toODF doesn't use its timeouts
+                # alreadyMultiprocessing must be False because it's not in the pool
                 self.assertEqual( Path( folderpath ).joinpath( 'settings.txt' ).read_text( encoding='utf-8' ),
                                     repr( (7, 0, True, False, True, 'SomeControlFiles', False) ) )
 

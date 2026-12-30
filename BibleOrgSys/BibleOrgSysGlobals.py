@@ -791,8 +791,8 @@ def backupAnyExistingFile( filenameOrFilepath:Path|str, numBackups:int=1, extens
         if os.access( source, os.F_OK ):
             if n==1 and debugFlag:
                 logging.info( f"backupAnyExistingFile: {source!r} already exists -- renaming it first!" )
-            if os.access( destination, os.F_OK ): os.remove( destination )
-            os.rename( source, destination )
+            try: os.replace( source, destination )
+            except FileNotFoundError: pass # Another copy of this program has just renamed it
 # end of BibleOrgSysGlobals.backupAnyExistingFile
 
 

@@ -19,6 +19,10 @@ Module for exporting a Bible as Open Document Format (.odt) files,
     createODFFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath:Path )
 
 The code was moved here from BibleWriter.py in December 2026.
+
+CHANGELOG:
+    2026-12-30 Start our own private copy of LibreOffice (so it can't interfere with other BOS runs or with the user's LibreOffice),
+                and check that each file really was written
 """
 from datetime import datetime
 from pathlib import Path
@@ -28,14 +32,16 @@ import re
 import shutil
 import signal
 import subprocess
-import sys
-import traceback
+import tempfile
+from threading import Timer
+from time import monotonic, sleep
+from uuid import uuid4
 import zipfile
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import vPrint, dPrint
 from BibleOrgSys.Internals.ExportFigures import Figure, FigureFinder
-from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, replaceTableCellMarkers, advancePrechapterV
+from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, replaceTableCellMarkers, advancePrechapterV, isMostlyRightToLeft
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, InternalBibleExtraList
 from BibleOrgSys.Reference.BookCode import BookCode
 from bible_organisational_system import withPublishedVerseNumbers
@@ -46,7 +52,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_M
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ODFBible"
 PROGRAM_NAME = "ODF Bible exporter"
-PROGRAM_VERSION = '0.03'
+PROGRAM_VERSION = '0.04'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -81,9 +87,8 @@ ODF_BIBLE_TEXT_BOOKMARK_RE = re.compile( rf'<text:bookmark(?:-start|-end)? text:
 ODF_PARAGRAPH_START_RE = re.compile( r'<text:[ph][ >]' )
 ODF_MAX_PICTURE_WIDTH, ODF_MAX_PICTURE_HEIGHT = 7_500, 15_000 # In hundredths of a millimetre (so it fits into one column)
 ODF_SECONDS_BETWEEN_PARTIAL_SAVES = 60 # Every save makes LibreOffice lay out the whole document again, so we don't want too many of them
-DEFAULT_OPENOFFICE_PORT = 2002
 ODF_CONNECTION_TIMEOUT_SECONDS = 60 # LibreOffice usually starts within a second or two, but can be much slower on a busy system
-# Timeouts (Linux) for each book, in case LibreOffice locks up:
+# Timeouts for each book, in case LibreOffice locks up:
 #   at least the minimum, but longer for longer books
 ODF_TIMEOUT_MINIMUM_SECONDS = 200
 ODF_TIMEOUT_LINES_PER_SECOND = 50 # BSB PSA ran at ~270 lines/s (LibreOffice 26.2, Dec 2026)
@@ -91,26 +96,119 @@ ODF_TIMEOUT_CHARACTERS_PER_SECOND = 150 # OET-LV JER (314K characters) took ~540
                                         #   so timed out at 500 characters/s (LibreOffice 26.2, Dec 2026)
 
 
-def killLibreOfficeServiceManager() -> None:
+class LibreOfficeServer:
     """
-    Doesn't work in Windows.
-    """
-    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-        vPrint( 'Info', DEBUGGING_THIS_MODULE, "Killing LibreOffice ServiceManager…" )
+    Our own private (headless) copy of LibreOffice.
 
-    p = subprocess.Popen(['ps', 'xa'], stdout=subprocess.PIPE) # NOTE: Linux-only code!!!
-    out, err = p.communicate()
-    for lineBytes in out.splitlines():
-        line = bytes.decode( lineBytes )
-        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "line", repr(line) )
-        if 'libreoffice' in line and "ServiceManager" in line:
-            pid = int( line.split(None, 1)[0] )
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "pid", pid )
-            if BibleOrgSysGlobals.verbosityLevel > 1: logger.info( f"  Killing {line!r}" )
-            try: os.kill( pid, signal.SIGKILL )
-            except PermissionError: # it must belong to another user
-                logger.error( "Don't have permission to kill LibreOffice ServiceManager" )
-# end of killLibreOfficeServiceManager
+    It has its own named pipe (rather than a port number) and its own temporary user profile,
+        so several of these can run at once, even if the user also has LibreOffice open.
+    We only ever stop the processes that we started.
+
+    Use it in a with statement, so that LibreOffice is always stopped.
+    """
+    def __init__( self ) -> None:
+        self.profileFolderpath = Path( tempfile.mkdtemp( prefix='BOS_LibreOffice_' ) )
+        self.pipeName = ''
+        self.process:subprocess.Popen|None = None
+        self.timer:Timer|None = None
+        self.timedOut = False
+        self.desktop = None
+
+    def __enter__( self ) -> 'LibreOfficeServer': return self
+
+    def __exit__( self, *_args ) -> None:
+        self.kill()
+        shutil.rmtree( self.profileFolderpath, ignore_errors=True )
+
+    def start( self, timeoutSeconds:int ):
+        """
+        Start LibreOffice, and return its desktop object.
+
+        LibreOffice gets killed if it's still running after the timeout (because it sometimes locks up),
+            and then whichever call is waiting for it raises an exception.
+        """
+        import uno
+        localContext = uno.getComponentContext()
+        urlResolver = localContext.ServiceManager.createInstanceWithContext( 'com.sun.star.bridge.UnoUrlResolver', localContext )
+        for attemptNumber in (1,2): # It can take a while on a busy system, so keep trying, and then restart it once before giving up
+            self._startProcess( ODF_CONNECTION_TIMEOUT_SECONDS + timeoutSeconds )
+            giveUpTime = monotonic() + ODF_CONNECTION_TIMEOUT_SECONDS
+            while True:
+                try:
+                    componentContext = urlResolver.resolve( f'uno:pipe,name={self.pipeName};urp;StarOffice.ComponentContext' )
+                    self.desktop = componentContext.ServiceManager.createInstanceWithContext( 'com.sun.star.frame.Desktop', componentContext )
+                    return self.desktop
+                except Exception as err: # Usually NoConnectException (which can't be imported until uno is running)
+                    hasStopped = self.process.poll() is not None
+                    if not hasStopped and monotonic() < giveUpTime: sleep( 0.1 ); continue
+                    self.kill()
+                    if attemptNumber == 2: raise
+                    logger.warning( f"toODF: Restarting LibreOffice because {'it stopped' if hasStopped else f'we could not connect to it after {ODF_CONNECTION_TIMEOUT_SECONDS}s'}: {type(err).__name__} {err}" )
+                    break
+    # end of LibreOfficeServer.start
+
+    def _startProcess( self, timeoutSeconds:int ) -> None:
+        self.kill() # any previous one
+        program = shutil.which( 'libreoffice' ) or shutil.which( 'soffice' )
+        if not program: raise FileNotFoundError( "Can't find the LibreOffice program" )
+        self.pipeName, self.timedOut = f'BOS_{uuid4().hex}', False
+        parameters = [program, f'--accept=pipe,name={self.pipeName};urp;', f'-env:UserInstallation={self.profileFolderpath.as_uri()}',
+                        '--headless', '--norestore', '--nologo', '--nodefault']
+        if os.name == 'posix':
+            # The shell waits until our end of the pipe closes, so LibreOffice gets stopped even if this program is killed.
+            #   (Process group 0 is only the shell and LibreOffice, because of start_new_session.)
+            parameters = ['/bin/sh', '-c', '{ "$@"; kill -KILL 0; } </dev/null & cat >/dev/null; kill -KILL 0', 'sh'] + parameters
+        self.process = subprocess.Popen( parameters, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True )
+        self.timer = Timer( timeoutSeconds, self._timeout, (self.process,) )
+        self.timer.daemon = True
+        self.timer.start()
+    # end of LibreOfficeServer._startProcess
+
+    def _timeout( self, process:subprocess.Popen ) -> None:
+        """ Called in another thread while the main one is waiting for LibreOffice """
+        if process is self.process and process.poll() is None:
+            self.timedOut = True
+            self._killProcess( process )
+
+    @staticmethod
+    def _killProcess( process:subprocess.Popen ) -> None:
+        try:
+            if os.name == 'posix': os.killpg( process.pid, signal.SIGKILL )
+            else: process.kill()
+        except (ProcessLookupError, PermissionError): pass # It had already finished
+
+    def stop( self ) -> None:
+        """ Let LibreOffice finish tidily (for when it's working properly) """
+        try: self.desktop.terminate()
+        except Exception: pass # The connection often closes before we get an answer
+        try: self.process.wait( 10 )
+        except subprocess.TimeoutExpired: pass
+        self.kill()
+
+    def kill( self ) -> None:
+        if self.timer: self.timer.cancel()
+        process, self.process, self.timer, self.desktop = self.process, None, None, None
+        if process is None: return
+        if process.poll() is None: self._killProcess( process )
+        process.wait()
+        process.stdin.close()
+        if os.name == 'posix': Path( f'/tmp/OSL_PIPE_{os.getuid()}_{self.pipeName}' ).unlink( missing_ok=True ) # LibreOffice can't remove it if it gets killed
+    # end of LibreOfficeServer.kill
+# end of class LibreOfficeServer
+
+
+def checkODFFile( filepath:Path|str, oldModificationTime:int|None ) -> None:
+    """
+    Raises an OSError if LibreOffice didn't really write the file (even though it didn't tell us about any problem).
+    """
+    filepath = Path( filepath )
+    if not filepath.is_file(): raise FileNotFoundError( f"LibreOffice didn't write {filepath}" )
+    if filepath.stat().st_mtime_ns == oldModificationTime: raise OSError( f"LibreOffice didn't replace the old {filepath}" )
+    try:
+        with zipfile.ZipFile( filepath ) as zf: isGood = zf.getinfo( 'content.xml' ).file_size > 0
+    except (zipfile.BadZipFile, KeyError): isGood = False
+    if not isGood: raise OSError( f"LibreOffice wrote a bad file: {filepath}" )
+# end of checkODFFile
 
 
 def addODFColumnSection( filepath:Path|str, numColumns:int=2 ) -> bool:
@@ -189,11 +287,7 @@ def createODFFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
     """
     import uno
     from com.sun.star.lang import IllegalArgumentException
-    from time import sleep, monotonic
 
-    os.chmod( outputFolderpath, 0o777 ) # Allow all users to write to this folder (ServiceManager might run as a different user)
-
-    weStartedLibreOffice = False
     startWithTemplate = True # Start with template (all styles already built) or just a blank document (much slower)
 
     ODF_PARAGRAPH_BREAK = uno.getConstantByName( "com.sun.star.text.ControlCharacter.PARAGRAPH_BREAK" )
@@ -204,90 +298,13 @@ def createODFFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
     #ODF_HARD_SPACE = uno.getConstantByName( "com.sun.star.text.ControlCharacter.HARD_SPACE" )
     #ODF_APPEND_PARAGRAPH = uno.getConstantByName( "com.sun.star.text.ControlCharacter.APPEND_PARAGRAPH" )
 
-    def isServiceManagerRunning() -> bool:
-        """
-        Checks to see if the LibreOffice ServiceManager is in the list of running tasks
-        """
-        for pid in os.listdir('/proc'):
-            try:
-                procInfoBytes = open(os.path.join('/proc', pid, 'cmdline'), 'rb').read()
-                if b'StarOffice.ServiceManager' in procInfoBytes: return True
-            except IOError: # proc has already terminated
-                continue
-        return False
-    # end of isServiceManagerRunning
-
-    def startLibreOfficeServiceManager() -> None:
-        """
-        """
-        if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.verbosityLevel > 2:
-            vPrint( 'Info', DEBUGGING_THIS_MODULE, "Starting LibreOffice ServiceManager…" )
-        # Start LibreOffice
-        #       Either: /usr/bin/libreoffice --accept="socket,host=localhost,port=2002;urp;StarOffice.ServiceManager"
-        #       Or: /usr/bin/libreoffice --accept="socket,host=localhost,port=2002;urp;StarOffice.ServiceManager" --norestore --nologo --headless
-        if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
-            os.system( f'/usr/bin/libreoffice --accept="socket,host=localhost,port={DEFAULT_OPENOFFICE_PORT};urp;StarOffice.ServiceManager" &' )
-        else: # run LibreOffice headless
-            os.system( f'/usr/bin/libreoffice --accept="socket,host=localhost,port={DEFAULT_OPENOFFICE_PORT};urp;StarOffice.ServiceManager" --norestore --nologo --headless &' )
-        weStartedLibreOffice = True
-        if 0:
-            parameters = ['/usr/bin/libreoffice', f'--accept="socket,host=localhost,port={DEFAULT_OPENOFFICE_PORT};urp;StarOffice.ServiceManager"','--norestore','--nologo','--headless']
-            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Parameters", repr(parameters) )
-            myProcess = subprocess.Popen( parameters, stdout=subprocess.PIPE, stderr=subprocess.PIPE )
-            sleep( 5 ) # Wait
-            #programOutputBytes, programErrorOutputBytes = myProcess.communicate()
-            #returnCode = myProcess.returncode
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "returnCode", returnCode )
-            # Why does this give:
-            #   context = resolver.resolve("uno:socket,host=localhost,port=2002;urp;StarOffice.ComponentContext")
-            #   BibleWriter.NoConnectException: Connector : couldn't connect to socket (Success)
-        sleep( 1 ) # Wait a second to get sure that LibreOffice has time to start up
-    # end of startLibreOfficeServiceManager
-
-    def connectToLibreOffice():
-        """
-        Returns the LibreOffice component context.
-
-        LibreOffice can take a while to start accepting connections on a busy system,
-            so keep trying, and then restart it once before giving up.
-        """
-        localContext = uno.getComponentContext()
-        urlResolver = localContext.ServiceManager.createInstanceWithContext( "com.sun.star.bridge.UnoUrlResolver", localContext )
-        for attemptNumber in (1,2):
-            giveUpTime = monotonic() + ODF_CONNECTION_TIMEOUT_SECONDS
-            while True:
-                try: return urlResolver.resolve( f"uno:socket,host=localhost,port={DEFAULT_OPENOFFICE_PORT};urp;StarOffice.ComponentContext" )
-                except Exception as err: # Usually NoConnectException (which can't be imported until uno is running)
-                    if monotonic() < giveUpTime: sleep( 0.5 ); continue
-                    if attemptNumber == 2: raise
-                    logger.warning( f"toODF: Restarting LibreOffice because we couldn't connect to it after {ODF_CONNECTION_TIMEOUT_SECONDS}s: {type(err).__name__} {err}" )
-                    break
-            killLibreOfficeServiceManager()
-            startLibreOfficeServiceManager()
-    # end of connectToLibreOffice
-
     # NOTE: 'Standard' is the programmatic (API) name of the default character style
     #   (the UI name 'Default Style' was rejected with IllegalArgumentException by LibreOffice 26.2)
     DEFAULT_ODF_CHARACTER_STYLE_NAME = 'Standard'
 
-    restartLOSMForEachBook = True # Restart LibreOffice ServiceManager for each book
-    #   We restart for each book coz sometimes it seems to lock-up and then lots of books don't get created
-    if not restartLOSMForEachBook:
-        if isServiceManagerRunning(): killLibreOfficeServiceManager() # Seems safer to always do this
-        #assert not isServiceManagerRunning() # could be running in another user
-        startLibreOfficeServiceManager()
-        weStartedLibreOffice = True
-
-        # Set-up LibreOffice
-        componentContext = connectToLibreOffice()
-        serviceManager = componentContext.ServiceManager
-        frameDesktop = serviceManager.createInstanceWithContext( "com.sun.star.frame.Desktop", componentContext )
-        #model = frameDesktop.getCurrentComponent()
-
-        # Locate our empty template file (with all the styles there already) that we'll start from
-        templateFilepath = os.path.join( os.getcwd(), defaultControlFolderpath, "BibleBook.ott" )
-        sourceURL = f"file://{templateFilepath}" if startWithTemplate else "private:factory/swriter"
+    # Locate our empty template file (with all the styles there already) that we'll start from
+    templateFilepath = os.path.join( os.getcwd(), defaultControlFolderpath, "BibleBook.ott" )
+    sourceURL = uno.systemPathToFileUrl( templateFilepath ) if startWithTemplate else "private:factory/swriter"
 
     ignoredMarkers, unhandledMarkers = set(), set()
     figureFinder = FigureFinder( BibleObject, 'toODF' )
@@ -1291,23 +1308,7 @@ def createODFFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
     # end of createODFFiles.keepPartialODFFile
 
 
-    def isMostlyRightToLeft( internalBibleBookData ) -> bool:
-        """
-        Returns True if most of the letters in the (first part of the) verse text are right-to-left ones (e.g., Hebrew or Arabic)
-        """
-        import unicodedata
-        numRTL = numLTR = 0
-        for entry in internalBibleBookData:
-            if entry.getMarker() not in ('v~','p~'): continue
-            for char in entry.getCleanText():
-                direction = unicodedata.bidirectional( char )
-                if direction in ('R','AL'): numRTL += 1
-                elif direction == 'L': numLTR += 1
-            if numRTL + numLTR > 5_000: break # That's enough to decide
-        return numRTL > numLTR
-    # end of createODFFiles.isMostlyRightToLeft
-
-    def createODFBook( bookNum, BBB:BookCode, bookObject ) -> bool:
+    def createODFBook( frameDesktop, bookNum:int, BBB:BookCode, bookObject ) -> bool:
         """
         Returns a True/False result
         """
@@ -1321,6 +1322,8 @@ def createODFFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
         filename = f"{bookNum:02}-{BBB}_BOS-BibleWriter.odt"
         filepath = os.path.join( os.getcwd(), outputFolderpath, BibleOrgSysGlobals.makeSafeFilename( filename ) )
         odfBookProgress.clear(); odfBookProgress['filepath'] = filepath
+        fileURL = uno.systemPathToFileUrl( filepath )
+        oldModificationTime = os.stat( filepath ).st_mtime_ns if os.path.exists( filepath ) else None
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, "  " + f"Creating {filename!r}…" )
         document = frameDesktop.loadComponentFromURL( sourceURL, "_blank", 0, () )
@@ -1409,15 +1412,13 @@ def createODFFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
                 ignoredMarkers.add( marker )
             elif marker == 'c':
                 if C == '-1' or monotonic() - lastSaveTime > ODF_SECONDS_BETWEEN_PARTIAL_SAVES:
-                    document.storeAsURL( f'file://{filepath}', () ) # Save a partial copy of the file in case LibreOffice locks up later
+                    document.storeAsURL( fileURL, () ) # Save a partial copy of the file in case LibreOffice locks up later
                     odfBookProgress['savedThroughC'] = C # The previous chapter ('-1' means only the introduction)
                     lastSaveTime = monotonic()
                 if C == '-1' and runningHeaderField:
                     runningHeaderField.setPropertyValue( 'Content', headerField )
                 C, V = adjText, '0'
                 if C == '1': # It's the beginning of the actual Bible text — which will go into a two-column section
-                    #document.storeAsURL( f'file://{filepath}', () ) # Save a preliminary copy of the file
-
                     if not firstEverParagraphFlag: # leave a space between the introduction and the chapter text
                         documentText.insertControlCharacter( textCursor, ODF_PARAGRAPH_BREAK, False )
                         textCursor.setPropertyValue( 'ParaStyleName', 'Blank Line Paragraph' )
@@ -1546,9 +1547,10 @@ def createODFFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
         # Save the created document
         document.UndoManager.unlock()
         document.unlockControllers()
-        document.storeAsURL( f'file://{filepath}', () )
-        odfBookProgress['finished'] = True
+        document.storeAsURL( fileURL, () )
         document.dispose() # Close the document (even though it might be a headless server anyway)
+        checkODFFile( filepath, oldModificationTime )
+        odfBookProgress['finished'] = True
         addODFColumns( BBB, filepath )
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
             vPrint( 'Never', DEBUGGING_THIS_MODULE, f"Finished {BBB}" )
@@ -1560,119 +1562,39 @@ def createODFFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
     # Create and save the ODF files
     createCount = 0
     failedBooks, numConsecutiveConnectionFailures = [], 0
-    for j, (BBB,bookObject) in enumerate( BibleObject.books.items() ):
-        #if createODFBook( j, BBB, bookObject ):
-            #createCount += 1
+    with LibreOfficeServer() as libreOffice:
+        for j, (BBB,bookObject) in enumerate( BibleObject.books.items() ):
+            # Books with long verses (like the OET-LV) take longer than their number of lines suggests
+            numCharacters = sum( len(entry.getAdjustedText() or '') + sum( len(extra.getText()) for extra in (entry.getExtras() or []) )
+                                    for entry in bookObject._processedLines )
+            timeoutSeconds = max( ODF_TIMEOUT_MINIMUM_SECONDS, len(bookObject._processedLines) // ODF_TIMEOUT_LINES_PER_SECOND,
+                                    numCharacters // ODF_TIMEOUT_CHARACTERS_PER_SECOND )
+            if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
+                vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  toODF: Timeout for {BBB} ({len(bookObject._processedLines):,} lines, {numCharacters:,} characters) is {timeoutSeconds}s" )
 
-        if restartLOSMForEachBook:
-            if isServiceManagerRunning(): killLibreOfficeServiceManager() # Seems safer to always do this
-            #assert not isServiceManagerRunning() # could be running in another user
-            startLibreOfficeServiceManager()
-            weStartedLibreOffice = True
-
-            # Set-up LibreOffice
-            try:
-                componentContext = connectToLibreOffice()
-                serviceManager = componentContext.ServiceManager
-                frameDesktop = serviceManager.createInstanceWithContext( "com.sun.star.frame.Desktop", componentContext )
+            # We restart LibreOffice for each book because it sometimes locks up, and then lots of books wouldn't get created
+            try: frameDesktop = libreOffice.start( timeoutSeconds )
             except Exception as err: # Don't let this one book stop all of the others
                 failedBooks.append( BBB )
                 numConsecutiveConnectionFailures += 1
                 logger.critical( f"BibleWriter.toODF: Oops, couldn't connect to LibreOffice for {BBB}: {type(err).__name__} {err}" )
-                killLibreOfficeServiceManager()
                 if numConsecutiveConnectionFailures >= 2: # It's not going to work
                     logger.critical( "BibleWriter.toODF: Aborting because we can't connect to LibreOffice" )
                     failedBooks.extend( list( BibleObject.books )[j+1:] )
                     break
                 continue
             numConsecutiveConnectionFailures = 0
-            #model = frameDesktop.getCurrentComponent()
 
-            # Locate our empty template file (with all the styles there already) that we'll start from
-            templateFilepath = os.path.join( os.getcwd(), defaultControlFolderpath, "BibleBook.ott" )
-            sourceURL = f"file://{templateFilepath}" if startWithTemplate else "private:factory/swriter"
-
-        if BibleOrgSysGlobals.alreadyMultiprocessing or 'win' in sys.platform: # SIGALRM doesn't work
             try:
-                if createODFBook( j, BBB, bookObject ):
-                    createCount += 1
-            except Exception as err:
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE,
-                        f'BibleWriter.toODF: Unexpected {err} with {BBB}: {traceback.format_exc()})' )
+                if createODFBook( frameDesktop, j, BBB, bookObject ): createCount += 1
+                else: failedBooks.append( BBB )
+                libreOffice.stop()
+            except Exception as err: # Often com.sun.star.lang.DisposedException or com.sun.star.uno.RuntimeException if LibreOffice crashed or was killed
+                timedOut = libreOffice.timedOut
+                libreOffice.kill()
                 failedBooks.append( BBB )
-                logger.error( f"toODF: Oops, creating {BBB} failed with {err}!" )
-                killLibreOfficeServiceManager()
+                logger.critical( f"BibleWriter.toODF: Oops, {BBB} {f'timed out after {timeoutSeconds}s' if timedOut else 'failed'} with {type(err).__name__} {err}. Continuing with any remaining books." )
                 keepPartialODFFile( BBB )
-                break
-        else: # *nix system hopefully
-            if 0: # Signal doesn't time out when LOSM locks up :-(
-                timeoutSeconds = max( 20, len(bookObject._processedLines)//40 ) # But depends on footnotes, etc. as well
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                    vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Timeout for {BBB} is {timeoutSeconds}s" )
-                class ODFTimeoutException( Exception ): pass
-                def TimeoutHandler( signum, frame ) -> None:
-                    logger.critical( f"createODFBook( {BBB} ) went too long!" )
-                    raise ODFTimeoutException( f"ODF writer timed out on {BBB}" )
-                # end of TimeoutHandler
-                signal.signal( signal.SIGALRM, TimeoutHandler )
-                signal.alarm( timeoutSeconds )
-                try:
-                    if createODFBook( j, BBB, bookObject ):
-                        createCount += 1
-                    signal.alarm( 0 ) # Disable timeout
-                except ODFTimeoutException as err:
-                    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                        vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.toODF {BBB} Timeout error:", sys.exc_info()[0], err)
-                    failedBooks.append( BBB )
-                    logger.critical( f"BibleWriter.toODF: Oops, {BBB} timed out. {'Aborting!' if not restartLOSMForEachBook else 'Continuing with remaining books.'}" )
-                    killLibreOfficeServiceManager() # Shut down the locked-up  process
-                    keepPartialODFFile( BBB )
-                    if not restartLOSMForEachBook: break # No real point in continuing with locked-up system
-            else: # try something else # NOTE: Linux-only code!!!
-                # NOTE: This shell script is looked for in the current working directory,
-                #   then in the BibleOrgSys folder (above this module's folder)
-                timeoutFilepath = None
-                for possibleTimeoutFilepath in ( Path( 'BOS_LOSM_Timeout.sh' ).resolve(),
-                                                 Path( __file__ ).resolve().parent.parent.parent.joinpath( 'BOS_LOSM_Timeout.sh' ) ):
-                    if possibleTimeoutFilepath.is_file() and os.access( possibleTimeoutFilepath, os.X_OK ):
-                        timeoutFilepath = possibleTimeoutFilepath; break
-                else:
-                    logger.warning( "toODF: Can't find BOS_LOSM_Timeout.sh so there's no timeout if LibreOffice locks up" )
-                if timeoutFilepath:
-                    # Books with long verses (like the OET-LV) take longer than their number of lines suggests
-                    numCharacters = sum( len(entry.getAdjustedText() or '') + sum( len(extra.getText()) for extra in (entry.getExtras() or []) )
-                                            for entry in bookObject._processedLines )
-                    timeoutSeconds = max( ODF_TIMEOUT_MINIMUM_SECONDS, len(bookObject._processedLines) // ODF_TIMEOUT_LINES_PER_SECOND,
-                                            numCharacters // ODF_TIMEOUT_CHARACTERS_PER_SECOND )
-                    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                        vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  toODF: Timeout for {BBB} ({len(bookObject._processedLines):,} lines, {numCharacters:,} characters) is {timeoutSeconds}s" )
-                    # Waits for the timeout then kills (in its own process group so that we can stop its sleep as well)
-                    proc = subprocess.Popen( [str(timeoutFilepath), str(timeoutSeconds)], start_new_session=True )
-                    try:
-                        if createODFBook( j, BBB, bookObject ):
-                            createCount += 1
-                    except KeyboardInterrupt:
-                        killLibreOfficeServiceManager() # Shut down the locked-up  process
-                        raise KeyboardInterrupt
-                    except Exception as err: # BibleWriter.DisposedException (where does BibleWriter.com.sun.star.lang.DisposedException come from???)
-                        if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 1:
-                            vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.toODF {BBB} error: {type(err).__name__} {err}" )
-                        failedBooks.append( BBB )
-                        logger.critical( f"BibleWriter.toODF: Oops, {BBB} failed (or timed out) with {type(err).__name__} {err}. {'Aborting!' if not restartLOSMForEachBook else 'Continuing with remaining books.'}" )
-                        killLibreOfficeServiceManager() # Shut down the locked-up  process
-                        keepPartialODFFile( BBB )
-                        if not restartLOSMForEachBook: break # No real point in continuing with locked-up system
-                    finally: # Always stop the timeout (else it might kill the LO ServiceManager while it's doing a later book)
-                        try: os.killpg( proc.pid, signal.SIGTERM )
-                        except ProcessLookupError: pass # It had already finished
-                        proc.wait()
-                else:
-                    if createODFBook( j, BBB, bookObject ):
-                        createCount += 1
-
-    if weStartedLibreOffice and not BibleOrgSysGlobals.debugFlag: # Now kill our LibreOffice server
-        killLibreOfficeServiceManager()
 
     figureFinder.reportMissing()
     if ignoredMarkers:

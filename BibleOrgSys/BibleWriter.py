@@ -1451,8 +1451,6 @@ class BibleWriter( InternalBible ):
         except Exception as err:
             vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.toODF: Unexpected {err}: {traceback.format_exc()})' )
             logger.error( f"toODF: Oops, failed with {err}!" )
-            from BibleOrgSys.Formats.ODFBible import killLibreOfficeServiceManager
-            killLibreOfficeServiceManager()
             return False
     # end of BibleWriter._tryODFExport
 
@@ -1903,8 +1901,6 @@ class BibleWriter( InternalBible ):
                     ODFExportResult = False
                     vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toODF: Unexpected {err}: {traceback.format_exc()})' )
                     logger.error( f"BibleWriter.doAllExports.toODF: Oops, failed with {err}!" )
-                    from BibleOrgSys.Formats.ODFBible import killLibreOfficeServiceManager
-                    killLibreOfficeServiceManager()
             if wantPDFs: # Do TeX export last because it's slowest
                 try: TeXExportResult = self.toTeX( TeXOutputFolder )
                 except Exception as err:

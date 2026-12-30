@@ -23,7 +23,10 @@ The code was moved here from BibleWriter.py in December 2026.
 CHANGELOG:
     2026-12-30 Use fonts for other scripts (e.g., the PDFs of Hindi and Tamil Bibles were blank) and for symbols that aren't in our main font,
                     allow line breaks inside long joined words, e.g., the_surface_of, and show the book and chapter at the top of each page
+    2026-12-30 Run xelatex twice so that the contents are right (but on several books at once), leave out empty contents,
+                    and set out right-to-left Bibles from right to left
 """
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 import logging
@@ -31,11 +34,13 @@ import os
 import re
 import shutil
 import subprocess
+from tempfile import TemporaryDirectory
+import unicodedata
 import zipfile
 
 from BibleOrgSys import BibleOrgSysGlobals
-from BibleOrgSys.BibleOrgSysGlobals import vPrint, dPrint
-from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, advancePrechapterV
+from BibleOrgSys.BibleOrgSysGlobals import vPrint
+from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, advancePrechapterV, isMostlyRightToLeft
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BookCode import BookCode
 from bible_organisational_system import withPublishedVerseNumbers
@@ -45,7 +50,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_M
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "TeXBible"
 PROGRAM_NAME = "TeX Bible exporter"
-PROGRAM_VERSION = '0.04'
+PROGRAM_VERSION = '0.05'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -84,6 +89,15 @@ TEX_SCRIPT_FONTS = {
     'Symbol': ('\u2190-\u2bff\U0001f000-\U0001faff', '', ('DejaVu Sans','Noto Sans Symbols2','FreeSerif')), # Only used if the main font doesn't have it
     }
 TEX_RIGHT_TO_LEFT_SCRIPTS = ('Arabic','Syriac')
+TEX_LTR_START_PLACEHOLDER, TEX_LTR_END_PLACEHOLDER = '\x1c', '\x1d'
+TEX_LTR_WORDS_RE = re.compile( '[A-Za-z\u00c0-\u024f][0-9A-Za-z\u00c0-\u024f]*(?:[ ,.;:\'’“”"&–-]+[0-9A-Za-z\u00c0-\u024f]+)+' ) # At least two words, e.g., in a Hebrew footnote
+TEX_NOTE_RE = re.compile( r'\\(f|fe|ef|x|ex|fig) .*?\\\1\*' )
+TEX_MIRRORED_BRACKETS = { '(':')',')':'(', '[':']',']':'[', '{':'}','}':'{', '<':'>','>':'<', '«':'»','»':'«', '‹':'›','›':'‹' }
+TEX_RTL_BRACKET_RE = re.compile( r'[(\[{<«‹](?=[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc])|(?<=[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc])[)\]}>»›]' )
+
+TEX_STYLE_NAMES = ('Bible1','Bible2') # Our class files: one and two columns
+MAX_TEX_THREADS = 4 # How many copies of xelatex to run at once
+TEX_BOOK_TIMEOUT_SECONDS, TEX_BIBLE_TIMEOUT_SECONDS = 60, 300 # For each run of xelatex
 TEX_LINE_BREAK_LOCALES = { 'Thai':'th', 'Lao':'lo', 'Khmer':'km', 'Myanmar':'my', 'CJK':'zh' } # They don't have spaces between words
 def _getScriptRegex( scriptName:str, characters:str ) -> str:
     """ Returns the regex (as a named group) for one run of that script. """
@@ -158,7 +172,7 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
                               'sd1':'BibleSemanticDivision', 'sd2':'BibleSemanticDivision', 'sd3':'BibleSemanticDivision', 'sd4':'BibleSemanticDivision', }
     TEX_ESCAPES = { '\\':'\\textbackslash{}', '{':'\\{', '}':'\\}', '$':'\\$', '&':'\\&', '#':'\\#', '%':'\\%',
                     '^':'\\textasciicircum{}', '_':'\\_',
-                    TEX_WORD_BREAK_PLACEHOLDER:'\\BibleWordBreak{}', } # Note: ~ is a non-breaking space in both USFM and TeX
+                    TEX_WORD_BREAK_PLACEHOLDER:'\\BibleWordBreak{}', TEX_LTR_START_PLACEHOLDER:'\\BibleLTRText{', TEX_LTR_END_PLACEHOLDER:'}', } # Note: ~ is a non-breaking space in both USFM and TeX
     USFM_MARKER_RE = re.compile( r'\\(\+?)([a-z][a-z0-9-]*)(\*|[ \n]|$)' )
     ATTRIBUTES_RE = re.compile( r'\|[^\\|]*(?=\\\+?[a-z][a-z0-9-]*\*)' ) # e.g., the |strong="H1234" in \w word|strong="H1234"\w*
     TABLE_CELL_RE = re.compile( r'\\t[hc][rc]?\d+(?:-\d+)? ?' )
@@ -177,6 +191,8 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
             if scriptName in TEX_LINE_BREAK_LOCALES: scriptFontLines.append( f'\\BibleLineBreakLocale{{{TEX_LINE_BREAK_LOCALES[scriptName]}}}' )
 
 
+    isRightToLeft = isMostlyRightToLeft( entry for bookObject in BibleObject.books.values() for entry in bookObject._processedLines )
+
     def writeTeXHeader( writer ) -> None:
         """
         Write the XeTeX header data — the file can be processed with xelatex
@@ -185,6 +201,7 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
         for line in (
             "\\documentclass[a4paper]{Bible} % use our own Bible document class found in Bible.cls",
             *scriptFontLines,
+            *(['\\BibleRightToLeft'] if isRightToLeft else []),
             "",
             #"\\usepackage{xltxtra} % Extra customizations for XeLaTeX;",
             #"% xltxtra automatically loads fontspec and xunicode, both of which you need",
@@ -229,9 +246,18 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
         if match.lastgroup in TEX_SYLLABLE_BREAK_RES: text = TEX_SYLLABLE_BREAK_RES[match.lastgroup].sub( r'\\BibleSyllableBreak{}', text )
         return f"\\{'BibleRTLScriptText' if match.lastgroup in TEX_RIGHT_TO_LEFT_SCRIPTS else 'BibleScriptText'}{{{match.lastgroup}}}{{{text}}}"
 
-    def escapeTeX( plainText:str ) -> str:
+    def isLeftToRightText( USFMText:str ) -> bool:
+        """ Is this mostly in a left-to-right language (when the Bible isn't), e.g., an English footnote in a Hebrew Bible? """
+        if not isRightToLeft: return False
+        directions = [unicodedata.bidirectional( char ) for char in USFM_MARKER_RE.sub( ' ', USFMText )]
+        return directions.count( 'L' ) > directions.count( 'R' ) + directions.count( 'AL' )
+
+    def escapeTeX( plainText:str, isLTR:bool=False ) -> str:
         """ Escape TeX special characters (and convert USFM optional line breaks), and mark any Greek and Hebrew (and other scripts) """
         plainText = TEX_WORD_BREAK_RE.sub( rf'\g<0>{TEX_WORD_BREAK_PLACEHOLDER}', plainText )
+        if isRightToLeft and not isLTR:
+            plainText = TEX_LTR_WORDS_RE.sub( rf'{TEX_LTR_START_PLACEHOLDER}\g<0>{TEX_LTR_END_PLACEHOLDER}', plainText ) # Keep the words in order
+            plainText = TEX_RTL_BRACKET_RE.sub( lambda match: TEX_MIRRORED_BRACKETS[match.group()], plainText ) # XeTeX doesn't do this
         escapedText = ''.join( TEX_ESCAPES.get( char, char ) for char in plainText ).replace( '//', '\\allowbreak{}' )
         escapedText = GREEK_OR_HEBREW_RE.sub( markScript, escapedText )
         return TEX_SCRIPT_RE.sub( markOtherScript, escapedText ) if usedScripts else escapedText
@@ -244,6 +270,8 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
         """
         text = ATTRIBUTES_RE.sub( '', givenText )
         output, stack = [], [] # Each stack entry is (USFMMarker, TeXClosingText, isNote)
+        isMainLTR, isNoteLTR = isLeftToRightText( TEX_NOTE_RE.sub( '', text ) ), False
+        if isMainLTR: output.append( '\\BibleLTRText{' )
         pos = 0
         def closeEntries( toIndex:int ) -> None:
             """ Close any open stack entries back to the given index """
@@ -253,7 +281,7 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
             return next( (ix for ix in range(len(stack)-1, -1, -1) if stack[ix][2]), None )
         while True:
             match = USFM_MARKER_RE.search( text, pos )
-            output.append( escapeTeX( text[pos:match.start() if match else len(text)] ) )
+            output.append( escapeTeX( text[pos:match.start() if match else len(text)], isMainLTR if innermostNoteIndex() is None else isNoteLTR ) )
             if not match: break
             pos = match.end()
             marker, ending = match.group(2), match.group(3)
@@ -270,7 +298,7 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
                 if ixEnd == -1: ixEnd = len(text)
                 figureFields = text[pos:ixEnd].split( '|' ) # Our ATTRIBUTES_RE above has already removed USFM3 attributes
                 caption = figureFields[5] if len(figureFields) >= 6 else figureFields[0] # USFM2 or USFM3
-                if caption.strip(): output.append( f'\\BibleFigure{{{escapeTeX(caption.strip())}}}' )
+                if caption.strip(): output.append( f'\\BibleFigure{{{texText(caption.strip())}}}' )
                 pos = ixEnd + 5
             elif marker in ('vp','cat'): # Not displayed here (withPublishedVerseNumbers handles the published verse numbers)
                 ixEnd = text.find( f'\\{marker}*', pos )
@@ -280,7 +308,10 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
                 callerMatch = re.match( r'\s*\S+ ?', text[pos:] ) # Skip the note caller, e.g., +
                 if callerMatch: pos += callerMatch.end()
                 output.append( '\\BibleCrossReference{' if marker[-1]=='x' else '\\BibleFootnote{' )
-                stack.append( (marker, '}', True) )
+                ixEnd = text.find( f'\\{marker}*', pos )
+                isNoteLTR = isLeftToRightText( text[pos:ixEnd if ixEnd != -1 else len(text)] )
+                if isNoteLTR: output.append( '\\BibleLTRText{' )
+                stack.append( (marker, '}}' if isNoteLTR else '}', True) )
             elif noteIndex is not None and marker in noteInternalMarkers:
                 closeEntries( noteIndex+1 ) # Each note marker ends the previous one
                 if marker in noteSpanTranslate:
@@ -293,56 +324,54 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
                 if marker not in cMarkersShownPlainly: unhandledMarkers.add( marker )
                 stack.append( (marker, '', False) )
         closeEntries( 0 ) # Close anything that's still open
+        if isMainLTR: output.append( '}' )
         return ''.join( output )
     # end of toTeX:texText
 
 
-    def makePDFs( BBB:BookCode, texFilepath, timeout ) -> None:
+    def makePDF( BBB:BookCode, texFilepath:Path, styleName:str, numRuns:int, timeoutSeconds:int ) -> None:
         """
-        Call xelatex to make the Bible PDF file(s) from the .tex file.
+        Call xelatex to make a Bible PDF file from the .tex file. (Several of these can run at once, each in its own temporary folder.)
+
+        It has to run twice if there's a table of contents, because the first run is what finds the page numbers.
         """
-        assert texFilepath.endswith( '.tex' )
-        mainFilepath = texFilepath[:-4] # Remove the .tex bit
+        with TemporaryDirectory( prefix='BOS_TeX_' ) as temporaryFolder:
+            workFolderpath = Path( temporaryFolder )
+            shutil.copy( texFilepath, workFolderpath )
+            for sourceName,name in ((f'{styleName}.cls','Bible.cls'), ('lettrine.sty','lettrine.sty')):
+                try: shutil.copy( Path( defaultControlFolderpath ).joinpath( sourceName ), workFolderpath.joinpath( name ) )
+                except FileNotFoundError: pass # We've already given a warning
+            problem = ''
+            for runNumber in range( 1, numRuns+1 ):
+                parameters = ['xelatex', '-interaction=batchmode'] + (['-no-pdf'] if runNumber < numRuns else []) + [texFilepath.name]
+                try: subprocess.run( parameters, cwd=workFolderpath, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeoutSeconds )
+                except subprocess.TimeoutExpired: problem = f" (xelatex timed out after {timeoutSeconds}s)"; break
+            for extension in ('log','pdf'):
+                try: shutil.copy( workFolderpath.joinpath( f'{texFilepath.stem}.{extension}' ), texFilepath.with_name( f'{texFilepath.stem}.{styleName}.{extension}' ) )
+                except FileNotFoundError:
+                    if extension == 'pdf': problem = problem or ' (see the log file)'
+            if problem: logger.error( f"toTeX: Couldn't make the {styleName} PDF for {BBB}{problem}" )
+    # end of createTeXFiles.makePDF
 
-        # Work through the various class files for different styles of Bible layouts
-        for filenamePart in ( 'Bible1','Bible2', ):
-            filepath = os.path.join( defaultControlFolderpath, filenamePart+'.cls' )
-            try:
-                shutil.copy( filepath, outputFolderpath ) # Copy it under its own name
-                shutil.copy( filepath, os.path.join( outputFolderpath, 'Bible.cls' ) ) # Copy it also under the generic name
-            except FileNotFoundError: logger.warning( f"Unable to find TeX control file: {filepath}" )
 
-            # Now run xelatex (TeX -> PDF)
-            parameters = ['/usr/bin/timeout', timeout, '/usr/bin/xelatex', '-interaction=batchmode', os.path.abspath(texFilepath) ]
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "makeIndividualPDF (xelatex) parameters", parameters )
-            os.chdir( outputFolderpath ) # So the paths for the Bible.cls file are correct
-            myProcess = subprocess.Popen( parameters, stdout=subprocess.PIPE, stderr=subprocess.PIPE )
-            programOutputBytes, programErrorOutputBytes = myProcess.communicate()
-            os.chdir( cwdSave ) # Restore the path again
-            if myProcess.returncode == 124: # it timed out
-                programErrorOutputBytes += f"xelatex {BBB}: Timed out after {timeout}".encode( 'utf-8' )
-            # Process the output
-            if programOutputBytes:
-                programOutputString = programOutputBytes.decode( encoding='utf-8', errors='replace' )
-                #programOutputString = programOutputString.replace( baseFolder + ('' if baseFolder[-1]=='/' else '/'), '' ) # Remove long file paths to make it easier for the user to read
-                #with open( os.path.join( outputFolderpath, 'ScriptOutput.txt" ), 'wt', encoding='utf-8' ) as myFile: myFile.write( programOutputString )
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "pOS", programOutputString )
-            if programErrorOutputBytes:
-                programErrorOutputString = programErrorOutputBytes.decode( encoding='utf-8', errors='replace' )
-                #with open( os.path.join( outputFolderpath, 'ScriptErrorOutput.txt" ), 'wt', encoding='utf-8' ) as myFile: myFile.write( programErrorOutputString )
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 1:
-                    dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "pEOS", programErrorOutputString )
+    # Copy the class files for different styles of Bible layouts into our output folder (in case the user wants to run xelatex)
+    for styleName in TEX_STYLE_NAMES:
+        filepath = os.path.join( defaultControlFolderpath, styleName+'.cls' )
+        try:
+            shutil.copy( filepath, outputFolderpath ) # Copy it under its own name
+            shutil.copy( filepath, os.path.join( outputFolderpath, 'Bible.cls' ) ) # Copy it also under the generic name
+        except FileNotFoundError: logger.warning( f"Unable to find TeX control file: {filepath}" )
 
-            # Rename our PDF (and the log file) according to the style
-            try: os.replace( mainFilepath+'.log', mainFilepath+'.'+filenamePart+'.log' )
-            except FileNotFoundError: pass # That's fine
-            try: os.replace( mainFilepath+'.pdf', mainFilepath+'.'+filenamePart+'.pdf' )
-            except FileNotFoundError: pass # That's fine
-    # end of createTeXFiles.makePDFs
+    PDFExecutor = ThreadPoolExecutor( max_workers=max( 1, min( MAX_TEX_THREADS, BibleOrgSysGlobals.maxProcesses ) ) ) if shutil.which( 'xelatex' ) else None
+    if not PDFExecutor: logger.warning( "toTeX: Can't make any PDF files because xelatex isn't installed" )
+    PDFFutures:list[Future] = []
+    def makePDFs( BBB:BookCode, texFilepath:str, numRuns:int, timeoutSeconds:int ) -> None:
+        """ Start making the PDF file(s) in the background """
+        if PDFExecutor:
+            PDFFutures.extend( PDFExecutor.submit( makePDF, BBB, Path( texFilepath ).resolve(), styleName, numRuns, timeoutSeconds ) for styleName in TEX_STYLE_NAMES )
 
 
     # Write the plain text XeTeX file
-    cwdSave = os.getcwd() # Save the current working directory before changing (below) to the output directory
     allFilename = "All-BOS-BibleWriter.tex"
     allFilepath = os.path.join( outputFolderpath, BibleOrgSysGlobals.makeSafeFilename( allFilename ) )
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
@@ -368,13 +397,15 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
 
                 writeTeXHeader( bookFile )
                 bookName = texText( bookObject.getAssumedBookNames()[0] )
+                if isRightToLeft: writeBoth( f"\\renewcommand{{\\BibleHeaderDirection}}{{{'L' if isLeftToRightText( bookObject.getAssumedBookNames()[0] ) else 'R'}}}\n" )
                 writeBoth( f"\n\\BibleBook{{{bookName}}}\n" )
-                bookFile.write( "\n\\BibleBookTableOfContents\n" )
+                entries = withPublishedVerseNumbers( bookObject._processedLines )
+                haveContents = any( entry.getMarker() in sMarkerTranslate or entry.getMarker()=='periph' for entry in entries )
+                if haveContents: bookFile.write( "\n\\BibleBookTableOfContents\n" )
                 inTitlePage = haveIntro = inText = False
                 pendingChapterNumber = None # Written at the start of the first verse text (not before any Psalm title, etc.)
                 C, V = '-1', '-1' # So first/id line starts at -1:0
                 gotVP = None
-                entries = withPublishedVerseNumbers( bookObject._processedLines )
                 for entryIndex,entry in enumerate( entries ):
                     marker, text = entry.getMarker(), entry.getFullText()
                     text, _ = removeMilestonesAndAttributes( text )
@@ -461,9 +492,12 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
                 if inText: writeBoth( "\\BibleTextEnd\n" )
                 writeBoth( "\\BibleBookEnd\n" )
                 bookFile.write( "\\end{document}\n" )
-            makePDFs( BBB, filepath, '30s' )
+            makePDFs( BBB, filepath, 2 if haveContents else 1, TEX_BOOK_TIMEOUT_SECONDS )
         allFile.write( "\\end{document}\n" )
-    makePDFs( 'All', allFilepath, '3m' )
+    makePDFs( 'All', allFilepath, 1, TEX_BIBLE_TIMEOUT_SECONDS )
+    if PDFExecutor:
+        for future in PDFFutures: future.result() # Waits for it, and raises any exception
+        PDFExecutor.shutdown()
 
     if ignoredMarkers:
         logger.info( f"toTeX: Ignored markers were {ignoredMarkers}" )
