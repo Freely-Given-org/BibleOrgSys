@@ -204,7 +204,7 @@ pub fn export_to_text(
 }
 
 // Struct to store accumulated HTML5 notes (thread-local / book-local)
-struct Html5Globals {
+struct Html5Globals<'a> {
     next_footnote_index: usize,
     next_endnote_index: usize,
     next_xref_index: usize,
@@ -212,6 +212,15 @@ struct Html5Globals {
     endnote_html5: Vec<String>,
     xref_html5: Vec<String>,
     unhandled_markers: HashSet<String>,
+    figures: &'a HashMap<String, FigureHtml>,
+}
+
+/// How to show a figure (as decided by our caller, who knows if there's a file for the picture)
+pub enum FigureHtml {
+    /// The HTML for the picture (with its caption)
+    Picture(String),
+    /// Just show this caption as a footnote (if it isn't empty)
+    Caption(String),
 }
 
 /// HTML classes for the character markers that format_html_verse_text doesn't handle individually
@@ -316,7 +325,7 @@ fn remove_links(text: &str) -> Cow<'_, str> {
 
 fn process_note(
     raw_contents: &str,
-    globals: &mut Html5Globals,
+    globals: &mut Html5Globals<'_>,
     note_type: &str,
     _bbb: &str,
     _c: &str,
@@ -440,7 +449,7 @@ fn process_note(
 
 fn process_xref(
     raw_contents: &str,
-    globals: &mut Html5Globals,
+    globals: &mut Html5Globals<'_>,
     _bbb: &str,
     c: &str,
     v: &str,
@@ -517,7 +526,7 @@ fn format_html_verse_text(
     v: &str,
     given_text: &str,
     extras: Option<&crate::entry_extras::InternalBibleExtraList>,
-    globals: &mut Html5Globals,
+    globals: &mut Html5Globals<'_>,
 ) -> String {
     let mut adj_text = given_text.to_string();
     let mut offset: usize = 0;
@@ -542,8 +551,15 @@ fn format_html_verse_text(
                 ExtraType::Endnote => process_note(&escape_note_text(extra_text), globals, "endnote", bbb, c, v),
                 ExtraType::CrossRef => process_xref(&escape_note_text(extra_text), globals, bbb, c, v),
                 ExtraType::Figure => {
-                    println!("toHTML5: figure not handled yet at {} {}:{}", bbb, c, v);
-                    String::new()
+                    let figures = globals.figures;
+                    match figures.get(extra_text) {
+                        Some(FigureHtml::Picture(html)) => html.clone(),
+                        Some(FigureHtml::Caption(caption)) if !caption.is_empty() => {
+                            let origin = if matches!(c, "-1" | "0") || matches!(v, "-1" | "0") { String::new() } else { format!("\\fr {c}:{v} ") };
+                            process_note(&escape_note_text(&format!("+ {origin}\\ft {caption}")), globals, "footnote", bbb, c, v)
+                        }
+                        _ => String::new(),
+                    }
                 }
                 ExtraType::Strongs => String::new(),
                 ExtraType::Semantic => String::new(),
@@ -682,7 +698,7 @@ fn write_html_table_cells(
     bbb: &str, c: &str, v: &str,
     text: &str,
     extras: Option<&crate::entry_extras::InternalBibleExtraList>,
-    globals: &mut Html5Globals,
+    globals: &mut Html5Globals<'_>,
     table: &mut Html5TableState,
     have_open_verse: &mut bool,
 ) {
@@ -938,6 +954,7 @@ pub fn export_to_html5(
     program_version: &str,
     today_str: &str,
     xref_callback: Option<&(dyn Fn(&str, &str) -> String + Sync)>, // Called with (text, BBB)
+    figures: &HashMap<String, FigureHtml>, // The keys are the contents of the \fig fields
 ) -> Result<(HashSet<String>, HashSet<String>), BosError> {
     fs::create_dir_all(output_path).map_err(BosError::Io)?;
 
@@ -981,6 +998,7 @@ pub fn export_to_html5(
                 endnote_html5: Vec::new(),
                 xref_html5: Vec::new(),
                 unhandled_markers: HashSet::new(),
+                figures,
             };
 
             let mut have_open_section = false;
@@ -1053,7 +1071,9 @@ pub fn export_to_html5(
                     let class_name = format!("{}{}", t_class, marker_char);
                     if !text.is_empty() || has_extras {
                         let formatted = format_html_verse_text(bbb, &c, &v, text, extras, &mut globals); // e.g., OET-LV Yō\sup ʼēl\sup*
-                        let _ = writer.write_line_open_close("h1", &formatted, Some(&[("class", &class_name)]));
+                        if !formatted.is_empty() { // e.g., it only had a picture that we don't have the file for
+                            let _ = writer.write_line_open_close("h1", &formatted, Some(&[("class", &class_name)]));
+                        }
                     }
                 } else if matches!(marker, "is1" | "is2") {
                     close_blocks!();

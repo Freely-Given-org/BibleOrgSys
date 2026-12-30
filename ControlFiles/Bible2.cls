@@ -1,5 +1,5 @@
 % Bible2.cls
-%   Last modified: 2026-12-26 by RJH (also update date in ProvidesClass below)
+%   Last modified: 2026-12-30 by RJH (also update date in ProvidesClass below)
 %
 % XeTeX class for layout of two-column Bibles
 %
@@ -10,7 +10,7 @@
 % file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 \NeedsTeXFormat{LaTeX2e}
-\ProvidesClass{Bible}[2026/12/26 custom Bible class]
+\ProvidesClass{Bible}[2026/12/30 custom Bible class]
 \LoadClass{book}
 \RequirePackage{xltxtra} % Extra customizations for XeLaTeX -- automatically loads fontspec and xunicode
 \RequirePackage{color}
@@ -43,6 +43,20 @@
 \DeclareRobustCommand{\BibleGreekText}[1]{{\BibleGreekFont #1}}
 \DeclareRobustCommand{\BibleHebrewText}[1]{{\BibleHebrewFont\beginR #1\endR}}
 
+% Fonts for other scripts and for symbols
+%   (toTeX only puts \BibleTryScriptFont{script}{options}{font} in the .tex file for the scripts that are used)
+\newcommand{\BibleTryScriptFont}[3]{\ifBibleFontFound\else\IfFontExistsTF{#3}{\BibleFontFoundtrue\expandafter\newfontfamily\csname Bible#1Font\endcsname[#2,AutoFakeSlant=0.15]{#3}}{}\fi}
+\newcommand{\BibleLineBreakLocale}[1]{\XeTeXlinebreaklocale "#1"\XeTeXlinebreakskip=0pt plus 1pt\relax}
+\DeclareRobustCommand{\BibleScriptText}[2]{{\csname Bible#1Font\endcsname #2}}
+\DeclareRobustCommand{\BibleRTLScriptText}[2]{{\csname Bible#1Font\endcsname\beginR #2\endR}}
+\DeclareRobustCommand{\BibleSymbolText}[1]{\iffontchar\font`#1 #1\else{\csname BibleSymbolFont\endcsname #1}\fi}
+
+
+% Line breaking
+\DeclareRobustCommand{\BibleWordBreak}{\penalty\exhyphenpenalty\hskip0pt\relax} % Used inside long joined words, e.g., the_surface_of
+\DeclareRobustCommand{\BibleSyllableBreak}{\discretionary{}{}{}} % For scripts without hyphenation patterns, e.g., Tamil
+\setlength{\emergencystretch}{3em} % Loose lines are better than text in the margin
+
 
 % Colours
 \definecolor{headingColour}{rgb}{1,0.5,0}
@@ -72,14 +86,18 @@
 
 
 % Book structure
+\newcommand{\BibleBookName}{} % Shown at the top of each page
 \newcommand{\BibleBook}[1]{
   \newpage
+  \renewcommand{\BibleBookName}{#1}
+  \markboth{#1}{#1}
   \centerline{\Huge{#1}}
   \par
 }
 \newcommand{\BibleBookTableOfContents}{
   \tableofcontents
   \newpage
+  \markboth{\BibleBookName}{\BibleBookName} % Not Contents
 }
 \newcommand{\BibleTitlePage}{
   \begin{titlepage}
@@ -125,6 +143,7 @@
 
 % Chapter and verse numbers
 \newcommand{\chapterNumber}[1]{%
+  \markboth{\BibleBookName\ #1}{\BibleBookName\ #1}%
   \lettrine[lines=2,nindent=0pt]{#1}{}%
 }
 \newcommand{\verseNumber}[1]{%

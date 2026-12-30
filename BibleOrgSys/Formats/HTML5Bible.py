@@ -21,6 +21,7 @@ Module for exporting a Bible as a set of HTML5 pages,
 The code was moved here from BibleWriter.py in December 2026.
 """
 from datetime import datetime
+import html
 from pathlib import Path
 import logging
 import os
@@ -33,7 +34,8 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import vPrint, dPrint
 from BibleOrgSys.BibleWriter import PROGRAM_NAME as BW_PROGRAM_NAME, PROGRAM_VERSION as BW_PROGRAM_VERSION
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
-from BibleOrgSys.Internals.InlineMarkup import USFM_OPTIONAL_LINE_BREAK_RE, USFM_TABLE_CELL_RE, removeMilestonesAndAttributes, advancePrechapterV
+from BibleOrgSys.Internals.ExportFigures import Figure, FigureFinder, getAllFigureTexts
+from BibleOrgSys.Internals.InlineMarkup import getFigureFields, USFM_OPTIONAL_LINE_BREAK_RE, USFM_TABLE_CELL_RE, removeMilestonesAndAttributes, advancePrechapterV
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, InternalBibleExtraList
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
@@ -88,6 +90,29 @@ pqHTMLClassDict = {'p':'proseParagraph', 'm':'flushLeftParagraph',
                     'q1':'poetryParagraph1','q2':'poetryParagraph2','q3':'poetryParagraph3','q4':'poetryParagraph4',
                     'qr':'rightAlignedPoetryParagraph', 'qc':'centeredPoetryParagraph', 'qd':'poetryNoteParagraph',
                     'qm1':'embeddedPoetryParagraph1','qm2':'embeddedPoetryParagraph2','qm3':'embeddedPoetryParagraph3', }
+
+
+def getFigureHTML( figure:Figure ) -> tuple[bool,str]:
+    """
+    Returns True and the HTML for the picture if we have it, otherwise False and the caption to use in a footnote.
+    """
+    if figure.filepath: address = f'images/{figure.outputFilename}'
+    elif re.match( r'https?://', figure.source, re.IGNORECASE ): address = figure.source
+    else: return False, figure.caption
+    caption = f'<span class="figureCaption">{html.escape( figure.captionLine )}</span>' if figure.captionLine else ''
+    return True, f'<span class="figure"><img src="{html.escape( address )}" alt="{html.escape( figure.alternativeText )}">{caption}</span>'.replace( '\\', '&#92;' ) # Not a USFM marker
+# end of HTML5Bible.getFigureHTML
+
+
+def zipWebsite( WEBoutputFolder:Path|str, zipFilepath:Path|str ) -> None:
+    """
+    Zip all the files (including any in an images folder).
+    """
+    with zipfile.ZipFile( zipFilepath, 'w', compression=zipfile.ZIP_DEFLATED ) as zf:
+        for filepath in sorted( Path( WEBoutputFolder ).rglob( '*' ) ):
+            if filepath.is_file() and filepath.suffix != '.zip':
+                zf.write( filepath, filepath.relative_to( WEBoutputFolder ) ) # Save in the archive without the path to the output folder
+# end of HTML5Bible.zipWebsite
 
 
 def convertUSFMCharacterMarkersToHTML( text:str, BBB:BookCode, C:str, V:str ) -> str:
@@ -368,28 +393,19 @@ def formatHTMLVerseText( BBB:BookCode, C:str, V:str, givenText:str, extras:Inter
 
         def processFigure( HTML5figure, ourGlobals ) -> str:
             """
-            Return the HTML5 for the processed figure.
+            Return the HTML5 for the processed figure:
+                the picture with its caption if we have the file (and somewhere to put it),
+                otherwise we just show any caption as a footnote.
 
             NOTE: The parameter here already has the /fig and /fig* removed.
             """
-            logger.critical( f"toHTML5: figure not handled yet at {BBB} {C}:{V} {HTML5figure!r}" )
-            figureHTML5 = ''
-            #footnoteHTML5 = '<a class="footnoteLinkSymbol" title="{}" href="#FNote{}">[fn]</a>' \
-                            #.format( fnTitle, fnIndex )
-
-            #endHTML5 = f'<p id="FNote{fnIndex}" class="footnote">'
-            #if originCV: # This only handles CV separator of : so far
-                #endHTML5 += '<a class="footnoteOrigin" title="Go back up to {} in the text" href="{}">{}</a> ' \
-                                                    #.format( originCV, liveCV(originCV), origin )
-            #endHTML5 += f'<span class="footnoteEntry">{fnText}</span>'
-            #endHTML5 += '</p>'
-
-            ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "footnoteHTML5", BBB, footnoteHTML5 )
-            ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "endHTML5", endHTML5 )
-            #ourGlobals['footnoteHTML5'].append( endHTML5 )
-            ##if fnIndex > 2: assert False, "We want to stop here"
-
-            return figureHTML5
+            if 'figures' in ourGlobals: # We're making webpages
+                isPicture, figureText = ourGlobals['figures'].get( HTML5figure, (False,'') )
+                if isPicture: return figureText
+            else: figureText = ' '.join( getFigureFields( HTML5figure )[5].split() )
+            if not figureText: return ''
+            origin = f'\\fr {C}:{V} ' if C not in ('-1','0') and V not in ('-1','0') else ''
+            return processNote( escapeNoteText( f'+ {origin}\\ft {figureText}' ), ourGlobals, 'footnote' )
         # end of __formatHTMLVerseText.processFigure
 
 
@@ -931,6 +947,11 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
         except KeyError: filename = BBB + '.html'
         filenameDict[BBB] = BibleOrgSysGlobals.makeSafeFilename( filename.replace( ' ', '_' ) )
 
+    figureFinder = FigureFinder( BibleObject, 'toHTML5' )
+    figures = { figureText:getFigureHTML( figureFinder.getFigure( figureText ) ) for figureText in getAllFigureTexts( BibleObject ) }
+    figureFinder.copyFiles( os.path.join( WEBoutputFolder, 'images' ) )
+    figureFinder.reportMissing()
+
     try:
         import bible_organisational_system
         if hasattr(bible_organisational_system, 'exportToHtml5'):
@@ -949,7 +970,8 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
                 BW_PROGRAM_NAME,
                 BW_PROGRAM_VERSION,
                 today_str,
-                createSectionCrossReference
+                createSectionCrossReference,
+                figures
             )
             ignoredMarkers.update(ignored)
             unhandledMarkers.update(unhandled)
@@ -972,12 +994,7 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
                     vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  " + f"WARNING: Unhandled toHTML5 markers were {unhandledMarkers}" )
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
                 vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Zipping HTML5 files…" )
-            zf = zipfile.ZipFile( os.path.join( outputFolderpath, 'AllWebFiles.zip' ), 'w', compression=zipfile.ZIP_DEFLATED )
-            for filename in os.listdir( WEBoutputFolder ):
-                if not filename.endswith( '.zip' ):
-                    filepath = os.path.join( WEBoutputFolder, filename )
-                    zf.write( filepath, filename ) # Save in the archive without the path
-            zf.close()
+            zipWebsite( WEBoutputFolder, os.path.join( outputFolderpath, 'AllWebFiles.zip' ) )
             if validationSchema:
                 last_bbb = list(BibleObject.books.keys())[-1]
                 xw = MLWriter( filenameDict[last_bbb], WEBoutputFolder, 'HTML' )
@@ -990,7 +1007,7 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
     except ImportError:
         pass
 
-    html5Globals = {}
+    html5Globals = { 'figures':figures }
     if 'HTML5Files' not in controlDict or controlDict['HTML5Files']=='byBook':
         for BBB,bookData in BibleObject.books.items(): # Now export the books
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
@@ -1025,12 +1042,7 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
     # Now create a zipped collection
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
         vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Zipping HTML5 files…" )
-    zf = zipfile.ZipFile( os.path.join( outputFolderpath, 'AllWebFiles.zip' ), 'w', compression=zipfile.ZIP_DEFLATED )
-    for filename in os.listdir( WEBoutputFolder ):
-        if not filename.endswith( '.zip' ):
-            filepath = os.path.join( WEBoutputFolder, filename )
-            zf.write( filepath, filename ) # Save in the archive without the path
-    zf.close()
+    zipWebsite( WEBoutputFolder, os.path.join( outputFolderpath, 'AllWebFiles.zip' ) )
 
     if validationSchema: validationResult = xw.validate( validationSchema ) # Returns a 3-tuple: intCode, logString, errorLogString
     if BibleOrgSysGlobals.maxProcesses > 1:

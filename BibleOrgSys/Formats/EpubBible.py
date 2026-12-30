@@ -35,6 +35,7 @@ import multiprocessing
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
+from BibleOrgSys.Internals.ExportFigures import FigureFinder
 from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
@@ -227,6 +228,9 @@ nav ol { list-style: none; padding-left: 0; }
 nav ol ol { margin: 0.2em 0 0.8em 1em; }
 nav ol ol li { display: inline-block; min-width: 2.2em; }
 section.title { text-align: center; margin-top: 20%; }
+span.figure { display: block; margin: 0.6em 0; text-align: center; }
+span.figure img { max-width: 100%; }
+span.caption { display: block; font-size: 0.85em; font-style: italic; }
 section.title p { margin-top: 1em; }
 """
 
@@ -249,7 +253,8 @@ def createEpubBible( BibleObject, outputFolderpath:Path, controlDict:dict ) -> b
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
         vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Exporting to EPUB format…" )
     ignoredMarkers, unhandledMarkers = set(), set()
-    lostCounts:dict[str,int] = defaultdict( int ) # Things that we can't include, e.g., figures (because we don't have the images)
+    lostCounts:dict[str,int] = defaultdict( int ) # Things that we can't include
+    figureFinder = FigureFinder( BibleObject, 'toEPUB' )
 
     def getMetadata( controlName:str, *settingsNames:str ) -> str:
         """ Get the value from the control file, else from the Bible's own metadata. """
@@ -431,6 +436,18 @@ def createEpubBible( BibleObject, outputFolderpath:Path, controlDict:dict ) -> b
             notes.append( f'<aside epub:type="footnote" role="doc-footnote" id="n{noteCount}"><p><a href="#r{noteCount}">{origin}</a> {noteHTML}</p></aside>' )
             return f'<a class="note" epub:type="noteref" role="doc-noteref" href="#n{noteCount}" id="r{noteCount}">{caller}</a>'
 
+        def makeFigure( figureText:str ) -> str:
+            """
+            Return the XHTML for the picture with its caption if we have the file,
+                otherwise save any caption as a footnote, and return the XHTML for its caller.
+
+            (An EPUB isn't allowed to use pictures from the web.)
+            """
+            figure = figureFinder.getFigure( figureText )
+            if not figure.filepath: return makeNote( 'footnote', figure.getUSFMNote( C, V ) ) if figure.caption else ''
+            caption = f'<span class="caption">{escape( figure.captionLine )}</span>' if figure.captionLine else ''
+            return f'<span class="figure"><img src="images/{figure.outputFilename}" alt="{escape( figure.alternativeText, escapeQuotes=True )}"/>{caption}</span>'
+
         def makeHTML( text:str, extras:list[tuple[str,int,str]] ) -> str:
             """ Convert BOS text with its footnotes, etc. """
             bits:list[str] = []
@@ -439,7 +456,7 @@ def createEpubBible( BibleObject, outputFolderpath:Path, controlDict:dict ) -> b
             for extraType,extraIndex,extraText in extras:
                 if extraType in ('fn','en','ef'): caller = makeNote( 'footnote', extraText )
                 elif extraType in ('xr','ex'): caller = makeNote( 'xref', extraText )
-                elif extraType == 'fig': lostCounts['figure'] += 1; continue # We don't have the image
+                elif extraType == 'fig': caller = makeFigure( extraText )
                 elif extraType in ('vp','ww','str','sem'): continue # Nothing needed here
                 else:
                     logging.error( f"toEPUB: Unexpected {extraType!r} extra at {BBB} {C}:{V}" )
@@ -630,7 +647,8 @@ def createEpubBible( BibleObject, outputFolderpath:Path, controlDict:dict ) -> b
                         '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>',
                         '<item id="css" href="style.css" media-type="text/css"/>',
                         '<item id="titlepage" href="title.xhtml" media-type="application/xhtml+xml"/>'] \
-                    + [f'<item id="{itemID}" href="{filename}" media-type="application/xhtml+xml"/>' for itemID,filename,_title,_chapters in bookEntries]
+                    + [f'<item id="{itemID}" href="{filename}" media-type="application/xhtml+xml"/>' for itemID,filename,_title,_chapters in bookEntries] \
+                    + [f'<item id="picture{n}" href="images/{figure.outputFilename}" media-type="{figure.mediaType}"/>' for n,figure in enumerate( figureFinder.foundFigures, start=1 )]
     spineLines = [f'<itemref idref="{itemID}"/>' for itemID in ['titlepage','nav']+[entry[0] for entry in bookEntries]]
     package = f'''<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid" xml:lang="{language}" dir="{direction}">
@@ -664,6 +682,7 @@ def createEpubBible( BibleObject, outputFolderpath:Path, controlDict:dict ) -> b
         zf.writestr( 'OEBPS/toc.ncx', ncx )
         zf.writestr( 'OEBPS/style.css', EPUB_CSS )
         for pageFilename,page in files.items(): zf.writestr( f'OEBPS/{pageFilename}', page )
+        for figure in figureFinder.foundFigures: zf.write( figure.filepath, f'OEBPS/images/{figure.outputFilename}' )
 
     if ignoredMarkers:
         logging.info( f"toEPUB: Ignored markers were {ignoredMarkers}" )
@@ -671,6 +690,7 @@ def createEpubBible( BibleObject, outputFolderpath:Path, controlDict:dict ) -> b
         logging.warning( f"toEPUB: Unhandled markers (treated as ordinary paragraphs) were {unhandledMarkers}" )
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
             vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"  WARNING: Unhandled toEPUB markers were {unhandledMarkers}" )
+    figureFinder.reportMissing()
     if lostCounts:
         logging.warning( f"toEPUB: Couldn't include {dict(lostCounts)}" )
     if BibleOrgSysGlobals.verbosityLevel > 0 and BibleOrgSysGlobals.maxProcesses > 1:
@@ -860,6 +880,17 @@ class EpubBible( Bible ):
                 if noteText: pieces.append( f'\\f + {noteText}\\f*' )
                 else: logging.warning( f"EpubBible: Missing note in {BBB} for {element.get( 'href' )!r}" )
                 return
+            if className == 'figure' or tag == 'figure': # A picture with its caption
+                image = next( (subelement for subelement in element.iter() if getTag( subelement ) == 'img'), None )
+                if image is not None:
+                    captionElements = [subelement for subelement in element.iter() if subelement.get( 'class' )=='caption' or getTag( subelement )=='figcaption']
+                    def tidyValue( value:str ) -> str: return ' '.join( value.replace( '\\', '/' ).replace( '|', '/' ).replace( '"', "'" ).split() )
+                    caption = tidyValue( ''.join( captionElements[0].itertext() ) ) if captionElements else ''
+                    description, source = tidyValue( image.get( 'alt' ) or '' ), tidyValue( image.get( 'src' ) or '' )
+                    if source.startswith( 'images/' ): source = source[7:] # That's only where it is in the EPUB file
+                    altAttribute = f'alt="{description}" ' if description and description != 'Picture' and not caption.startswith( description ) else ''
+                    pieces.append( f'\\fig {caption}|{altAttribute}src="{source}"\\fig*' )
+                    return
             if tag in ('p','h1','h2','h3','h4','h5','h6','div') and className == 'b':
                 startLine( 'b' ); finishLine(); return
             if tag in ('p','h1','h2','h3','h4','h5','h6') or tag=='div' and usfm_markers_py.is_newline_marker( className ):

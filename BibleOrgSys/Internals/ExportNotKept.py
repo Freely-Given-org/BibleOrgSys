@@ -37,6 +37,7 @@ Then we only have to count each kind of information in the loaded Bible.
 from collections import Counter
 import re
 
+from BibleOrgSys.Internals.ExportFigures import FigureFinder, getAllFigureTexts
 from BibleOrgSys.Internals.NotKept import notKeptSummary
 
 
@@ -127,7 +128,7 @@ NOT_KEPT_BY_EXPORT = {
     'categories of notes': ('toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toEasyWorshipBible','toUSX2XML','toUSFXXML','toOSISXML',
         'toZefaniaXML','toHaggaiXML','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote','toSwordModule','totheWord','toMySword',
         'toESword','toMyBible','toSwordSearcher','toDrupalBible','toAccordance','toYET','toOnlineBible','toTeX',),
-    'pictures': ('toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toEasyWorshipBible','toUSX2XML','toOSISXML','toZefaniaXML','toHaggaiXML',
+    'pictures': ('toText','toVPL','toSPB','toMarkdown','toHTML5','toEPUB','toEasyWorshipBible','toUSX2XML','toZefaniaXML','toHaggaiXML',
         'toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote','toSwordModule','totheWord','toMySword','toESword','toMyBible',
         'toSwordSearcher','toDrupalBible','toAccordance','toYET','toOnlineBible','toTeX',),
     'published verse numbers': ('toVPL','toSPB','toEasyWorshipBible','toZefaniaXML','toHaggaiXML','toOpenSongXML','toRoundtripXML','toBebliaXML',
@@ -243,6 +244,8 @@ NOT_KEPT_BY_EXPORT = {
         'toTeX',),
     }
 
+EXPORTS_WITH_PICTURE_FILES = ('toMarkdown','toHTML5','toEPUB',) # These do keep the pictures if their files were supplied with the source text
+
 LINE_DESCRIPTIONS = {
     's':'section headings', 's1':'section headings', 's2':'section headings', 's3':'section headings', 's4':'section headings',
         'ms':'section headings', 'ms1':'section headings', 'ms2':'section headings', 'ms3':'section headings',
@@ -330,14 +333,25 @@ def countBibleInformation( bibleObject, givenBookList=None ) -> Counter[str]:
 # end of ExportNotKept.countBibleInformation
 
 
-def getExportNotKeptCounts( bibleObject, methodName:str, informationCounts:Counter[str]|None=None ) -> dict[str,int]:
+def countPicturesWithFiles( bibleObject, givenBookList=None ) -> int:
+    """
+    Count the pictures in the loaded books that we have the files for.
+    """
+    figureFinder = FigureFinder( bibleObject, 'ExportNotKept' )
+    return sum( figureFinder.getFigure( figureText ).filepath is not None for figureText in getAllFigureTexts( bibleObject, givenBookList ) )
+# end of ExportNotKept.countPicturesWithFiles
+
+
+def getExportNotKeptCounts( bibleObject, methodName:str, informationCounts:Counter[str]|None=None, givenBookList=None ) -> dict[str,int]:
     """
     Returns what the given export (e.g., 'toUSFM2') of this Bible can't keep, e.g., {'glosses':12, 'links':3}.
 
     If you want several exports, it's faster to give the result from countBibleInformation.
     """
     if methodName not in EXPORT_NAMES: raise ValueError( f"There's no information about what {methodName!r} doesn't keep" )
-    if informationCounts is None: informationCounts = countBibleInformation( bibleObject )
+    if informationCounts is None: informationCounts = countBibleInformation( bibleObject, givenBookList )
+    if methodName in EXPORTS_WITH_PICTURE_FILES and informationCounts['pictures']:
+        informationCounts = +( informationCounts - Counter( { 'pictures':countPicturesWithFiles( bibleObject, givenBookList ) } ) )
     return { description:count for description,count in informationCounts.items() if methodName in NOT_KEPT_BY_EXPORT[description] }
 # end of ExportNotKept.getExportNotKeptCounts
 
@@ -351,7 +365,7 @@ def getExportsNotKeptLines( bibleObject, givenBookList=None ) -> list[str]:
     informationCounts = countBibleInformation( bibleObject, givenBookList )
     resultLines = []
     for methodName,exportName in EXPORT_NAMES.items():
-        if (summary := notKeptSummary( getExportNotKeptCounts( bibleObject, methodName, informationCounts ) )):
+        if (summary := notKeptSummary( getExportNotKeptCounts( bibleObject, methodName, informationCounts, givenBookList ) )):
             resultLines.append( f"{exportName} '{summary.removeprefix( 'Not kept: ' )}'" )
     return resultLines
 # end of ExportNotKept.getExportsNotKeptLines

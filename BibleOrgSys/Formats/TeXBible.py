@@ -19,6 +19,10 @@ Module for exporting a Bible as TeX files,
     createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath:Path )
 
 The code was moved here from BibleWriter.py in December 2026.
+
+CHANGELOG:
+    2026-12-30 Use fonts for other scripts (e.g., the PDFs of Hindi and Tamil Bibles were blank) and for symbols that aren't in our main font,
+                    allow line breaks inside long joined words, e.g., the_surface_of, and show the book and chapter at the top of each page
 """
 from datetime import datetime
 from pathlib import Path
@@ -41,13 +45,66 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_M
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "TeXBible"
 PROGRAM_NAME = "TeX Bible exporter"
-PROGRAM_VERSION = '0.03'
+PROGRAM_VERSION = '0.04'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
 
 
 logger = logging.getLogger( SHORT_PROGRAM_NAME )
+
+
+# Our main font (Charis SIL) only has Latin and Cyrillic (and some Greek) letters, so other scripts need their own fonts
+#   (Greek and Hebrew are handled separately: see Bible1.cls and Bible2.cls)
+# Each entry is the characters, then the fontspec options, then the fonts to try (the first one that's installed is used)
+INDIC_PUNCTUATION = '\u0964\u0965' # Dandas are used by lots of scripts
+TEX_SCRIPT_FONTS = {
+    'Devanagari': ('\u0900-\u097f\ua8e0-\ua8ff', 'Script=Devanagari', ('Noto Serif Devanagari','Noto Sans Devanagari','FreeSerif')),
+    'Bengali': (f'\u0980-\u09ff{INDIC_PUNCTUATION}', 'Script=Bengali', ('Noto Serif Bengali','Noto Sans Bengali','FreeSerif')),
+    'Gurmukhi': (f'\u0a00-\u0a7f{INDIC_PUNCTUATION}', 'Script=Gurmukhi', ('Noto Serif Gurmukhi','Noto Sans Gurmukhi','FreeSerif')),
+    'Gujarati': (f'\u0a80-\u0aff{INDIC_PUNCTUATION}', 'Script=Gujarati', ('Noto Serif Gujarati','Noto Sans Gujarati','FreeSerif')),
+    'Oriya': (f'\u0b00-\u0b7f{INDIC_PUNCTUATION}', 'Script=Oriya', ('Noto Serif Oriya','Noto Sans Oriya','FreeSerif')),
+    'Tamil': (f'\u0b80-\u0bff{INDIC_PUNCTUATION}', 'Script=Tamil', ('Noto Serif Tamil','Noto Sans Tamil','FreeSerif')),
+    'Telugu': (f'\u0c00-\u0c7f{INDIC_PUNCTUATION}', 'Script=Telugu', ('Noto Serif Telugu','Noto Sans Telugu')),
+    'Kannada': (f'\u0c80-\u0cff{INDIC_PUNCTUATION}', 'Script=Kannada', ('Noto Serif Kannada','Noto Sans Kannada','FreeSerif')),
+    'Malayalam': (f'\u0d00-\u0d7f{INDIC_PUNCTUATION}', 'Script=Malayalam', ('Noto Serif Malayalam','Noto Sans Malayalam','FreeSerif')),
+    'Sinhala': ('\u0d80-\u0dff', 'Script=Sinhala', ('Noto Serif Sinhala','Noto Sans Sinhala','FreeSerif')),
+    'Thai': ('\u0e00-\u0e7f', 'Script=Thai', ('Noto Serif Thai','Noto Sans Thai','FreeSerif')),
+    'Lao': ('\u0e80-\u0eff', 'Script=Lao', ('Noto Serif Lao','Noto Sans Lao')),
+    'Tibetan': ('\u0f00-\u0fff', 'Script=Tibetan', ('Noto Serif Tibetan','Noto Sans Tibetan')),
+    'Myanmar': ('\u1000-\u109f\ua9e0-\ua9ff\uaa60-\uaa7f', 'Script=Myanmar', ('Noto Serif Myanmar','Noto Sans Myanmar','Padauk')),
+    'Khmer': ('\u1780-\u17ff\u19e0-\u19ff', 'Script=Khmer', ('Noto Serif Khmer','Noto Sans Khmer')),
+    'Georgian': ('\u10a0-\u10ff\u1c90-\u1cbf\u2d00-\u2d2f', 'Script=Georgian', ('Noto Serif Georgian','Noto Sans Georgian','DejaVu Serif')),
+    'Armenian': ('\u0530-\u058f\ufb13-\ufb17', 'Script=Armenian', ('Noto Serif Armenian','Noto Sans Armenian','DejaVu Serif')),
+    'Ethiopic': ('\u1200-\u139f\u2d80-\u2ddf\uab00-\uab2f', 'Script=Ethiopic', ('Noto Serif Ethiopic','Noto Sans Ethiopic','Abyssinica SIL','FreeSerif')),
+    'Arabic': ('\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\ufb50-\ufdff\ufe70-\ufefc', 'Script=Arabic', ('Scheherazade New','Scheherazade','Noto Naskh Arabic','FreeSerif')),
+    'Syriac': ('\u0700-\u074f', 'Script=Syriac', ('Noto Sans Syriac','Noto Sans Syriac Estrangela','Estrangelo Edessa')),
+    'Hangul': ('\u1100-\u11ff\u3130-\u318f\uac00-\ud7af', 'Script=Hangul', ('Noto Serif CJK KR','Noto Sans CJK KR')),
+    'CJK': ('\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef\U00020000-\U0002fa1f', 'Script=CJK', ('Noto Serif CJK SC','Noto Sans CJK SC','Droid Sans Fallback')),
+    'Symbol': ('\u2190-\u2bff\U0001f000-\U0001faff', '', ('DejaVu Sans','Noto Sans Symbols2','FreeSerif')), # Only used if the main font doesn't have it
+    }
+TEX_RIGHT_TO_LEFT_SCRIPTS = ('Arabic','Syriac')
+TEX_LINE_BREAK_LOCALES = { 'Thai':'th', 'Lao':'lo', 'Khmer':'km', 'Myanmar':'my', 'CJK':'zh' } # They don't have spaces between words
+def _getScriptRegex( scriptName:str, characters:str ) -> str:
+    """ Returns the regex (as a named group) for one run of that script. """
+    if scriptName == 'Symbol': return f'(?P<Symbol>[{characters}])\ufe0f?' # One at a time, without any emoji variation selector
+    run = f'[{characters}][{characters}\u0300-\u036f\u200c\u200d]*'
+    if scriptName in TEX_RIGHT_TO_LEFT_SCRIPTS: run += f'(?:[ \u00a0]+{run})*' # Includes spaces so that the word order is right
+    return f'(?P<{scriptName}>{run})'
+TEX_SCRIPT_RE = re.compile( '|'.join( _getScriptRegex( scriptName, characters ) for scriptName,(characters,_options,_fonts) in TEX_SCRIPT_FONTS.items() ) )
+
+# These scripts have lots of very long words (and TeX usually has no hyphenation patterns for them), so allow lines to break between syllables,
+#   i.e., before a consonant that's not part of a conjunct (so not after a virama), with at least three characters on each side
+TEX_SYLLABLE_BREAK_RES = {
+    'Tamil': re.compile( '(?<=[\u0b80-\u0bff]{3})(?<!\u0b95\u0bcd(?=\u0bb7))(?<!\u0bb8\u0bcd(?=\u0bb0))(?=[\u0b95-\u0bb9](?!\u0bcd)[\u0b80-\u0bff]{2})' ), # (Tamil has very few conjuncts)
+    'Telugu': re.compile( '(?<=[\u0c00-\u0c7f]{3})(?<!\u0c4d)(?=[\u0c15-\u0c39][\u0c00-\u0c7f]{2})' ),
+    'Kannada': re.compile( '(?<=[\u0c80-\u0cff]{3})(?<!\u0ccd)(?=[\u0c95-\u0cb9][\u0c80-\u0cff]{2})' ),
+    'Malayalam': re.compile( '(?<=[\u0d00-\u0d7f]{3})(?<!\u0d4d)(?=[\u0d15-\u0d39][\u0d00-\u0d7f]{2})' ),
+    }
+
+# Allow lines to break after these characters inside joined words, e.g., the_surface_of, and=the=earth, or earth/land (but not the // optional line break)
+TEX_WORD_BREAK_RE = re.compile( r'(?<!\s)(?:[_=]|(?<!/)/(?!/))(?!\s)' )
+TEX_WORD_BREAK_PLACEHOLDER = '\x1e'
 
 
 def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath:Path ) -> bool:
@@ -100,10 +157,25 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
                               'd':'BibleDescriptiveTitle', 'qa':'BibleAcrosticHeading', 'sp':'BibleSpeaker', 'cd':'BibleChapterDescription',
                               'sd1':'BibleSemanticDivision', 'sd2':'BibleSemanticDivision', 'sd3':'BibleSemanticDivision', 'sd4':'BibleSemanticDivision', }
     TEX_ESCAPES = { '\\':'\\textbackslash{}', '{':'\\{', '}':'\\}', '$':'\\$', '&':'\\&', '#':'\\#', '%':'\\%',
-                    '^':'\\textasciicircum{}', '_':'\\_', } # Note: ~ is a non-breaking space in both USFM and TeX
+                    '^':'\\textasciicircum{}', '_':'\\_',
+                    TEX_WORD_BREAK_PLACEHOLDER:'\\BibleWordBreak{}', } # Note: ~ is a non-breaking space in both USFM and TeX
     USFM_MARKER_RE = re.compile( r'\\(\+?)([a-z][a-z0-9-]*)(\*|[ \n]|$)' )
     ATTRIBUTES_RE = re.compile( r'\|[^\\|]*(?=\\\+?[a-z][a-z0-9-]*\*)' ) # e.g., the |strong="H1234" in \w word|strong="H1234"\w*
     TABLE_CELL_RE = re.compile( r'\\t[hc][rc]?\d+(?:-\d+)? ?' )
+
+    # Find which fonts we need
+    usedCharacters = set()
+    for bookObject in BibleObject.books.values():
+        for bookName in bookObject.getAssumedBookNames(): usedCharacters.update( bookName )
+        for entry in bookObject._processedLines: usedCharacters.update( entry.getFullText() or '' )
+    usedScripts = { match.lastgroup for match in map( TEX_SCRIPT_RE.match, usedCharacters ) if match }
+    scriptFontLines = []
+    for scriptName,(_characters,fontOptions,fontNames) in TEX_SCRIPT_FONTS.items():
+        if scriptName in usedScripts:
+            scriptFontLines.append( '\\BibleFontFoundfalse' )
+            scriptFontLines.extend( f'\\BibleTryScriptFont{{{scriptName}}}{{{fontOptions}}}{{{fontName}}}' for fontName in fontNames )
+            if scriptName in TEX_LINE_BREAK_LOCALES: scriptFontLines.append( f'\\BibleLineBreakLocale{{{TEX_LINE_BREAK_LOCALES[scriptName]}}}' )
+
 
     def writeTeXHeader( writer ) -> None:
         """
@@ -112,6 +184,7 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
         """
         for line in (
             "\\documentclass[a4paper]{Bible} % use our own Bible document class found in Bible.cls",
+            *scriptFontLines,
             "",
             #"\\usepackage{xltxtra} % Extra customizations for XeLaTeX;",
             #"% xltxtra automatically loads fontspec and xunicode, both of which you need",
@@ -149,10 +222,19 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
         if match.group( 'Hebrew' ): return f'\\BibleHebrewText{{{match.group()}}}'
         return match.group() if MAIN_FONT_GREEK_CHARACTERS_RE.fullmatch( match.group() ) else f'\\BibleGreekText{{{match.group()}}}'
 
+    def markOtherScript( match:re.Match ) -> str:
+        """ Mark the text (or symbol) that needs a different font """
+        if match.lastgroup == 'Symbol': return f'\\BibleSymbolText{{{match.group( "Symbol" )}}}'
+        text = match.group()
+        if match.lastgroup in TEX_SYLLABLE_BREAK_RES: text = TEX_SYLLABLE_BREAK_RES[match.lastgroup].sub( r'\\BibleSyllableBreak{}', text )
+        return f"\\{'BibleRTLScriptText' if match.lastgroup in TEX_RIGHT_TO_LEFT_SCRIPTS else 'BibleScriptText'}{{{match.lastgroup}}}{{{text}}}"
+
     def escapeTeX( plainText:str ) -> str:
-        """ Escape TeX special characters (and convert USFM optional line breaks), and mark any Greek and Hebrew """
+        """ Escape TeX special characters (and convert USFM optional line breaks), and mark any Greek and Hebrew (and other scripts) """
+        plainText = TEX_WORD_BREAK_RE.sub( rf'\g<0>{TEX_WORD_BREAK_PLACEHOLDER}', plainText )
         escapedText = ''.join( TEX_ESCAPES.get( char, char ) for char in plainText ).replace( '//', '\\allowbreak{}' )
-        return GREEK_OR_HEBREW_RE.sub( markScript, escapedText )
+        escapedText = GREEK_OR_HEBREW_RE.sub( markScript, escapedText )
+        return TEX_SCRIPT_RE.sub( markOtherScript, escapedText ) if usedScripts else escapedText
 
     def texText( givenText:str ) -> str:
         """

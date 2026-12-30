@@ -129,7 +129,17 @@ impl Counter {
             | "divineName" | "hi" | "name" | "note" | "seg" | "transChange" | "w" | "foreign" | "signed" | "inscription" | "reference" | "q"
             | "milestone" | "catchWord" | "rdg" => {}
             "a" | "abbr" | "index" if !el.attrs.is_empty() => {} // It's the attributes that matter (and they've already been counted)
-            "figure" => self.count("pictures", 1),
+            "figure" => {
+                for sub in &el.children { // It gets loaded as a \fig field, but only with plain text
+                    if matches!(sub.tag.as_str(), "caption" | "reference") {
+                        self.attributes(sub, Some(el));
+                        for sub2 in &sub.children { self.element_but_not_text(sub2); }
+                        if has_content(&sub.tail) { self.lost_text_after(sub); }
+                    } else { self.visit(sub, el); }
+                }
+                if has_content(&el.text) && el.children.iter().any(|sub| sub.tag == "caption") { self.lost_text_in(el); }
+                return;
+            }
             _ => self.element_but_not_text(el),
         }
 
@@ -163,6 +173,7 @@ impl Counter {
         let parent_tag = parent.map_or("", |parent| parent.tag.as_str());
         let description = match (el.tag.as_str(), name) {
             ("chapter" | "verse", "osisID") => return true,
+            ("figure", "src" | "alt" | "size" | "location" | "rights") => return true,
             ("chapter" | "verse", "n") => {
                 let id = el.attr("osisID").or(el.attr("sID")).or(el.attr("eID")).unwrap_or("");
                 if id.rsplit('.').next() == Some(value) { return true; }
@@ -301,6 +312,12 @@ mod tests {
         let body = r#"<div type="book" osisID="Gen"><chapter sID="Gen.1" osisID="Gen.1"/>lost<verse sID="Gen.1.1" osisID="Gen.1.1"/>kept<verse eID="Gen.1.1"/>
             <table><head>Lost</head><row><cell>Kept</cell></row></table><seg type="x-small">k</seg><chapter eID="Gen.1"/></div>"#;
         assert_eq!(counts_of(body), [entry("pieces of text after ‘chapter’ elements", 1), entry("small letters", 1), entry("‘head’ elements", 1)]);
+    }
+
+    #[test]
+    fn figures_are_kept() {
+        let figure = r#"a <figure src="a.jpg" alt="b" size="col" rights="c"><caption>d</caption><reference>1:1</reference></figure> e"#;
+        assert_eq!(counts_of(&in_verse(figure)), []);
     }
 
     #[test]

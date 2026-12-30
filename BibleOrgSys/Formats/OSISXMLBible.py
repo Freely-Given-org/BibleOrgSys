@@ -54,6 +54,7 @@ from BibleOrgSys.Reference.ISO_639_3_Languages import ISO_639_3_Languages
 from BibleOrgSys.Bible import Bible, BibleBook
 from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKERS, OFTEN_IGNORED_USFM_HEADER_MARKERS
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
+from BibleOrgSys.Internals.ExportFigures import FigureFinder
 from BibleOrgSys.Internals.ExportHelpers import getPublishedChapterNumber, getVerseEndIndexes
 from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, USFM_OPTIONAL_LINE_BREAK_RE, getStrongsLanguage, getStrongsNumbers, removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBibleBook import InternalBibleExtraList
@@ -3931,6 +3932,10 @@ def getOSISRefFromTarget( target:str ) -> str|None:
 # end of getOSISRefFromTarget
 
 
+OSIS_FIGURE_PARENTS = ('p','title','cell','div','chapter','note') # The only elements where the schema allows a <figure> (e.g., not in <l> or <item>)
+OSIS_CHARACTER_FIELD_RE = re.compile( r'\\\+?(?!t[hc]|v[ap])[a-z][a-z0-9]*([ *])' ) # Start or end of a character field
+
+
 def convertUSFMCharacterMarkersToOSIS( text:str, context:str='p', location:str='', defaultLanguage:str='' ) -> str:
     """
     Convert the USFM character markers (including nested \\+ markers) in the (already XML-escaped) text
@@ -4049,6 +4054,8 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
 
     ignoredMarkers, unhandledMarkers, unhandledBooks = set(), set(), []
     metadata = BibleObject.getMetadata()
+    figureFinder = FigureFinder( BibleObject, 'toOSISXML' ) # We only use the names of the pictures (not the files)
+    includeFigures = controlDict.get( 'osisFigures', 'Yes' ) != 'No' # else only show the captions (as footnotes)
 
     # Let's write a Sword locale while we're at it — might be useful if we make a Sword module from this OSIS file
     xlg = controlDict.get( 'xmlLanguage' ) or metadata.shortLanguageCode or 'und' # Undetermined
@@ -4145,14 +4152,6 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
             if '&lt;&lt;' in adjText or '&gt;&gt;' in adjText: # The text has already been escaped
                 logging.warning( f"toOSIS: Unexpected double angle brackets in {toOSISGlobals['verseRef']}: {marker!r} field is {textToCheck!r}" )
                 adjText = adjText.replace('&lt;&lt;','“' ).replace('&gt;&gt;','”' )
-            if '\\fig ' in adjText: # Figure is not used in Sword modules so we'll remove it from the OSIS (for now at least)
-                ix1 = adjText.find( '\\fig ' )
-                ix2 = adjText.find( '\\fig*' )
-                if ix2 == -1: logging.error( f"toOSIS: Missing fig end marker for OSIS in {toOSISGlobals['verseRef']}: {marker!r} field is {textToCheck!r}" )
-                else:
-                    if BibleObject.doExtraChecking: assert ix2 > ix1
-                    adjText = adjText[:ix1] + adjText[ix2+5:] # Remove the \\fig..\\fig* field
-                    logging.warning( f"toOSIS: Figure reference removed for OSIS generation in {toOSISGlobals['verseRef']}: {marker!r} field" )
             if '\\t' in adjText: adjText = USFM_TABLE_CELL_RE.sub( ' ', adjText ) # e.g., after a verse number that's in the middle of a table row
             if '//' in adjText: adjText = USFM_OPTIONAL_LINE_BREAK_RE.sub( ' ', adjText )
             adjText = convertUSFMCharacterMarkersToOSIS( adjText, context, toOSISGlobals['verseRef'], getStrongsLanguage( BBB ) )
@@ -4162,9 +4161,11 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
             return adjText
         # end of createOSISXMLFile.checkOSISText
 
-        def processXRefsAndFootnotes( verse, extras:InternalBibleExtraList, offset=0 ):
+        def processXRefsAndFootnotes( verse, extras:InternalBibleExtraList, offset=0, context:str='p' ):
             """
-            Convert cross-references and footnotes and return the adjusted verse text.
+            Convert cross-references, footnotes, and figures and return the adjusted verse text.
+
+            context is the OSIS element that the text goes into (because some of them can't contain figures).
             """
             selfReference = None # The last xo anchor, used for following xo fields with only a letter (b, c, etc.)
 
@@ -4280,6 +4281,21 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                 return result
             # end of createOSISXMLFile.processNote
 
+            def processFigure( figureText:str, textBefore:str ) -> str:
+                """
+                Return the OSIS code for the figure
+                    (or for a footnote with any caption, if we can't have a figure here).
+                """
+                figure = figureFinder.getFigure( figureText )
+                openCount = sum( 1 if match.group(1)==' ' else -1 for match in OSIS_CHARACTER_FIELD_RE.finditer( textBefore ) )
+                if not includeFigures or context not in OSIS_FIGURE_PARENTS or openCount > 0: # e.g., in a poetry line or in the words of Jesus
+                    return processNote( escapeOSISText( figure.getUSFMNote( C, V ) ), 'fn' ) if figure.caption else ''
+                def escapeValue( value:str ) -> str: return escapeOSISText( value.replace( '\\', '/' ) ).replace( '"', '&quot;' )
+                attributes = ''.join( f' {name}="{escapeValue( value )}"' for name,value in (('src',figure.source),('alt',figure.description),('size',figure.size),('rights',figure.copyright)) if value )
+                return f"<figure{attributes}>{f'<caption>{escapeValue( figure.caption )}</caption>' if figure.caption else ''}" \
+                        f"{f'<reference>{escapeValue( figure.reference )}</reference>' if figure.reference else ''}</figure>"
+            # end of createOSISXMLFile.processFigure
+
             # XML-escape the text before any markup is inserted,
             #   remembering how far each position moves so that the notes still go in the right places
             shiftAt = None
@@ -4319,10 +4335,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                     if extraType in ('fn','en','xr'): # Endnotes are handled like footnotes
                         extra = processNote( adjText, extraType )
                     elif extraType == 'fig':
-                        logging.critical( "OSISXML figure not handled yet" )
-                        extra = '' # temp
-                        #extra = processFigure( extraText )
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fig got", extra )
+                        extra = processFigure( extraText, verse[:adjIndex] )
                     elif extraType == 'str':
                         extra = '' # temp
                     elif extraType == 'sem':
@@ -4488,8 +4501,9 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                     openElement( BOSMarker, OSISTag, attribInfo, explicit=True )
                 suspendedElements.clear()
             if openStack and openStack[-1][1] == 'lg': closeTop() # <lg> can't directly contain text
-            adjText = processXRefsAndFootnotes( text, extras ) if offset is None else processXRefsAndFootnotes( text, extras, offset )
-            writerObject.writeLineText( checkOSISText( adjText, openStack[-1][1] if openStack else 'div' ), noTextCheck=True )
+            context = openStack[-1][1] if openStack else 'div'
+            adjText = processXRefsAndFootnotes( text, extras, offset or 0, context )
+            writerObject.writeLineText( checkOSISText( adjText, context ), noTextCheck=True )
         # end of createOSISXMLFile.writeText
 
 
@@ -4547,7 +4561,8 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                 ignoredMarkers.add( marker )
             elif marker in ('headers','chapters','v='): pass # BOS nesting and pre-heading markers not needed here
             elif marker in ('mt1','mt2','mt3','mt4', 'mte1','mte2',):
-                if text: writerObject.writeLineOpenClose( 'title', checkOSISText( processXRefsAndFootnotes( text, extras ), 'title' ), [('type','main'),('level',marker[-1]),('canonical',"false")] )
+                if (adjustedText := processXRefsAndFootnotes( text, extras )): # It might only have a picture
+                    writerObject.writeLineOpenClose( 'title', checkOSISText( adjustedText, 'title' ), [('type','main'),('level',marker[-1]),('canonical',"false")], noTextCheck=bool(extras) )
             elif marker == 'intro':
                 openElement( marker, 'div', [('type',"introduction"),('canonical',"false")] )
             elif marker in ('is1','is2'): # These have BOS end markers
@@ -4566,13 +4581,13 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                 if text: writerObject.writeLineOpenClose( 'title', checkOSISText( processXRefsAndFootnotes( text, extras ), 'title' ) )
                 openElement( 'iot-list', 'list', explicit=False ) # Closed by ¬iot
             elif marker in ('io1','io2','io3','io4',):
-                if text: writerObject.writeLineOpenClose( 'item', checkOSISText( processXRefsAndFootnotes( text, extras ), 'item' ), noTextCheck='\\' in text )
+                if text: writerObject.writeLineOpenClose( 'item', checkOSISText( processXRefsAndFootnotes( text, extras, context='item' ), 'item' ), noTextCheck='\\' in text )
             elif marker in ('ilist','list'):
                 openElement( marker, 'list' )
             elif marker in ('ili1','ili2',): # These don't have BOS end markers
                 if not openStack or openStack[-1][1] != 'list': # The BOS nesting didn't put this one inside an 'ilist'
                     openElement( 'ili-list', 'list', explicit=False )
-                adjustedText = processXRefsAndFootnotes( text, extras, 0 )
+                adjustedText = processXRefsAndFootnotes( text, extras, 0, 'item' )
                 writerObject.writeLineOpenClose( 'item', checkOSISText( adjustedText, 'item' ), ('type','x-indent-'+marker[-1]), noTextCheck=True )
             elif marker in ('li1','li2','li3','li4', 'lim1','lim2','lim3','lim4', 'lf',):
                 openElement( marker, 'item', ('type', 'x-indent-'+marker[-1] if marker.startswith('li') else f'x-lim-indent-{marker[-1]}' if marker.startswith('lim') else f'x-{marker}') )
@@ -4647,10 +4662,10 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                 if openStack and openStack[-1][1] != 'div': logging.error( f"toOSIS: Didn't expect reference 'sr' marker after {toOSISGlobals['verseRef']}" )
                 if text:
                     writerObject.writeLineOpen( 'title', ('type','scope') )
-                    writerObject.writeLineOpenClose( 'reference', checkOSISText( processXRefsAndFootnotes( text, extras ), 'reference' ) )
+                    writerObject.writeLineOpenClose( 'reference', checkOSISText( processXRefsAndFootnotes( text, extras, context='reference' ), 'reference' ) )
                     writerObject.writeLineClose( 'title' )
             elif marker == 'sp':
-                if text: writerObject.writeLineOpenClose( 'speaker', checkOSISText( processXRefsAndFootnotes( text, extras ), 'speaker' ) )
+                if text: writerObject.writeLineOpenClose( 'speaker', checkOSISText( processXRefsAndFootnotes( text, extras, context='speaker' ), 'speaker' ) )
             elif marker == 'qa': # Acrostic heading
                 makeRoomForTitle()
                 if text: writerObject.writeLineOpenClose( 'title', checkOSISText( processXRefsAndFootnotes( text, extras ), 'title' ), ('type',"acrostic") )
@@ -4695,7 +4710,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                 if text or extras:
                     logging.warning( f"toOSIS: {BibleObject.abbreviation} wrote unhandled {marker} field in {BBB} {C}:{V} as a generic paragraph: {text!r}" )
                     OSISTag = 'seg' if openStack and openStack[-1][1] in ('p','l','item','head','q') else 'p'
-                    writerObject.writeLineOpenClose( OSISTag, checkOSISText( processXRefsAndFootnotes( text, extras ), OSISTag ), ('type',f'x-{marker}'), noTextCheck=True )
+                    writerObject.writeLineOpenClose( OSISTag, checkOSISText( processXRefsAndFootnotes( text, extras, context=OSISTag ), OSISTag ), ('type',f'x-{marker}'), noTextCheck=True )
                 unhandledMarkers.add( marker )
                 continue
             if extras and marker not in OSIS_EXTRAS_HANDLED_MARKERS:
