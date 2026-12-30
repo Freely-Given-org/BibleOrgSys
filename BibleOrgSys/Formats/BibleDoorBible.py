@@ -47,7 +47,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_M
 LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleDoorBible"
 PROGRAM_NAME = "BibleDoor Bible exporter"
-PROGRAM_VERSION = '0.03'
+PROGRAM_VERSION = '0.04'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -134,9 +134,7 @@ def createBibleDoorTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
             assert len(currentText) > 50 or 'ms1=' in currentText # Can be as short as one verse at Neh 1:1
         if BibleObject.doExtraChecking: assert sectionCV not in bookIndexDict
         elif sectionCV in bookIndexDict:
-            logger.critical( f"_toBibleDoorText at {BBB} {savedC}:{savedV}—{lastC}:{lastV} is overwriting a section: {sectionCV} currentCV={C}:{V}" )
-            logger.critical( f"  savedText={savedText!r}" )
-            logger.critical( f"  currentText={currentText!r}" )
+            logger.error( f"_toBibleDoorText has more than one section starting at {sectionCV} in {BBB} (now at {C}:{V}): {currentText[:60]!r}" )
         bookIndexDict[sectionCV] = len(bookText)
         bookIndexList.append( (savedC,savedV, lastC,lastV, len(bookText),len(currentText)) )
         bookText += currentText
@@ -190,6 +188,11 @@ def createBibleDoorTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
                 V = advancePrechapterV( V )
                 lastV = V
             if pseudoMarker in ('id','usfm','ide','h','toc1','toc2','toc3','rem','ie'): continue # don't need these
+            isPeriph = pseudoMarker == 'periph'
+            if isPeriph: # The title of a peripheral division (e.g., Preface) is a major heading
+                fullText = fullText.split( '|', 1 )[0].strip()
+                if not fullText: continue
+                pseudoMarker = 'ms1'
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"_toBibleDoorText processing {BibleObject.abbreviation!r} {pseudoMarker!r} {fullText[:60]+('…' if len(fullText)>60 else '')}" )
             if pseudoMarker in ('vp#',):
                 ignoredMarkers.add( pseudoMarker )
@@ -199,13 +202,13 @@ def createBibleDoorTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'BDText2', BBB, pseudoMarker, repr(fullText) )
 
             if (BBB=='FRT' and pseudoMarker=='is1') \
-            or pseudoMarker == 's1' \
+            or pseudoMarker == 's1' or isPeriph \
             or (pseudoMarker == 'c' \
                 and ((C in ('I','0') or needToSaveByChapter) \
                     or (BBB=='PRO' and cleanText in ('11','12','13','14','15','16','17','18','19','20','21','22','26','27','28','29')))
                 ):
                 headingOnly = currentText and all( line.split( paragraphDelimiter, 1 )[0] in keepWithNextMarkers for line in currentText.split( '\n' ) )
-                if headingOnly and (pseudoMarker=='s1' or C not in ('I','0')): # e.g., \ms1 and \mr before the first \s1 of a chapter, two \s1 lines together, or \s1 before \c
+                if headingOnly and (pseudoMarker=='s1' or isPeriph or C not in ('I','0')): # e.g., \ms1 and \mr before the first \s1 of a chapter, two \s1 lines together, or \s1 before \c
                     pass # Keep the earlier heading with this section (rather than making it a section on its own)
                 elif currentText: # start a new section
                     if pseudoMarker=='s1':
@@ -224,6 +227,7 @@ def createBibleDoorTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
                         C = cleanText
                         V = '1' # Catch up on the chapter number
                         #if savedV == '0': savedV = '1' # Assume no intro so get a more likely verse number
+                    if C == 'I' and V.isdigit(): lastV = str( int(V) - 1 ) # This line starts the next section
                     savePreviousSection()
                 else: # Nothing to save, e.g., an \s1 straight after a \c (which has already saved the previous section)
                     logger.debug( f"_toBibleDoorText {BibleObject.abbreviation} had no text to save for an index entry around {BBB} {C}:{V}" )
@@ -268,7 +272,7 @@ def createBibleDoorTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
                     currentText += f'{pendingChapterText}{{v{cleanText}}}' # ignores footnotes on verse numbers
                     pendingChapterText = ''
             elif pseudoMarker in paragraphMarkers:
-                if pseudoMarker == 's1' and not currentText: # (If there's text, it's a major heading for this section)
+                if (pseudoMarker == 's1' or isPeriph) and not currentText and (bookText or C != 'I'): # (If there's text, it's a major heading for this section, and the first introduction section always starts at 1)
                     savedC, savedV = C, V
                     sectionCV = f'{C}v{V}'
                 if currentText: currentText += '\n'
