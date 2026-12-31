@@ -6,6 +6,7 @@ Tests for things that are lost or displayed badly in the formats that are made f
     angle brackets in the text, and the slashes between the parts of Hebrew words.
 Plus the matching parts of the USX and OSIS exports.
 """
+import json
 import logging
 from pathlib import Path
 import sqlite3
@@ -15,6 +16,7 @@ import unittest.mock
 from xml.etree import ElementTree
 
 from BibleOrgSys import BibleOrgSysGlobals
+from BibleOrgSys.BibleWriter import getDefaultSchemaFilepath
 from BibleOrgSys.Formats.BibleDoorBible import createBibleDoorCHTMLFiles
 from BibleOrgSys.Formats.ESFMBible import ESFMBible
 from BibleOrgSys.Formats.HTML5Bible import formatHTMLVerseText
@@ -168,6 +170,69 @@ class ExportForReadingTests( unittest.TestCase ):
         self.assertIn( '\\BibleChapterLabel{1}{Chapter One \\BibleCharacterStyleKW{Bride}}', TeXText )
         self.assertNotIn( '\\chapterNumber{1}', TeXText ); self.assertIn( '\\chapterNumber{2}', TeXText )
         self.assertIn( 'Chapter One', next( self.folderpath.joinpath( 'md' ).glob( '**/*SNG*.md' ) ).read_text( encoding='utf-8' ) )
+
+    def test_direction_marks_in_verse_numbers( self ) -> None:
+        """ Verse ranges in right-to-left languages often have a hidden mark in them, which has to be ignored when interpreting them """
+        bible = self.loadBible( ACT='\\c 1\n\\p\n\\v 1 One.\n\\v 2\u200f-3 Two\\f + \\fr 1:2\u200f-3 \\ft Note.\\f*.\n\\s1 Head\n\\p\n\\v 4\u200f,5 Four.\n\\v 6 Six.\n' )
+        def getText( exportName:str, pattern:str ) -> str:
+            outputFolder = self.folderpath.joinpath( exportName )
+            getattr( bible, exportName )( outputFolder )
+            return next( outputFolder.glob( pattern ) ).read_text( encoding='utf-8' )
+        OSIS = getText( 'toOSISXML', '*.xml' )
+        for osisID in ('Acts.1.2 Acts.1.3','Acts.1.4 Acts.1.5'): self.assertIn( f'osisID="{osisID}"', OSIS )
+        self.assertIn( '<VERS vnumber="2" enumber="3">', getText( 'toZefaniaXML', '*.xml' ) )
+        HTML = getText( 'toHTML5', '**/*ACT.html' )
+        self.assertIn( 'id="C1V2-3"', HTML )
+        self.assertIn( 'href="#C1V2"', HTML ) # From the note
+        verses = self.getSQLVerses( bible, 'toMySword', '**/*.mybible', 'SELECT * FROM Bible' )
+        self.assertEqual( [(C,V) for (_B,C,V),verseText in verses.items() if 'Two' in (verseText or '')], [(1,2)] ) # Not repeated for verse 3
+
+    def test_MyBible_character_markers( self ) -> None:
+        bible = self.loadBible( GEN='\\c 1\n\\p\n\\v 1 In \\pn Eden\\pn* and \\png Egypt\\png* \\add a \\+wh word\\+wh*\\add*.\n' )
+        verses = self.getSQLVerses( bible, 'toMyBible', '**/*.SQLite3', 'SELECT * FROM verses' )
+        self.assertIn( 'In Eden and Egypt <i>a word</i>.', next( iter( verses.values() ) ) )
+
+    def test_chapter_descriptions( self ) -> None:
+        bible = self.loadBible( MRK='\\c 1\n\\cd About \\it one\\it*\\f + \\ft Note.\\f*\n\\s1 First\n\\p\n\\v 1 Beginning.\n\\c 2\n\\cd About two\n\\s1 Second\n\\p\n\\v 1 Going.\n' )
+        HTMLFolder, BDFolder = self.folderpath.joinpath( 'HTML5' ), self.folderpath.joinpath( 'BibleDoor' )
+        bible.toHTML5( HTMLFolder )
+        self.assertRegex( next( HTMLFolder.glob( '**/*MRK.html' ) ).read_text( encoding='utf-8' ),
+                            r'(?s)<p class="chapterDescription">About <span class="italic">one</span><a class="footnoteLinkSymbol" title="Note.".+<p class="chapterDescription">About two</p>' )
+        with self.assertNoLogs( 'BibleDoorBible', logging.ERROR ): bible.toBibleDoor( BDFolder )
+        BDText = next( BDFolder.glob( 'ByBook*TXT/MRK*.txt' ) ).read_text( encoding='utf-8' )
+        self.assertIn( 'cd=About \\it one\\it*\\f + \\ft Note.\\f*\ns1=First\n', BDText )
+        startC, startV, offset, length = json.loads( next( BDFolder.glob( 'ByBook*TXT/MRK*.idx' ) ).read_text( encoding='utf-8' ) )[-1][:4]
+        self.assertEqual( (startC,startV), (2,1) )
+        self.assertTrue( BDText[offset:offset+length].startswith( 'cd=About two\ns1=Second\n' ), BDText ) # Not left at the end of the first chapter
+        self.assertIn( 'About two', next( BDFolder.glob( 'BySection*CHTML/*MRK*' ) ).read_text( encoding='utf-8' ) )
+
+    def test_notes_on_headings( self ) -> None:
+        """ These were already in the export, but we got an error message anyway """
+        bible = self.loadBible( JOS='\\c 1\n\\cl Chapter\\f + \\ft One.\\f*\n\\p\n\\v 1 Beginning.\n\\sp Him\\f + \\ft Two.\\f*\n\\tr \\tc1 \\v 2 King\\f + \\ft Three.\\f* \\tcr2 one\n' )
+        BDFolder = self.folderpath.joinpath( 'BibleDoor' )
+        with self.assertNoLogs( 'BibleDoorBible', logging.ERROR ), self.assertNoLogs( 'HTML5Bible', logging.WARNING ): bible.toBibleDoor( BDFolder )
+        CHTML = next( BDFolder.glob( 'BySection*CHTML/*JOS*' ) ).read_text( encoding='utf-8' )
+        for note in ('One.','Two.','Three.'): self.assertIn( note, CHTML )
+
+    def test_USX_validity( self ) -> None:
+        """ Verses must end inside a paragraph, and acrostic headings can't have words with attributes """
+        bible = self.loadBible( SNG='\\c 1\n\\p\n\\v 1 One.\n\\r (Mark 1:1)\n\\p\n\\v 2 Two.\n\\sp Him\n\\qa \\w Alef|x-occurrence="1"\\w*\n\\q1\n\\v 3 Three\n\\r (Mark 1:2)\n\\q1 more.\n\\c 2\n\\p\n\\v 1 End.\n\\sp Her\n' )
+        outputFolder = self.folderpath.joinpath( 'USX' )
+        results = bible.toUSXXML( outputFolder, validationSchema=getDefaultSchemaFilepath( 'DerivedFiles/usx_3.1.rng' ) )
+        USX = next( outputFolder.glob( '**/*SNG.usx' ) ).read_text( encoding='utf-8' )
+        self.assertEqual( results[0], 0, results[2] )
+        self.assertIn( 'One.<verse eid="SNG 1:1" /></para>', USX )
+        self.assertIn( '<para style="qa">Alef</para>', USX )
+        self.assertIn( 'more.<verse eid="SNG 1:3" /></para>', USX )
+        self.assertEqual( USX.count( ' eid="SNG 1:' ), 3 )
+
+    def test_reference_in_introduction( self ) -> None:
+        bible = self.loadBible( SNG='\\ip See (\\xt \\ref 1 John 4:8|1JN 4:8\\ref*\\xt*) first.\n\\c 1\n\\p\n\\v 1 One.\n' )
+        for exportName,pattern,expected in ( ('toUSXXML','**/*SNG.usx','See (<ref loc="1JN 4:8">1 John 4:8</ref>) first.'), ('toUSFXXML','*.xml','See (1 John 4:8) first.') ):
+            with self.subTest( exportName=exportName ):
+                outputFolder = self.folderpath.joinpath( exportName )
+                getattr( bible, exportName )( outputFolder )
+                self.assertIn( expected, next( outputFolder.glob( pattern ) ).read_text( encoding='utf-8' ) )
 
     def test_USX_alternate_numbers( self ) -> None:
         """ USX 3.1 only allows alternate numbers as attributes of chapters and verses """

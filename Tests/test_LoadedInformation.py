@@ -16,11 +16,14 @@ import os
 from pathlib import Path
 import pickle
 import tempfile
+from types import SimpleNamespace
 
 sys.path.append( os.path.abspath( os.path.join( os.path.dirname(__file__), '../' ) ) )
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.Formats.DBLBible import DBLBible
 from BibleOrgSys.Formats.OSISXMLBible import OSISXMLBible
+from BibleOrgSys.Formats.PTX7Bible import loadPTXVersifications as loadPTX7Versifications
+from BibleOrgSys.Formats.PTX8Bible import loadPTX8Versifications
 from BibleOrgSys.Formats.UnboundBible import UnboundBible
 from BibleOrgSys.Formats.USFMBible import USFMBible
 from BibleOrgSys.Formats.USFM2Bible import USFM2Bible
@@ -225,6 +228,18 @@ class LoadedInformationTests( unittest.TestCase ):
         self.assertEqual( [entry.getCleanText() for entry in book._processedLines if entry.getMarker()=='v'], ['1','2-3'] )
         with contextlib.redirect_stdout( io.StringIO() ): bible.check()
         self.assertNotIn( 'Missing verse', str( book.checkResultsDictionary ) )
+
+
+    def test_obsolete_versification_code( self ) -> None:
+        realLine = '2ES ' + ' '.join( f'{chapter}:40' for chapter in range( 1, 17 ) )
+        logging.disable( logging.NOTSET )
+        for function in (loadPTX7Versifications, loadPTX8Versifications):
+            for line,isReported in ( ('3ES 1:1',False), ('3ES 1:40 2:48',True), ('ZZZ 1:1',True) ):
+                with self.subTest( function=function.__name__, line=line ):
+                    self.folder.joinpath( 'versification.vrs' ).write_text( f'# Test\n{realLine}\n{line}\n', encoding='utf-8' )
+                    bible = SimpleNamespace( sourceFilepath=self.folder, sourceFolder=self.folder, filepathsNotYetLoaded=[os.path.join( self.folder, 'versification.vrs' )] )
+                    with self.assertLogs( level='ERROR' ) if isReported else self.assertNoLogs( level='ERROR' ): results = function( bible )
+                    self.assertEqual( {str( BBB ):len(counts) for BBB,counts in results['versification']['VerseCounts'].items()}, {'LES':16} )
 
 
     def test_USFX_companion_files( self ) -> None:

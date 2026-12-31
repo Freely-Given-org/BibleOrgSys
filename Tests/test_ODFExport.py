@@ -18,6 +18,7 @@ from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -40,7 +41,7 @@ except ImportError:
 HAVE_LIBREOFFICE = uno is not None and os.name == 'posix' and bool( shutil.which( 'libreoffice' ) or shutil.which( 'soffice' ) )
 
 SOURCES = { '64-2JN.SFM':'\\id 2JN\n\\h 2 John\n\\mt1 2 John\n\\c 1\n\\p\n\\v 1 The elder writes\\f + \\ft Or: sends\\f* this.\n',
-            '65-3JN.SFM':'\\id 3JN\n\\h 3 John\n\\mt1 3 John\n\\c 1\n\\p\n\\v 1 To dear Gaius.\n' }
+            '65-3JN.SFM':'\\id 3JN\n\\h 3 John\n\\mt1 3 John\n\\ip See (\\xt \\ref 1 John 4:8|1JN 4:8\\ref*\\xt*) first.\n\\c 1\n\\cd About Gaius\n\\p\n\\v 1 To dear Gaius.\n' }
 
 EXPORT_PROGRAM = """
 import sys; sys.path[:0] = [sys.argv[1]]; sys.path.append( sys.argv[2] )
@@ -108,7 +109,10 @@ class ODFExportTestCase(unittest.TestCase):
         self.assertEqual( sorted( path.name for path in outputFolder.iterdir() ),
                             ['00-JN2_BOS-BibleWriter.odt','01-JN3_BOS-BibleWriter.odt','AllODFFiles.zip'] )
         with zipfile.ZipFile( outputFolder.joinpath( '01-JN3_BOS-BibleWriter.odt' ) ) as zf:
-            self.assertIn( 'To dear Gaius.', zf.read( 'content.xml' ).decode() )
+            content = re.sub( '</?text:span[^>]*>', '', zf.read( 'content.xml' ).decode() )
+        self.assertIn( 'To dear Gaius.', content )
+        self.assertIn( 'See (1 John 4:8) first.', content )
+        self.assertRegex( content, '<text:p text:style-name="Descriptive_20_Title">About Gaius</text:p>' )
 
     def test_severalAtOnce(self) -> None:
         """ They mustn't stop each other (or anyone else's LibreOffice), and folder names can have special characters """

@@ -61,7 +61,7 @@ from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKER
 LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleHandler"
 PROGRAM_NAME = "USX XML Bible handler"
-PROGRAM_VERSION = '0.62'
+PROGRAM_VERSION = '0.63'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -488,8 +488,10 @@ USX_OPEN_PARA_MARKERS = frozenset( USFM_BIBLE_PARAGRAPH_MARKERS ) | {'lh','lf','
 USX_TEXT_ONLY_PARA_STYLES = ('ide','h','h1','h2','h3','toc1','toc2','toc3','toca1','toca2','toca3','rem','usfm')
 USX_TABLE_CELL_RE = re.compile( r'\\(t[hc])([rc]?)(?:(\d+)(?:-(\d+))?)?(?: +|$|(?=[\\<]))' ) # e.g., \\th1, \\tcr2, \\tc1-2 (spans two columns)
 USX_CELL_ALIGNMENTS = { '':'start', 'c':'center', 'r':'end' }
+USX_WORD_FIELD_RE = re.compile( r'<char style="w"[^>]*>([^<]*)</char>' )
 USX_ANY_CHAR_TAG_RE = re.compile( r'</?char\b[^>]*>' )
 USX_NESTING_TAG_RE = re.compile( r'<(/?)(para|cell|note|char)\b[^>]*?(/?)>|<verse [^>]*\bsid="([^"]+)"' )
+USX_XT_FIELD_RE = re.compile( r'\\(\+?)xt ([^|\\]*?)(?:\|[^\\]*)?\\\1xt\*' ) # e.g., \\xt Mark 1:2\\xt*
 USX_REFERENCE_FIELD_RE = re.compile( r'\\(\+?)ref ([^|]*?)(?:\|([^\\]*))?\\\1ref\*' ) # e.g., \\ref 6:8|MIC 6:8\\ref*
 USX_ALTERNATE_NUMBER_RE = re.compile( r'\s*\\(?:va|ca) (\d+\w*(?:[-,:]\d+\w*)*)\s*\\(?:va|ca)\*\s*' ) # At the start of the text, e.g., \\va 2\\va*
 USX_EMBEDDED_NUMBER_RE = re.compile( r'\\(\+?)(va|ca) ([^\\]*)\\\1\2\*' ) # Anywhere in the text
@@ -843,6 +845,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 endCharMarker = f'\\+{charMarker}*'
                 if endCharMarker in adjText:
                     adjText = adjText.replace( endCharMarker, '</char>' )
+            if 'xt ' in adjText: adjText = USX_XT_FIELD_RE.sub( r'\2', adjText ) # USX only has xt inside notes, so just keep the reference(s)
             if '|' in adjText: # Put any USFM attributes into the opening tags
                 adjText = _moveAttributes( adjText )
             if '\\z' in adjText or '\\+z' in adjText:
@@ -1304,6 +1307,19 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             xw.writeLineOpenSelfclose( 'verse', [('eid',f'{USXAbbrev} {C}:{V}')] )
             haveOpenVerse = False # So we don't do it again
 
+        def _closeFinishedVerse() -> None:
+            """
+            If a paragraph is about to be closed for a heading (or blank line) but there's no more verse text before the verse ends,
+                write the verse end milestone now, because it isn't allowed between paragraphs.
+            """
+            if not haveOpenVerse or not haveOpenPara: return
+            for laterIndex in range( lineIndex+1, len(bkData._processedLines) ):
+                laterMarker = bkData._processedLines[laterIndex].getMarker()
+                if laterMarker in ('v~','XXXp~','c~','tr'): return # There's still more to come
+                if laterIndex in lastVerseEndIndexes: _closeVerse(); return
+                if laterMarker in ('v','c'): return
+        # end of toUSXXML._closeFinishedVerse
+
         def _closeCell() -> None:
             nonlocal haveOpenCell
             if haveOpenCell:
@@ -1521,6 +1537,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             # elif markerContentType == 'N': # N = never, e.g., b, nb
             elif marker in ('b','ib'):
                 # print( f"toUSXXML: {BBB} {C}:{V} has a {originalMarker} line containing '{adjText}': {haveOpenPara=} {needToCloseVerse=}" )
+                _closeFinishedVerse()
                 _closeParagraph()
                 milestones = ''.join( _convertMilestone( match ) for match in USFM_MILESTONE_RE.finditer( adjText ) ) if adjText else ''
                 if adjText and USFM_MILESTONE_RE.sub( '', adjText ).strip():
@@ -1534,10 +1551,13 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 #assert getMarkerContentType == 'A' # A = always, e.g.,  ide, mt, h, s, ip, etc.
                 if markerContentType != 'A':
                     logger.critical( f"BibleWriter.toUSXXML: ToProgrammer — markerContentType should be 'A': {marker!r} is {markerContentType!r} Why?" )
+                _closeFinishedVerse()
                 _closeParagraph()
                 paraStyle = originalMarker if originalMarker else marker
                 paraText = _handleInternalTextMarkersForUSX(adjText)
-                if paraStyle in USX_TEXT_ONLY_PARA_STYLES and '<char' in paraText:
+                if paraStyle == 'qa' and '<char' in paraText: # USX doesn't allow word fields there, e.g., ULT \qa \w א|x-occurrence="1"\w*
+                    paraText = USX_WORD_FIELD_RE.sub( r'\1', paraText )
+                elif paraStyle in USX_TEXT_ONLY_PARA_STYLES and '<char' in paraText:
                     paraText = USX_ANY_CHAR_TAG_RE.sub( '', paraText ) # e.g., OET-LV \h Yō\sup ʼēl\sup*/(Joel)
                 xw.writeLineOpenClose( 'para', paraText, ('style',paraStyle), noTextCheck=True ) # no checks coz might already have embedded XML
         # assert not haveOpenPara, f"toUSXXML.writeUSXBook ended with haveOpenPara at end of {BBB}"

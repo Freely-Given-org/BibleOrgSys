@@ -160,6 +160,7 @@ nav ul li {
 /* Main text */
 
   p.chapterLabel { text-align:center; font-size:1.5em; color:green; } /* cl */
+  p.chapterDescription { text-align:center; font-style:italic; } /* cd */
 
   p.proseParagraph { text-indent:2em } /* p -- this is the standard text paragraph */
   p.indentedProseParagraph1 { margin-left:2em; } /* pi1 */

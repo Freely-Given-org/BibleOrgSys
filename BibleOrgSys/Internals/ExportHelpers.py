@@ -13,6 +13,9 @@ Helpers for export formats that are more limited than our internal Bibles:
     getBibleForReading() is for formats that are made for reading, so also without the slashes that
         the Open Scriptures Hebrew Bible has between the parts of its words, e.g., בְּ/רֵאשִׁ֖ית.
 
+    removeDirectionMarks() is for interpreting references in right-to-left languages, because they often have invisible marks in them
+        (but the loader has already removed them from our verse numbers).
+
     joinLetteredVerses() is for formats that only allow plain numbers for verses,
         so verses like 50a and 50b (after verse 50) can be included at the end of verse 50.
 
@@ -22,6 +25,7 @@ Helpers for export formats that are more limited than our internal Bibles:
     getAlignedTexts() and getAlignmentMilestones() are for formats that can store unfoldingWord alignments.
 
 CHANGELOG:
+    2026-12-31 Added removeDirectionMarks()
     2026-12-31 Added getBibleForReading()
     2026-12-26 First version
 """
@@ -39,7 +43,7 @@ from bible_organisational_system import InternalBibleEntry, InternalBibleEntryLi
 LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ExportHelpers"
 PROGRAM_NAME = "BOS export helpers"
-PROGRAM_VERSION = '0.04'
+PROGRAM_VERSION = '0.05'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -146,6 +150,16 @@ def getBibleForReading( BibleObject ):
     newBible.books = { BBB:newBooks.get( BBB, bookObject ) for BBB,bookObject in BibleObject.books.items() }
     return newBible
 # end of ExportHelpers.getBibleForReading
+
+
+DIRECTION_MARKS_RE = re.compile( '[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]' ) # Invisible marks, e.g., U+200F right-to-left mark
+
+def removeDirectionMarks( text:str ) -> str:
+    """
+    Remove any invisible direction marks, e.g., from a verse range like 25-26 in Arabic (where there's often a U+200F before the hyphen).
+    """
+    return text if text.isascii() else DIRECTION_MARKS_RE.sub( '', text )
+# end of ExportHelpers.removeDirectionMarks
 
 
 LETTERED_VERSE_RE = re.compile( r'(\d+)[A-Za-z]+' )

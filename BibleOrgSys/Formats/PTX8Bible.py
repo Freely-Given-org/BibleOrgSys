@@ -52,10 +52,10 @@ from BibleOrgSys.Reference.LDML import LDMLFile
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "Paratext8Bible"
 PROGRAM_NAME = "Paratext-8 Bible handler"
-PROGRAM_VERSION = '0.27'
+PROGRAM_VERSION = '0.28'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -477,7 +477,8 @@ def loadPTX8Versifications( BibleObject, folderpath=None ) -> dict|None:
                             if BibleOrgSysGlobals.debugFlag: assert C.isdigit() and V.isdigit()
                             PTXVersifications[versificationName]['VerseCounts'][BBB][C] = V
                     except KeyError:
-                        logging.error( f"Unknown {versificationFilepath!r} USFM book code in loadPTX8Versifications from {USFMBookCode}" )
+                        if line.split() != ['3ES','1:1']: # Paratext's obsolete code for 2ES (which has its own line) -- most files still have this dummy entry
+                            logging.error( f"Unknown {versificationFilepath!r} USFM book code in loadPTX8Versifications from {USFMBookCode}" )
 
         try: BibleObject.filepathsNotYetLoaded.remove( versificationFilepath )
         except ValueError: logging.critical( f"PTX8 versification file seemed unexpected: {versificationFilepath}" )

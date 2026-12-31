@@ -2338,7 +2338,9 @@ See the supplied BibleBooksCodes.ReadMe.txt for more details.
   </BibleBookCodes>
   <BibleBookCodes>
     <!-- 2 Esdras is Latin Esdras. It is also called 4 Esdras or 4 Ezra in the Catholic tradition.
-        It is called 3 Esdras in the Russian and Georgian traditions. -->
+        It is called 3 Esdras in the Russian and Georgian traditions.
+        3ES is an obsolete Paratext code for this book, but many versification (.vrs) files still have a dummy 3ES 1:1 line as well as the real 2ES line,
+            so 3ES mustn't be added here as another code or it would replace the correct verse counts. -->
     <originalLanguageCode>lat</originalLanguageCode>
     <bookName>(Unknown)</bookName>
     <bookNameEnglishGuide>Latin Esdras / 2 Esdras / 3 Esdras / 4 Esdras / 4 Ezra</bookNameEnglishGuide>
