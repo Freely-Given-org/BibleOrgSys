@@ -91,10 +91,10 @@ from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisational
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MyBibleBible"
 PROGRAM_NAME = "MyBible Bible format handler"
-PROGRAM_VERSION = '0.40'
+PROGRAM_VERSION = '0.41'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -242,7 +242,8 @@ def balanceWJ( line:str ) -> str:
 
 
 # The text after these is normally in a following v~ field
-MYBIBLE_EMPTY_PARAGRAPH_MARKERS = ('m','p','b','pi1','pi2','pi3','pmc','pc','pr','pmr','cls','nb','ib','mi1','pm','pmo',
+MYBIBLE_PROSE_PARAGRAPH_MARKERS = ('p','pi1','pi2','pi3','pmc','pc','pr','pmr','cls','mi1','mi2','mi3','pm','pmo','po','ph1','ph2','ph3','lit')
+MYBIBLE_EMPTY_PARAGRAPH_MARKERS = MYBIBLE_PROSE_PARAGRAPH_MARKERS + ('m','b','nb','ib',
                                     'q1','q2','q3','q4','qm1','qm2','qm3','qr','qc','qd',)
 
 
@@ -1157,25 +1158,13 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                     #else: composedLine += '<pb/>'
                 #else: # there is text
                     #composedLine += '~^~line'+adjustLine(BBB,C,V,text)
-            elif marker in ( 'p', 'b', ):
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, marker, text )
+            elif marker == 'b' or marker in MYBIBLE_PROSE_PARAGRAPH_MARKERS:
                 assert not text
                 if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
                     ourGlobals['lastLine'] = ourGlobals['lastLine'].rstrip() + '<pb/>' # append the new paragraph marker to the previous line
-                #else: composedLine += '<pb/>'
-                #composedLine += adjustLine(BBB,C,V,text)
-            elif marker in ( 'pi1', ):
+            elif marker in ( 'nb','ib', ):
                 assert not text
-            elif marker in ( 'pi2', ):
-                assert not text
-            elif marker in ( 'pi3', 'pmc', ):
-                assert not text
-            elif marker in ( 'pc', ):
-                assert not text
-            elif marker in ( 'pr', 'pmr', 'cls', ):
-                assert not text
-            elif marker in ( 'b','nb','ib', 'mi1', 'pm', 'pmo', ):
-                assert not text
+                if composedLine and composedLine[-1] not in ' >': composedLine += ' ' # Don't join two words if it's in the middle of a verse
             elif marker in ( 'q1', 'qm1', 'qr', 'qc', 'qd', ): # qr (e.g., Selah) and qc can't be aligned here, so just start a new line
                 assert not text
                 if ourGlobals['lastLine'] is not None and not composedLine: # i.e., don't do it for the very first line
@@ -1216,7 +1205,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                     if text: composedLine += '<t><i>'+adjustLine(BBB,C,V,text).replace('<i>','').replace('</i>','').strip()+'</i></t>'
                     lastMarker = marker
                     continue
-                if lastMarker == 'p': composedLine += '<pb/>' # We had a continuation paragraph
+                if lastMarker in MYBIBLE_PROSE_PARAGRAPH_MARKERS: composedLine += '<pb/>' # We had a continuation paragraph
                 elif lastMarker == 'm': composedLine += '<br/>' # We had a continuation paragraph
                 # NOTE: Other paragraph markers (e.g., q1) have already been handled above, so we only add the text (once) here
                 composedLine += adjustLine(BBB,C,V, text )

@@ -46,14 +46,15 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible
 from BibleOrgSys.Formats.USFMBibleBook import USFMBibleBook
+from BibleOrgSys.Formats.USJBible import convertUSJToUSX
 from BibleOrgSys.Formats.USXXMLBibleBook import USXXMLBibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-10-27'
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = 'ScriptureBurrito'
 PROGRAM_NAME = 'Scripture Burrito (SB) Bible handler'
-PROGRAM_VERSION = '0.02'
+PROGRAM_VERSION = '0.03'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 DEBUGGING_THIS_MODULE = False
 
@@ -232,38 +233,6 @@ def _ingredient_scope(descriptor) -> dict:
     return scope
 
 
-def _usj_to_usx(document):
-    """USJ uses USX node names and attributes, with marker replacing style."""
-    def convert(node):
-        if not isinstance(node, dict) or not isinstance(node.get('type'), str):
-            raise ValueError('Malformed USJ node')
-        kind = node['type']
-        allowed = {'USJ', 'book', 'chapter', 'verse', 'para', 'char', 'note',
-                   'table', 'row', 'cell', 'ms', 'ref', 'figure', 'optbreak', 'sidebar', 'periph'}
-        if kind not in allowed:
-            raise ValueError(f'Unsupported USJ node type {kind!r}; refusing to discard content')
-        element = ET.Element('usx' if kind == 'USJ' else kind)
-        for key, value in node.items():
-            if key in ('type', 'content'): continue
-            if not isinstance(value, (str, int, float, bool)):
-                raise ValueError(f'Unsupported USJ attribute {key!r}')
-            element.set('style' if key == 'marker' else key,
-                        str(value).lower() if isinstance(value, bool) else str(value))
-        content = node.get('content', [])
-        if not isinstance(content, list):
-            raise ValueError('USJ content must be an array')
-        for child in content:
-            if isinstance(child, str):
-                if len(element): element[-1].tail = (element[-1].tail or '') + child
-                else: element.text = (element.text or '') + child
-            else:
-                element.append(convert(child))
-        return element
-    if not isinstance(document, dict) or document.get('type') != 'USJ':
-        raise ValueError('Not a USJ document')
-    return convert(document)
-
-
 def _text_books(data, filetype) -> list:
     """Return (USFM code, parser type, bytes), including multi-book ingredients."""
     if filetype == 'USFM':
@@ -276,7 +245,7 @@ def _text_books(data, filetype) -> list:
         return [(match[1].upper(), 'USFM',
                  text[match.start():matches[i+1].start() if i+1 < len(matches) else len(text)].encode('utf-8'))
                 for i, match in enumerate(matches)]
-    root = _usj_to_usx(json.loads(data.decode('utf-8-sig'))) if filetype == 'USJ' else _xml_root(data)
+    root = convertUSJToUSX(json.loads(data.decode('utf-8-sig'))) if filetype == 'USJ' else _xml_root(data)
     if root.tag != 'usx':
         raise ValueError('XML text ingredient must have a usx root')
     results, bookRoot, code = [], None, None

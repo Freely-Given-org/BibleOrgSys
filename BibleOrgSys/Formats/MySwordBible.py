@@ -39,10 +39,10 @@ e.g.,
     And God calleth to the expanse `Heavens;' and there is an evening, and there is a morning--day second.<CM>
 """
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MySwordBible"
 PROGRAM_NAME = "MySword Bible format handler"
-PROGRAM_VERSION = '0.38'
+PROGRAM_VERSION = '0.39'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -202,6 +202,7 @@ class MySwordBible( Bible ):
         if not os.access( self.sourceFilepath, os.R_OK ):
             logging.critical( f"MySwordBible: File {self.sourceFilepath!r} is unreadable" )
 
+        self._hasTS1:bool|None = None # Not known yet
         filenameBits = os.path.splitext( self.sourceFilename )
         self.name = filenameBits[0]
         self.fileExtension = filenameBits[1]
@@ -266,7 +267,9 @@ class MySwordBible( Bible ):
         thisBook = BibleBook( self, BBB )
         thisBook.objectNameString = 'MySword Bible Book object'
         thisBook.objectTypeString = 'MySword'
-        ourGlobals = { 'haveParagraph':False }
+        if self._hasTS1 is None: # Does this module have any main titles?
+            self._hasTS1 = bool( self._queryRows( "SELECT 1 FROM Bible WHERE Scripture LIKE '%<TS1>%' LIMIT 1" ) )
+        ourGlobals = { 'haveParagraph':False, 'hasTS1':self._hasTS1 }
         haveLines = False
         for C, V, line in rows:
             if not isinstance( line, str ):

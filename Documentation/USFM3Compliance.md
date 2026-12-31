@@ -56,6 +56,7 @@ Status key: ✅ supported, ⚠️ partly supported (see notes), ❌ not supporte
 
 | Change | Status | Notes |
 |---|---|---|
+| Unified Scripture JSON (USJ) is now part of the standard | ✅ | `BibleOrgSys/Formats/USJBible.py` loads `.usj` (or `.json`) files, and `toUSJ()` exports them. Both go through USX, so they keep whatever our USX loader and exporter keep. The export is checked against the rules of the official schema. The reference converter (`usfmtc`) leaves out any text that's only a space, so if a file has none at all, the loader puts them back between words. Tests: `Tests/test_USJBible.py`. |
 | BookTitles optional | ✅ | BOS never required titles. |
 | BOM allowed | ✅ | The USFM loader strips a UTF-8 BOM, and the XML parser handles it for USX. |
 | `sts` in book headers | ✅ | |

@@ -130,6 +130,29 @@ class theWordExportTestCase(unittest.TestCase):
         self.assertIn( ('ww', 'rise|strong="H3320"'), extras ) # The Strong's number comes back
 
 
+class theWordHeadingsTestCase(unittest.TestCase):
+    def load( self, line:str, **ourGlobals ) -> list[tuple[str,str]]:
+        lines:list[tuple[str,str]] = []
+        class Book:
+            def addLine( self, marker:str, text:str ) -> None: lines.append( (marker,' '.join( text.split() )) )
+        handleRTFLine( 'test', 'GEN', 1, 1, line, Book(), { 'haveParagraph':False, **ourGlobals } )
+        return lines
+
+    def test_first_headings( self ) -> None:
+        text = [('p',''),('v','1 One.')]
+        self.assertEqual( self.load( '<TS2>The Creation<Ts>One.', hasTS1=False ), [('c','1'),('s2','The Creation')]+text ) # LEB
+        self.assertEqual( self.load( '<TS2>The Creation<Ts><TS3>Day One<Ts>One.' ), [('c','1'),('s2','The Creation'),('s3','Day One')]+text )
+        self.assertEqual( self.load( '<TS2>To the Romans<Ts>One.', hasTS1=True ), [('mt2','To the Romans'),('c','1')]+text ) # The module has other titles
+        self.assertEqual( self.load( '<TS>The Creation<Ts>One.', hasTS1=True ), [('c','1'),('s1','The Creation')]+text )
+        self.assertEqual( self.load( '<TS>Genesis<Ts>One.', hasTS=True ), [('mt1','Genesis'),('c','1')]+text ) # e-Sword
+        self.assertEqual( self.load( '<TS2>The Gospel of<Ts><TS1>Mark<Ts>One.', hasTS1=True ), [('mt2','The Gospel of'),('mt1','Mark'),('c','1')]+text )
+
+    def test_later_headings( self ) -> None:
+        """ Only the first headings can be titles """
+        for first,expected in ( ('<TS2>Prologue<Ts>',[('c','1'),('s2','Prologue')]), ('<TS1>Ecclesiastes<Ts1>',[('mt1','Ecclesiastes'),('c','1')]) ):
+            self.assertEqual( self.load( f'{first}One.<TS3>Motto<Ts>' ), expected+[('p',''),('v','1 One.'),('s3','Motto')] )
+
+
 class theWordReaderTestCase(unittest.TestCase):
 
     @classmethod
@@ -152,7 +175,7 @@ class theWordReaderTestCase(unittest.TestCase):
     def test_verses(self) -> None:
         self.assertEqual( list(self.bible.books), ['MAT'] ) # Other books are empty
         entries = getEntries( self.bible, 'MAT' )
-        self.assertEqual( entries, [('mt1','The Genealogy'), ('c','1'), ('p',''),
+        self.assertEqual( entries, [('c','1'), ('s1','The Genealogy'), ('p',''),
             ('v','1'), ('v~','The book of the \\add genealogy\\add* of Jesus Christ.'),
             ('p',''), ('v','2'), ('v~','Abraham became the father of Isaac.'),
             ('v','3-4'), ('v~','Judah became the father of Perez & Zerah.'),
@@ -200,15 +223,15 @@ class theWordModuleTagsTestCase(unittest.TestCase):
 
     def test_variants( self ) -> None:
         self.assertEqual( self.convert( '<V1{>εγινωσκεν<V1}><V2«wt»εγνω«WG1097»«RF q="β."»«Rf»> αυτην' ),
-                    ['v 1 εγινωσκεν\\f + \\fq εγινωσκεν\\ft Variant (β.): \\+w εγνω|strong="G1097"\\+w*\\f* αυτην'] )
-        self.assertEqual( self.convert( 'τον <V1>| αχας </V1> |<V2> αχαζ | </V2> δε' ), ['v 1 τον αχας\\f + \\fq αχας\\ft Variant: αχαζ\\f* δε'] )
-        self.assertEqual( self.convert( '<v>δαυιδ</v><NB>αβ<Nb> <v>δαβιδ</v><NB>τσ<Nb>' ), ['v 1 δαυιδ\\f + \\fq δαυιδ\\ft αβ\\f* δαβιδ\\f + \\fq δαβιδ\\ft τσ\\f*'] )
+                    ['v 1 εγινωσκεν\\f + \\fq εγινωσκεν \\ft Variant (β.): \\+w εγνω|strong="G1097"\\+w*\\f* αυτην'] )
+        self.assertEqual( self.convert( 'τον <V1>| αχας </V1> |<V2> αχαζ | </V2> δε' ), ['v 1 τον αχας\\f + \\fq αχας \\ft Variant: αχαζ\\f* δε'] )
+        self.assertEqual( self.convert( '<v>δαυιδ</v><NB>αβ<Nb> <v>δαβιδ</v><NB>τσ<Nb>' ), ['v 1 δαυιδ\\f + \\fq δαυιδ \\ft αβ\\f* δαβιδ\\f + \\fq δαβιδ \\ft τσ\\f*'] )
         self.assertEqual( self.convert( 'τὸν <AF⸂{\\b Βόες... Βόες} WH ] Βοὸς RP>Βόες ἐκ <AF⸀{\\b τῆς} WH ] omit RP>τῆς, Βόες<AU⸃> δὲ' ),
-                    ['v 1 τὸν Βόες ἐκ τῆς,\\f + \\fq τῆς\\ft WH ] omit RP\\f* Βόες\\f + \\fq Βόες... Βόες\\ft WH ] Βοὸς RP\\f* δὲ'] )
+                    ['v 1 τὸν Βόες ἐκ τῆς,\\f + \\fq τῆς \\ft WH ] omit RP\\f* Βόες\\f + \\fq Βόες... Βόες \\ft WH ] Βοὸς RP\\f* δὲ'] )
         self.assertEqual( self.notKept, {} )
 
     def test_notes( self ) -> None:
-        self.assertEqual( self.convert( 'the <z1>edge of the <FI>sword<Fi><z2>.”<RF>Literally “mouth”<Rf>' ), ['v 1 the edge of the \\add sword\\add*.”\\f + \\fq edge of the sword\\ft Literally “mouth”\\f*'] )
+        self.assertEqual( self.convert( 'the <z1>edge of the <FI>sword<Fi><z2>.”<RF>Literally “mouth”<Rf>' ), ['v 1 the edge of the \\add sword\\add*.”\\f + \\fq edge of the sword \\ft Literally “mouth”\\f*'] )
         self.assertEqual( self.convert( 'loi.<RX 1.9.6><AX Viis.2:23>' ), ['v 1 loi.\\x - \\xt Gen 9:6; Viis. 2:23\\x*'] )
         self.assertEqual( self.convert( '<CT>aaa part missing<CG> Dhe' ), ['v 1 \\f + \\ft aaa part missing\\f* Dhe'] )
 

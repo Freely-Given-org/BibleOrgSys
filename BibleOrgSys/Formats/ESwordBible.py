@@ -33,10 +33,10 @@ The writer composes the verses as for theWord and then converts the tags to RTF.
     Book introductions, footnotes and cross-references go into a companion commentary module (see ESwordCommentary.py).
 """
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "e-SwordBible"
 PROGRAM_NAME = "e-Sword Bible format handler"
-PROGRAM_VERSION = '0.44'
+PROGRAM_VERSION = '0.45'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -656,7 +656,7 @@ class ESwordBible( Bible ):
         thisBook = BibleBook( self, BBB )
         thisBook.objectNameString = 'e-Sword Bible Book object'
         thisBook.objectTypeString = 'e-Sword-Bible'
-        ourGlobals = { 'haveParagraph':False }
+        ourGlobals = { 'haveParagraph':False, 'hasTS':True } # All of the headings (including titles) are <TS>
         haveLines = False
         for C, V, line in rows:
             if not isinstance( line, str ):

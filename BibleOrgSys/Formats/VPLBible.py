@@ -127,15 +127,15 @@ from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
 import bos_books_codes_py
-from BibleOrgSys.Internals.InlineMarkup import VERSE_CHARACTER_MARKER_RE, removeOptionalLineBreaks, cleanVerseText
+from BibleOrgSys.Internals.InlineMarkup import VERSE_CHARACTER_MARKER_RE, removeOptionalLineBreaks, replaceTableCellMarkers, cleanVerseText
 from BibleOrgSys.Internals.ExportHelpers import joinLetteredVerses
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "VPLBible"
 PROGRAM_NAME = "VPL Bible format handler"
-PROGRAM_VERSION = '0.63'
+PROGRAM_VERSION = '0.64'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1132,7 +1132,7 @@ def createVPLFile( BibleObject, outputFolderpath:Path ) -> bool:
 
     Called by BibleWriter.toVPL (which does the set-up).
     """
-    VPL_PARAGRAPH_MARKERS = ('p','m','pi1','pi2','pi3','mi1','po','pm','pmo','pc','pr','cls','ph1','ph2','ph3')
+    VPL_PARAGRAPH_MARKERS = ('p','m','pi1','pi2','pi3','mi1','mi2','mi3','po','pm','pmo','pmc','pmr','pc','pr','cls','lit','ph1','ph2','ph3')
     def getVPLText( adjText:str ) -> str:
         """
         Convert the (adjusted) text of a line into VPL text.
@@ -1195,6 +1195,8 @@ def createVPLFile( BibleObject, outputFolderpath:Path ) -> bool:
                 elif marker in ('v~','p~'):
                     if V is not None: verseBits.append( getVPLText( entry.getAdjustedText() or '' ) )
                     pendingParagraph = False # We can't show a paragraph break inside a verse
+                elif marker == 'tr' and V is not None: # A table row in the middle of a verse
+                    verseBits.append( getVPLText( replaceTableCellMarkers( entry.getAdjustedText() or '' )[0] ) )
                 elif (entry.getCleanText() or '').strip():
                     ignoredMarkers.add( marker ) # e.g., headings and introductions
             writeVerse()

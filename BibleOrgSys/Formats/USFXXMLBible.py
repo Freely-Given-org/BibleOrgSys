@@ -60,13 +60,16 @@ import usfm_markers_py
 from usfm_markers_py import USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFXBible"
 PROGRAM_NAME = "USFX XML Bible handler"
-PROGRAM_VERSION = '0.46'
+PROGRAM_VERSION = '0.47'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
+
+
+OPTIONAL_LINE_BREAK_RE = re.compile( r'(<[^>]*>)|(?<!:)//' ) # But not inside an XML tag, e.g., in the attributes of a word
 
 logger = logging.getLogger( SHORT_PROGRAM_NAME )
 
@@ -719,7 +722,7 @@ def createUSFXXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                 elif extraType not in ('str','sem'): # We don't have these ones in USFX
                     logger.error( f"toUSFXXML: Ignored unexpected {extraType!r} extra in {BBB} {C}:{V}" )
             pieces.append( MLWriter.escape_characters( text[lastIndex:] ) )
-            return re.sub( r'(?<!:)//', '<optionalLineBreak/>', convertCharacterFormatting( ''.join( pieces ) ) )
+            return OPTIONAL_LINE_BREAK_RE.sub( lambda match: match.group( 1 ) or '<optionalLineBreak/>', convertCharacterFormatting( ''.join( pieces ) ) )
         # end of createUSFXXMLFile.getInlineXML
 
         def writeParagraphLevel( thisMarker:str, contents:str|None ) -> None:

@@ -62,10 +62,10 @@ from BibleOrgSys.Reference.BookCode import BookCode
 
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "SwordModules"
 PROGRAM_NAME = "Sword module handler"
-PROGRAM_VERSION = '0.50'
+PROGRAM_VERSION = '0.51'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1801,6 +1801,7 @@ class SwordModule():
 
 
 
+BACKSLASH = '\\'
 OSIS_TOKEN_RE = re.compile( r'<[^>]*>|[^<]+' )
 OSIS_ATTRIBUTE_RE = re.compile( r'''([\w:]+)=(?:"([^"]*)"|'([^']*)')''' )
 STRONGS_NUMBER_RE = re.compile( r'([GH])0*(\d+)' )
@@ -1808,6 +1809,7 @@ OSIS_CHARACTER_MARKERS = { 'transChange':'add', 'divineName':'nd', 'foreign':'tl
 OSIS_HI_MARKERS = { 'italic':'it', 'bold':'bd', 'emphasis':'em', 'small-caps':'sc', 'super':'sup', 'x-superscript':'sup', 'acrostic':'qac', 'underline':'em', 'normal':'no' }
 OSIS_SEG_MARKERS = { 'keyword':'k', 'otPassage':'qt', 'x-selah':'qs', 'x-transChange':'add' }
 OSIS_TITLE_MARKERS = { 'psalm':'d', 'acrostic':'qa', 'parallel':'r', 'scope':'sr', 'chapter':'cl' }
+OSIS_WORD_ATTRIBUTES = { 'morph':'x-morph', 'type':'x-wType', 'src':'x-src', 'gloss':'x-gloss', 'xlit':'x-xlit' } # We also handle lemma and savlm
 OSIS_LINE_MARKER_RE = re.compile( r'(?:m|mi|nb|pc|pr|cls|pmo?|pmc|pmr|po|lit|pi\d?|ph\d?|q[rc]|qm\d?|b)' ) # The x- types used for paragraphs that aren't \\p
 
 class OSISVerseImporter:
@@ -1833,7 +1835,7 @@ class OSISVerseImporter:
         self.openMarkers:list[str] = [] # USFM character markers
         self.elements:list[tuple[str,str,int]] = [] # (tag, closingAction, startIndex)
         self.divTypes:list[str] = []
-        self.inNote = self.inTitle = False
+        self.inNote = self.inTitle = self.afterTitle = False
         if self.inJesusWords: self.__openCharacterMarker( 'wj' )
 
         for token in OSIS_TOKEN_RE.findall( rawVerse ):
@@ -1863,6 +1865,7 @@ class OSISVerseImporter:
         text = ''.join( self.pieces )
         while True: # Remove character fields that ended up with nothing in them
             newText = re.sub( r'\\(\+?[a-z]+\d?) \s*\\\1\*', '', text )
+            newText = re.sub( r'\\(\+?(?!str\b)[a-z]+\d?) ((?:\s*\\str [^\\]*\\str\*)+\s*)\\\1\*', r'\2', newText ) # Only has Strong's numbers without any words
             if newText == text: break
             text = newText
         text = ' '.join( text.split() )
@@ -1873,8 +1876,10 @@ class OSISVerseImporter:
             if self.marker: self.__addLine( self.marker, '' )
             self.thisBook.addLine( 'v', f'{self.V} {text}' )
             self.needVerseNumber = False
-        elif text: self.__addLine( self.marker or ('v~' if self.V!='0' else 'ip'), text )
+        elif text: # The rest of a verse needs a new paragraph if it follows a heading
+            self.__addLine( self.marker or ('ip' if self.V=='0' else 'p' if self.afterTitle else 'v~'), text )
         elif self.marker and not isTitle: self.__addLine( self.marker, '' )
+        if text or nextMarker: self.afterTitle = isTitle and self.V!='0' and not self.needVerseNumber
         self.marker = nextMarker
         for marker in markersToReopen: self.__openCharacterMarker( marker )
     # end of OSISVerseImporter.__finishLine
@@ -1977,19 +1982,62 @@ class OSISVerseImporter:
             elif attributeType == 'cQuote' and attributes.get( 'marker' ): self.pieces.append( attributes['marker'] )
             elif attributeType == 'line': self.pieces.append( ' ' )
         elif tag == 'lb': self.pieces.append( ' ' )
-        elif isEmpty: pass # e.g., chapter and verse milestones, and <w> elements without any words
+        elif tag == 'w' and isEmpty: self.__addWordlessNumbers( attributes )
+        elif isEmpty: pass # e.g., chapter and verse milestones
         elif tag in OSIS_CHARACTER_MARKERS: self.__openCharacterMarker( OSIS_CHARACTER_MARKERS[tag] ); action = 'char'
         elif tag == 'hi': self.__openCharacterMarker( OSIS_HI_MARKERS.get( attributeType, 'it' ) ); action = 'char'
         elif tag == 'seg' and attributeType in OSIS_SEG_MARKERS: self.__openCharacterMarker( OSIS_SEG_MARKERS[attributeType] ); action = 'char'
         elif tag == 'reference' and attributeType == 'x-bookName': self.__openCharacterMarker( 'bk' ); action = 'char'
         elif tag == 'w' and 'w' not in self.openMarkers:
-            strongs = ','.join( ''.join( numberBits ) for numberBits in STRONGS_NUMBER_RE.findall( attributes.get( 'lemma', '' ) + ' ' + attributes.get( 'savlm', '' ) ) )
-            if strongs:
+            wordAttributes = self.__getWordAttributes( attributes )
+            if wordAttributes:
                 self.__openCharacterMarker( 'w' )
-                action = f'word |strong="{strongs}"'
+                action = f'word |{wordAttributes}'
+                self.wordAttributes = attributes # In case it turns out not to have any words
 
         if not isEmpty: self.elements.append( (tag, action, len(self.pieces)) )
     # end of OSISVerseImporter.__openElement
+
+
+    def __getStrongsNumbers( self, attributes:dict[str,str] ) -> list[str]:
+        numbers:list[str] = []
+        for bit in f"{attributes.get( 'lemma', '' )} {attributes.get( 'savlm', '' )}".split():
+            if ':' in bit and not bit.lower().startswith( 'strong:' ): continue # It's a lemma
+            for language,digits in STRONGS_NUMBER_RE.findall( bit ): numbers.append( f'{language}{digits}' )
+        return numbers
+    # end of OSISVerseImporter.__getStrongsNumbers
+
+
+    def __getWordAttributes( self, attributes:dict[str,str] ) -> str:
+        """
+        Convert the attributes of a <w> element to the ones for a \\w field,
+            e.g., strong="G3588" lemma="ο" x-morph="robinson:T-NSM"
+        (See getOSISWordFields in SwordResources.py which does the same for the CrossWire library.)
+        """
+        result, lemmas = [], []
+        numbers = self.__getStrongsNumbers( attributes )
+        if numbers: result.append( ('strong', ','.join( numbers )) )
+        for bit in f"{attributes.get( 'lemma', '' )} {attributes.get( 'savlm', '' )}".split():
+            prefix, _colon, value = bit.rpartition( ':' ) # e.g., lemma.TR:ο
+            if prefix.lower() == 'strong' or not prefix and STRONGS_NUMBER_RE.search( bit ): continue
+            if value and value not in lemmas: lemmas.append( value )
+        if lemmas: result.append( ('lemma', ' '.join( lemmas )) )
+        for name,USFMName in OSIS_WORD_ATTRIBUTES.items():
+            if attributes.get( name ): result.append( (USFMName, attributes[name]) )
+        return ' '.join( f'''{name}="{re.sub( r'["|]', '', value ).replace( BACKSLASH, '' )}"''' for name,value in result )
+    # end of OSISVerseImporter.__getWordAttributes
+
+
+    def __addWordlessNumbers( self, attributes:dict[str,str] ) -> None:
+        """
+        The original language has a word here, but it hasn't been translated,
+            e.g., <w lemma="strong:H0853" morph="strongMorph:TH8804"/>, so there's no word to attach the details to.
+        """
+        for number in self.__getStrongsNumbers( attributes ): self.pieces.append( f'\\str {number}\\str*' )
+        if any( bit and not bit.lower().startswith( 'strong:' ) for bit in f"{attributes.get( 'lemma', '' )} {attributes.get( 'savlm', '' )}".split() ) \
+        or any( attributes.get( name ) for name in OSIS_WORD_ATTRIBUTES ):
+            countNotKept( 'word details other than the Strong’s number (for words that aren’t translated)' )
+    # end of OSISVerseImporter.__addWordlessNumbers
 
 
     def __countNotKept( self, tag:str, attributes:dict[str,str] ) -> None:
@@ -1998,10 +2046,11 @@ class OSISVerseImporter:
         """
         attributeType = attributes.get( 'type', '' )
         if tag == 'w':
-            if any( bit and not bit.lower().startswith( 'strong:' ) for bit in f"{attributes.get( 'lemma', '' )} {attributes.get( 'savlm', '' )}".split() ): countNotKept( 'lemmas' )
-            if attributes.get( 'morph' ): countNotKept( 'morphology codes' )
+            if self.inNote:
+                if attributes: countNotKept( 'details of words in notes' )
+                return
             for name in attributes:
-                if name not in ('lemma','savlm','morph'): countNotKept( f'‘{name}’ attributes of ‘w’ elements' )
+                if name not in ('lemma','savlm') and name not in OSIS_WORD_ATTRIBUTES: countNotKept( f'‘{name}’ attributes of ‘w’ elements' )
         elif tag == 'reference':
             if attributes.get( 'osisRef' ) and attributeType != 'source': countNotKept( 'targets of references' )
         elif tag == 'q':
@@ -2048,7 +2097,13 @@ class OSISVerseImporter:
                 self.pieces[startIndex-1] = f'\\x - \\xo {reference} \\xt ' if self.inNote=='x' else f'\\f + \\fr {reference} \\ft '
             elif action == 'ft': self.pieces.append( '\\ft ' )
             elif action == 'char' and self.openMarkers: self.__closeCharacterMarker()
-            elif action.startswith( 'word ' ) and self.openMarkers: self.__closeCharacterMarker( action[5:] )
+            elif action.startswith( 'word ' ) and self.openMarkers:
+                lastIndex = next( (n for n in range( len(self.pieces)-1, -1, -1 ) if self.pieces[n].strip()), 0 ) # Ignore any trailing spaces
+                if self.openMarkers[-1] != 'w' or self.pieces[lastIndex] not in ('\\w ','\\+w '): self.__closeCharacterMarker( action[5:] )
+                else: # It doesn't have any words, e.g., <w lemma="strong:G5627"></w>
+                    del self.pieces[lastIndex]
+                    self.openMarkers.pop()
+                    self.__addWordlessNumbers( self.wordAttributes )
             elif action == 'line': self.__finishLine()
             elif action.startswith( 'title ' ):
                 self.__finishLine( action[6:] or None )

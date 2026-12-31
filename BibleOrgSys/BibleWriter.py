@@ -44,6 +44,7 @@ Contains functions:
     toBibleDoor( outputFolderpath:Path|None=None, removeVerseBridges=False )
     toUSX2XML( outputFolderpath:Path|None=None, controlDict=None, validationSchema=None )
     toUSXXML( outputFolderpath:Path|None=None, controlDict=None, validationSchema=None )
+    toUSJ( outputFolderpath:Path|None=None, controlDict=None ) — Unified Scripture JSON
     toUSFXXML( outputFolderpath:Path|None=None, controlDict=None, validationSchema=None )
     toOSISXML( outputFolderpath:Path|None=None, controlDict=None, validationSchema=None )
     toZefaniaXML( outputFolderpath:Path|None=None, controlDict=None, validationSchema=None )
@@ -93,6 +94,7 @@ CHANGELOG:
     2026-12-26 Added Online Bible export
     2026-12-29 Export Strong's numbers from word tables, alignments, and numbers by themselves
     2026-12-30 doAllExports: give our settings to the worker processes, and run toODF at the same time as the other exports
+    2027-01-01 Added Unified Scripture JSON (USJ) export
 """
 from typing import Any
 import os
@@ -120,10 +122,10 @@ from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisational
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
 
 
-LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleWriter"
 PROGRAM_NAME = "Bible writer"
-PROGRAM_VERSION = '1.1.5'
+PROGRAM_VERSION = '1.2.0'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -822,6 +824,32 @@ class BibleWriter( InternalBible ):
 
 
 
+    def toUSJ( self, outputFolderpath:Path|None=None, controlDict=None ) -> tuple[int,str,str]:
+        """
+        Converts the USFM information to Unified Scripture JSON (USJ) 3.1 files.
+
+        See https://docs.usfm.bible/usfm/latest/usj/index.html for more information,
+            and createUSJBible in Formats/USJBible.py for the details.
+        """
+        from BibleOrgSys.Formats.USJBible import createUSJBible
+
+        vPrint( 'Normal', DEBUGGING_THIS_MODULE, "Running BibleWriter:toUSJ…" )
+        if self.doExtraChecking: assert self.books
+
+        if not self.doneSetupGeneric: self.__setupWriter()
+        if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_USJ_Export/' )
+        if not controlDict:
+            controlDict, defaultControlFilename = {}, "To_USX_controls.txt" # Because we convert the USX files
+            try: ControlFiles.readControlFile( defaultControlFolderpath, defaultControlFilename, controlDict )
+            except FileNotFoundError:
+                logger.warning( f"Unable to read control dict {defaultControlFilename} from {defaultControlFolderpath}" )
+        self.__adjustControlDict( controlDict )
+
+        return createUSJBible( getBibleWithoutTableLinks( getBibleWithStrongsNumbers( self, fromAlignments=False ) ), outputFolderpath, controlDict )
+    # end of BibleWriter.toUSJ
+
+
+
     def toUSFXXML( self, outputFolderpath:Path|None=None, controlDict=None, validationSchema=None ) -> tuple|bool:
         """
         Using settings from the given control file,
@@ -1399,7 +1427,7 @@ class BibleWriter( InternalBible ):
         if not outputFolderpath: outputFolderpath = BibleOrgSysGlobals.DEFAULT_WRITEABLE_OUTPUT_FOLDERPATH.joinpath( 'BOS_TeX_Export/' )
         if not os.access( outputFolderpath, os.F_OK ): os.makedirs( outputFolderpath ) # Make the empty folder if there wasn't already one there
 
-        return createTeXFiles( getBibleForReading( self ), outputFolderpath, defaultControlFolderpath )
+        return createTeXFiles( getBibleForReading( self, keepListMarkers=True ), outputFolderpath, defaultControlFolderpath )
     # end of BibleWriter.toTeX
 
 
@@ -1504,6 +1532,7 @@ class BibleWriter( InternalBible ):
         EWBOutputFolder = os.path.join( givenOutputFolderName, 'BOS_EasyWorshipBible_' + 'Export/' )
         USX2OutputFolder = os.path.join( givenOutputFolderName, 'BOS_USX2_' + ('Reexport/' if self.objectTypeString=='USX' else 'Export/' ) )
         USX3OutputFolder = os.path.join( givenOutputFolderName, 'BOS_USX3_' + ('Reexport/' if self.objectTypeString=='USX3' else 'Export/' ) )
+        USJOutputFolder = os.path.join( givenOutputFolderName, 'BOS_USJ_' + ('Reexport/' if self.objectTypeString=='USJ' else 'Export/' ) )
         USFXOutputFolder = os.path.join( givenOutputFolderName, 'BOS_USFX_' + ('Reexport/' if self.objectTypeString=='USFX' else 'Export/' ) )
         OSISOutputFolder = os.path.join( givenOutputFolderName, 'BOS_OSIS_' + ('Reexport/' if self.objectTypeString=='OSIS' else 'Export/' ) )
         zefOutputFolder = os.path.join( givenOutputFolderName, 'BOS_Zefania_' + ('Reexport/' if self.objectTypeString=='Zefania' else 'Export/' ) )
@@ -1580,6 +1609,7 @@ class BibleWriter( InternalBible ):
             EWBExportResult = self.toEasyWorshipBible( EWBOutputFolder )
             if wantUSX2: USX2ExportResult = self.toUSX2XML( USX2OutputFolder )
             USX3ExportResult = self.toUSXXML( USX3OutputFolder )
+            USJExportResult = self.toUSJ( USJOutputFolder )
             USFXExportResult = self.toUSFXXML( USFXOutputFolder )
             OSISExportResult = self.toOSISXML( OSISOutputFolder )
             ZefExportResult = self.toZefaniaXML( zefOutputFolder )
@@ -1617,7 +1647,7 @@ class BibleWriter( InternalBible ):
                                     self.toMarkdown, #self.toDoor43,
                                     self.toHTML5, self.toEPUB,
                                     self.toBibleDoor, self.toEasyWorshipBible,
-                                    self.toUSX2XML if wantUSX2 else None, self.toUSXXML, self.toUSFXXML, self.toOSISXML,
+                                    self.toUSX2XML if wantUSX2 else None, self.toUSXXML, self.toUSJ, self.toUSFXXML, self.toOSISXML,
                                     self.toZefaniaXML, self.toHaggaiXML, self.toOpenSongXML,
                                     self.toRoundtripXML, self.toBebliaXML, self.toBibleQuote,
                                     self.toSwordModule, self.totheWord, self.toMySword, self.toESword, self.toMyBible,
@@ -1630,7 +1660,7 @@ class BibleWriter( InternalBible ):
                                     textOutputFolder, VPLOutputFolder, SPBOutputFolder,
                                     markdownOutputFolder, #D43OutputFolder,
                                     htmlOutputFolder, EPUBOutputFolder, BDOutputFolder, EWBOutputFolder,
-                                    USX2OutputFolder, USX3OutputFolder, USFXOutputFolder, OSISOutputFolder,
+                                    USX2OutputFolder, USX3OutputFolder, USJOutputFolder, USFXOutputFolder, OSISOutputFolder,
                                     zefOutputFolder, hagOutputFolder, OSOutputFolder,
                                     roundtripOutputFolder, bebliaOutputFolder, bibleQuoteOutputFolder,
                                     swOutputFolder, tWOutputFolder, MySwOutputFolder, ESwOutputFolder, MyBOutputFolder,
@@ -1694,7 +1724,7 @@ class BibleWriter( InternalBible ):
                 USFM2ExportResult, USFM3ExportResult, ESFMExportResult, textExportResult, VPLExportResult, SPBExportResult,
                 markdownExportResult, #D43ExportResult,
                 htmlExportResult, EPUBExportResult, BDExportResult, EWBExportResult,
-                USX2ExportResult, USX3ExportResult, USFXExportResult, OSISExportResult, ZefExportResult, HagExportResult, OSExportResult,
+                USX2ExportResult, USX3ExportResult, USJExportResult, USFXExportResult, OSISExportResult, ZefExportResult, HagExportResult, OSExportResult,
                 RoundtripXMLExportResult, BebliaExportResult, BibleQuoteExportResult,
                 swExportResult, tWExportResult, MySwExportResult, ESwExportResult, MyBExportResult, SwSExportResult,
                 DrExportResult, AccordanceExportResult, YETExportResult, OnlineBibleExportResult ) = results
@@ -1797,6 +1827,11 @@ class BibleWriter( InternalBible ):
                 USX3ExportResult = False
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toUSXXML: Unexpected {err}: {traceback.format_exc()})' )
                 logger.error( f"BibleWriter.doAllExports.toUSXXML: Oops, failed with {err}!" )
+            try: USJExportResult = self.toUSJ( USJOutputFolder )
+            except Exception as err:
+                USJExportResult = False
+                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f'BibleWriter.doAllExports.toUSJ: Unexpected {err}: {traceback.format_exc()})' )
+                logger.error( f"BibleWriter.doAllExports.toUSJ: Oops, failed with {err}!" )
             try: USFXExportResult = self.toUSFXXML( USFXOutputFolder )
             except Exception as err:
                 USFXExportResult = False
@@ -1914,7 +1949,7 @@ class BibleWriter( InternalBible ):
                 'markdownExport':markdownExportResult, #'D43Export':D43ExportResult,
                 'htmlExport':htmlExportResult, 'EPUBExport':EPUBExportResult,
                 'BibleDoorExport':BDExportResult, 'EasyWorshipBibleExport':EWBExportResult,
-                'USX2Export':USX2ExportResult, 'USX3Export':USX3ExportResult, 'USFXExport':USFXExportResult, 'OSISExport':OSISExportResult,
+                'USX2Export':USX2ExportResult, 'USX3Export':USX3ExportResult, 'USJExport':USJExportResult, 'USFXExport':USFXExportResult, 'OSISExport':OSISExportResult,
                 'ZefExport':ZefExportResult, 'HagExport':HagExportResult, 'OSExport':OSExportResult,
                 'RoundtripXMLExport':RoundtripXMLExportResult, 'BebliaExport':BebliaExportResult, 'BibleQuoteExport':BibleQuoteExportResult,
                 'swExport':swExportResult,

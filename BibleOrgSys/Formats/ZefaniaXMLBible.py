@@ -80,15 +80,15 @@ from BibleOrgSys.InputOutput.MLWriter import MLWriter
 from BibleOrgSys.Internals.InlineMarkup import ALTERNATE_NUMBER_RE, USFM_MILESTONE_RE, USFM_OPTIONAL_LINE_BREAK_RE, getStrongsNumbers, removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, InternalBibleExtraList
 from BibleOrgSys.Internals.MalformedXML import keepWellFormedBooks
-from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
+from BibleOrgSys.Reference.BibleReferences import BibleReferenceList, quietReferenceMessages
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
-LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ZefaniaBible"
 PROGRAM_NAME = "Zefania XML Bible format handler"
-PROGRAM_VERSION = '0.56'
+PROGRAM_VERSION = '0.57'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1070,7 +1070,7 @@ def createZefaniaXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, 
             if marker == 'xt':
                 if '|' in noteText: noteText = noteText.split( '|', 1 )[0] # Drop any USFM attributes, e.g., link-href
                 refText = noteText.strip( ' ,;.' )
-                osisRef = BRL.parseToOSIS( refText, toZefGlobals['verseRef'], defaultBBB=toZefGlobals['verseRef'].split()[0] if toZefGlobals['verseRef'] else None ) if refText and '&' not in refText and '<' not in refText else None
+                with quietReferenceMessages(): osisRef = BRL.parseToOSIS( refText, toZefGlobals['verseRef'], defaultBBB=toZefGlobals['verseRef'].split()[0] if toZefGlobals['verseRef'] else None ) if refText and '&' not in refText and '<' not in refText else None
                 if osisRef: scopes.extend( OSISRefToZefaniaScopes( osisRef ) )
             elif noteType == 'fn' and marker in ZEFANIA_NOTE_STYLE_ATTRIBUTES:
                 zefNote.append( f'<STYLE {ZEFANIA_NOTE_STYLE_ATTRIBUTES[marker]}>' ); closeString = '</STYLE>'

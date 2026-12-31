@@ -80,10 +80,10 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "theWordBible"
 PROGRAM_NAME = "theWord Bible format handler"
-PROGRAM_VERSION = '0.69'
+PROGRAM_VERSION = '0.71'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -638,6 +638,7 @@ def resettheWordMargins( ourGlobals, setKey=None ) -> None:
 
 
 THEWORD_HEADING_MARKERS = ('mt1','mt2','mt3','mt4','ms1','ms2','ms3','s1','s2','s3','s4','r','d','sr','mr',)
+THEWORD_FIRST_HEADINGS_RE = re.compile( r'(?:\s*(?:<TS\d?>|\\NL\*\\r ).*?<Ts\d?>)+' ) # At the beginning of a line
 THEWORD_XREFS_RE = re.compile( r'(?:<AX [^<>]+>|<RX ?\d{1,2}\.\d{1,3}\.\d{1,3}[a-z]?(?:[+.-](?:\d{1,3}:)?(?:\d{1,3}[a-z]?|ff))?>)+' )
 THEWORD_XREF_RE = re.compile( r'<RX ?(\d{1,2})\.(\d{1,3})\.(\d{1,3}[a-z]?)(?:[+.-](?:(\d{1,3}):)?(\d{1,3}[a-z]?|ff))?>' ) # e.g., <RX 1.2.3>, <RX 1.2.3-4>, <RX 1.2.3-4:5>, <RX 1.2.3-ff>
 THEWORD_VERSE_BRIDGE_START_RE = re.compile( r'\s*<sup>\((\d{1,3})[-–](\d{1,3})\)</sup>\s*' )
@@ -721,7 +722,7 @@ def _makeTheWordVariantNote( mainText:str, variantText:str ) -> str:
     sources = f" ({', '.join( source for source in sources if source )})" if any( sources ) else ''
     variantText = ' '.join( re.sub( r'<RF[^>]*>.*?<Rf>', '', variantText ).replace( '|', ' ' ).split() )
     mainText = _removeTheWordTags( mainText )
-    return '<RF>' + (f'\\fq {mainText}\\ft ' if mainText else '') + (f'Variant{sources}: {variantText}' if variantText else f'Variant{sources}: omitted') + '<Rf>'
+    return '<RF>' + (f'\\fq {mainText} \\ft ' if mainText else '') + (f'Variant{sources}: {variantText}' if variantText else f'Variant{sources}: omitted') + '<Rf>'
 # end of _makeTheWordVariantNote
 
 
@@ -734,7 +735,7 @@ def _convertTheWordReadings( match ) -> str:
         into a footnote after the word(s) they're about.
     """
     details, words = match.groups()
-    details = re.sub( r'\{\\b ([^{}]*)\}\s*', r'\\fq \1\\ft ', details ).strip()
+    details = re.sub( r'\{\\b ([^{}]*)\}\s*', r'\\fq \1 \\ft ', details ).strip()
     return f'{words}<RF>{details}<Rf>'
 # end of _convertTheWordReadings
 
@@ -745,7 +746,7 @@ def _convertTheWordQuotedWords( match ) -> str:
     """
     words, between, note = match.groups()
     quote = _removeTheWordTags( words )
-    return f'{words}{between}<RF>\\fq {quote}\\ft {note}<Rf>' if quote else f'{words}{between}<RF>{note}<Rf>'
+    return f'{words}{between}<RF>\\fq {quote} \\ft {note}<Rf>' if quote else f'{words}{between}<RF>{note}<Rf>'
 # end of _convertTheWordQuotedWords
 
 
@@ -787,7 +788,7 @@ def _convertTheWordModuleTags( myName, BBB:BookCode, C:int, V:int, line:str ) ->
         line = re.sub( r'\s*<V2>(.*?)</V2>', lambda m: _makeTheWordVariantNote( '', m.group(1) ), line )
         line = re.sub( r'<V2([^<>]+)>', lambda m: _makeTheWordVariantNote( '', m.group(1) ), line )
     if '<NB>' in line: # greek (All of the variants are in the text with the codes for their sources after each one)
-        line = re.sub( r'<v>(.*?)</v>\s*<NB>(.*?)<Nb>', lambda m: f'{m.group(1)}<RF>\\fq {_removeTheWordTags( m.group(1) )}\\ft {m.group(2)}<Rf>', line )
+        line = re.sub( r'<v>(.*?)</v>\s*<NB>(.*?)<Nb>', lambda m: f'{m.group(1)}<RF>\\fq {_removeTheWordTags( m.group(1) )} \\ft {m.group(2)}<Rf>', line )
     if '<AF' in line: # sblgnt
         for readingRE in (THEWORD_WORD_READING_RE, THEWORD_PHRASE_READING_RE, THEWORD_UNFINISHED_READING_RE): # Phrases can have words with their own readings
             line = readingRE.sub( _convertTheWordReadings, line )
@@ -976,17 +977,17 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
 
     # Adjust line formatting
     if line.startswith( ('\\NL*\\d ','\\NL*\\ms1 ') ): myGlobals['haveParagraph'] = False # Don't need a paragraph marker before these headings
-    if C==1 and V==1 and originalLine and originalLine[0]=='<': # These are right at the beginning of the book
-        line = line.replace('<TS>','\\NL*\\mt1 ').replace('<Ts>','\\NL*')
-        line = line.replace('<TS1>','\\NL*\\mt1 ').replace('<Ts1>','\\NL*') # Start marker and then a newline at end
-        line = line.replace('<TS2>','\\NL*\\mt2 ').replace('<Ts2>','\\NL*')
-        line = line.replace('<TS3>','\\NL*\\mt3 ').replace('<Ts3>','\\NL*')
-    else: # we'll assume that they're section headings
-        if line.startswith( '<TS' ): myGlobals['haveParagraph'] = False # Don't need a paragraph marker before a section heading
-        line = line.replace('<TS>','\\NL*\\s1 ').replace('<Ts>','\\NL*')
-        line = line.replace('<TS1>','\\NL*\\s1 ').replace('<Ts1>','\\NL*') # Start marker and then a newline at end
-        line = line.replace('<TS2>','\\NL*\\s2 ').replace('<Ts2>','\\NL*')
-        line = line.replace('<TS3>','\\NL*\\s3 ').replace('<Ts3>','\\NL*')
+    if C==1 and V==1 and (match := THEWORD_FIRST_HEADINGS_RE.match( line )): # These are right at the beginning of the book
+        firstHeadings = match.group()
+        # Titles have a <TS1> (so if a module never uses that, e.g., LEB, its <TS2> and <TS3> are section headings), and <TS> is a section heading
+        #   (but e-Sword doesn't have different kinds of headings)
+        if '<TS1>' in firstHeadings or myGlobals.get( 'hasTS' if '<TS>' in firstHeadings else 'hasTS1' ):
+            firstHeadings = re.sub( r'<TS([123]?)>', lambda match: f"\\NL*\\mt{match.group(1) or '1'} ", firstHeadings )
+            line = firstHeadings + line[match.end():]
+    # We'll assume that the others are section headings
+    if line.startswith( '<TS' ): myGlobals['haveParagraph'] = False # Don't need a paragraph marker before a section heading
+    line = re.sub( r'<TS([123]?)>', lambda match: f"\\NL*\\s{match.group(1) or '1'} ", line ) # Start marker
+    line = re.sub( r'<Ts[123]?>', r'\\NL*', line ) # and then a newline at the end
     # Some (poor) modules end even the numbered TS fields with just <Ts>!!!
 
     # Convert Strong's numbers, morphology, and lemmas (before the character formatting so that the words are still separate)
@@ -1145,7 +1146,7 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
                         vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "leftovers", repr(leftovers) )
                         assert marker in ('mt1','mt2','mt3', 's1','s2','s3', 'q1','q2','q3', 'r')
                     if usfm_markers_py.is_newline_marker( marker ):
-                        if marker == 'd': addChapterOne() # Psalm titles belong inside the chapter
+                        if marker[0] in 'ds': addChapterOne() # Psalm titles and section headings belong inside the chapter
                         if writtenV or marker in THEWORD_HEADING_MARKERS or marker.startswith( 'mt' ):
                             bookObject.addLine( marker, bits[1] )
                         else: # The verse starts with a new paragraph (or poetry line)
@@ -1271,7 +1272,7 @@ class theWordBible( Bible ):
             numC, numV = len(verseList), verseList[0]
             C = V = 1
             lineCount, bookCount = 0, 0
-            ourGlobals = {}
+            ourGlobals = { 'hasTS1':'<TS1>' in fileText }
             continued = ourGlobals['haveParagraph'] = False
             try:
                 with io.StringIO( fileText, newline=None ) as myFile: # Universal newlines like a text file
@@ -1385,7 +1386,7 @@ THEWORD_PARAGRAPH_FORMATS = { # USFM marker: (break tag, indent tag)
     'm':('<CL>',''), 'nb':('',''),
     'pi1':('<CM>','<PI>'), 'pi2':('<CM>','<PI2>'), 'pi3':('<CM>','<PI3>'),
     'pmc':('<CM>','<PI3>'), 'pc':('<CM>','<PI5>'), 'pr':('<CM>','<PI6>'), 'pmr':('<CM>','<PI6>'), 'cls':('<CM>','<PI6>'),
-    'mi1':('<CM>','<PI7>'), 'pm':('<CM>','<PI7>'),
+    'mi1':('<CM>','<PI7>'), 'mi2':('<CM>','<PI7>'), 'mi3':('<CM>','<PI7>'), 'lit':('<CM>','<PI6>'), 'pm':('<CM>','<PI7>'),
     'q1':('<CI>','<PI>'), 'qm1':('<CI>','<PI>'), 'q2':('<CI>','<PI2>'), 'qm2':('<CI>','<PI2>'),
     'q3':('<CI>','<PI3>'), 'qm3':('<CI>','<PI3>'), 'q4':('<CI>','<PI4>'),
     'qr':('<CI>','<PI6>'), 'qc':('<CI>','<PI5>'), 'qd':('<CI>','<PI>'),

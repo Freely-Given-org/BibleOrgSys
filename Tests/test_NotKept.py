@@ -133,11 +133,11 @@ class ImporterTests( unittest.TestCase ):
     def test_Sword( self ) -> None:
         """ Each book has its own counts (even though Sword modules don't load their books in the same way as the others) """
         outputFolder = self.makeFolder()
-        quietly( self.loadUSFM( ('MRK','Mark',''), ('LUK','Luke','') ).toSwordModule, outputFolder )
+        quietly( self.loadUSFM( ('MRK','Mark','\\v 3 \\pn Mary\\pn* and \\pn Joseph\\pn*\n'), ('LUK','Luke','') ).toSwordModule, outputFolder )
         moduleName = next( outputFolder.joinpath( 'mods.d' ).glob( '*.conf' ) ).stem
         bible = self.load( SwordBible( outputFolder, moduleName ) )
-        self.assertEqual( {BBB:book.notKeptCounts for BBB,book in bible.books.items()}, {'MRK':{'lemmas':1}, 'LUK':{'lemmas':1}} )
-        self.assertEqual( bible.getNotKeptCounts(), {'lemmas':2} )
+        self.assertEqual( {BBB:book.notKeptCounts for BBB,book in bible.books.items()}, {'MRK':{'proper names (except for their text)':2}, 'LUK':{}} )
+        self.assertEqual( bible.getNotKeptCounts(), {'proper names (except for their text)':2} )
 
     def test_YET( self ) -> None:
         text = 'info\tversion\t3\ninfo\tshortName\tTST\nbook_name\t41\tMark\nverse\t41\t1\t1\tOne\nverse\t41\t1\t1\tAgain\nnonsense\t1\n'

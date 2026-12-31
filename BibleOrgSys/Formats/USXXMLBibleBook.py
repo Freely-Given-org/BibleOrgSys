@@ -24,6 +24,7 @@ CHANGELOG:
     2026-12-29 Keep the contents of peripheral divisions, reference targets, link text, study note types and categories,
                     alternate chapter numbers, published verse numbers, x-… attributes, and the attributes of figures
     2026-12-29 Handle verse numbers inside character fields, e.g., when the words of Jesus go on into the next verse
+    2027-01-01 Allow for USX that was converted from USJ, and keep a single space after a milestone (e.g., between aligned words), reference, or figure
 """
 import logging
 import os
@@ -42,10 +43,10 @@ import usfm_markers_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleBookHandler"
 PROGRAM_NAME = "USX XML Bible book handler"
-PROGRAM_VERSION = '0.39'
+PROGRAM_VERSION = '0.40'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -61,6 +62,19 @@ USX_FIGURE_ATTRIBUTES = { 'alt':'alt', 'desc':'alt', 'file':'src', 'src':'src', 
 
 
 sortedNLMarkers = None
+
+
+def getInlineTail( element:Element ) -> str:
+    """
+    Get the text after a milestone, etc., in the middle of a paragraph.
+
+    A single space there is needed, e.g., the one between two aligned words: …</char><ms style="zaln-e"/> <ms style="zaln-s"…/><char…
+        but if there's a newline, it's likely to be just the layout of the XML file.
+    """
+    tail = element.tail or ''
+    if '\n' not in tail: return tail
+    return '' if BibleOrgSysGlobals.isBlank( tail ) else re.sub( r'\s*\n\s*', ' ', tail )
+# end of getInlineTail
 
 
 def splitCharsAtVerses( parentElement:Element ) -> None:
@@ -118,9 +132,12 @@ class USXXMLBibleBook( BibleBook ):
     # end of USXXMLBibleBook.__init__
 
 
-    def load( self, filename:str, folder=None, encoding:str='utf-8' ) -> None:
+    def load( self, filename:str, folder=None, encoding:str='utf-8', *, XMLTree:Element|None=None ) -> None:
         """
         Load a single source USX XML file and extract the information.
+
+        If the file was in some other format (e.g., USJ) that's already been converted to USX,
+            then XMLTree is the root element, and the file isn't read again here.
         """
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
             fnPrint( DEBUGGING_THIS_MODULE, f"load( {filename}, {folder}, {encoding} )" )
@@ -367,7 +384,7 @@ class USXXMLBibleBook( BibleBook ):
                     charLine += loadCharField( subelement, sublocation ) # recursive call
                 elif subelement.tag == 'ref':
                     charLine += getReferenceText( subelement, sublocation ) \
-                                + (re.sub( r'\s*\n\s*', ' ', subelement.tail ) if not BibleOrgSysGlobals.isBlank(subelement.tail) else '')
+                                + getInlineTail( subelement )
                 elif subelement.tag == 'note':
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "NOTE", BibleOrgSysGlobals.elementStr( subelement ) )
                     processedNoteField = loadNoteField( subelement, sublocation )
@@ -380,8 +397,7 @@ class USXXMLBibleBook( BibleBook ):
                 elif subelement.tag == 'optbreak':
                     charLine += getOptionalBreakText( subelement, sublocation )
                 elif subelement.tag == 'ms': # milestone, e.g., qt-s inside words of Jesus
-                    charLine += getMilestoneText( subelement, sublocation )
-                    if not BibleOrgSysGlobals.isBlank( subelement.tail ): charLine += subelement.tail
+                    charLine += getMilestoneText( subelement, sublocation ) + getInlineTail( subelement )
                 else:
                     logging.error( f"BD23 Unprocessed {subelement.tag} subelement ({subelement.text.strip() if subelement.text else subelement.text}) after {self.BBB} {C}:{V} in {sublocation}" )
                     countNotKeptElement( subelement )
@@ -621,8 +637,7 @@ class USXXMLBibleBook( BibleBook ):
                 elif element.tag == 'optbreak':
                     self.appendToLastLine( getOptionalBreakText( element, location ) )
                 elif element.tag == 'ms': # milestone, e.g., qt-s, qt-e, ts-s (USX 3)
-                    self.appendToLastLine( getMilestoneText( element, location ) )
-                    if not BibleOrgSysGlobals.isBlank( element.tail ): self.appendToLastLine( element.tail )
+                    self.appendToLastLine( getMilestoneText( element, location ) + getInlineTail( element ) )
                 elif element.tag == 'ref': # In later USX versions
                     if (refText := getReferenceText( element, location ) + re.sub( r'\s*\n\s*', ' ', element.tail or '' )): self.appendToLastLine( refText )
                 elif element.tag == 'figure':
@@ -640,8 +655,7 @@ class USXXMLBibleBook( BibleBook ):
                     figCaption = re.sub( r'\s*\n\s*', ' ', element.text or '' ).strip()
                     figLine = f"\\fig {figCaption}|{' '.join( figAttributes )}\\fig*"
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "figLine", figLine )
-                    self.appendToLastLine( figLine )
-                    if not BibleOrgSysGlobals.isBlank( element.tail ): self.appendToLastLine( element.tail )
+                    self.appendToLastLine( figLine + getInlineTail( element ) )
                 else:
                     logging.error( f"SW22 Unprocessed {element.tag} element after {self.BBB} {C}:{V} in {location}" )
                     countNotKeptElement( element )
@@ -660,7 +674,7 @@ class USXXMLBibleBook( BibleBook ):
         self.sourceFilename = filename
         self.sourceFolder = folder
         self.sourceFilepath = os.path.join( folder, filename ) if folder else filename
-        try: self.XMLTree = ElementTree().parse( self.sourceFilepath )
+        try: self.XMLTree = ElementTree().parse( self.sourceFilepath ) if XMLTree is None else XMLTree
         except ParseError as err:
             logging.critical( f"Loader parse error in xml file {filename}: {sys.exc_info()[0]} {err}" )
             loadErrors.append( f"Loader parse error in xml file {filename}: {sys.exc_info()[0]} {err}" )

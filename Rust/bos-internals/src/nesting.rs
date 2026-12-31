@@ -872,8 +872,11 @@ pub fn add_nesting_markers(
             {
                 let m = open_markers.remove(pos);
                 assert_ne!(m.as_str(), "c");
-                assert_ne!(new_lines.last().expect("Must be there").marker(), "v=", "Adding ¬{} after v= with open_markers=[{}]", m, open_markers.join(", "));
+                // If the verse continues after this heading but without a new paragraph (e.g., in some Sword modules),
+                //  the v= didn't close the paragraph, so it needs to be closed before the v=.
+                let preverse_entry = if new_lines.last().is_some_and(|entry| entry.marker() == "v=") { new_lines.pop() } else { None };
                 new_lines.push(InternalBibleEntry::end_marker(format!("¬{}", m), "").unwrap());
+                if let Some(entry) = preverse_entry { new_lines.push(entry); }
             }
             last_p_marker = None;
             if let Some(rank) = section_rank(marker) {
@@ -1518,6 +1521,22 @@ mod tests {
             "v=", "s3", "p", "v", "v~", "¬v", "¬p",
             "¬s3", "¬s2", "v=", "s2", "p", "v", "v~", "¬v", "¬p",
             "¬s2", "¬s1", "v=", "s1", "p", "v", "v~", "¬v", "¬p",
+            "¬s1", "¬c", "¬chapters",
+        ]);
+    }
+
+    #[test]
+    fn test_heading_inside_verse_without_new_paragraph() {
+        // e.g., some Sword modules have a heading in the middle of a verse, but nothing to start a new paragraph after it
+        let markers = nest_markers("test_heading_inside_verse_without_new_paragraph", "KI2", &[
+            ("id", "2KI"), ("c", "5"),
+            ("p", ""), ("v", "19"), ("v~", "Go in peace."),
+            ("s1", "Gehazi’s greed"), ("v~", "He went a short distance."),
+            ("v", "20"), ("v~", "Gehazi thought."),
+        ]);
+        assert_eq!(markers, [
+            "id", "chapters", "c",
+            "p", "v", "v~", "¬p", "v=", "s1", "v~", "¬v", "v", "v~", "¬v",
             "¬s1", "¬c", "¬chapters",
         ]);
     }
