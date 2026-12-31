@@ -20,19 +20,19 @@ from BibleOrgSys.Formats.USFMBible import USFMBible
 from BibleOrgSys.UnknownBible import UnknownBible
 
 
-def makeHebrew( reference:str, hebrew:str, gloss:str, strongs:str, morphology:str, lemma:str='', variants:str='' ) -> str:
+def makeHebrew( reference:str, hebrew:str, gloss:str, strongs:str, morphology:str, lemma:str='', variants:str='', transliteration:str='translit', meaning:str='meaning' ) -> str:
     root = re.search( r'\{(.*?)\}', strongs )
-    expanded = f'{{{root.group(1)}={lemma}=meaning}}' if root else ''
-    return '\t'.join( (reference,hebrew,'translit',gloss,strongs,morphology,variants,'','','','',expanded,'','','','','') )
+    expanded = f'{{{root.group(1)}={lemma}={meaning}}}' if root else ''
+    return '\t'.join( (reference,hebrew,transliteration,gloss,strongs,morphology,variants,'','','','',expanded,'','','','','') )
 
-def makeGreek( reference:str, greek:str, gloss:str, strongs:str, lemma:str, editions:str, variants:str='' ) -> str:
-    return '\t'.join( (reference,f'{greek} (translit)',gloss,strongs,f'{lemma}=meaning',editions,variants,'','','','','','','','','','') )
+def makeGreek( reference:str, greek:str, gloss:str, strongs:str, lemma:str, editions:str, variants:str='', transliteration:str='translit', submeaning:str='' ) -> str:
+    return '\t'.join( (reference,f'{greek} ({transliteration})',gloss,strongs,f'{lemma}=meaning',editions,variants,'','',submeaning,'','','','','','','') )
 
 ALL = 'NA28+NA27+Tyn+SBL+WH+Treg+TR+Byz'
 HEBREW_LINES = [ 'TAHOT Gen-Deu - Translators Amalgamated Hebrew OT - STEPBible.org CC BY.txt', '',
     'Ref: Eng (+Heb)#Heb.words\tExplanations (ie Jos.21.36-37)',
     '# Gen.1.1\tbe.re.Shit (בְּרֵאשִׁ֖ית)', '#_Translation\tin/ beginning', 'Eng (Heb) Ref & Type\tHebrew',
-    makeHebrew( 'Gen.1.1#01=L', 'בְּ/רֵאשִׁ֖ית', 'in/ beginning', 'H9003/{H7225G}', 'HR/Ncfsa', 'רֵאשִׁית' ),
+    makeHebrew( 'Gen.1.1#01=L', 'בְּ/רֵאשִׁ֖ית', 'in/ beginning', 'H9003/{H7225G}', 'HR/Ncfsa', 'רֵאשִׁית', '', 'be./re.Shit', ': beginning»first:1_beginning' ),
     makeHebrew( 'Gen.1.1#02=L', 'אֶת\\־', '<obj.>', '{H0853}\\H9014', 'HTo', 'אֵת' ),
     makeHebrew( 'Gen.1.1#03=X', 'שָׂדֶה', 'field', '{H7704}', 'HNcmsa', 'שָׂדֶה' ),
     makeHebrew( 'Gen.1.1#04=Q(K)', 'אָהֳלֽ/וֹ\\׃\\ \\פ', 'tent/ his', '{H0168G}/H9023\\H9016\\ \\H9017', 'HNcmsc/Sp3ms', 'אֹ֫הֶל',
@@ -45,7 +45,7 @@ HEBREW_LINES = [ 'TAHOT Gen-Deu - Translators Amalgamated Hebrew OT - STEPBible.
     makeHebrew( 'Psa.3.1(3.2)#01=L', 'יְ֭הוָה', 'O Yahweh', '{H3068G}', 'HNpt', 'יהוה' ) ]
 GREEK_LINES = [ 'TAGNT Mat-Jhn - Translators Amalgamated Greek NT -  STEPBible.org CC BY 4.0',
     makeGreek( 'Mat.1.1#01=NKO', 'Βίβλος', '[The] book', 'G0976=N-NSF', 'βίβλος', ALL ),
-    makeGreek( 'Mat.1.1#02=NKO', 'Δαυὶδ,', 'of David,', 'G2424G=N-GSM-P', 'Δαυείδ, Δαυίδ', ALL.replace( 'TR', 'TR»2' ) ),
+    makeGreek( 'Mat.1.1#02=NKO', 'Δαυὶδ,', 'of David,', 'G2424G=N-GSM-P', 'Δαυείδ, Δαυίδ', ALL.replace( 'TR', 'TR»2' ), '', 'Dauid', 'David»David|David@Rut.4.17' ),
     makeGreek( 'Mat.1.1#03=N(k)O', 'ὡσεὶ', 'about', 'G5616=ADV', 'ὡσεί', 'NA28+NA27', 'ὡς (t=hōs) like - G5613=PRT in: TR+Byz ¦ ὅ τι (o=ho ti) which - G3739=R-ASN + G5100=X-NSN in: WH' ),
     makeGreek( 'Mat.1.1#04=k', 'τὸν', '<the>', 'G3588=T-ASM', 'ὁ', 'TR+Byz' ),
     makeGreek( 'Mat.1.1#05=k', 'λόγον', 'word', 'G3056=N-ASM', 'λόγος', 'TR+Byz' ),
@@ -87,10 +87,24 @@ class STEPBibleTestCase(unittest.TestCase):
 
     def test_attributes(self) -> None:
         text = ' '.join( entry.getFullText() for BBB,book in STEPBibleFileCheck( self.sourceFolder, autoLoadBooks=True ) .books.items() for entry in book._processedLines )
-        for expected in ( '\\w בְּרֵאשִׁ֖ית|lemma="רֵאשִׁית" strong="H7225" x-dstrong="H9003/H7225G" x-morph="HR/Ncfsa" x-gloss="in/ beginning" x-morphemes="בְּ/רֵאשִׁ֖ית"\\w*',
-                          '\\w אֶת|lemma="אֵת" strong="H853" x-morph="HTo" x-gloss="<obj.>"\\w*־',
-                          '\\w Βίβλος|lemma="βίβλος" strong="G976" x-morph="N-NSF" x-gloss="[The] book"\\w*' ):
+        for expected in ( '\\w בְּרֵאשִׁ֖ית|lemma="רֵאשִׁית" strong="H7225" x-dstrong="H9003/H7225G" x-morph="HR/Ncfsa" x-gloss="in/ beginning" x-xlit="be./re.Shit" x-submeaning=": beginning»first:1_beginning" x-morphemes="בְּ/רֵאשִׁ֖ית"\\w*',
+                          '\\w אֶת|lemma="אֵת" strong="H853" x-morph="HTo" x-gloss="<obj.>" x-xlit="translit" x-submeaning="meaning"\\w*־',
+                          '\\w Βίβλος|lemma="βίβλος" strong="G976" x-morph="N-NSF" x-gloss="[The] book" x-xlit="translit"\\w*',
+                          'x-gloss="of David," x-xlit="Dauid" x-submeaning="David»David:David@Rut.4.17"\\w*' ):
             with self.subTest( expected=expected ): self.assertIn( expected, text )
+
+    def test_variantAttributes(self) -> None:
+        """ The details have to be for the word that's in the requested edition. """
+        bible = STEPBible( self.sourceFolder, GreekEdition='TR' )
+        bible.load()
+        text = ' '.join( entry.getFullText() for entry in bible.books['MAT']._processedLines )
+        self.assertIn( '\\w ὡς|strong="G5613" x-morph="PRT" x-gloss="like" x-xlit="hōs"\\w*', text )
+
+    def test_notKept(self) -> None:
+        counts = STEPBibleFileCheck( self.sourceFolder, autoLoadBooks=True ).books['MAT'].notKeptCounts
+        self.assertIn( 'dictionary meanings', str(counts) )
+        self.assertIn( 'details of words that are only in other editions', str(counts) )
+        self.assertNotIn( 'transliterations', str(counts) )
 
     def test_words(self) -> None:
         book = STEPBibleFileCheck( self.sourceFolder, autoLoadBooks=True ).books['GEN']

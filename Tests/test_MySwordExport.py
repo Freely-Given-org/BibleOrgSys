@@ -99,7 +99,7 @@ class MySwordReaderTestCase(unittest.TestCase):
         self.assertEqual( bible.suppliedMetadata['MySword']['Abbreviation'], 'SMPL' )
         bible.load()
         self.assertEqual( list(bible.books), ['MAT','JHN'] )
-        self.assertEqual( getEntries( bible, 'MAT' ), [('mt1','The Genealogy'), ('c','1'), ('p',''),
+        self.assertEqual( getEntries( bible, 'MAT' ), [('c','1'), ('s1','The Genealogy'), ('p',''),
             ('v','1'), ('v~','The book of the \\add genealogy\\add* of Jesus Christ.'),
             ('p',''), ('v','2'), ('v~','Abraham became the father of Isaac.'),
             ('v','3-4'), ('v~','Judah became the father of Perez.'),

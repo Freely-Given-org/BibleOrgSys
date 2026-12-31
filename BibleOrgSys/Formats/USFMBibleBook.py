@@ -54,10 +54,10 @@ from BibleOrgSys.Internals.InternalBibleBook import getLineCV
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFMBibleBook"
 PROGRAM_NAME = "USFM Bible book handler"
-PROGRAM_VERSION = '0.80'
+PROGRAM_VERSION = '0.81'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -810,11 +810,11 @@ class USFMBibleBook( BibleBook ):
                             if marker != 'p': continue
                     else: # was just whitespace
                         repeatedProblems.setdefault( f"Removed '\\{marker}' Door43 chunking marker", [] ).append( f'{C}:{V}' )
-                        logging.warning( f"Removed '\\{marker}' Door43 chunking marker after {self.BBB} {C}:{V} at beginning of line (with following whitespace)" )
+                        logging.debug( f"Removed '\\{marker}' Door43 chunking marker after {self.BBB} {C}:{V} at beginning of line (with following whitespace)" )
                         continue # so it just gets ignored, effectively deleted
                 else: # have \\ts\\* field without text (as it should be)
                     repeatedProblems.setdefault( f"Removed '\\{marker}' Door43 chunking marker", [] ).append( f'{C}:{V}' )
-                    logging.warning( f"Removed '\\{marker}' Door43 chunking marker after {self.BBB} {C}:{V} at beginning of line (with no text)" )
+                    logging.debug( f"Removed '\\{marker}' Door43 chunking marker after {self.BBB} {C}:{V} at beginning of line (with no text)" )
                     continue # so it just gets ignored, effectively deleted
 
             # Keep track of where we are for more helpful error messages

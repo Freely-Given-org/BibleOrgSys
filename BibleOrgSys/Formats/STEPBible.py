@@ -24,6 +24,9 @@ Each word becomes a USFM \\w field with these attributes:
     x-dstrong   STEPBible's extended Strong's numbers (if they have more information), e.g., H9003/H7225G
     x-morph     the grammar code
     x-gloss     the English gloss
+    x-xlit      the transliteration
+    x-submeaning the meaning here of a word that has several meanings, or who or where a name is,
+                    e.g., : beginning»first:1_beginning or David»David:David@Rut.4.17
     x-morphemes the word with slashes between the prefixes, root, and suffixes (Hebrew only, when there's more than one)
 
 Hebrew:
@@ -40,7 +43,7 @@ Greek:
 Limitations:
     The different spellings and the different word orders in the editions are ignored,
         so editions other than NA28/NA27 have the correct words, but not always the exact text of that edition.
-    The transliterations, spelling variants, Spanish glosses, sub-meanings, and links between words aren't loaded.
+    The spelling variants, Spanish glosses, and links between words aren't loaded.
 """
 from pathlib import Path
 import logging
@@ -55,10 +58,10 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "STEPBible"
 PROGRAM_NAME = "STEPBible tagged text format handler"
-PROGRAM_VERSION = '0.10'
+PROGRAM_VERSION = '0.11'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -74,6 +77,8 @@ HEBREW_SOURCES = { 'K':'Ketiv', 'Q':'Qere', 'L':'Leningrad', 'A':'Aleppo', 'B':'
 WORD_REFERENCE_RE = re.compile( r'([1-3A-Z][A-Za-z]{2})\.(\d+)\.(\d+)(?:([(\[{])(\d+)\.(\d+)[)\]}])?#(\d+)=(\S+)' )
 HEBREW_VARIANT_RE = re.compile( r'\s*([A-Za-z]+)= .*? \((.*?)\) "(.*?)"\+? \(.*\)\s*;?\s*' ) # e.g., K= 'o.ho.Lo/h (אָהֳלֹ/ה\׃) "tent/ his" (H0168G/H9023\H9016=HNcbsc/Sp3ms)
 GREEK_VARIANT_RE = re.compile( r'\s*(.+?) \((?:\w+=)?[^()]*\) (.*?) - ([GH]\d.*) in: (.*?)\s*;?\s*' ) # e.g., ὡς (t=hōs) about - G5613=PRT in: NA28+Tyn
+HEBREW_SUBMEANING_RE = re.compile( r'\{H\d+[A-Za-z]?(?:#\d+)?=[^={}]*=([^{}]*)\}' ) # Only for the root, e.g., {H7225G=רֵאשִׁית=: beginning»first:1_beginning}
+GREEK_VARIANT_TRANSLITERATION_RE = re.compile( r' \((?:\w+=)?([^()]*)\)' ) # e.g., ὡς (t=hōs)
 STRONGS_RE = re.compile( r'([GH])0*(\d+)[A-Za-z]?' )
 
 
@@ -163,6 +168,12 @@ def getPlainStrongs( extendedStrongs:str ) -> str:
 # end of getPlainStrongs
 
 
+def tidySubmeaning( submeaning:str ) -> str:
+    """ The Greek files have a vertical bar (which starts the attributes in USFM) where the Hebrew files mostly have a colon. """
+    return submeaning.replace( '|', ':' ).strip()
+# end of tidySubmeaning
+
+
 def tidyHebrew( text:str ) -> str:
     """ Remove the dividers and the section marks. """
     return re.sub( r'\\ \\[ספ]', '', text ).replace( '/', '' ).replace( '\\', '' ).strip()
@@ -197,7 +208,8 @@ def convertHebrewWord( fields:list[str], wordType:str, problems:list[str] ) -> t
         root = ','.join( re.findall( r'\{(.*?)\}', extendedStrongs ) )
         lemmaMatch = re.search( r'\{H\d+[A-Za-z]?(?:#\d+)?=([^={}]+)=', expandedTags )
         wordStrongs = re.sub( r'\\.*', '', extendedStrongs ).translate( { ord(character):None for character in '{}+ ' } ) # Without the punctuation numbers
-        attributes = { 'lemma':lemmaMatch.group(1) if lemmaMatch else '', 'strong':getPlainStrongs( root ), 'x-dstrong':wordStrongs, 'x-morph':morphology, 'x-gloss':gloss }
+        attributes = { 'lemma':lemmaMatch.group(1) if lemmaMatch else '', 'strong':getPlainStrongs( root ), 'x-dstrong':wordStrongs, 'x-morph':morphology, 'x-gloss':gloss,
+                        'x-xlit':fields[2].strip(), 'x-submeaning':', '.join( tidySubmeaning( submeaning ) for submeaning in HEBREW_SUBMEANING_RE.findall( expandedTags ) if submeaning.strip() ) }
         if '/' in word: attributes['x-morphemes'] = word.replace( '\\', '' )
         if getPlainStrongs( wordStrongs ) and re.fullmatch( r'H\d+', wordStrongs ): del attributes['x-dstrong'] # It doesn't tell us anything more
         isAdded = wordType.startswith( 'X' )
@@ -227,6 +239,7 @@ def convertGreekWord( fields:list[str], edition:str, problems:list[str] ) -> tup
     def removePunctuation( text ): return re.sub( r'^\W+|[^\w᾽\u0300-\u036F]+$', '', text )
 
     greek, gloss, strongsMorphology, dictionary, editionString, variants = fields[1].strip(), fields[2].strip(), fields[3], fields[4], fields[5], fields[6]
+    transliterationMatch, submeaning = re.search( r'\(([^()]*)\)$', greek ), tidySubmeaning( fields[9] )
     greek = re.sub( r'\s*\([^()]*\)$', '', greek ).replace( '¬', '' ).strip() # Remove the transliteration
     if greek.endswith( '¶]]' ): greek = f'{greek[:-3]}]]¶'
     editions = getEditions( editionString )
@@ -248,6 +261,7 @@ def convertGreekWord( fields:list[str], edition:str, problems:list[str] ) -> tup
             entries.insert( 0, f'{joinEditions( editions )}: {ownWord} “{ownGloss}”' )
             greek = greek.replace( ownWord, variantGreek )
             gloss, strongsMorphology, lemma = variantGloss, variantStrongs, ''
+            transliterationMatch, submeaning = GREEK_VARIANT_TRANSLITERATION_RE.search( variant ), '' # The sub-meaning is for the other word
             inEdition = usedVariant = True
         else: entries.append( f'{joinEditions( variantEditions )}: {variantGreek} “{tidyGloss( variantGloss )}”' )
     if not inEdition: return '', makeNote( entries ), (joinEditions( editions ),ownWord,ownGloss)
@@ -257,7 +271,8 @@ def convertGreekWord( fields:list[str], edition:str, problems:list[str] ) -> tup
         extendedStrongs, _equals, morphology = entry.strip().partition( '=' )
         strongs.append( extendedStrongs ); morphologies.append( morphology )
     extendedStrongs = ','.join( strongs )
-    attributes = { 'lemma':lemma, 'strong':getPlainStrongs( extendedStrongs ), 'x-dstrong':extendedStrongs, 'x-morph':','.join( morphologies ), 'x-gloss':gloss }
+    attributes = { 'lemma':lemma, 'strong':getPlainStrongs( extendedStrongs ), 'x-dstrong':extendedStrongs, 'x-morph':','.join( morphologies ), 'x-gloss':gloss,
+                    'x-xlit':transliterationMatch.group(1).strip() if transliterationMatch else '', 'x-submeaning':submeaning }
     if re.fullmatch( r'(?:G\d+,?)+', extendedStrongs ): del attributes['x-dstrong'] # It doesn't tell us anything more
     word = removePunctuation( greek )
     before, _word, after = greek.partition( word )
@@ -266,8 +281,8 @@ def convertGreekWord( fields:list[str], edition:str, problems:list[str] ) -> tup
 
 
 
-HEBREW_COLUMNS_NOT_KEPT = { 2:'transliterations', 7:'spelling variants', 9:'alternative Strong’s numbers', 10:'links between words' }
-GREEK_COLUMNS_NOT_KEPT = { 7:'spelling variants', 8:'Spanish glosses', 9:'sub-meanings', 10:'links between words', 12:'alternative Strong’s numbers' }
+HEBREW_COLUMNS_NOT_KEPT = { 7:'spelling variants', 9:'alternative Strong’s numbers', 10:'links between words' }
+GREEK_COLUMNS_NOT_KEPT = { 7:'spelling variants', 8:'Spanish glosses', 10:'links between words', 12:'alternative Strong’s numbers' }
 
 def countColumnsNotKept( fields:list[str], isGreek:bool ) -> None:
     """
@@ -276,7 +291,8 @@ def countColumnsNotKept( fields:list[str], isGreek:bool ) -> None:
     for columnNumber,description in (GREEK_COLUMNS_NOT_KEPT if isGreek else HEBREW_COLUMNS_NOT_KEPT).items():
         if len(fields) > columnNumber and fields[columnNumber].strip(): countNotKept( description )
     if isGreek:
-        if re.search( r'\([^()]*\)$', fields[1].strip() ): countNotKept( 'transliterations' )
+        dictionaryMeaning = fields[4].partition( '=' )[2].strip()
+        if dictionaryMeaning and dictionaryMeaning != fields[9].strip(): countNotKept( 'dictionary meanings' )
         countNotKept( 'editions with a different spelling or word order', len( re.findall( '[»«]', fields[5] ) ) )
 # end of countColumnsNotKept
 
@@ -413,6 +429,7 @@ class STEPBible( Bible ):
                     wordText, note, missing = convertGreekWord( fields, self.GreekEdition, problems )
                     if missing:
                         missingWords.append( missing )
+                        countNotKept( 'details of words that are only in other editions' )
                         if note: addMissingWords(); text = f'{text.rstrip()}{note} '
                         continue
                     addMissingWords()

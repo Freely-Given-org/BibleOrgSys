@@ -42,10 +42,10 @@ from BibleOrgSys.Formats.USXXMLBibleBook import USXXMLBibleBook
 from BibleOrgSys.Formats.PTX8Bible import getFlagFromAttribute, loadPTX8Languages, loadPTX8Versifications
 
 
-LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "DigitalBibleLibrary"
 PROGRAM_NAME = "Digital Bible Library (DBL) XML Bible handler"
-PROGRAM_VERSION = '0.32'
+PROGRAM_VERSION = '0.33'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -383,6 +383,12 @@ class DBLBible( Bible ):
         """
         Load the metadata.xml file (or the given file) and parse it into the ordered dictionary self.suppliedMetadata.
         """
+        def getElementText( element, location:str ) -> str|None:
+            """ Get the text of an element, including any formatting tags inside it (but not the tag or attributes of the element itself). """
+            if not len(element): return element.text
+            attributes = ' '.join( f'{name}="{value}"' for name,value in element.items() )
+            return BibleOrgSysGlobals.getFlattenedXML( element, location ).removeprefix( f'<{attributes}>' ).strip()
+
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
             fnPrint( DEBUGGING_THIS_MODULE, "loadDBLMetadata()" )
 
@@ -688,7 +694,7 @@ class DBLBible( Bible ):
                         BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sub2location )
                         BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sub2location )
                         BibleOrgSysGlobals.checkXMLNoTail( subelement, sub2location )
-                        if subelement.tag in ('translationType','audience','medium','isConfidential','hasCharacters','isTranslation','isExpression',):
+                        if subelement.tag in ('translationType','projectType','audience','medium','isConfidential','hasCharacters','isTranslation','isExpression',):
                             #if BibleOrgSysGlobals.debugFlag: assert subelement.text # These can be blank!
                             self.suppliedMetadata['DBL'][element.tag][subelement.tag] = subelement.text
                         else:
@@ -795,10 +801,7 @@ class DBLBible( Bible ):
                             assert len(items)==1 and items[0][0]=='contentType'
                             contentType = items[0][1]
                             if contentType not in ('xhtml','plain','text'): logging.warning( f"Unexpected {contentType!r} copyright statement type in metadata" )
-                            if not len(subelement) and subelement.text:
-                                copyright[subelement.tag+'-'+contentType] = subelement.text
-                            else:
-                                copyright[subelement.tag+'-'+contentType] = BibleOrgSysGlobals.getFlattenedXML( subelement, sub2location )
+                            copyright[subelement.tag+'-'+contentType] = getElementText( subelement, sub2location )
                         elif subelement.tag == 'fullStatement':
                             BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sub2location )
                             for sub2element in subelement:
@@ -809,10 +812,7 @@ class DBLBible( Bible ):
                                     assert len(items)==1 and items[0][0]=='type'
                                     contentType = items[0][1]
                                     if contentType not in ('xhtml','plain','text'): logging.warning( f"Unexpected {contentType!r} copyright statement type in metadata" )
-                                    if not len(subelement) and subelement.text:
-                                        copyright[subelement.tag+'-'+contentType] = sub2element.text
-                                    else:
-                                        copyright[subelement.tag+'-'+contentType] = BibleOrgSysGlobals.getFlattenedXML( sub2element, sub3location )
+                                    copyright[subelement.tag+'-'+contentType] = getElementText( sub2element, sub3location )
                                 else:
                                     logging.warning( f"Unprocessed {sub2element.tag} sub2element '{sub2element.text}' in {sub3location}" )
                                     countNotKeptElement( sub2element )
@@ -838,10 +838,7 @@ class DBLBible( Bible ):
                             assert len(items)==1 and items[0][0]=='contentType'
                             contentType = items[0][1]
                             if contentType not in ('xhtml','plain','text'): logging.warning( f"Unexpected {contentType!r} copyright statement type in metadata" )
-                            if not len(subelement) and subelement.text:
-                                self.suppliedMetadata['DBL'][element.tag][subelement.tag+'-'+contentType] = subelement.text
-                            else:
-                                self.suppliedMetadata['DBL'][element.tag][subelement.tag+'-'+contentType] = BibleOrgSysGlobals.getFlattenedXML( subelement, sub2location )
+                            self.suppliedMetadata['DBL'][element.tag][subelement.tag+'-'+contentType] = getElementText( subelement, sub2location )
                         else:
                             logging.warning( f"KY88 Unprocessed {subelement.tag} subelement '{subelement.text}' in {sub2location}" )
                             countNotKeptElement( subelement )
@@ -874,7 +871,7 @@ class DBLBible( Bible ):
                         BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sub2location )
                         BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sub2location )
                         BibleOrgSysGlobals.checkXMLNoTail( subelement, sub2location )
-                        if subelement.tag in ('versedParagraphs',):
+                        if subelement.tag in ('versedParagraphs','usxVersion',):
                             if BibleOrgSysGlobals.debugFlag: assert subelement.text
                             formatDict[subelement.tag] = subelement.text
                         else:
@@ -1224,7 +1221,10 @@ class DBLBible( Bible ):
             for someKey,pubDict in sorted( self.suppliedMetadata['DBL']['publications'].items(), key=lambda item: not item[1]['DefaultFlag'] ): # Use the default one if possible
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, someKey, pubDict )
                 if 'CanonicalContent' in pubDict:
-                    for USFMBookCode in pubDict['CanonicalContent']:
+                    # The canonical content is often in alphabetical order, but the structure has the books in the proper order
+                    structureCodes = [bookInfo[1] for bookInfo in pubDict.get( 'Structure', {} ).values()]
+                    bookOrder = { USFMBookCode:n for n,USFMBookCode in reversed( list( enumerate( structureCodes ) ) ) }
+                    for USFMBookCode in sorted( pubDict['CanonicalContent'], key=lambda code: bookOrder.get( code, len(structureCodes) ) ): # Any others go last
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "USFMBookCode", USFMBookCode )
                         BBB = bos_books_codes_py.usfm_abbrev_to_bos_book_code( USFMBookCode )
                         bookList.append( BBB )

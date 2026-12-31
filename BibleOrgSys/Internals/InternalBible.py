@@ -84,10 +84,10 @@ import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBible"
 PROGRAM_NAME = "Internal Bible handler"
-PROGRAM_VERSION = '1.02'
+PROGRAM_VERSION = '1.03'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -657,7 +657,7 @@ class InternalBible(BibleVersificationMixin):
         if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 5: fnPrint( DEBUGGING_THIS_MODULE, f"applySuppliedMetadata( {applyMetadataType} )" )
         if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel>2:
             assert applyMetadataType in ( 'Project','File', 'SSF', 'PTX7','PTX8', 'OSIS', 'uW',
-                                         'e-Sword-Bible','e-Sword-Commentary', 'MySword','MyBible',
+                                         'e-Sword-Bible','e-Sword-Commentary', 'MySword','MyBible','Sword',
                                          'BCV','Online','theWord','Unbound','VerseView','Forge4SS','VPL','EasyWorship' )
 
         if not self.suppliedMetadata: # How/Why can this happen?
@@ -924,6 +924,11 @@ class InternalBible(BibleVersificationMixin):
                                 logging.warning(f"About to copy {newKey}={value!r} from {applyMetadataType} metadata file even though already have {key!r} (different case)={self.settingsDict[key]!r}" )
                                 break
                     self.settingsDict[newKey] = value
+
+        elif applyMetadataType == 'Sword': # These come from the .conf file (which has lots of other fields as well)
+            for oldKey,newKey in ( ('Description','FullName'), ('Name','Abbreviation'), ('Lang','ISOLanguageCode'), ('Version','Version') ):
+                value = self.suppliedMetadata['Sword'].get( oldKey )
+                if isinstance( value, str ) and value.strip(): self.settingsDict[newKey] = ' '.join( value.split() )
 
         else:
             logging.critical( f"Unknown {applyMetadataType!r} metadata type given to applySuppliedMetadata" )

@@ -12,6 +12,7 @@ import unittest
 import contextlib
 import io
 import logging
+import re
 import os
 from pathlib import Path
 import pickle
@@ -24,11 +25,14 @@ from BibleOrgSys.Formats.DBLBible import DBLBible
 from BibleOrgSys.Formats.OSISXMLBible import OSISXMLBible
 from BibleOrgSys.Formats.PTX7Bible import loadPTXVersifications as loadPTX7Versifications
 from BibleOrgSys.Formats.PTX8Bible import loadPTX8Versifications
+from BibleOrgSys.Formats.SwordBible import SwordBible
+from BibleOrgSys.Formats.SwordModules import OSISVerseImporter
 from BibleOrgSys.Formats.UnboundBible import UnboundBible
 from BibleOrgSys.Formats.USFMBible import USFMBible
 from BibleOrgSys.Formats.USFM2Bible import USFM2Bible
 from BibleOrgSys.Formats.USFXXMLBible import USFXXMLBible
 from BibleOrgSys.Formats.ZefaniaXMLBible import ZefaniaXMLBible
+from BibleOrgSys.Internals.NotKept import takeNotKeptCounts
 from BibleOrgSys.Internals.CompanionFiles import getCreativeCommonsName, parseCopyrightPage
 
 
@@ -228,6 +232,84 @@ class LoadedInformationTests( unittest.TestCase ):
         self.assertEqual( [entry.getCleanText() for entry in book._processedLines if entry.getMarker()=='v'], ['1','2-3'] )
         with contextlib.redirect_stdout( io.StringIO() ): bible.check()
         self.assertNotIn( 'Missing verse', str( book.checkResultsDictionary ) )
+
+
+    def test_DBL_book_order_and_details( self ) -> None:
+        """ The canonical content is often in alphabetical order, but the structure has the books in the proper order """
+        codes = ('GEN','1CH','PSA','MAT','1CO')
+        metadata = DBL_METADATA[:DBL_METADATA.index( '<contents>' )].replace( '<copyright><statement contentType="xhtml"><p>© 2020 <em>Example</em> &amp; Co.</p></statement></copyright>',
+                                        '<copyright><fullStatement><statementContent type="plain">© 2020 Example</statementContent></fullStatement></copyright>' ) \
+                + '<type><medium>text</medium><projectType>Standard</projectType></type><format><versedParagraphs>true</versedParagraphs><usxVersion>3.0</usxVersion></format>' \
+                + '<publications><publication id="p1" default="true"><name>Test</name><canonicalContent>' + ''.join( f'<book code="{code}" />' for code in sorted( codes ) ) + '</canonicalContent>' \
+                + '<structure>' + ''.join( f'<content name="book-{code.lower()}" src="release/USX_1/{code}.usx" role="{code}" />' for code in codes[:-1] ) + '</structure></publication></publications></DBLMetadata>'
+        folder = self.folder.joinpath( 'DBL' ); folder.joinpath( 'release', 'USX_1' ).mkdir( parents=True )
+        folder.joinpath( 'metadata.xml' ).write_text( metadata, encoding='utf-8' )
+        for code in codes: folder.joinpath( 'release', 'USX_1', f'{code}.usx' ).write_text( USX.replace( 'GEN', code ), encoding='utf-8' )
+        with contextlib.redirect_stdout( io.StringIO() ):
+            bible = DBLBible( folder )
+            bible.preload()
+            bible.loadBooks()
+        self.assertEqual( list( bible.books ), ['GEN','CH1','PSA','MAT','CO1'] )
+        information = bible.suppliedMetadata['DBL']
+        self.assertEqual( (information['type']['projectType'],information['format']['usxVersion']), ('Standard','3.0') )
+        self.assertEqual( information['copyright'], { 'fullStatement-plain':'© 2020 Example' } )
+        self.assertEqual( bible.getMetadata().rightsStatement, '© 2020 Example' )
+
+
+    def importOSISVerses( self, *verses:str ) -> list[tuple[str,str]]:
+        """ Returns the lines that our Sword reader makes """
+        class Book:
+            def __init__( self ) -> None: self._rawLines = []
+            def addLine( self, marker:str, text:str ) -> None: self._rawLines.append( (marker,text) )
+        book = Book()
+        importer = OSISVerseImporter( book )
+        for V,verse in enumerate( verses, start=1 ): importer.addEntry( verse, '1', str( V ) )
+        return book._rawLines
+
+    def test_Sword_words( self ) -> None:
+        self.addCleanup( takeNotKeptCounts )
+        takeNotKeptCounts()
+        self.assertEqual( self.importOSISVerses( '<w lemma="strong:G03588 lemma.TR:ο" morph="robinson:T-NSM" src="1">The</w> <w lemma="strong:H07225 strong:H0430" xlit="Latn:x" type="x-split-1">book</w> <w>of</w> <w lemma="b/7225">the</w>' ),
+                [('v','1 \\w The|strong="G3588" lemma="ο" x-morph="robinson:T-NSM" x-src="1"\\w* \\w book|strong="H7225,H430" x-wType="x-split-1" x-xlit="Latn:x"\\w* of \\w the|lemma="b/7225"\\w*')] )
+        self.assertFalse( takeNotKeptCounts() )
+        # Untranslated words
+        self.assertEqual( self.importOSISVerses( '<w lemma="strong:H0853"/><w lemma="strong:H01254">made</w> <w lemma="strong:G5627 strong:G" morph="robinson:X"></w>it <transChange type="added"><w lemma="strong:G01"/></transChange>' ),
+                [('v','1 \\str H853\\str*\\w made|strong="H1254"\\w* \\str G5627\\str*it \\str G1\\str*')] )
+        self.assertEqual( dict( takeNotKeptCounts() ), {'word details other than the Strong’s number (for words that aren’t translated)':1} )
+
+    def test_Sword_heading_inside_a_verse( self ) -> None:
+        """ This used to stop some modules from loading """
+        lines = self.importOSISVerses( '<p>One. <title>Heading</title> More.', 'Two.', '<title>Next</title><l level="1">Three' )
+        self.assertEqual( lines, [('p',''),('v','1 One.'),('s1','Heading'),('p','More.'),('v','2 Two.'),('s1','Next'),('q1',''),('v','3 Three')] )
+        # and if there's no paragraph marker
+        USFMLines = '\\v 1 One.\n\\s1 Heading\n\\v~ More.\n\\v 2 Two.\n'
+        book = self.load( USFM2Bible, { '01-GEN.usfm':USFM.format( 'GEN', USFMLines ) } ).books['GEN']
+        self.assertEqual( [entry.getCleanText() for entry in book._processedLines if entry.getMarker()=='v'], ['1','2'] )
+
+    def test_Sword_module_details( self ) -> None:
+        with contextlib.redirect_stdout( io.StringIO() ):
+            self.load( USFMBible, { '01-GEN.usfm':USFM.format( 'GEN', '\\v 1 One.\n' ) } ).toSwordModule( self.folder.joinpath( 'out' ) )
+            confFilepath = next( self.folder.joinpath( 'out', 'mods.d' ).glob( '*.conf' ) )
+            confText = re.sub( r'\n(?:Lang|Direction|Abbreviation|Description|About|Version|Versification|DistributionLicense|TextSource|Copyright)=.*', '', confFilepath.read_text( encoding='utf-8' ) )
+            confFilepath.write_text( f'[TeSt]{confText[confText.index("]")+1:]}' '\nLang=cy\nDescription=My  Test Bible\nDescription_fr=Ma Bible\nAbout=First.\\par Second.\nVersion=2.1\nVersification=KJV\n'
+                                    'DistributionLicense=Public Domain\nTextSource=Somewhere\nDirection=RtoL\nCopyrightHolder=Someone\nSwordVersionDate=2020-01-02\nCipherKey=secret\n', encoding='utf-8' )
+            bible = SwordBible( self.folder.joinpath( 'out' ), confFilepath.stem )
+        self.assertEqual( (bible.name,bible.abbreviation,bible.getVersificationSystemName()), ('My Test Bible','TeSt','KJV') )
+        self.assertNotIn( 'CipherKey', bible.suppliedMetadata['Sword'] )
+        record = bible.getMetadata()
+        self.assertEqual( [(name.value,name.language) for name in record.names], [('My Test Bible',''),('Ma Bible','fr')] )
+        self.assertEqual( (record.description,record.languageCode,record.version,record.scriptDirection,record.rightsStatement), ('First. Second.','cy','2.1','RTL','Public Domain') )
+        self.assertEqual( (record.getContributors( 'rights holder' ),record.sources[0].title,record.dates[0].value), (['Someone'],'Somewhere','2020-01-02') )
+
+
+    def test_chunking_markers( self ) -> None:
+        """ Bibles from unfoldingWord have thousands of these, so we only want one message for each book """
+        logging.disable( logging.NOTSET )
+        with self.assertLogs( level='INFO' ) as logs:
+            logging.warning( 'Something' )
+            book = self.load( USFM2Bible, { '01-GEN.usfm':USFM.format( 'GEN', '\\v 1 One.\n\\ts\\*\n\\v 2 Two.\n\\s5\n\\v 3 Three.\n' ) } ).books['GEN']
+        self.assertFalse( [line for line in logs.output if 'chunking' in line and 'GEN 1:' in line] )
+        self.assertIn( 'chunking marker', str( book.checkResultsDictionary['Load Errors'] ) )
 
 
     def test_obsolete_versification_code( self ) -> None:

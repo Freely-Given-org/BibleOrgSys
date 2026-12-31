@@ -38,6 +38,7 @@ import multiprocessing
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible #, BibleBook
+from BibleOrgSys.Formats.SwordModules import SwordModuleConfiguration
 from BibleOrgSys.Formats import SwordResources # import SwordType, SwordInterface -- the SwordType gets the old value if SwordType is rebound 
                       # Normally it wouldn't be a problem, but we adjust SwordType in DemoTests to test both modes
 import bos_books_codes_py
@@ -47,10 +48,10 @@ from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisational
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "SwordBible"
 PROGRAM_NAME = "Sword Bible format handler"
-PROGRAM_VERSION = '0.44'
+PROGRAM_VERSION = '0.45'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -345,7 +346,37 @@ class SwordBible( Bible ):
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Available module codes:", availableModuleCodes )
 
         self.abbreviation = self.moduleName # Perhaps a better attempt
+        self.__loadModuleDetails()
     # end of SwordBible.__init__
+
+
+    def __loadModuleDetails( self ) -> None:
+        """
+        Save what the .conf file says about the module, e.g., its name, language, and licence.
+        """
+        moduleConfigurations = getattr( self.SwordInterface.library, 'confs', {} ) # The CrossWire library doesn't have this
+        moduleConfiguration = moduleConfigurations.get( self.moduleName )
+        if moduleConfiguration is None and self.sourceFolder:
+            moduleConfiguration = SwordModuleConfiguration( self.moduleName, str(self.sourceFolder) )
+            try: moduleConfiguration.loadConf()
+            except OSError as err: logging.error( f"SwordBible: Unable to read the .conf file for {self.moduleName}: {err}" )
+        if moduleConfiguration is None or not moduleConfiguration.confDict: return
+
+        if self.suppliedMetadata is None: self.suppliedMetadata = {}
+        self.suppliedMetadata['Sword'] = details = {}
+        for fieldName,value in moduleConfiguration.confDict.items():
+            if fieldName == 'CipherKey': continue # That's private
+            if fieldName != 'History': # Each entry in the history also has a version number
+                values = value if isinstance( value, list ) else [value]
+                translations = [item for item in values if isinstance( item, tuple )] # e.g., Description_fr is ('fr',description)
+                for language,text in translations: details[f'{fieldName}_{language}'] = text
+                if translations: values = [item for item in values if not isinstance( item, tuple )] or [translations[0][1]]
+                value = values if len(values)>1 else values[0]
+            details[fieldName] = value
+        # The module's own name for itself is better than the name of the .conf file (which is always lowercase)
+        if moduleConfiguration.confDict.get( 'Name' ): self.abbreviation = moduleConfiguration.confDict['Name']
+        self.applySuppliedMetadata( 'Sword' )
+    # end of SwordBible.__loadModuleDetails
 
 
     def loadBooks( self ) -> None:

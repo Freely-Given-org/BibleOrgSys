@@ -28,10 +28,10 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Internals.CompanionFiles import getCreativeCommonsName
 
 
-LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleMetadata"
 PROGRAM_NAME = "Bible Metadata record"
-PROGRAM_VERSION = '0.12'
+PROGRAM_VERSION = '0.13'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -243,8 +243,8 @@ class _MetadataCollector:
             listName, value = 'scriptDirections', 'RTL' if isTrue == (listName=='rightToLeft') else 'LTR'
         elif listName == 'scriptDirections':
             lowerValue = value.lower()
-            if lowerValue in ('rtl','right-to-left','r'): value = 'RTL'
-            elif lowerValue in ('ltr','left-to-right','l'): value = 'LTR'
+            if lowerValue in ('rtl','rtol','right-to-left','r'): value = 'RTL'
+            elif lowerValue in ('ltr','ltor','left-to-right','l'): value = 'LTR'
             else: return
         elif listName in ('language','languageCodes'):
             code = value.strip( ':' ).split( ':' )[0] # Paratext has things like en:::
@@ -434,6 +434,26 @@ class _MetadataCollector:
     # end of _MetadataCollector.addManifest
 
 
+    def addSword( self, supplied:dict[str,Any] ) -> None:
+        """
+        From the .conf file of a Sword module.
+
+        Many of the fields can also have a translation, e.g., Description_fr.
+        """
+        for fieldName,listName,role in ( ('Description','names',''), ('Name','abbreviations',''), ('Abbreviation','abbreviations',''), ('About','descriptions',''),
+                                        ('DistributionNotes','descriptions','comments'), ('CopyrightNotes','descriptions','comments'),
+                                        ('Lang','languageCodes',''), ('Direction','scriptDirections',''), ('Version','versions',''), ('Versification','versifications',''),
+                                        ('Copyright','rights',''), ('ShortCopyright','rights','short'), ('DistributionLicense','licences',''),
+                                        ('CopyrightHolder','contributors','rights holder'), ('CopyrightDate','dates','copyright'), ('SwordVersionDate','dates','version'),
+                                        ('TextSource','sources','') ):
+            for name,value in sorted( supplied.items(), key=lambda item: '_' in item[0] ): # Put the translations last
+                baseName, _underline, language = name.partition( '_' )
+                if baseName != fieldName or not isinstance( value, (str,list) ): continue
+                for text in [value] if isinstance( value, str ) else value: # These are RTF (but only \\par and \\qc are common)
+                    self.add( listName, ' '.join( re.sub( r'\\(?:pard|par|qc)\b', ' ', str( text ) ).split() ), f'Sword: {name}', role, language )
+    # end of _MetadataCollector.addSword
+
+
     def addOSISHeader( self, headerFields:list[dict[str,Any]] ) -> None:
         """ From all of the fields in the header of an OSIS file (where the work which is this Bible comes first) """
         bibleWork = next( (headerField['work'] for headerField in headerFields if headerField['work']), '' )
@@ -523,6 +543,7 @@ def makeBibleMetadata( bible ) -> BibleMetadata:
             for languageDict in (information.get( 'Languages' ) or {}).values(): # From any LDML files
                 try: collector.add( 'scriptDirections', languageDict['layout']['orientation']['characterOrder'], f'{metadataType}: LDML' )
                 except (KeyError,TypeError): pass # Not every file has it
+        elif metadataType == 'Sword': collector.addSword( information )
         elif metadataType == 'OSISHeader': collector.addOSISHeader( information.get( 'Fields' ) or [] )
         elif metadataType == 'OSIS':
             if 'OSISHeader' not in supplied: collector.addKnownFields( information, 'OSIS' )

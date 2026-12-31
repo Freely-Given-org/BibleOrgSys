@@ -27,6 +27,10 @@ PARATEXT_SYSTEMS = dict(zip(
     ('org', 'lxx', 'vul', 'eng', 'rsc', 'rso') * 2,
 ))
 
+# These systems in Formats/SwordVersifications.py have exactly the same verses as ours do.
+# (Others are different even if they have the same name, e.g., Luther.)
+SWORD_SYSTEMS = {'KJV': 'KJV', 'NRSV': 'NRSV', 'Catholic': 'Catholic', 'Synodal': 'Synodal', 'MT': 'org'}
+
 
 def _system_name(system):
     if isinstance(system, str):
@@ -262,6 +266,10 @@ class BibleVersificationMixin:
         self._clearVersificationMetadataSource(source)
         for field, value in values.items():
             if field.strip().lower() in ('versification', 'versificationsystem'):
+                if metadata_type == 'Sword':
+                    # If we don't have the same system, it mustn't stop us from using what we're told elsewhere.
+                    value = SWORD_SYSTEMS.get(value)
+                    if value is None: continue
                 self._recordVersificationMetadata(source, field, value, namespace=namespace, reason=reason)
 
     def _loadVersificationProjectMetadata(self) -> None:
