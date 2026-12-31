@@ -534,14 +534,17 @@ pub fn add_nesting_markers(
         }
 
         // Header and Intro logic
-        if ["h", "mt1", "mt2", "mt3"].contains(&marker) && !open_markers.iter().any(|m| m == "headers") {
+        // Titles and introduction lines can also come after a chapter marker, e.g., in back matter or for a division of a book,
+        //  but they're part of that chapter, so they don't get their own block (which mightn't end in the same chapter).
+        let in_chapters = open_markers.iter().any(|m| m == "chapters");
+        if ["h", "mt1", "mt2", "mt3"].contains(&marker) && !in_chapters && !open_markers.iter().any(|m| m == "headers") {
             new_lines.push(InternalBibleEntry::nesting_marker("headers"));
             open_markers.push(CompactString::from("headers"));
         }
 
         if introduction_markers::is_introduction(marker)
+            && !in_chapters
             && !open_markers.iter().any(|m| m == "intro")
-            && (marker != "iex" || !open_markers.iter().any(|m| m == "c"))
         {
             if let Some(pos) = open_markers.iter().position(|m| m == "headers") {
                 let hm = open_markers.remove(pos);
@@ -1849,6 +1852,23 @@ mod tests {
                 "¬chapters"
             ]
         );
+    }
+
+    #[test]
+    fn test_add_nesting_markers_titles_and_introductions_inside_chapters() {
+        // These belong to the chapter, so they don't open a headers or intro block (which could overlap the end of the chapter)
+        set_strict_checking_flag( true );
+        for (bbb, entries, expected) in [
+            ("XXF", vec![("id", "XXF"), ("mt1", "Title"), ("c", "1"), ("mt1", "Part"), ("p", ""), ("v~", "Words"), ("c", "2"), ("p", ""), ("v~", "More")],
+                vec!["id", "headers", "mt1", "¬headers", "chapters", "c", "mt1", "p", "v~", "¬p", "¬c", "c", "p", "v~", "¬p", "¬c", "¬chapters"]),
+            ("BAK", vec![("id", "BAK"), ("mt1", "Appendix"), ("c", "1"), ("ip", "Words."), ("ib", ""), ("is1", "Heading"), ("ip", "More.")],
+                vec!["id", "headers", "mt1", "¬headers", "chapters", "c", "ip", "ib", "is1", "ip", "¬is1", "¬c", "¬chapters"]),
+        ] {
+            let mut list = InternalBibleEntryList::new();
+            for (marker, text) in entries { list.push(InternalBibleEntry::simple(marker, text)); }
+            let list = add_additional_markers(list, "Titles and introductions inside chapters", bbb);
+            assert_eq!(list.iter().map(|e| e.marker()).collect::<Vec<_>>(), expected, "{bbb}");
+        }
     }
 
     #[test]

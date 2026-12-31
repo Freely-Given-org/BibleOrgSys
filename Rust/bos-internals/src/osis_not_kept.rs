@@ -187,7 +187,7 @@ impl Counter {
             },
 
             // Words
-            ("w", "lemma" | "morph" | "gloss" | "type" | "src" | "n") => return true,
+            ("w", "lemma" | "morph" | "gloss" | "type" | "src" | "xlit" | "n") => return true,
             ("w", "ID" | "id") => return true,
 
             // Notes

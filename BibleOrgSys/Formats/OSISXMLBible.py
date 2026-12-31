@@ -39,6 +39,7 @@ CHANGELOG:
                     and don't log critical errors for lettered verses (e.g., 35a) which are exported correctly
     2026-12-20 Export \\add (and \\wj) inside \\sig as segments, because OSIS doesn't allow transChange (or q) inside signed
     2027-01-01 Export the transliterations of words (as xlit attributes, which the Python loader also reads now), and close any list before a main title
+                Separate the Strong's numbers and lemmas of words when loading
 """
 import logging
 import os
@@ -72,7 +73,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.91'
+PROGRAM_VERSION = '0.92'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -287,6 +288,28 @@ def isPublishedChapterNumber( chapterN:str|None, chapterNumber:str ) -> bool:
     chapterN = (chapterN or '').strip()
     return bool( chapterN ) and chapterN != chapterNumber and not re.search( r'\s', chapterN )
 # end of isPublishedChapterNumber
+
+
+def splitOSISLemma( value:str ) -> tuple[str,str]:
+    """
+    Split an OSIS lemma attribute into its Strong's numbers (separated by commas) and its lemma(s),
+        e.g., 'strong:G3588 strong:G2464 lemma.TR:τον lemma.TR:ισαακ' gives ('G3588,G2464','τον ισαακ').
+    A part without a prefix belongs to the one before it, e.g., the b in 'strong:4129 b'.
+
+    This must match split_lemma() in osis.rs.
+    """
+    numbers:list[str] = []
+    lemmas:list[str] = []
+    currentList = lemmas
+    for part in value.split():
+        prefix, colon, rest = part.partition( ':' )
+        if colon and (prefix in ('strong','Strong','lemma') or prefix.startswith( 'lemma.' )):
+            currentList = numbers if prefix in ('strong','Strong') else lemmas
+            if rest and (currentList is numbers or rest not in lemmas): currentList.append( rest )
+        elif currentList: currentList[-1] = f'{currentList[-1]} {part}'
+        else: currentList.append( part )
+    return ','.join( numbers ), ' '.join( lemmas )
+# end of splitOSISLemma
 
 
 def clean( elementText, loadErrors=None, location=None, verseMilestone=None ):
@@ -955,14 +978,8 @@ class OSISXMLBible( Bible ):
             assert wType.startswith( 'x-split-' ) or wType in ('x-ketiv','x-qere'), f"{wType=}" # Followed by a number 1-10 or more
 
         attributeDict = {}
-        if lemma \
-        and ( lemma.startswith('strong:') or lemma.startswith('Strong:') ):
-            if len(lemma)>7:
-                lemma = lemma[7:]
-                if lemma:
-                    #thisBook.appendToLastLine( f'\\str {lemma}\\str*' )
-                    attributeDict['strong'] = lemma
-                    lemma = None # we've used it
+        strongs, lemma = splitOSISLemma( lemma ) if lemma else ('','')
+        if strongs: attributeDict['strong'] = strongs
         elif gloss and gloss.startswith('s:'):
             if len(gloss)>2:
                 gloss = gloss[2:]
@@ -1008,7 +1025,10 @@ class OSISXMLBible( Bible ):
             value = element.get( attrib )
             if not value: continue
             if f'w/@{attrib}' in self.workPrefixes: value = f"{self.workPrefixes[f'w/@{attrib}']}:{value}"
-            if attrib == 'lemma' and len(value) > 7 and value.startswith( ('strong:','Strong:') ): name, value = 'strong', value[7:]
+            if attrib == 'lemma':
+                strongs, value = splitOSISLemma( value )
+                if strongs: attributes.append( f'strong="{strongs}"' )
+                if not value: continue
             attributes.append( f'{name}="{value}"' )
         return ' '.join( attributes )
     # end of getWordAttributeString
