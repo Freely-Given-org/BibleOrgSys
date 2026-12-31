@@ -2,7 +2,6 @@
 """SB version adapters, real text round trips, and publication integrity."""
 import copy
 import hashlib
-from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
@@ -382,7 +381,6 @@ class ScriptureBurritoTests(unittest.TestCase):
         loaded.load()
         self.assertEqual(set(loaded.books), {'JN2', 'FRT'})
 
-    @unittest.skipUnless(find_spec('BibleOrgSys.Apps.Bible2ScriptureBurrito'), 'Bible2ScriptureBurrito.py is not available')
     def test_cli_packages_publication_files(self) -> None:
         from BibleOrgSys.Apps.Bible2ScriptureBurrito import run
         self.bundle()
