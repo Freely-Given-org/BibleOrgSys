@@ -47,10 +47,10 @@ from BibleOrgSys.InputOutput.USFMFilenames import USFMFilenames
 from BibleOrgSys.Formats.USFM2BibleBook import USFM2BibleBook
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "Paratext7Bible"
 PROGRAM_NAME = "Paratext-7 Bible handler"
-PROGRAM_VERSION = '0.40'
+PROGRAM_VERSION = '0.41'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -507,7 +507,8 @@ def loadPTXVersifications( BibleObject ):
                             if BibleOrgSysGlobals.debugFlag: assert C.isdigit() and V.isdigit()
                             PTXVersifications[versificationName]['VerseCounts'][BBB][C] = V
                     except KeyError:
-                        logging.error( f"Unknown {versificationFilepath!r} USFM book code in loadPTXVersifications from {USFMBookCode}" )
+                        if line.split() != ['3ES','1:1']: # Paratext's obsolete code for 2ES (which has its own line) -- most files still have this dummy entry
+                            logging.error( f"Unknown {versificationFilepath!r} USFM book code in loadPTXVersifications from {USFMBookCode}" )
 
     vPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Loaded {len(PTXVersifications)} versifications." )
     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'PTXVersifications', PTXVersifications )
