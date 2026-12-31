@@ -172,6 +172,22 @@ class ESFMWordsTestCase(unittest.TestCase):
                 self.assertNotRegex( texts, '¦|≈|⇔|@Boaz|![(]Men|WORDTABLE|ESFM v|zalt|Another heading' )
         self.assertEqual( self.describe( bible.books['RUT'] ), self.describe( self.load().books['RUT'] ) ) # The Bible itself hasn't changed
 
+    def test_added_codes_in_notes( self ) -> None:
+        """ e.g., $ means an updated measure, but it looks like money if it's left in a footnote """
+        self.source.joinpath( 'X_RUT.ESFM' ).write_text( HEADER + '\\c 1\n\\p\n\\v 1 Five¦1 bags\\f + \\fr 1:1 \\ft Maybe \\add $24 kilograms\\add* or \\+add ?≈even more\\+add*.\\f* here.\n', encoding='utf-8' )
+        bible = self.load()
+        for functionName in ('toMarkdown','toHTML5','toOSISXML','toUSFXXML','toUSFM2','toUSFM3','toUSX2XML','toUSXXML'):
+            folder = self.folder.joinpath( functionName )
+            getattr( bible, functionName )( folder )
+            texts = '\n'.join( filepath.read_text( encoding='utf-8-sig' ) for filepath in folder.rglob( '*' ) if filepath.suffix in ('.md','.html','.xml','.usfm','.usx') )
+            with self.subTest( functionName=functionName ):
+                self.assertIn( '24 kilograms', texts )
+                self.assertIn( 'even more', texts )
+                self.assertNotRegex( texts, r'\$24|[?≈]+even' )
+        entries = getBibleWithoutTableLinks( bible ).books['RUT']._processedLines
+        extras = [extra for entry in entries for extra in (entry.getExtras() or ())]
+        self.assertEqual( [extra.getCleanText() for extra in extras], ['+ \\fr 1:1 Maybe 24 kilograms or even more.'] )
+
     def test_alternative_lines( self ) -> None:
         """ Lines like \\zalts1 are kept, and aren't errors, but other unknown markers still are """
         with self.assertNoLogs( level=logging.ERROR ): bible = self.load()
