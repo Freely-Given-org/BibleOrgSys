@@ -75,7 +75,7 @@ class STEPBibleTestCase(unittest.TestCase):
         bible = STEPBibleFileCheck( self.sourceFolder, autoLoadBooks=True )
         self.assertEqual( list( bible.books ), ['GEN','PSA','MAT'] )
         self.assertNotIn( 'Load Errors', bible.checkResultsDictionary )
-        self.assertEqual( bible.getVersificationSystemName(), 'NRSV' )
+        self.assertEqual( bible.getVersificationSystemName(), 'NRS89' )
         self.assertEqual( self.getLines( bible, 'GEN' ), [ ('c','1'), ('p',''),
             ('v','1'), ('v~','בְּרֵאשִׁ֖ית אֶת־\\add שָׂדֶה\\add* אָהֳלֽוֹ׃\\f + \\ft Ketiv: אָהֳלֹה׃ “tent his”\\f*'),
             ('p',''), ('v','2'), ('v~','\\va 2:1\\va* יוֹם\\f + \\ft Ketiv: אִם “if”\\f* יוֹם׃'),
@@ -117,7 +117,7 @@ class STEPBibleTestCase(unittest.TestCase):
         """ Use the Hebrew numbers and a different Greek edition. """
         bible = STEPBible( self.sourceFolder, GreekEdition='TR', useHebrewNumbers=True )
         bible.load()
-        self.assertEqual( bible.getVersificationSystemName(), 'Original' )
+        self.assertEqual( bible.getVersificationSystemName(), 'org' )
         self.assertEqual( [entry for entry in self.getLines( bible, 'GEN' ) if entry[0] in ('c','v')], [('c','1'),('v','1'),('c','2'),('v','1'),('v','2')] )
         self.assertEqual( self.getLines( bible, 'PSA' ), [ ('c','3'), ('p',''), ('v','1'), ('v~','מִזְמ֥וֹר'), ('v','2'), ('v~','יְ֭הוָה') ] )
         self.assertEqual( self.getLines( bible, 'MAT' )[3], ('v~','Βίβλος Δαυὶδ, ὡς\\f + \\ft NA28+NA27: ὡσεὶ “about”; WH: ὅ τι “which”\\f* τὸν λόγον εἶπεν.') )

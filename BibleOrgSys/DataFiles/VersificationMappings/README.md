@@ -24,8 +24,9 @@ declarations, metadata resolution, and Bible-level conversions. The structural a
 | `book-codes.json` | Explicit USFM-to-BOS identity crosswalk, alternative BOS identities, and source-specific exceptions. |
 | `legacy-inventory.json` | Book inventories from the existing BOS systems, with the source file's checksum; used to identify remaining gaps. |
 | `reference-policy.json` | BOS reference choices, their reasons, known textual restrictions, and unresolved bridge decisions. |
-| `mapping-supplement.json` | 54 reviewed English/Latin group corrections (revision 2), with expected old rules, unaffected remainders, evidence, attribution, and a separate revision. |
+| `mapping-supplement.json` | 56 reviewed English/Latin group corrections, and 38 Septuagint/Vulgate/Russian Synodal rule replacements (revision 4), with expected old rules, unaffected remainders, evidence, attribution, and a separate revision. |
 | `kjv-mapping.json` | Reviewed KJV OT/NT conversion (updated 2026-10-22), preserving all 80 historical book counts while blocking unreviewed Apocrypha conversions. |
+| `nrsv-mappings.json` | Reviewed `NRSV` and `NRS89` conversion for the 66 books (2027-01-01), with 14 and 13 verses in 2 Corinthians 13, preserving all 83 historical book counts. |
 | `bibletags-nt-mapping.json` | Reviewed BibleTags Greek NT profile (2026-10-22): split Acts 19:40–41, original 2 Corinthians 13:12–13; source evidence is recorded in the profile. |
 | `vlt-mapping.json` | Reviewed VLT v3 NT source profile (2026-10-21), including its PHP 1:16-17 ordering; see [the profile guide](../../../Documentation/KJVVersification.md). |
 | `wycliffe-mapping.json` | Wycliffe Zefania LAO review (2026-10-30): explicit English navigation and atomic 15–16 correspondence, preserving OBD's previous `vul` declaration elsewhere. See [the witness review and limits](../../../Documentation/WycliffeVersification.md). |
@@ -85,7 +86,8 @@ are not bundled here or required to run the supplement. Revision `2` adds three
 `eng` groups and 43 `vul` groups, including Wisdom and 2 Maccabees. The
 [sniffing audit guide](../../../Documentation/VersificationSniffingAudit.md)
 lists every new correction, explains verification against the pinned profile
-data, and distinguishes that review from direct text collation. Edition,
+data, and distinguishes that review from direct text collation. Revision `4`
+replaces 38 `lxx`, `vul`, `rsc` and `rso` rules that were wrong, unequal or competing. Edition,
 notation and textual-tradition conflicts remain explicit audit findings.
 The legacy book catalogue and inventory come from existing BOS data;
 their source paths and hashes are recorded in their respective JSON files.

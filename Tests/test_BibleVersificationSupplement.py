@@ -153,6 +153,99 @@ class SupplementTests(unittest.TestCase):
         self.assertEqual(self.engine.reference_version, '1-draft')
 
 
+class RuleReplacementTests(unittest.TestCase):
+    """Wrong, unusable or competing upstream rules for the Septuagint, Vulgate and Russian Synodal systems.
+
+    The expected correspondences were checked in the Synodal text (or Brenton and the Clementine Vulgate).
+    """
+    GROUPS = (
+        (('rsc', 'rso'), [ref('LEV', 14, 55)], [ref('LEV', 14, 55), ref('LEV', 14, 56)]),
+        (('lxx', 'rsc', 'rso'), [ref('NUM', 26, 1)], [ref('NUM', 25, 19), ref('NUM', 26, 1)]),
+        (('rsc', 'rso'), [ref('KI1', 22, 43)], [ref('KI1', 22, 43), ref('KI1', 22, 44)]),
+        (('rsc', 'rso'), [ref('CH1', 12, 4)], [ref('CH1', 12, 4), ref('CH1', 12, 5)]),
+        (('rsc', 'rso'), [ref('PSA', 86, 1), ref('PSA', 86, 2)], [ref('PSA', 87, 1), ref('PSA', 87, 2)]),
+        (('rsc', 'rso'), [ref('PSA', 89, 1), ref('PSA', 89, 2)], [ref('PSA', 90, 1)]),
+        (('rsc', 'rso'), [ref('PSA', 89, 6)], [ref('PSA', 90, 5), ref('PSA', 90, 6)]),
+        (('rso',), [ref('PSA', 114, 8)], [ref('PSA', 116, 8), ref('PSA', 116, 9)]),
+        (('rsc', 'rso'), [ref('ISA', 3, 19)], [ref('ISA', 3, 19), ref('ISA', 3, 20)]),
+        (('rsc', 'rso'), [ref('ISA', 63, 19), ref('ISA', 64, 1)], [ref('ISA', 63, 19)]),
+        (('rsc', 'rso'), [ref('CO2', 11, 32)], [ref('CO2', 11, 32), ref('CO2', 11, 33)]),
+        (('rsc', 'rso'), [ref('REV', 13, 1)], [ref('REV', 12, 18), ref('REV', 13, 1)]),
+    )
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.engine = get_default_mapping_engine()
+        cls.bundle = load_bundle()
+
+    def test_groups_in_both_directions_with_partial_members(self) -> None:
+        for systems, native, reference in self.GROUPS:
+            for system in systems:
+                with self.subTest(system=system, native=native):
+                    forward = self.engine.convert(system, 'BOSReference', native)
+                    self.assertEqual((forward.status, forward.references), (MappingStatus.EXACT, tuple(reference)))
+                    self.assertTrue(any(f'BOS supplement {system}-' in p for p in forward.provenance))
+                    back = self.engine.convert('BOSReference', system, reference)
+                    self.assertEqual((back.status, back.references), (MappingStatus.EXACT, tuple(native)))
+                    for source, target, members in ((system, 'BOSReference', native), ('BOSReference', system, reference)):
+                        if len(members) > 1:
+                            for member in members:
+                                self.assertEqual(self.engine.convert(source, target, [member]).status, MappingStatus.PARTIAL)
+
+    def test_single_verses_beside_the_groups(self) -> None:
+        checks = [(system, ref('PSA', 86, v), ref('PSA', 87, v)) for system in ('rsc', 'rso') for v in range(3, 8)]
+        checks += [(system, ref('PSA', 89, v), ref('PSA', 90, v-1)) for system in ('rsc', 'rso') for v in range(3, 6)]
+        checks += [(system, ref('ISA', 3, v), ref('ISA', 3, v+1)) for system in ('rsc', 'rso') for v in range(20, 26)]
+        checks += [(system, ref('PSA', 115, 1), ref('PSA', 116, 10)) for system in ('lxx', 'rsc', 'rso')]
+        checks += [(system, ref('PSA', 147, 1), ref('PSA', 147, 12)) for system in ('lxx', 'rsc', 'rso')]
+        checks += [('rso', ref('PSA', 114, v), ref('PSA', 116, v)) for v in range(1, 8)]
+        checks += [('lxx', ref('KI1', c, v), ref('KI1', 41-c, v)) for c, last in ((20, 29), (21, 43)) for v in range(1, last+1)]  # Swapped
+        checks += [(system, ref(book, 5, 31), ref('DAN', 6, 1)) for system, book in (('rsc', 'DAN'), ('rso', 'DAN'))]
+        checks += [(system, ref('DAN', 6, v), ref('DAN', 6, v+1)) for system in ('rsc', 'rso') for v in range(1, 29)]
+        checks += [(system, ref('PSA', 141, v), ref('PSA', 142, v+1)) for system in ('rsc', 'rso') for v in range(0, 8)]
+        checks += [('vul', ref('JNA', 2, v), ref('JNA', 2, v)) for v in range(1, 12)]
+        for system, native, reference in checks:
+            with self.subTest(system=system, native=native):
+                self.assertEqual(self.engine.convert(system, 'BOSReference', [native]).require_single(), reference)
+                self.assertEqual(self.engine.convert('BOSReference', system, [reference]).require_single(), native)
+
+    def test_Greek_Daniel(self) -> None:
+        """ Only in this direction, because the reference verses also belong to DAN. """
+        checks = [('vul', ref('DNG', 5, 30), ref('DAN', 5, 30)), ('vul', ref('DNG', 5, 31), ref('DAN', 6, 1)), ('vul', ref('DNG', 6, 28), ref('DAN', 6, 29)),
+                  ('lxx', ref('DNG', 4, 1), ref('DAN', 3, 31)), ('lxx', ref('DNG', 4, 4), ref('DAN', 4, 1)), ('lxx', ref('DNG', 5, 30), ref('DAN', 5, 30))]
+        for system, native, reference in checks:
+            with self.subTest(system=system, native=native):
+                self.assertEqual(self.engine.convert(system, 'BOSReference', [native]).require_single(), reference)
+
+    def test_verse_without_a_counterpart_stays_unsupported(self) -> None:
+        for system in ('rsc', 'rso'):
+            for target in ('BOSReference', 'KJV'):
+                result = self.engine.convert(system, target, [ref('NEH', 7, 68)])
+                self.assertEqual((result.status, result.references), (MappingStatus.UNSUPPORTED, ()))
+
+    def test_raw_upstream_rules_are_unchanged(self) -> None:
+        self.assertEqual(self.bundle['systems']['rso']['mappedVerses']['ISA 3:20-25'], 'ISA 3:16-21')
+        self.assertEqual(len({r['id'] for r in self.bundle['supplement']['ruleReplacements']}), 38)
+
+    def test_stale_or_incomplete_replacements_are_rejected(self) -> None:
+        def check(identifier, change, message) -> None:
+            bundle = deepcopy(self.bundle)
+            change(bundle, next(r for r in bundle['supplement']['ruleReplacements'] if r['id'] == identifier))
+            with self.subTest(message=message), self.assertRaisesRegex(VersificationDataError, message):
+                VersificationMappingEngine.from_bundled_data(bundle=bundle)
+
+        # e.g., if upstream corrects its rule, this makes us review ours
+        check('rso-isa-3-19', lambda b, r: b['systems']['rso']['mappedVerses'].__setitem__('ISA 3:20-25', 'ISA 3:21-26'), 'Stale rule replacement:')
+        check('rso-isa-3-19', lambda b, r: r['sourceChapterCounts'].__setitem__('ISA 3', 99), 'chapter counts')
+        check('rso-isa-3-19', lambda b, r: r['mappings'].clear(), 'account for each source verse')
+        check('rso-isa-3-19', lambda b, r: r['mappings'].__setitem__('ISA 3:20-25', 'ISA 3:21-25'), 'Unequal')
+        check('rso-isa-3-19', lambda b, r: r['groups'][0].__setitem__('target', ['ISA 3:19', 'ISA 3:99']), 'endpoint')
+        check('rso-isa-3-19', lambda b, r: r['evidence'].__setitem__('verification', ''), 'evidence')
+        check('rso-isa-3-19', lambda b, r: r.__setitem__('id', 'rsc-isa-3-19'), 'Duplicate')
+        check('rso-isa-3-19', lambda b, r: r.__setitem__('system', 'unknown'), 'unknown system')
+        check('lxx-num-26-1', lambda b, r: b['systems']['lxx']['mappedVerses'].__setitem__('NUM 26:1', 'NUM 26:1'), 'overlaps')
+
+
 class ExplicitGroupAndAuditTests(unittest.TestCase):
     def test_lists_preserve_order_and_can_cross_books_on_either_side(self) -> None:
         counts = {'GEN': [2, 2], 'EXO': [2]}

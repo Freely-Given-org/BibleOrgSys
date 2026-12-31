@@ -28,6 +28,7 @@ If the native numbers are used and there's lettered verses (e.g., 1a and 1b, or 
     they're included with the numbered verse beside them, so no text is lost.
 
 CHANGELOG:
+    2027-01-01 Don't join verses that have the same numbers in both systems (e.g., the greetings in 2 Corinthians 13:12-13)
     2026-12-31 Don't lose lettered verses (e.g., 1b or 35a) when native numbers are used
     2026-12-29 Don't lose psalm titles that the versification mappings don't handle
     2026-12-27 Any headings just before a chapter number go with the first verse of that chapter
@@ -44,10 +45,10 @@ from BibleOrgSys.Reference.BookCode import BookCode
 from BibleOrgSys.BibleOrgSysGlobals import vPrint
 
 
-LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ExportVersificationMapper"
 PROGRAM_NAME = "BOS export versification mapper"
-PROGRAM_VERSION = '0.05'
+PROGRAM_VERSION = '0.06'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -308,13 +309,18 @@ class ExportVersificationMapper:
                     if targetV: unmappableSlots.add( (targetC,targetV) )
                     continue
                 mappedCount += 1
-                slot = (targetC, max(1,targetV))
+                # A group is needed if the reference joins these verses, but they might be separate (with the same numbers) in both systems
+                sameNumbers = set( passage.mapping.references ) == set( passage.mapping.source_references )
                 for portion in passage.portions:
                     key = portionKey( portion )
                     if key in placedAt: continue # Already used (by an earlier verse of a split or bridge)
+                    slot, moved = (targetC, max(1,targetV)), key != (str(targetC),str(targetV))
+                    if sameNumbers and moved and key[0].isdigit() and key[1].isdigit() \
+                    and 1 <= int(key[0]) <= len(targetVerseList) and 1 <= int(key[1]) <= targetVerseList[int(key[0])-1]:
+                        slot, moved = (int(key[0]), int(key[1])), False
                     placedAt[key] = slot
                     plan.setdefault( slot, [] ).extend( headingsBefore( key ) + self._keepVerseTogether( key[0], list( portion.entries ), verseContinuations ) )
-                    if key != (str(targetC),str(targetV)): self.movedVerseCount += 1
+                    if moved: self.movedVerseCount += 1
         if not mappedCount: return None
 
         # Make sure that we haven't lost any native verses
