@@ -1587,7 +1587,8 @@ class BibleWriter( InternalBible ):
                 vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"BibleWriter.doAllExports: pickle( {pickleOutputFolder} ) failed." )
         if not self.doneSetupGeneric: self.__setupWriter()
         if 'discoveryResults' not in self.__dict__: self.discover()
-        for line in getExportsNotKeptLines( self ): logger.info( f"doAllExports: Not kept in {line}" )
+        omittedExports = tuple( name for name,wanted in (('toPhotoBible',wantPhotoBible),('toODF',wantODFs),('toTeX',wantPDFs),('toUSFM2',wantUSFM2),('toUSX2XML',wantUSX2)) if not wanted )
+        for line in getExportsNotKeptLines( self, omittedExports=omittedExports ): logger.info( f"doAllExports: Not kept in {line}" )
 
         if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag:
             # no try/except calls so it halts on errors rather than continuing

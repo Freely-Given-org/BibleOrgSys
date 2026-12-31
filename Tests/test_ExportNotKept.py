@@ -214,6 +214,12 @@ class ExportNotKeptTestCase( unittest.TestCase ):
         plainCounts = countInformation( self.load( makeText() ).books['MRK'] )
         self.assertEqual( dict( plainCounts ), {'paragraph breaks':2} )
 
+    def test_omitted_exports( self ) -> None:
+        bible = self.load( SAMPLES['Strong’s numbers'][0] )
+        names = [line.split( " '" )[0] for line in getExportsNotKeptLines( bible )]
+        self.assertIn( 'USX2', names )
+        self.assertEqual( [line.split( " '" )[0] for line in getExportsNotKeptLines( bible, omittedExports=('toUSX2XML',) )], [name for name in names if name != 'USX2'] )
+
 
 if __name__ == '__main__':
     BibleOrgSysGlobals.verbosityLevel = 0

@@ -35,6 +35,14 @@ class MyBibleExportTestCase(unittest.TestCase):
     def tearDownClass(cls) -> None:
         shutil.rmtree( cls.tempFolder )
 
+    def test_filename(self) -> None:
+        """ Always the same name, including when it's one of several exports being done at once. """
+        outputFolder = self.tempFolder.joinpath( 'filename' )
+        BibleOrgSysGlobals.alreadyMultiprocessing = True
+        try: self.assertTrue( self.bible.toMyBible( outputFolder ) )
+        finally: BibleOrgSysGlobals.alreadyMultiprocessing = False
+        self.assertEqual( sorted( fp.name for fp in outputFolder.rglob( 'TEST*' ) if '.commentaries.' not in fp.name ), ['TEST.SQLite3','TEST.SQLite3.zip'] )
+
     def test_footnoteFields(self) -> None:
         outputFolder = self.tempFolder.joinpath( 'mybible' )
         with self.assertLogs( level='DEBUG' ) as logContext:

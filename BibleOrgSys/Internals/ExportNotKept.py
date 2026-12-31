@@ -356,15 +356,18 @@ def getExportNotKeptCounts( bibleObject, methodName:str, informationCounts:Count
 # end of ExportNotKept.getExportNotKeptCounts
 
 
-def getExportsNotKeptLines( bibleObject, givenBookList=None ) -> list[str]:
+def getExportsNotKeptLines( bibleObject, givenBookList=None, *, omittedExports:tuple[str,...]=() ) -> list[str]:
     """
     Returns lines like "USFM2 '12 glosses, 3 links'" for the exports that can't keep everything.
 
     (That's the format that's needed for the names ending with 'Lines' in the check results.)
+
+    omittedExports is for the names of any export methods that won't be used, e.g., ('toUSFM2',).
     """
     informationCounts = countBibleInformation( bibleObject, givenBookList )
     resultLines = []
     for methodName,exportName in EXPORT_NAMES.items():
+        if methodName in omittedExports: continue
         if (summary := notKeptSummary( getExportNotKeptCounts( bibleObject, methodName, informationCounts, givenBookList ) )):
             resultLines.append( f"{exportName} '{summary.removeprefix( 'Not kept: ' )}'" )
     return resultLines
