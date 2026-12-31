@@ -29,10 +29,10 @@ from BibleOrgSys.Reference.VerseRef import VerseRef
 from typing import Self
 
 
-LAST_MODIFIED_DATE = '2026-11-04' # by Claude
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude
 SHORT_PROGRAM_NAME = "BibleVersificationMappings"
 PROGRAM_NAME = "Bible versification mappings functions"
-PROGRAM_VERSION = '1.0.1'
+PROGRAM_VERSION = '1.1.0'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 
@@ -202,6 +202,64 @@ def _group_points(value) -> tuple:
     return result
 
 
+def _replace_rules(systems, reference_domain, supplement, evidence_rules) -> None:
+    """Replace reviewed upstream rules that are wrong or unusable, not just incomplete.
+
+    ``corrections`` can only regroup a valid rule. These entries can also remove
+    a rule with a wrong destination or unequal ranges. To avoid losing anything,
+    every source address of a removed rule must either be mapped again here or be
+    listed in ``noCounterpart`` with the reason. Stale entries are rejected.
+    """
+    seen_ids = set()
+    for replacement in supplement.get('ruleReplacements', ()):
+        identifier, name = replacement['id'], replacement['system']
+        if not identifier or identifier in seen_ids or name not in systems:
+            raise VersificationDataError('Duplicate/empty rule replacement id or unknown system.')
+        seen_ids.add(identifier)
+        evidence = replacement['evidence']
+        if (not replacement['reason'] or not evidence['verification']
+                or evidence.get('copenhagenRule', next(iter(evidence_rules))) not in evidence_rules):
+            raise VersificationDataError(f'Missing rule replacement evidence: {identifier}')
+        definition = systems[name]
+        domain = _Domain(name, definition)
+        for role, role_domain in (('source', domain), ('reference', reference_domain)):
+            for address, expected in replacement[role + 'ChapterCounts'].items():
+                book, chapter = address.split()
+                counts = role_domain.counts.get(book, ())
+                if not 1 <= int(chapter) <= len(counts) or counts[int(chapter)-1] != expected:
+                    raise VersificationDataError(f'Stale rule replacement chapter counts: {identifier}: {address}')
+        mappings, removed = definition['mappedVerses'], set()
+        for left, expected in replacement['removeMappings'].items():
+            if mappings.get(left) != expected:
+                raise VersificationDataError(f'Stale rule replacement: {identifier}: {left}')
+            removed.update(r for r in _points(left) if not domain.issue(r)) # The rule might be wrong because it has verses that don't exist
+            del mappings[left]
+        pairs = [(_points(left), _points(right)) for left, right in replacement['mappings'].items()]
+        if any(len(source) != len(target) for source, target in pairs):
+            raise VersificationDataError(f'Unequal rule replacement ranges: {identifier}')
+        groups = [(_group_points(g['source']), _group_points(g['target'])) for g in replacement['groups']]
+        absent = [_points(span) for span in replacement['noCounterpart']]
+        if any(domain.issue(r) for source, _ in pairs + groups for r in source) \
+        or any(reference_domain.issue(r) for _, target in pairs + groups for r in target) \
+        or any(domain.issue(r) for source in absent for r in source):
+            raise VersificationDataError(f'Rule replacement endpoint outside declared domain: {identifier}')
+        replaced = [r for source, _ in pairs + groups for r in source] + [r for source in absent for r in source]
+        if len(set(replaced)) != len(replaced) or not removed <= set(replaced):
+            raise VersificationDataError(f'Rule replacement must account for each source verse once: {identifier}')
+        for left in mappings:
+            try:
+                overlap = set(replaced).intersection(_points(left))
+            except ValueError:
+                continue  # The compiler still quarantines malformed upstream rules.
+            if overlap:
+                raise VersificationDataError(f'Rule replacement overlaps remaining mapping: {name}: {left}')
+        mappings.update(replacement['mappings'])
+        definition.setdefault('groupMappings', []).extend({**group,
+            'provenance': f'BOS supplement {identifier} revision {supplement["version"]}'} for group in replacement['groups'])
+        if replacement['noCounterpart']:
+            definition.setdefault('unmappedVerses', {}).update(replacement['noCounterpart'])
+
+
 def _apply_supplement(systems, reference_definition, bundle) -> str:
     """Apply reviewed replacements to adapted copies, failing on stale evidence.
 
@@ -217,6 +275,7 @@ def _apply_supplement(systems, reference_definition, bundle) -> str:
     if supplement['evidenceFile'] != 'Copenhagen/versification-sniffing/rules/merged_rules.json':
         raise VersificationDataError('Unknown supplement evidence file.')
     reference_domain = _Domain('BOSReference', reference_definition)
+    _replace_rules(systems, reference_domain, supplement, evidence_rules)
     seen_ids, touched = set(), defaultdict(set)
     for correction in supplement['corrections']:
         identifier, name = correction['id'], correction['system']
@@ -264,7 +323,7 @@ def _apply_supplement(systems, reference_definition, bundle) -> str:
             raise VersificationDataError(f'Supplement must preserve unaffected range members: {identifier}')
         definition.setdefault('groupMappings', []).append({
             'source': correction['source'], 'target': correction['target'],
-            'provenance': f'BOS supplement {identifier} revision {supplement["version"]}',
+            'provenance': f'BOS supplement {identifier} revision {supplement.get("correctionsVersion", supplement["version"])}',
         })
     for name, points in touched.items():
         for left in systems[name]['mappedVerses']:

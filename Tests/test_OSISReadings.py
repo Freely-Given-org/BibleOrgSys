@@ -87,6 +87,9 @@ PRETTY_OSIS_TEXT = OSIS_TEXT.replace( '<note type="alternative"><catchWord>print
           </note>""" ).replace( '</chapter>', """  <verse osisID="Exod.20.4">
           <w lemma="7">divided</w>.<note type="study"><catchWord>the light from…</catchWord>: Heb. <rdg type="x-literal">between the light</rdg></note>
         </verse>
+        <verse osisID="Exod.20.5">
+          <w lemma="strong:H0853 strong:H01254">created</w> <w lemma="strong:G3588 strong:G2464 lemma.TR:τον lemma.TR:ισαακ" src="1 2">Isaac</w> <w lemma="strong:G746 lemma:ἀρχή" xlit="Archē">Ἀρχὴ</w> <w lemma="strong:4129 b">many</w>
+        </verse>
       </chapter>""" )
 
 
@@ -118,6 +121,12 @@ class OSISSingleFileReadingsTestCase(unittest.TestCase):
 
     def test_studyNoteKeepsCatchword(self) -> None:
         self.assertEqual( self.getNote('4'), '+ \\fq the light from…\\fq* : Heb. \\fqa between the light\\fqa*' )
+
+    def test_wordAttributes(self) -> None:
+        text = ' '.join( entry.getFullText() for entry in self.bible.getContextVerseData( ('EXO','20','5') )[0] )
+        for expected in ( '\\w created|strong="H0853,H01254"\\w*', '\\w Isaac|strong="G3588,G2464" lemma="τον ισαακ" x-src="1 2"\\w*',
+                          '\\w Ἀρχὴ|strong="G746" lemma="ἀρχή" x-xlit="Archē"\\w*', '\\w many|strong="4129 b"\\w*' ):
+            with self.subTest( expected=expected ): self.assertIn( expected, text )
 
     def test_rustAndPythonLoadersAgree(self) -> None:
         def withoutIdSuffix( lines ):

@@ -1,5 +1,9 @@
 # Copenhagen sniffing audit and BOS mapping supplements
 
+Revision 4 (2027-01-01) adds 38 [rule replacements](VersificationMappingAPI.md#septuagint-vulgate-and-russian-synodal-rule-replacements)
+for `lxx`, `vul`, `rsc` and `rso`. The 56 group corrections are unchanged. The audit still has
+no matching edition column for `rsc` and `rso`, so they were checked directly.
+
 Revision 3 adds the verified 2 Corinthians 13 greetings and benediction (two
 groups, bringing the total to 56) and removes the false English Nehemiah 7:68
 identity edge. The independently bundled [Luther profile](LutherVersification.md)

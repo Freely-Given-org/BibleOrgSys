@@ -16,7 +16,7 @@ r"""
 Module handling Unified Scripture JSON (USJ) Bible files, both reading and writing them.
 
 USJ is the JSON form of USFM and USX, and has been part of the USFM standard since version 3.1.
-    See https://docs.usfm.bible/usfm/latest/usj/index.html
+    See https://docs.usfm.bible/
     and the schema at https://github.com/usfm-bible/tcdocs/blob/main/grammar/usj.js
 
 Each USJ file has one book, e.g.,

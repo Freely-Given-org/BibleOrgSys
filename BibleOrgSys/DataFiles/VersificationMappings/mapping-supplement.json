@@ -1,6 +1,7 @@
 {
   "formatVersion": 1,
-  "version": "3",
+  "version": "4",
+  "correctionsVersion": "3",
   "sourceSnapshot": "519af776ab65d89a51e37f750779250f940459ef",
   "dataLicense": "CC-BY-SA-4.0",
   "dataLicenseURL": "https://creativecommons.org/licenses/by-sa/4.0/",
@@ -12,7 +13,7 @@
     "localFiles": "Tests/DataFilesForTests/OET-{LV,RV}/OET-{LV,RV}_{NUM,SA1,KI1,CH1,PSA,ISA,ACT}.ESFM; Tests/DataFilesForTests/YETTest/kjv-red.yet",
     "note": "Verse contents were compared during the 2026-10-12 audit. These optional maintainer text files are not a runtime or test dependency; the verification summaries are recorded per correction. Revision 2 also records profile-data verification separately from direct OET text checks."
   },
-  "scope": "Reviewed whole-group corrections for eng and vul in BOS book codes. Revision 2 audits all 556 Copenhagen split/merge rows, adds profile-verified corrections, and retains edition/textual/notation conflicts for review. Original Copenhagen files and reference counts are unchanged. Revision 3 prevents an invented identity for English Nehemiah 7:68, whose horses/mules are absent from the reference text. Revision 3 also verifies the English 2 Corinthians 13 greetings/benediction against source text and the corrected TVTMS table.",
+  "scope": "Reviewed whole-group corrections for eng and vul, and rule replacements for lxx, vul, rsc and rso, in BOS book codes. Revision 2 audits all 556 Copenhagen split/merge rows, adds profile-verified corrections, and retains edition/textual/notation conflicts for review. Original Copenhagen files and reference counts are unchanged. Revision 3 prevents an invented identity for English Nehemiah 7:68, whose horses/mules are absent from the reference text. Revision 3 also verifies the English 2 Corinthians 13 greetings/benediction against source text and the corrected TVTMS table. Revision 4 (2027-01-01) adds ruleReplacements, which correct wrong, unusable or competing upstream rules for lxx, vul, rsc and rso.",
   "corrections": [
     {
       "id": "eng-num-26-1",
@@ -1805,6 +1806,1111 @@
         "copenhagenRule": "2Co.13:12-13",
         "copenhagenRangeIndex": 0,
         "verification": "The pinned Copenhagen 2Co.13:12-13 rule has incomplete/inconsistent last-verse tests. STEPBible TVTMS at commit 4efdf91bbd0a45076ab5efab5d491ab2013fcad1, rows 3459-3463, explicitly gives English 14 verses and Greek 13: English 12-13 are Greek 12, English 14 is Greek 13. OET-LV CO2 13:12 contains both greetings and 13:13 the blessing; local KJB 13:12/13 split the greetings and 13:14 is the blessing. LUTH1545STR has the same 13-verse division as OET-LV."
+      }
+    }
+  ],
+  "ruleReplacements": [
+    {
+      "id": "rsc-lev-14-55",
+      "system": "rsc",
+      "removeMappings": {
+        "LEV 14:55": "LEV 14:56"
+      },
+      "mappings": {},
+      "groups": [
+        {
+          "source": [
+            "LEV 14:55"
+          ],
+          "target": [
+            "LEV 14:55-56"
+          ]
+        }
+      ],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "LEV 14": 56
+      },
+      "referenceChapterCounts": {
+        "LEV 14": 57
+      },
+      "reason": "Verse 55 joins the garments and houses with the swellings, scabs and spots, which are two verses in the reference.",
+      "evidence": {
+        "copenhagenRule": "Lev.14:55-14:57",
+        "copenhagenRangeIndex": 0,
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 55 has the content of reference 55 and 56, and verse 56 is reference 57. Copenhagen MergedVerses gives the same Slavonic grouping."
+      }
+    },
+    {
+      "id": "rso-lev-14-55",
+      "system": "rso",
+      "removeMappings": {
+        "LEV 14:55": "LEV 14:56"
+      },
+      "mappings": {},
+      "groups": [
+        {
+          "source": [
+            "LEV 14:55"
+          ],
+          "target": [
+            "LEV 14:55-56"
+          ]
+        }
+      ],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "LEV 14": 56
+      },
+      "referenceChapterCounts": {
+        "LEV 14": 57
+      },
+      "reason": "Verse 55 joins the garments and houses with the swellings, scabs and spots, which are two verses in the reference.",
+      "evidence": {
+        "copenhagenRule": "Lev.14:55-14:57",
+        "copenhagenRangeIndex": 0,
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 55 has the content of reference 55 and 56, and verse 56 is reference 57. Copenhagen MergedVerses gives the same Slavonic grouping. The rso profile has the same verse count in this chapter, and its text is the same translation, but no Orthodox-edition text was available to check."
+      }
+    },
+    {
+      "id": "lxx-num-26-1",
+      "system": "lxx",
+      "removeMappings": {},
+      "mappings": {},
+      "groups": [
+        {
+          "source": [
+            "NUM 26:1"
+          ],
+          "target": [
+            "NUM 25:19",
+            "NUM 26:1"
+          ]
+        }
+      ],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "NUM 25": 18,
+        "NUM 26": 65
+      },
+      "referenceChapterCounts": {
+        "NUM 25": 19,
+        "NUM 26": 65
+      },
+      "reason": "The verse joins the Hebrew plague transition and the following divine speech introduction.",
+      "evidence": {
+        "copenhagenRule": "Num.26:1-26:47",
+        "copenhagenRangeIndex": 0,
+        "verification": "Brenton’s Septuagint 26:1 has both the after-the-plague clause and the speech introduction, and its chapter 25 ends at verse 18. The Copenhagen Greek column gives the same single verse."
+      }
+    },
+    {
+      "id": "rsc-num-26-1",
+      "system": "rsc",
+      "removeMappings": {
+        "NUM 26:1": "NUM 26:1"
+      },
+      "mappings": {},
+      "groups": [
+        {
+          "source": [
+            "NUM 26:1"
+          ],
+          "target": [
+            "NUM 25:19",
+            "NUM 26:1"
+          ]
+        }
+      ],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "NUM 25": 18,
+        "NUM 26": 65
+      },
+      "referenceChapterCounts": {
+        "NUM 25": 19,
+        "NUM 26": 65
+      },
+      "reason": "The verse joins the Hebrew plague transition and the following divine speech introduction.",
+      "evidence": {
+        "copenhagenRule": "Num.26:1-26:47",
+        "copenhagenRangeIndex": 0,
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 26:1 has both the after-the-plague clause and the speech introduction, and chapter 25 ends at verse 18."
+      }
+    },
+    {
+      "id": "rso-num-26-1",
+      "system": "rso",
+      "removeMappings": {
+        "NUM 26:1": "NUM 26:1"
+      },
+      "mappings": {},
+      "groups": [
+        {
+          "source": [
+            "NUM 26:1"
+          ],
+          "target": [
+            "NUM 25:19",
+            "NUM 26:1"
+          ]
+        }
+      ],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "NUM 25": 18,
+        "NUM 26": 65
+      },
+      "referenceChapterCounts": {
+        "NUM 25": 19,
+        "NUM 26": 65
+      },
+      "reason": "The verse joins the Hebrew plague transition and the following divine speech introduction.",
+      "evidence": {
+        "copenhagenRule": "Num.26:1-26:47",
+        "copenhagenRangeIndex": 0,
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 26:1 has both the after-the-plague clause and the speech introduction, and chapter 25 ends at verse 18. The rso profile has the same verse count in this chapter, and its text is the same translation, but no Orthodox-edition text was available to check."
+      }
+    },
+    {
+      "id": "rsc-ki1-22-43",
+      "system": "rsc",
+      "removeMappings": {
+        "KI1 22:43": "KI1 22:44"
+      },
+      "mappings": {},
+      "groups": [
+        {
+          "source": [
+            "KI1 22:43"
+          ],
+          "target": [
+            "KI1 22:43-44"
+          ]
+        }
+      ],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "KI1 22": 53
+      },
+      "referenceChapterCounts": {
+        "KI1 22": 54
+      },
+      "reason": "The verse joins the summary of Jehoshaphat’s conduct with the statement about the high places.",
+      "evidence": {
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 43 has both statements, and verse 44 is the peace with Israel (reference 45)."
+      }
+    },
+    {
+      "id": "rso-ki1-22-43",
+      "system": "rso",
+      "removeMappings": {
+        "KI1 22:43": "KI1 22:44"
+      },
+      "mappings": {},
+      "groups": [
+        {
+          "source": [
+            "KI1 22:43"
+          ],
+          "target": [
+            "KI1 22:43-44"
+          ]
+        }
+      ],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "KI1 22": 53
+      },
+      "referenceChapterCounts": {
+        "KI1 22": 54
+      },
+      "reason": "The verse joins the summary of Jehoshaphat’s conduct with the statement about the high places.",
+      "evidence": {
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 43 has both statements, and verse 44 is the peace with Israel (reference 45). The rso profile has the same verse count in this chapter, and its text is the same translation, but no Orthodox-edition text was available to check."
+      }
+    },
+    {
+      "id": "rsc-ch1-12-4",
+      "system": "rsc",
+      "removeMappings": {
+        "CH1 12:4": "CH1 12:5"
+      },
+      "mappings": {},
+      "groups": [
+        {
+          "source": [
+            "CH1 12:4"
+          ],
+          "target": [
+            "CH1 12:4-5"
+          ]
+        }
+      ],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "CH1 12": 40
+      },
+      "referenceChapterCounts": {
+        "CH1 12": 41
+      },
+      "reason": "The verse joins Ishmaiah with the list starting with Jeremiah.",
+      "evidence": {
+        "copenhagenRule": "1Ch.12:4-12:40",
+        "copenhagenRangeIndex": 0,
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 4 has both Ishmaiah and Jeremiah to Jozabad, and verse 5 starts with Eluzai (reference 6)."
+      }
+    },
+    {
+      "id": "rso-ch1-12-4",
+      "system": "rso",
+      "removeMappings": {
+        "CH1 12:4": "CH1 12:5"
+      },
+      "mappings": {},
+      "groups": [
+        {
+          "source": [
+            "CH1 12:4"
+          ],
+          "target": [
+            "CH1 12:4-5"
+          ]
+        }
+      ],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "CH1 12": 40
+      },
+      "referenceChapterCounts": {
+        "CH1 12": 41
+      },
+      "reason": "The verse joins Ishmaiah with the list starting with Jeremiah.",
+      "evidence": {
+        "copenhagenRule": "1Ch.12:4-12:40",
+        "copenhagenRangeIndex": 0,
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 4 has both Ishmaiah and Jeremiah to Jozabad, and verse 5 starts with Eluzai (reference 6). The rso profile has the same verse count in this chapter, and its text is the same translation, but no Orthodox-edition text was available to check."
+      }
+    },
+    {
+      "id": "rsc-neh-7-68",
+      "system": "rsc",
+      "removeMappings": {
+        "NEH 7:68": "NEH 7:67"
+      },
+      "mappings": {},
+      "groups": [],
+      "noCounterpart": {
+        "NEH 7:68": "The horses and mules listed in this verse are absent from the Hebrew reference text. No same-number substitute is valid."
+      },
+      "sourceChapterCounts": {
+        "NEH 7": 73
+      },
+      "referenceChapterCounts": {
+        "NEH 7": 72
+      },
+      "reason": "Verse 68 lists the horses and mules. The upstream rule sends it to the servants and singers of reference 67.",
+      "evidence": {
+        "copenhagenRule": "Neh.7:68-7:73",
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 67 has the servants and singers, 68 the horses and mules, and 69 the camels and donkeys (reference 68). This is the same case as eng NEH 7:68."
+      }
+    },
+    {
+      "id": "rso-neh-7-68",
+      "system": "rso",
+      "removeMappings": {
+        "NEH 7:68": "NEH 7:67"
+      },
+      "mappings": {},
+      "groups": [],
+      "noCounterpart": {
+        "NEH 7:68": "The horses and mules listed in this verse are absent from the Hebrew reference text. No same-number substitute is valid."
+      },
+      "sourceChapterCounts": {
+        "NEH 7": 73
+      },
+      "referenceChapterCounts": {
+        "NEH 7": 72
+      },
+      "reason": "Verse 68 lists the horses and mules. The upstream rule sends it to the servants and singers of reference 67.",
+      "evidence": {
+        "copenhagenRule": "Neh.7:68-7:73",
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 67 has the servants and singers, 68 the horses and mules, and 69 the camels and donkeys (reference 68). This is the same case as eng NEH 7:68. The rso profile has the same verse count in this chapter, and its text is the same translation, but no Orthodox-edition text was available to check."
+      }
+    },
+    {
+      "id": "rsc-psa-86-title",
+      "system": "rsc",
+      "removeMappings": {
+        "PSA 86:0-1": "PSA 87:0-1",
+        "PSA 86:2": "PSA 87:1",
+        "PSA 86:2-7": "PSA 87:2-7"
+      },
+      "mappings": {
+        "PSA 86:3-7": "PSA 87:3-7"
+      },
+      "groups": [
+        {
+          "source": [
+            "PSA 86:1-2"
+          ],
+          "target": [
+            "PSA 87:1-2"
+          ]
+        }
+      ],
+      "noCounterpart": {
+        "PSA 86:0": "The title of this psalm is numbered as verse 1, so there is no separate unnumbered title."
+      },
+      "sourceChapterCounts": {
+        "PSA 86": 7
+      },
+      "referenceChapterCounts": {
+        "PSA 87": 7
+      },
+      "reason": "Verse 1 is only the title, which the reference has inside verse 1. Verse 2 joins the rest of that verse (the foundation on the holy mountains) with the love of the gates of Zion.",
+      "evidence": {
+        "copenhagenRule": "Psa.87:1-7",
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 1 is “Of the sons of Korah. A psalm. A song.”, and verse 2 has the rest of reference 87:1 plus 87:2."
+      }
+    },
+    {
+      "id": "rso-psa-86-title",
+      "system": "rso",
+      "removeMappings": {
+        "PSA 86:0-1": "PSA 87:1",
+        "PSA 86:2": "PSA 87:1",
+        "PSA 86:2-7": "PSA 87:2-7"
+      },
+      "mappings": {
+        "PSA 86:3-7": "PSA 87:3-7"
+      },
+      "groups": [
+        {
+          "source": [
+            "PSA 86:1-2"
+          ],
+          "target": [
+            "PSA 87:1-2"
+          ]
+        }
+      ],
+      "noCounterpart": {
+        "PSA 86:0": "The title of this psalm is numbered as verse 1, so there is no separate unnumbered title."
+      },
+      "sourceChapterCounts": {
+        "PSA 86": 7
+      },
+      "referenceChapterCounts": {
+        "PSA 87": 7
+      },
+      "reason": "Verse 1 is only the title, which the reference has inside verse 1. Verse 2 joins the rest of that verse (the foundation on the holy mountains) with the love of the gates of Zion.",
+      "evidence": {
+        "copenhagenRule": "Psa.87:1-7",
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 1 is “Of the sons of Korah. A psalm. A song.”, and verse 2 has the rest of reference 87:1 plus 87:2. The rso profile has the same verse count in this chapter, and its text is the same translation, but no Orthodox-edition text was available to check."
+      }
+    },
+    {
+      "id": "rsc-psa-89-title",
+      "system": "rsc",
+      "removeMappings": {
+        "PSA 89:0-1": "PSA 90:0",
+        "PSA 89:2-6": "PSA 90:1-5",
+        "PSA 89:6": "PSA 90:6"
+      },
+      "mappings": {
+        "PSA 89:3-5": "PSA 90:2-4"
+      },
+      "groups": [
+        {
+          "source": [
+            "PSA 89:1-2"
+          ],
+          "target": [
+            "PSA 90:1"
+          ]
+        },
+        {
+          "source": [
+            "PSA 89:6"
+          ],
+          "target": [
+            "PSA 90:5-6"
+          ]
+        }
+      ],
+      "noCounterpart": {
+        "PSA 89:0": "The title of this psalm is numbered as verse 1, so there is no separate unnumbered title."
+      },
+      "sourceChapterCounts": {
+        "PSA 89": 17
+      },
+      "referenceChapterCounts": {
+        "PSA 90": 17
+      },
+      "reason": "Verse 1 is only the title, which the reference has inside verse 1. Verse 6 joins being swept away like a dream with the grass that grows and withers.",
+      "evidence": {
+        "copenhagenRule": "Psa.90:1-17",
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 1 is “A prayer of Moses, the man of God.”, verse 2 is the rest of reference 90:1, verse 6 has reference 90:5 and 90:6, and verse 7 is reference 90:7."
+      }
+    },
+    {
+      "id": "rso-psa-89-title",
+      "system": "rso",
+      "removeMappings": {
+        "PSA 89:0-1": "PSA 90:0-1",
+        "PSA 89:2-6": "PSA 90:1-6"
+      },
+      "mappings": {
+        "PSA 89:3-5": "PSA 90:2-4"
+      },
+      "groups": [
+        {
+          "source": [
+            "PSA 89:1-2"
+          ],
+          "target": [
+            "PSA 90:1"
+          ]
+        },
+        {
+          "source": [
+            "PSA 89:6"
+          ],
+          "target": [
+            "PSA 90:5-6"
+          ]
+        }
+      ],
+      "noCounterpart": {
+        "PSA 89:0": "The title of this psalm is numbered as verse 1, so there is no separate unnumbered title."
+      },
+      "sourceChapterCounts": {
+        "PSA 89": 17
+      },
+      "referenceChapterCounts": {
+        "PSA 90": 17
+      },
+      "reason": "Verse 1 is only the title, which the reference has inside verse 1. Verse 6 joins being swept away like a dream with the grass that grows and withers.",
+      "evidence": {
+        "copenhagenRule": "Psa.90:1-17",
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 1 is “A prayer of Moses, the man of God.”, verse 2 is the rest of reference 90:1, verse 6 has reference 90:5 and 90:6, and verse 7 is reference 90:7. The rso profile has the same verse count in this chapter, and its text is the same translation, but no Orthodox-edition text was available to check."
+      }
+    },
+    {
+      "id": "lxx-psa-115-alleluia",
+      "system": "lxx",
+      "removeMappings": {
+        "PSA 115:0": "PSA 116:10"
+      },
+      "mappings": {},
+      "groups": [],
+      "noCounterpart": {
+        "PSA 115:0": "The unnumbered “Alleluia” of this psalm is not in the reference text here. It must not compete with the first numbered verse."
+      },
+      "sourceChapterCounts": {
+        "PSA 115": 10
+      },
+      "referenceChapterCounts": {
+        "PSA 116": 19
+      },
+      "reason": "Upstream mapped both the unnumbered “Alleluia” and verse 1 to reference 116:10, so the opposite direction was ambiguous.",
+      "evidence": {
+        "copenhagenRule": "Psa.116:1-116:19",
+        "verification": "Brenton’s Septuagint starts verse 1 with “Alleluia” and then the text of the reference verse. Verse 1 is “I believed, therefore I have spoken”, i.e., reference 116:10. Copenhagen OneToOne has English 116:10-19 = Greek 115:1-10."
+      }
+    },
+    {
+      "id": "rsc-psa-115-alleluia",
+      "system": "rsc",
+      "removeMappings": {
+        "PSA 115:0": "PSA 116:10"
+      },
+      "mappings": {},
+      "groups": [],
+      "noCounterpart": {
+        "PSA 115:0": "The unnumbered “Alleluia” of this psalm is not in the reference text here. It must not compete with the first numbered verse."
+      },
+      "sourceChapterCounts": {
+        "PSA 115": 10
+      },
+      "referenceChapterCounts": {
+        "PSA 116": 19
+      },
+      "reason": "Upstream mapped both the unnumbered “Alleluia” and verse 1 to reference 116:10, so the opposite direction was ambiguous.",
+      "evidence": {
+        "copenhagenRule": "Psa.116:1-116:19",
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 1 is “I believed, therefore I have spoken”, i.e., reference 116:10. Copenhagen OneToOne has English 116:10-19 = Greek 115:1-10."
+      }
+    },
+    {
+      "id": "rso-psa-115-alleluia",
+      "system": "rso",
+      "removeMappings": {
+        "PSA 115:0": "PSA 116:10"
+      },
+      "mappings": {},
+      "groups": [],
+      "noCounterpart": {
+        "PSA 115:0": "The unnumbered “Alleluia” of this psalm is not in the reference text here. It must not compete with the first numbered verse."
+      },
+      "sourceChapterCounts": {
+        "PSA 115": 10
+      },
+      "referenceChapterCounts": {
+        "PSA 116": 19
+      },
+      "reason": "Upstream mapped both the unnumbered “Alleluia” and verse 1 to reference 116:10, so the opposite direction was ambiguous.",
+      "evidence": {
+        "copenhagenRule": "Psa.116:1-116:19",
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 1 is “I believed, therefore I have spoken”, i.e., reference 116:10. Copenhagen OneToOne has English 116:10-19 = Greek 115:1-10. The rso profile has the same verse count in this chapter, and its text is the same translation, but no Orthodox-edition text was available to check."
+      }
+    },
+    {
+      "id": "lxx-psa-147-alleluia",
+      "system": "lxx",
+      "removeMappings": {
+        "PSA 147:0": "PSA 147:12"
+      },
+      "mappings": {},
+      "groups": [],
+      "noCounterpart": {
+        "PSA 147:0": "The unnumbered “Alleluia” of this psalm is not in the reference text here. It must not compete with the first numbered verse."
+      },
+      "sourceChapterCounts": {
+        "PSA 147": 9
+      },
+      "referenceChapterCounts": {
+        "PSA 147": 20
+      },
+      "reason": "Upstream mapped both the unnumbered “Alleluia” and verse 1 to reference 147:12, so the opposite direction was ambiguous.",
+      "evidence": {
+        "copenhagenRule": "Psa.147:1-147:20",
+        "verification": "Brenton’s Septuagint starts verse 1 with “Alleluia” and then the text of the reference verse. Verse 1 is “Praise the Lord, Jerusalem”, i.e., reference 147:12. Copenhagen OneToOne has English 147:12-20 = Greek 147:1-9."
+      }
+    },
+    {
+      "id": "rsc-psa-147-alleluia",
+      "system": "rsc",
+      "removeMappings": {
+        "PSA 147:0": "PSA 147:12"
+      },
+      "mappings": {},
+      "groups": [],
+      "noCounterpart": {
+        "PSA 147:0": "The unnumbered “Alleluia” of this psalm is not in the reference text here. It must not compete with the first numbered verse."
+      },
+      "sourceChapterCounts": {
+        "PSA 147": 9
+      },
+      "referenceChapterCounts": {
+        "PSA 147": 20
+      },
+      "reason": "Upstream mapped both the unnumbered “Alleluia” and verse 1 to reference 147:12, so the opposite direction was ambiguous.",
+      "evidence": {
+        "copenhagenRule": "Psa.147:1-147:20",
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 1 is “Praise the Lord, Jerusalem”, i.e., reference 147:12. Copenhagen OneToOne has English 147:12-20 = Greek 147:1-9."
+      }
+    },
+    {
+      "id": "rso-psa-147-alleluia",
+      "system": "rso",
+      "removeMappings": {
+        "PSA 147:0": "PSA 147:12"
+      },
+      "mappings": {},
+      "groups": [],
+      "noCounterpart": {
+        "PSA 147:0": "The unnumbered “Alleluia” of this psalm is not in the reference text here. It must not compete with the first numbered verse."
+      },
+      "sourceChapterCounts": {
+        "PSA 147": 9
+      },
+      "referenceChapterCounts": {
+        "PSA 147": 20
+      },
+      "reason": "Upstream mapped both the unnumbered “Alleluia” and verse 1 to reference 147:12, so the opposite direction was ambiguous.",
+      "evidence": {
+        "copenhagenRule": "Psa.147:1-147:20",
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 1 is “Praise the Lord, Jerusalem”, i.e., reference 147:12. Copenhagen OneToOne has English 147:12-20 = Greek 147:1-9. The rso profile has the same verse count in this chapter, and its text is the same translation, but no Orthodox-edition text was available to check."
+      }
+    },
+    {
+      "id": "rso-psa-114-8",
+      "system": "rso",
+      "removeMappings": {
+        "PSA 114:0-8": "PSA 116:0-8",
+        "PSA 114:8": "PSA 116:9"
+      },
+      "mappings": {
+        "PSA 114:0-7": "PSA 116:0-7"
+      },
+      "groups": [
+        {
+          "source": [
+            "PSA 114:8"
+          ],
+          "target": [
+            "PSA 116:8-9"
+          ]
+        }
+      ],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "PSA 114": 8
+      },
+      "referenceChapterCounts": {
+        "PSA 116": 19
+      },
+      "reason": "Upstream has two rules for verse 8, to reference 8 and to 9. With only eight verses in the chapter, that is one verse with both parts.",
+      "evidence": {
+        "copenhagenRule": "Psa.116:1-116:19",
+        "verification": "This combines the two upstream rso rules and the upstream count of 8. It is a profile-data check only: no Orthodox-edition text was available, and the rsc edition has nine verses."
+      }
+    },
+    {
+      "id": "rsc-isa-3-19",
+      "system": "rsc",
+      "removeMappings": {
+        "ISA 3:19": "ISA 3:20"
+      },
+      "mappings": {},
+      "groups": [
+        {
+          "source": [
+            "ISA 3:19"
+          ],
+          "target": [
+            "ISA 3:19-20"
+          ]
+        }
+      ],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "ISA 3": 25
+      },
+      "referenceChapterCounts": {
+        "ISA 3": 26
+      },
+      "reason": "Verse 19 joins two verses of the list of finery, so the rest of the chapter is one verse behind the reference. The upstream rso rule for 3:20-25 wrongly went back to 3:16-21.",
+      "evidence": {
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 19 has the earrings to the veils (reference 19) and the headbands to the charms (20). Verse 20 is the rings (21), 24 the men falling by the sword (25), and 25 the mourning gates (26)."
+      }
+    },
+    {
+      "id": "rso-isa-3-19",
+      "system": "rso",
+      "removeMappings": {
+        "ISA 3:19": "ISA 3:20",
+        "ISA 3:20-25": "ISA 3:16-21"
+      },
+      "mappings": {
+        "ISA 3:20-25": "ISA 3:21-26"
+      },
+      "groups": [
+        {
+          "source": [
+            "ISA 3:19"
+          ],
+          "target": [
+            "ISA 3:19-20"
+          ]
+        }
+      ],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "ISA 3": 25
+      },
+      "referenceChapterCounts": {
+        "ISA 3": 26
+      },
+      "reason": "Verse 19 joins two verses of the list of finery, so the rest of the chapter is one verse behind the reference. The upstream rso rule for 3:20-25 wrongly went back to 3:16-21.",
+      "evidence": {
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 19 has the earrings to the veils (reference 19) and the headbands to the charms (20). Verse 20 is the rings (21), 24 the men falling by the sword (25), and 25 the mourning gates (26). The rso profile has the same verse count in this chapter, and its text is the same translation, but no Orthodox-edition text was available to check."
+      }
+    },
+    {
+      "id": "rsc-isa-64-1",
+      "system": "rsc",
+      "removeMappings": {
+        "ISA 63:19": "ISA 63:19",
+        "ISA 64:1": "ISA 63:19"
+      },
+      "mappings": {},
+      "groups": [
+        {
+          "source": [
+            "ISA 63:19",
+            "ISA 64:1"
+          ],
+          "target": [
+            "ISA 63:19"
+          ]
+        }
+      ],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "ISA 63": 19,
+        "ISA 64": 12
+      },
+      "referenceChapterCounts": {
+        "ISA 63": 19,
+        "ISA 64": 11
+      },
+      "reason": "Reference 63:19 has both the end of chapter 63 and the plea to tear open the heavens, which is 64:1 here.",
+      "evidence": {
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 63:19 is the first half, 64:1 the second half, and 64:2 is reference 64:1. This is the same division as eng ISA 63:19 + 64:1."
+      }
+    },
+    {
+      "id": "rso-isa-64-1",
+      "system": "rso",
+      "removeMappings": {
+        "ISA 63:19": "ISA 63:19",
+        "ISA 64:1": "ISA 63:19"
+      },
+      "mappings": {},
+      "groups": [
+        {
+          "source": [
+            "ISA 63:19",
+            "ISA 64:1"
+          ],
+          "target": [
+            "ISA 63:19"
+          ]
+        }
+      ],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "ISA 63": 19,
+        "ISA 64": 12
+      },
+      "referenceChapterCounts": {
+        "ISA 63": 19,
+        "ISA 64": 11
+      },
+      "reason": "Reference 63:19 has both the end of chapter 63 and the plea to tear open the heavens, which is 64:1 here.",
+      "evidence": {
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 63:19 is the first half, 64:1 the second half, and 64:2 is reference 64:1. This is the same division as eng ISA 63:19 + 64:1. The rso profile has the same verse count in this chapter, and its text is the same translation, but no Orthodox-edition text was available to check."
+      }
+    },
+    {
+      "id": "rsc-co2-11-32",
+      "system": "rsc",
+      "removeMappings": {
+        "CO2 11:32": "CO2 11:33"
+      },
+      "mappings": {},
+      "groups": [
+        {
+          "source": [
+            "CO2 11:32"
+          ],
+          "target": [
+            "CO2 11:32-33"
+          ]
+        }
+      ],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "CO2 11": 32
+      },
+      "referenceChapterCounts": {
+        "CO2 11": 33
+      },
+      "reason": "The verse joins the governor guarding Damascus with Paul’s escape in the basket.",
+      "evidence": {
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 32 has both, and verse 31 is the same as reference 31."
+      }
+    },
+    {
+      "id": "rso-co2-11-32",
+      "system": "rso",
+      "removeMappings": {
+        "CO2 11:32": "CO2 11:33"
+      },
+      "mappings": {},
+      "groups": [
+        {
+          "source": [
+            "CO2 11:32"
+          ],
+          "target": [
+            "CO2 11:32-33"
+          ]
+        }
+      ],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "CO2 11": 32
+      },
+      "referenceChapterCounts": {
+        "CO2 11": 33
+      },
+      "reason": "The verse joins the governor guarding Damascus with Paul’s escape in the basket.",
+      "evidence": {
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 32 has both, and verse 31 is the same as reference 31. The rso profile has the same verse count in this chapter, and its text is the same translation, but no Orthodox-edition text was available to check."
+      }
+    },
+    {
+      "id": "rsc-rev-13-1",
+      "system": "rsc",
+      "removeMappings": {
+        "REV 13:1": "REV 13:1"
+      },
+      "mappings": {},
+      "groups": [
+        {
+          "source": [
+            "REV 13:1"
+          ],
+          "target": [
+            "REV 12:18",
+            "REV 13:1"
+          ]
+        }
+      ],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "REV 12": 17,
+        "REV 13": 18
+      },
+      "referenceChapterCounts": {
+        "REV 12": 18,
+        "REV 13": 18
+      },
+      "reason": "The verse joins standing on the sand with seeing the beast.",
+      "evidence": {
+        "copenhagenRule": "Rev.12:17-13.1a",
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 13:1 has “And I stood on the sand of the sea, and saw a beast …”, and chapter 12 ends at verse 17. The I/he textual variant is retained."
+      }
+    },
+    {
+      "id": "rso-rev-13-1",
+      "system": "rso",
+      "removeMappings": {
+        "REV 13:1": "REV 13:1"
+      },
+      "mappings": {},
+      "groups": [
+        {
+          "source": [
+            "REV 13:1"
+          ],
+          "target": [
+            "REV 12:18",
+            "REV 13:1"
+          ]
+        }
+      ],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "REV 12": 17,
+        "REV 13": 18
+      },
+      "referenceChapterCounts": {
+        "REV 12": 18,
+        "REV 13": 18
+      },
+      "reason": "The verse joins standing on the sand with seeing the beast.",
+      "evidence": {
+        "copenhagenRule": "Rev.12:17-13.1a",
+        "verification": "The Russian Synodal text was checked in two local copies (eBible.org RUSSYN and the Door43 ru_rsb), both in the Protestant (rsc) edition. Verse 13:1 has “And I stood on the sand of the sea, and saw a beast …”, and chapter 12 ends at verse 17. The I/he textual variant is retained. The rso profile has the same verse count in this chapter, and its text is the same translation, but no Orthodox-edition text was available to check."
+      }
+    },
+    {
+      "id": "lxx-ki1-20",
+      "system": "lxx",
+      "removeMappings": {},
+      "mappings": {
+        "KI1 20:1-29": "KI1 21:1-29"
+      },
+      "groups": [],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "KI1 20": 29,
+        "KI1 21": 43
+      },
+      "referenceChapterCounts": {
+        "KI1 20": 43,
+        "KI1 21": 29
+      },
+      "reason": "These two chapters are the other way around in the Greek. Only chapter 21 had a rule, so chapter 20 (Naboth) went to the Ben-Hadad chapter as well.",
+      "evidence": {
+        "copenhagenRule": "1Ki.20:1-21:29",
+        "verification": "Checked in the eBible.org Brenton text: chapter 20 is Naboth’s vineyard (29 verses) and chapter 21 is the siege of Samaria (43 verses). Upstream issue 30 also asks for this rule."
+      }
+    },
+    {
+      "id": "rso-dan-5-31",
+      "system": "rso",
+      "removeMappings": {},
+      "mappings": {
+        "DAN 5:31": "DAN 6:1",
+        "DAN 6:1-28": "DAN 6:2-29"
+      },
+      "groups": [],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "DAN 5": 31,
+        "DAN 6": 28
+      },
+      "referenceChapterCounts": {
+        "DAN 5": 30,
+        "DAN 6": 29
+      },
+      "reason": "These rules were missing, so all of chapter 6 went one verse too early. The rsc profile has them.",
+      "evidence": {
+        "copenhagenRule": "Dan.5:31-6:28",
+        "verification": "Checked in the eBible.org RUSSYN text (Protestant edition): 5:31 is Darius receiving the kingdom, 6:1 is his 120 satraps, and 6:28 is the last verse. The rso profile has the same verse counts in both chapters, but no Orthodox-edition text was available to check. Upstream pull request 31 (open on 2027-01-01) independently proposes the same."
+      }
+    },
+    {
+      "id": "rsc-psa-141-title",
+      "system": "rsc",
+      "removeMappings": {
+        "PSA 141:0": "PSA 142:0-1"
+      },
+      "mappings": {
+        "PSA 141:0": "PSA 142:1"
+      },
+      "groups": [],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "PSA 141": 7
+      },
+      "referenceChapterCounts": {
+        "PSA 142": 8
+      },
+      "reason": "The title is verse 1 in the reference, and 141:1-7 are already 142:2-8.",
+      "evidence": {
+        "copenhagenRule": "Psa.142:1-142:7",
+        "verification": "Checked in the eBible.org RUSSYN text (Protestant edition): the title isn’t numbered, and the seven verses start with “With my voice I cried to the Lord”. Upstream pull request 31 (open on 2027-01-01) independently proposes the same."
+      }
+    },
+    {
+      "id": "rso-psa-141-title",
+      "system": "rso",
+      "removeMappings": {
+        "PSA 141:0": "PSA 142:0"
+      },
+      "mappings": {
+        "PSA 141:0": "PSA 142:1"
+      },
+      "groups": [],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "PSA 141": 7
+      },
+      "referenceChapterCounts": {
+        "PSA 142": 8
+      },
+      "reason": "The title is verse 1 in the reference, and 141:1-7 are already 142:2-8.",
+      "evidence": {
+        "copenhagenRule": "Psa.142:1-142:7",
+        "verification": "Checked in the eBible.org RUSSYN text (Protestant edition): the title isn’t numbered, and the seven verses start with “With my voice I cried to the Lord”. Upstream pull request 31 (open on 2027-01-01) independently proposes the same."
+      }
+    },
+    {
+      "id": "vul-jna-2",
+      "system": "vul",
+      "removeMappings": {
+        "JNA 1:17": "JNA 2:1",
+        "JNA 2:1-10": "JNA 2:2-11"
+      },
+      "mappings": {
+        "JNA 2:1-11": "JNA 2:1-11"
+      },
+      "groups": [],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "JNA 1": 16,
+        "JNA 2": 11
+      },
+      "referenceChapterCounts": {
+        "JNA 1": 16,
+        "JNA 2": 11
+      },
+      "reason": "The left sides had the English numbers, but this profile already has the same numbers as the reference.",
+      "evidence": {
+        "copenhagenRule": "Jon.1:17-2:10",
+        "verification": "Checked in the eBible.org Clementine Vulgate text (latVUC): chapter 1 has 16 verses, 2:1 is the great fish, and 2:11 is Jonah being put on dry land. Upstream pull request 31 (open on 2027-01-01) independently proposes the same."
+      }
+    },
+    {
+      "id": "vul-dng-5-31",
+      "system": "vul",
+      "removeMappings": {
+        "DNG 5:1-31": "DAN 5:1-31",
+        "DNG 6:1-28": "DAN 6:1-28"
+      },
+      "mappings": {
+        "DNG 5:1-30": "DAN 5:1-30",
+        "DNG 5:31": "DAN 6:1",
+        "DNG 6:1-28": "DAN 6:2-29"
+      },
+      "groups": [],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "DNG 5": 31,
+        "DNG 6": 28
+      },
+      "referenceChapterCounts": {
+        "DAN 5": 30,
+        "DAN 6": 29
+      },
+      "reason": "Chapter 5 had unequal ranges so it couldn’t be used, and all of chapter 6 went one verse too early.",
+      "evidence": {
+        "copenhagenRule": "Dan.5:31-6:28",
+        "verification": "Checked in the eBible.org Clementine Vulgate text (latVUC), which has Daniel under DAN with the same counts: 5:31 is Darius receiving the kingdom and 6:1 is his 120 satraps. Upstream pull request 31 (open on 2027-01-01) independently proposes the same."
+      }
+    },
+    {
+      "id": "lxx-dng-4-1",
+      "system": "lxx",
+      "removeMappings": {
+        "DNG 4:1-2": "DAN 4:4-5",
+        "DNG 4:1-3": "DAN 3:31-33"
+      },
+      "mappings": {
+        "DNG 4:1-3": "DAN 3:31-33"
+      },
+      "groups": [],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "DNG 4": 37
+      },
+      "referenceChapterCounts": {
+        "DAN 3": 33,
+        "DAN 4": 34
+      },
+      "reason": "Two rules competed for 4:1-2.",
+      "evidence": {
+        "verification": "Checked in the eBible.org Brenton text: 4:1-3 is the king’s greeting, and 4:4 starts “I Nabuchodonosor was thriving in my house”. Upstream pull request 31 (open on 2027-01-01) independently proposes the same."
+      }
+    },
+    {
+      "id": "lxx-dng-5-1",
+      "system": "lxx",
+      "removeMappings": {
+        "DNG 5:1-30": "DAN 5:1-30",
+        "DNG 5:1-31": "DAN 5:1-31"
+      },
+      "mappings": {
+        "DNG 5:1-30": "DAN 5:1-30"
+      },
+      "groups": [],
+      "noCounterpart": {},
+      "sourceChapterCounts": {
+        "DNG 5": 30
+      },
+      "referenceChapterCounts": {
+        "DAN 5": 30
+      },
+      "reason": "The second rule has a verse that doesn’t exist on either side, and it stopped the first one from being used.",
+      "evidence": {
+        "verification": "Checked in the eBible.org Brenton text: chapter 5 has 30 verses, ending with the death of Belshazzar. Upstream pull request 31 (open on 2027-01-01) independently proposes the same."
       }
     }
   ],

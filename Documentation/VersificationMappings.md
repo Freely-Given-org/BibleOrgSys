@@ -28,7 +28,8 @@ Custom inheritance remains explicitly unsupported.
 The subsequent [mapping supplement](VersificationMappingAPI.md#reviewed-englishhebrew-group-corrections)
 initially added eight reviewed `eng` split/merge relationships using additional
 Copenhagen sniffing evidence and text verification. Revision 2 adds 46 more
-groups (`eng` and `vul`). The [sniffing audit](VersificationSniffingAudit.md)
+groups (`eng` and `vul`), and revision 4 replaces 38 wrong or unusable `lxx`,
+`vul`, `rsc` and `rso` rules. The [sniffing audit](VersificationSniffingAudit.md)
 inventories all 403 rules / 1,466 rows, including 556 split/merge rows, and records
 unresolved edition and textual conflicts. It runs alongside compiled address
 coverage and the original structural audit; all reports are generated offline.
@@ -267,7 +268,7 @@ To include the actual wheel-distribution test after building a wheel, set its
 path when running the same suite:
 
 ```sh
-BOS_VERSIFICATION_TEST_WHEEL=/path/to/bibleorgsys-0.12.0-py3-none-any.whl python -m unittest discover -s Tests -p 'test_BibleVersificationMappingsData.py' -v
+BOS_VERSIFICATION_TEST_WHEEL=/path/to/bibleorgsys-0.34.1-py3-none-any.whl python -m unittest discover -s Tests -p 'test_BibleVersificationMappingsData.py' -v
 ```
 
 Without that variable, only the wheel-specific test is skipped; the isolated
@@ -314,6 +315,14 @@ writing into a zipped package requires `--output-dir`.
    canonical JSON SHA-256 also enters result revisions, so even an unversioned
    edit is distinguishable. Reference-policy `corrections` remains reserved and
    empty; it does not apply this mapping supplement or alter reference counts.
+   Results give `correctionsVersion` as the source of a correction, so only change that
+   when `corrections` changes (and then update the profiles that contain copies of them).
+   `corrections` can only regroup a valid rule. Use `ruleReplacements` if an upstream
+   rule has a wrong destination, competes with another, or has unequal ranges. Each
+   lists the exact rules to remove (`removeMappings`), the new `mappings` and `groups`,
+   and any verses with `noCounterpart` (with the reason). Every source verse of a
+   removed rule must be accounted for exactly once. If a new upstream version changes
+   one of those rules, loading fails with `Stale rule replacement`, so review it then.
 6. Regenerate the three derived JSON files, review the full diff and coverage gaps,
    update the summary above when findings change, and run the tests and `--check`.
    Add bidirectional complete-group and partial-group regression cases for every

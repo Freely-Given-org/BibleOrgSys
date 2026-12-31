@@ -77,7 +77,6 @@ import os
 import sqlite3
 import re
 import multiprocessing
-from random import randrange
 from pathlib import Path
 
 # BibleOrgSys imports
@@ -94,7 +93,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MyBibleBible"
 PROGRAM_NAME = "MyBible Bible format handler"
-PROGRAM_VERSION = '0.41'
+PROGRAM_VERSION = '0.42'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1331,8 +1330,6 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
 
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
         vPrint( 'Info', DEBUGGING_THIS_MODULE, "  Exporting to MyBible format…" )
-    if BibleOrgSysGlobals.alreadyMultiprocessing:
-        logging.warning( "writeMyBibleBook() can fail with multiprocessing if output filenames happen to coincide" )
     mySettings = {}
     mySettings['unhandledMarkers'] = set()
     handledBooks = []
@@ -1348,9 +1345,6 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
     elif self.sourceFilename: filename = self.sourceFilename
     else: filename = 'export'
     filename = filename.replace( ' ', '_' )
-    if BibleOrgSysGlobals.alreadyMultiprocessing: # Need to ensure filenames are unique so we don't get a conflict
-        filename += f'_{randrange(9_999)}'
-        logging.warning( f"writeMyBibleBook() used random filename '{filename}' but could still fail with multiprocessing" )
 
     if not filename.endswith( extension ): filename += extension # Make sure that we have the right file extension
     filepath = os.path.join( outputFolder, BibleOrgSysGlobals.makeSafeFilename( filename ) )

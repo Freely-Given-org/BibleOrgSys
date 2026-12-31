@@ -114,6 +114,7 @@ def load_bundle(root=None) -> dict:
                                ('luther-mapping.json', 'kjv-mapping.json', 'vlt-mapping.json',
                                 'bibletags-nt-mapping.json', 'oet-rv-mapping.json', 'oet-lv-mapping.json',
                                 'wycliffe-mapping.json')]
+                              + _read_json(root.joinpath('nrsv-mappings.json'))['profiles']
                               + _read_json(root.joinpath('resource-mappings.json'))['profiles'],
         'supplementEvidence': _read_json(root.joinpath('Copenhagen', 'versification-sniffing',
                                                       'rules', 'merged_rules.json')),

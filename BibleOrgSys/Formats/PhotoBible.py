@@ -28,6 +28,7 @@ ImageMagick can draw text in two ways, and we choose one for each chapter:
 The code was moved here from BibleWriter.py in December 2026.
 
 CHANGELOG:
+    2027-01-01 Fixed the zip file of just Matthew, which was empty unless the book abbreviation started with 'Mat'
     2026-12-31 Only split words that are too long for a line of their own
     2026-12-30 Use Pango for complex scripts and missing characters, choose the default fonts from the script, and don't show invisible characters as codes
 """
@@ -55,10 +56,10 @@ from bible_organisational_system import withPublishedVerseNumbers
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "PhotoBible"
 PROGRAM_NAME = "PhotoBible exporter"
-PROGRAM_VERSION = '0.05'
+PROGRAM_VERSION = '0.06'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -702,6 +703,7 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
             if BBBnum < 100: bookFolderName = f'{BBBnum:02}-{bookAbbrev}/'
             else: bookFolderName = f'{BBBnum:03}-{bookAbbrev}/' # Should rarely happen
             bookFolderpath = os.path.join( outputFolderpath, subfolderName, bookFolderName )
+            if BBB == 'MAT': MatthewFolderpath = bookFolderpath # Remember it for the zip file below
             if not os.access( bookFolderpath, os.F_OK ): os.makedirs( bookFolderpath ) # Make the empty folder if there wasn't already one there
 
             # First of all, get the text (by chapter) into textBuffer
@@ -833,12 +835,9 @@ def createPhotoBible( BibleObject, outputFolderpath:Path, defaultControlFolderpa
     #if BibleObject.abbreviation in ('MBTV','WEB','OEB',): # Do a special zip file of just Matthew as a test download
     if 'MAT' in BibleObject: # Do a zip file of just Matthew as a smaller download for testers
         zf = zipfile.ZipFile( os.path.join( outputFolderpath, 'MatthewPhotoBible.zip' ), 'w', compression=zipfile.ZIP_DEFLATED )
-        loadFolder = os.path.join( outputFolderpath, 'NT/' )
-        for root, dirs, files in os.walk( loadFolder ):
+        for root, _dirs, files in os.walk( MatthewFolderpath ):
             for filename in files:
-                if '40-Mat' in root and not filename.endswith( '.zip' ): #  Save in the archive without the path —
-                    #   parameters are filename to compress, archive name (relative path) to save as
-                    zf.write( os.path.join(root,filename), os.path.relpath(os.path.join(root, filename), os.path.join(loadFolder, '..')) ) # Save in the archive without the path
+                zf.write( os.path.join( root, filename ), os.path.relpath( os.path.join( root, filename ), outputFolderpath ) ) # Save in the archive with only the relative path
         zf.close()
 
     if BibleOrgSysGlobals.maxProcesses > 1:

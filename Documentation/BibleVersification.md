@@ -68,9 +68,17 @@ verified against the 66-book LUTH1545STR Zefania edition dated 2009-01-20. Its
 runtime counts replace the old count-only `Luther` table, including four corrected
 chapter maxima. It is not a declaration for every Luther revision or German Bible.
 
-`KJV` now has a reviewed [New Testament conversion profile](KJVVersification.md).
-Its 80-book historical counts are unchanged; OT/Apocrypha conversions remain
-unsupported. `VLT` describes the 27-book VLT v3 word-table numbering, including
+`KJV` has a reviewed [conversion profile](KJVVersification.md) for the Old and New
+Testaments. Its 80-book historical counts are unchanged; Apocrypha conversions
+remain unsupported.
+
+`NRSV` and `NRS89` have profiles for the 66 books (since 2027-01-01). They only
+differ in 2 Corinthians 13: `NRSV` has 14 verses there, but `NRS89` has 13 like the
+published 1989 NRSV, with both greetings in 13:12 and the blessing in 13:13. The
+STEPBible loader declares `NRS89` (or `org` if it uses the Hebrew numbers).
+Conversions of their deuterocanonical books remain unsupported.
+
+`VLT` describes the 27-book VLT v3 word-table numbering, including
 PHP 1:16-17 in KJV order. Declare it explicitly for that source, rather than
 assuming every Greek text follows `org`.
 
@@ -183,7 +191,7 @@ profile or infer inheritance. ESFM offers the explicit declaration API; its own
 metadata conventions are unchanged.
 
 OSIS exact BOS names are recognised. `Bible.KJV` is recognised as historical BOS
-`KJV`, which has verified NT conversions but no OT/Apocrypha conversion. `Bible.MT` (used by the
+`KJV`, which has verified OT and NT conversions but no Apocrypha conversion. `Bible.MT` (used by the
 Open Scriptures Hebrew Bible) is recognised as the Masoretic numbering, i.e., `org`. Generic `Bible`
 and other unverified identifiers are unresolved. The work-aware header scan runs before either native or Python
 text parsing and before parallel workers are started. Multi-file disagreements

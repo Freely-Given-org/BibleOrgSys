@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "sourceSnapshot": "519af776ab65d89a51e37f750779250f940459ef",
-  "mappingDataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-3.d1f0914e6bd4ee61f9ecd3202409377e1128e407b3ead2574bc1de5bc52a9da0+bos-profiles.02f50d65ba855ac3fa6a059177d2fc633cc81a814f1af20998188f2cc9bfad14",
+  "mappingDataRevision": "519af776ab65d89a51e37f750779250f940459ef+bos-supplement-4.21ea18ea80cc0ade339742de12511d51f76839c385501a985e7a6581de2cfa9e+bos-profiles.589c62eacb7a89bdfdbaef797063c877deac7e3164a8efcf8e7e54405d752089",
   "dataLicense": "CC-BY-SA-4.0",
   "scope": "Audit of every Copenhagen sniffing row; explicit split/merge assessments for eng, vul and lxx. Candidate labels are comparisons, never automatic aliases or runtime mappings. Unreviewed findings do not change the existing runtime profile.",
   "ruleCount": 403,

@@ -474,30 +474,54 @@ fn word(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
     book.append(&cl(&el.tail));
 }
 
+/// Split an OSIS lemma attribute into its Strong's numbers (separated by commas) and its lemma(s),
+///     e.g., `strong:G3588 strong:G2464 lemma.TR:τον lemma.TR:ισαακ` gives `G3588,G2464` and `τον ισαακ`
+/// A part without a prefix belongs to the one before it, e.g., the b in `strong:4129 b`.
+///
+/// This must match splitOSISLemma() in OSISXMLBible.py.
+fn split_lemma(value: &str) -> (String, String) {
+    let (mut numbers, mut lemmas): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());
+    let mut in_numbers = false;
+    for part in value.split_whitespace() {
+        let (prefix, rest) = part.split_once(':').unwrap_or(("", part));
+        let is_number = prefix == "strong" || prefix == "Strong";
+        if is_number || prefix == "lemma" || prefix.starts_with("lemma.") {
+            in_numbers = is_number;
+            let list = if is_number { &mut numbers } else { &mut lemmas };
+            if !rest.is_empty() && (is_number || !list.iter().any(|lemma| lemma == rest)) { list.push(rest.to_string()); }
+        } else {
+            let list = if in_numbers { &mut numbers } else { &mut lemmas };
+            match list.last_mut() {
+                Some(last) => { last.push(' '); last.push_str(part); }
+                None => list.push(part.to_string()),
+            }
+        }
+    }
+    (numbers.join(","), lemmas.join(" "))
+}
+
 /// The attributes of an OSIS word for a USFM \w field, e.g., `|strong="b/7225" x-morph="HR/Ncfsa" x-id="01xeN"` (or an empty string)
 fn word_attributes(cx: &Context, el: &Elem) -> String {
     let with_prefix = |path: &str, value: &str| match cx.work_prefixes.get(path) {
         Some(prefix) => format!("{prefix}:{value}"),
         None => value.to_string(),
     };
-    let mut lemma = el.get("lemma").map(|v| with_prefix("w/@lemma", v));
+    let (strong, lemma) = el.get("lemma").map(|v| split_lemma(&with_prefix("w/@lemma", v))).unwrap_or_default();
     let morph = el.get("morph").map(|v| with_prefix("w/@morph", v));
     let mut gloss = el.get("gloss").map(str::to_string);
 
     let mut attributes: Vec<(&str, String)> = Vec::new();
-    if let Some(l) = lemma.as_deref().filter(|l| l.starts_with("strong:") || l.starts_with("Strong:")) {
-        if l.len() > 7 {
-            attributes.push(("strong", l[7..].to_string()));
-            lemma = None; // we've used it
-        }
+    if !strong.is_empty() {
+        attributes.push(("strong", strong));
     } else if let Some(g) = gloss.as_deref().filter(|g| g.starts_with("s:") && g.len() > 2) {
         attributes.push(("strong", g[2..].to_string()));
         gloss = None; // we've used it
     }
-    for (name, value) in [("lemma", lemma), ("x-morph", morph),
+    for (name, value) in [("lemma", Some(lemma)), ("x-morph", morph),
                           ("x-wType", el.get("type").map(str::to_string)),
                           ("x-src", el.get("src").map(str::to_string)),
                           ("x-gloss", gloss),
+                          ("x-xlit", el.get("xlit").map(str::to_string)), // Transliteration
                           ("x-cantillationLevel", el.get("n").map(str::to_string)),
                           ("x-id", el.get("ID").or_else(|| el.get("id")).map(str::to_string))] { // e.g., the permanent word IDs in the WLC
         if let Some(value) = value.filter(|v| !v.is_empty()) { attributes.push((name, value)); }
@@ -1419,6 +1443,28 @@ mod tests {
           <chapter eID="Gen.1"/></div>"#);
         assert_eq!(&lines[2..], &[line("c", "1"), line("p", ""),
             line("v", r#"1 \w In the beginning|strong="H07225"\w* \w God|strong="H0430" x-morph="x"\w*."#)]);
+    }
+
+    #[test]
+    fn strongs_numbers_and_lemmas_are_separated() {
+        for (value, strong, lemma) in [
+            ("strong:G746 lemma:ἀρχή", "G746", "ἀρχή"), // From our own exports
+            ("lemma:ἀρχή", "", "ἀρχή"),
+            ("strong:H0853 strong:H01254", "H0853,H01254", ""), // KJV
+            ("strong:G3588 strong:G2464 lemma.TR:τον lemma.TR:ισαακ", "G3588,G2464", "τον ισαακ"),
+            ("strong:G3588 strong:G3588 lemma.TR:ο lemma.TR:ο", "G3588,G3588", "ο"),
+            ("strong:c/4129 b", "c/4129 b", ""), // WLC with its work prefix
+            ("strong:c:H1254a", "c:H1254a", ""),
+            ("b/7225", "", "b/7225"), ("4129 b", "", "4129 b"), ("εἰμί#1", "", "εἰμί#1"), ("strong:", "", ""), ("", "", ""),
+        ] {
+            assert_eq!(split_lemma(value), (strong.to_string(), lemma.to_string()), "{value}");
+        }
+    }
+
+    #[test]
+    fn word_attributes_include_the_lemma_and_transliteration() {
+        let lines = lines_of(r#"<div type="book" osisID="John"><chapter osisID="John.1"/><verse sID="John.1.1" osisID="John.1.1"/><w lemma="strong:G746 lemma:ἀρχή" xlit="Archē">Ἀρχὴ</w></div>"#);
+        assert_eq!(lines.last(), Some(&line("v", r#"1 \w Ἀρχὴ|strong="G746" lemma="ἀρχή" x-xlit="Archē"\w*"#)));
     }
 
     #[test]

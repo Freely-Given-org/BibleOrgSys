@@ -10,8 +10,9 @@ The [data preparation guide](VersificationMappings.md) describes provenance,
 reference-book choices, audit findings, and maintenance. The
 [data attribution](../BibleOrgSys/DataFiles/VersificationMappings/README.md)
 and unmodified upstream notices still apply. The copied source JSON remains
-unchanged; revision 2 of the separately versioned BOS supplement corrects 54
-reviewed English/Latin relationships before the engine compiles them. See the
+unchanged; the separately versioned BOS supplement (now revision 4) corrects 56
+reviewed English/Latin relationships, and replaces 38 wrong or unusable
+Septuagint, Vulgate and Russian Synodal rules, before the engine compiles them. See the
 [complete sniffing audit](VersificationSniffingAudit.md) for the 46 additions
 after the initial eight English/Hebrew corrections.
 
@@ -53,10 +54,11 @@ even when the input and output names are identical. Do not alias `KJV` to `eng`
 merely because many of their counts agree. An unknown name passed to the
 `BibleVersificationSystem` constructor raises `UnknownVersificationSystemError`.
 
-Since 2026-10-21, `KJV` has a reviewed [New Testament mapping](KJVVersification.md).
-All 80 historical book counts remain available, but OT and Apocrypha conversion
-is explicitly unsupported. `VLT` supplies the 27-book VLT v3 source profile,
-including its PHP 1:16-17 ordering. Neither profile is an alias for `eng` or `org`.
+`KJV` has a reviewed [mapping](KJVVersification.md) for the Old and New Testaments.
+All 80 historical book counts remain available, but Apocrypha conversion
+is explicitly unsupported. `NRSV` (14 verses in 2 Corinthians 13) and `NRS89` (13
+verses there) have mappings for the 66 books since 2027-01-01. `VLT` supplies the 27-book VLT v3 source profile,
+including its PHP 1:16-17 ordering. None of these profiles is an alias for `eng` or `org`.
 
 ## Structured results and exceptions
 
@@ -118,7 +120,7 @@ Result fields:
   the address-space version, mapping-data revision, and engine-policy revision.
   The reference remains `1-draft`; the current policy version is `3`.
   Bundled `data_revision` is the pinned source commit followed by
-  `+bos-supplement-3.<sha256>+bos-profiles.<sha256>`, where the digests cover the
+  `+bos-supplement-4.<sha256>+bos-profiles.<sha256>`, where the digests cover the
   supplement and additional profiles' canonical JSON (sorted keys, compact
   separators, UTF-8), including evidence. The earlier bare commit and
   policy `1` identify results produced without this supplement. Store these
@@ -206,6 +208,36 @@ Samuel references terminate at a semicolon without the second chapter address,
 and the Psalm rules combine title/body verses using another title convention.
 The supplement records the explicit completed addresses and verification of
 their content in the OET texts. No endpoint is guessed at runtime.
+
+### Septuagint, Vulgate and Russian Synodal rule replacements
+
+Revision 4 adds `ruleReplacements` for upstream rules in `lxx`, `vul`, `rsc` and `rso` that
+were wrong, that competed with another rule, or that had ranges of different
+lengths, so they couldn't be used. It also adds some missing rules. The main ones are:
+
+| System | Native | `org` / `BOSReference` | Upstream problem |
+| --- | --- | --- | --- |
+| `lxx` | `KI1 20:1-29` | `KI1 21:1-29` | It was missing, so both chapters went to chapter 20. |
+| `rso` | `DAN 5:31`, `DAN 6:1-28` | `DAN 6:1`, `DAN 6:2-29` | They were missing, so chapter 6 was one verse out. |
+| `vul` | `JNA 2:1-11` | `JNA 2:1-11` | It had the English numbers on the native side. |
+| `rso` | `ISA 3:20-25` | `ISA 3:21-26` | It said 3:16-21. |
+| `rsc`, `rso` | `PSA 86:1-2`, `PSA 89:1-2` | `PSA 87:1-2`, `PSA 90:1` | The title rules competed or were unequal. |
+| `rsc`, `rso` | `LEV 14:55`, `KI1 22:43`, `CH1 12:4`, `ISA 3:19`, `CO2 11:32` | that verse and the next | Only the second half was given. |
+| `rsc`, `rso` | `ISA 63:19` + `ISA 64:1` | `ISA 63:19` | Both claimed the same verse. |
+| `rsc`, `rso` | `REV 13:1` | `REV 12:18` + `REV 13:1` | 12:18 was missing. |
+| `lxx`, `rsc`, `rso` | `NUM 26:1` | `NUM 25:19` + `NUM 26:1` | 25:19 was missing. |
+| `lxx`, `rsc`, `rso` | `PSA 115:1`, `PSA 147:1` | `PSA 116:10`, `PSA 147:12` | A rule for verse zero competed. |
+| `rsc`, `rso` | `PSA 141:0` | `PSA 142:1` | The title went to verse zero, which isn't used there. |
+| `lxx`, `vul` | Greek Daniel (`DNG`) 4:1-3, 5 and 6 | `DAN 3:31-33`, 5 and 6 | Rules competed, were unequal, or were one verse out. |
+| `rsc`, `rso` | `NEH 7:68` | none | It was mapped to 7:67. |
+
+These were checked against the Protestant edition of the Synodal text, Brenton for
+`lxx`, and the Clementine Vulgate. No Orthodox edition was available, so the `rso`
+entries (especially Psalm 114:8) rely on its verse counts and it being the same
+translation. The title rules at `PSA 9:22` and `PSA 113:9` still compete, as do two in
+`rso` Proverbs. Upstream [pull request 31](https://github.com/nida-institute/versification/pull/31)
+and [issue 30](https://github.com/nida-institute/versification/issues/30) cover many of
+these, so some entries can be removed if we update the snapshot after they're merged.
 
 ### Further reviewed English and Latin groups
 

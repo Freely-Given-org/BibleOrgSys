@@ -323,7 +323,8 @@ class STEPBible( Bible ):
         if not self.sourceFilenames: logging.critical( f"STEPBible: No TAHOT or TAGNT files found in {sourceFolder!r}" )
 
         # So exporters can convert the chapter and verse numbers
-        self._recordVersificationMetadata( 'STEPBible', 'numbering', 'Original' if useHebrewNumbers else 'NRSV' )
+        #   (TAGNT has only 13 verses in 2 Corinthians 13, like our NRS89 system, but our NRSV system has 14)
+        self._recordVersificationMetadata( 'STEPBible', 'numbering', 'org' if useHebrewNumbers else 'NRS89' )
 
         haveHebrew, haveGreek = [any( filename.startswith( start ) for filename in self.sourceFilenames ) for start in ('TAHOT','TAGNT')]
         self.abbreviation = 'STEP' if haveHebrew and haveGreek else 'TAGNT' if haveGreek else 'TAHOT'

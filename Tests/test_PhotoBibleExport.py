@@ -18,6 +18,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import zipfile
 
 sys.path.append( os.path.abspath( os.path.join( os.path.dirname(__file__), '../' ) ) )
 from BibleOrgSys import BibleOrgSysGlobals
@@ -137,6 +138,22 @@ class PhotoBibleExportTestCase(unittest.TestCase):
         commands, _pages = self.export( 'Plain text.', fontname='DejaVu-Sans' )
         self.assertIn( 'DejaVu-Sans', commands[-1] )
         self.assertNotIn( 'Charis-SIL', commands[-1] )
+
+    def test_MatthewZip(self) -> None:
+        """ The zip file of just Matthew needs its pages, no matter what the book abbreviation is. """
+        for toc3 in ('','\\toc3 Mat\n','\\toc3 Mt\n','\\toc3 மத்\n'):
+            with self.subTest( toc3=toc3 ):
+                folder = Path( tempfile.mkdtemp( dir=self.tempFolder ) )
+                sourceFolder, outputFolder = folder.joinpath( 'source' ), folder.joinpath( 'out' )
+                sourceFolder.mkdir(); outputFolder.mkdir()
+                for filename,code,extra in (('41MATTEST.SFM','MAT',toc3),('42MRKTEST.SFM','MRK','')):
+                    sourceFolder.joinpath( filename ).write_text( f'\\id {code}\n\\h Book\n{extra}\\mt1 Book\n\\c 1\n\\p\n\\v 1 Some text.\n', encoding='utf-8' )
+                bible = USFMBible( sourceFolder, givenAbbreviation='TEST' )
+                bible.load()
+                self.assertTrue( PhotoBible.createPhotoBible( bible, outputFolder, CONTROL_FOLDER ) )
+                pages = sorted( str( page.relative_to( outputFolder ) ) for page in outputFolder.glob( 'NT/40-*/**/*.jpg' ) )
+                self.assertTrue( pages )
+                with zipfile.ZipFile( outputFolder.joinpath( 'MatthewPhotoBible.zip' ) ) as zipFile: self.assertEqual( sorted( zipFile.namelist() ), pages )
 # end of PhotoBibleExportTestCase
 
 
