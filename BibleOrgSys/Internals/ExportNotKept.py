@@ -179,7 +179,7 @@ NOT_KEPT_BY_EXPORT = {
         'toMyBible','toSwordSearcher','toDrupalBible','toOnlineBible',),
     'indented poetry lines': ('toText','toVPL','toSPB','toMarkdown','toEasyWorshipBible','toZefaniaXML','toHaggaiXML','toOpenSongXML',
         'toRoundtripXML','toBebliaXML','toBibleQuote','toESword','toMyBible','toSwordSearcher','toDrupalBible','toAccordance','toOnlineBible',),
-    'list items': ('toSPB','toMarkdown','toEasyWorshipBible','toZefaniaXML','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote',
+    'list items': ('toText','toSPB','toMarkdown','toEasyWorshipBible','toZefaniaXML','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote',
         'toSwordSearcher','toDrupalBible','toOnlineBible',),
     'table rows': ('toText','toVPL','toSPB','toHaggaiXML','toOpenSongXML','toRoundtripXML','toBebliaXML','toBibleQuote','toSwordSearcher','toDrupalBible',
         'toOnlineBible',),
@@ -299,7 +299,7 @@ def countInformation( bookObject ) -> Counter[str]:
         elif marker == 'c#': # This is the chapter number that gets displayed
             if text != C: counts['published chapter numbers'] += 1
         elif marker in LINE_DESCRIPTIONS: counts[LINE_DESCRIPTIONS[marker]] += 1
-        elif marker[0]=='i' and marker not in ('id','ide','ie','ib','intro'): counts['introduction lines'] += 1
+        elif marker[0]=='i' and marker not in ('id','ide','ie','ib','intro','ilist'): counts['introduction lines'] += 1
         if text and ('\\' in text or '¦' in text): texts.append( text )
 
     allText = '\n'.join( texts )
@@ -352,6 +352,12 @@ def getExportNotKeptCounts( bibleObject, methodName:str, informationCounts:Count
     if informationCounts is None: informationCounts = countBibleInformation( bibleObject, givenBookList )
     if methodName in EXPORTS_WITH_PICTURE_FILES and informationCounts['pictures']:
         informationCounts = +( informationCounts - Counter( { 'pictures':countPicturesWithFiles( bibleObject, givenBookList ) } ) )
+    if methodName == 'toText': # It keeps these ones in books without verses, e.g., glossaries
+        verselessBooks = [bookObject for BBB,bookObject in bibleObject.books.items() if (givenBookList is None or BBB in givenBookList) \
+                            and not any( entry.getMarker()=='v' for entry in bookObject._processedLines )]
+        for bookObject in verselessBooks:
+            keptCounts = countInformation( bookObject )
+            informationCounts = +( informationCounts - Counter( { description:keptCounts[description] for description in ('introduction lines','section headings','paragraph breaks','list items') } ) )
     return { description:count for description,count in informationCounts.items() if methodName in NOT_KEPT_BY_EXPORT[description] }
 # end of ExportNotKept.getExportNotKeptCounts
 

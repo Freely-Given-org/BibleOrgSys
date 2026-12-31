@@ -30,6 +30,7 @@ CHANGELOG:
     2026-12-30 Created from the converter in the Bible Drop Box's makeDemoSubmissions.py
     2026-12-30 Keep the Strong's numbers of words that were translated together with the previous or next word,
                 and count the Strong's numbers that aren't kept
+    2027-01-01 Put the first line of Zechariah 12:1 in the verse (rather than in front of it like a psalm title)
 """
 from collections import Counter
 from pathlib import Path
@@ -39,10 +40,10 @@ import re
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BereanTables"
 PROGRAM_NAME = "Berean Bible tables converter"
-PROGRAM_VERSION = '0.20'
+PROGRAM_VERSION = '0.21'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -295,6 +296,13 @@ class _BookConverter:
         logging.error( f"BereanTables: {self.BBB}_{self.C}:{self.V} {message}" )
     # end of _BookConverter.logProblem
 
+    def isPsalmTitle( self ) -> bool:
+        """
+        Psalm titles come before verse 1, but in other books the same style is used for text that's part of the verse, i.e., in Zechariah 12:1.
+        """
+        return self.marker == 'd' and self.BBB == 'PSA'
+    # end of _BookConverter.isPsalmTitle
+
     def finishVerse( self ) -> None:
         self.flush()
         if self.isAdded:
@@ -414,7 +422,7 @@ class _BookConverter:
                 part = unescapeCharacterCodes( part )
                 result += f'\\+it {part}\\+it*' if isItalic else part
         if isItalic: self.logProblem( f"has unclosed italics in footnote {footnote!r}" )
-        return f"\\f + \\fr {self.C}:{'0' if self.marker=='d' else self.V} \\ft {result}\\f*"
+        return f"\\f + \\fr {self.C}:{'0' if self.isPsalmTitle() else self.V} \\ft {result}\\f*"
     # end of _BookConverter.convertFootnote
 
     def flush( self ) -> None:
@@ -466,7 +474,7 @@ class _BookConverter:
             self.logProblem( "has text without a paragraph" )
             self.marker = 'm'
             self.lines.append( ['m',''] )
-        if self.pendingVerse and self.marker != 'd':
+        if self.pendingVerse and not self.isPsalmTitle():
             self.lines.append( ['v',f'{self.V} {result}'] ); self.pendingVerse = False
         else: self.lines[-1][1] = f'{self.lines[-1][1]} {result}'.lstrip()
     # end of _BookConverter.flush

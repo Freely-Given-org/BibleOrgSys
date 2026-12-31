@@ -15,7 +15,7 @@ use crate::bos_markers::alternative_for;
 use crate::entry::{InternalBibleEntry, InternalBibleExtra};
 use crate::entry_extras::InternalBibleExtraList;
 use crate::entry_lists::InternalBibleEntryList;
-use crate::processing::clean_text;
+use crate::processing::{clean_extra_text_with_word_numbers, clean_text};
 
 pub(crate) const NUMBER_MARK: char = '¦';
 
@@ -153,20 +153,25 @@ static NUMBERS_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"¦[1-9][0-9]*
 /// Removes the word numbers from any kind of text
 pub fn remove_word_numbers(text: &str) -> Cow<'_, str> { NUMBERS_RE.replace_all(text, "") }
 
+/// Finds the codes at the start of `\add` fields (in bytes)
+fn added_code_ranges(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
+    static ADDED_START_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\\+?add ").unwrap());
+    ADDED_START_RE.find_iter(text).filter_map(|field| {
+        let rest = &text[field.end()..];
+        let length = rest.chars().take(added_subtype(rest).2).map(char::len_utf8).sum::<usize>();
+        (length > 0).then_some(field.end()..field.end() + length)
+    })
+}
+
 /// Finds everything that ESFM adds to USFM in the original or adjusted text of a line (in bytes)
 fn code_ranges(text: &str) -> Vec<Range<usize>> {
-    static ADDED_START_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\\+?add ").unwrap());
     let mut result = Vec::new();
     if let Some(first) = text.chars().next().filter(|_| line_subtype(text).is_some()) {
         let length = first.len_utf8();
         result.push(0..length + text[length..].len() - text[length..].trim_start().len());
     }
     result.extend(NUMBERS_RE.find_iter(text).map(|numbers| numbers.range()));
-    result.extend(ADDED_START_RE.find_iter(text).filter_map(|field| {
-        let rest = &text[field.end()..];
-        let length = rest.chars().take(added_subtype(rest).2).map(char::len_utf8).sum::<usize>();
-        (length > 0).then_some(field.end()..field.end() + length)
-    }));
+    result.extend(added_code_ranges(text));
     result.sort_unstable_by_key(|range| range.start);
     result
 }
@@ -181,6 +186,17 @@ fn remove_ranges(text: &str, ranges: &[Range<usize>]) -> String {
 
 /// Makes ordinary USFM out of the text of a line
 pub fn remove_codes(text: &str) -> String { remove_ranges(text, &code_ranges(text)) }
+
+/// Makes ordinary USFM out of the text of a footnote, etc., and also returns its clean text
+///     (Notes aren't lines, so they can't start with the codes for parallel lines.)
+fn extra_text_without_codes(extra: &InternalBibleExtra) -> (String, String) {
+    let text = remove_word_numbers(extra.note_text());
+    let ranges: Vec<_> = added_code_ranges(&text).collect();
+    if ranges.is_empty() { return (text.into_owned(), extra.clean_note_text().to_string()); }
+    let new_text = remove_ranges(&text, &ranges);
+    let new_clean = clean_extra_text_with_word_numbers(extra.extra_type(), &new_text);
+    (new_text, new_clean)
+}
 
 fn entry_without_codes(entry: &InternalBibleEntry) -> Option<InternalBibleEntry> {
     let (adjusted, original) = (entry.adjusted_text(), entry.original_text());
@@ -197,7 +213,8 @@ fn entry_without_codes(entry: &InternalBibleEntry) -> Option<InternalBibleEntry>
         // The index counts characters in the adjusted text
         let byte_index = adjusted.char_indices().nth(extra.index()).map_or(adjusted.len(), |(index, _)| index);
         let removed: usize = ranges.iter().filter(|range| range.start < byte_index).map(|range| adjusted[range.start..range.end.min(byte_index)].chars().count()).sum();
-        InternalBibleExtra::new_unchecked(extra.extra_type(), extra.index() - removed, remove_word_numbers(extra.note_text()), extra.clean_note_text())
+        let (new_text, new_clean) = extra_text_without_codes(extra);
+        InternalBibleExtra::new_unchecked(extra.extra_type(), extra.index() - removed, new_text, new_clean)
     }).collect::<Vec<_>>()).map(InternalBibleExtraList::from_vec);
     Some(InternalBibleEntry::new_unchecked(entry.marker(), entry.original_marker(), new_original, new_adjusted, extras, new_clean))
 }
@@ -255,7 +272,8 @@ mod tests {
     #[test]
     fn codes_are_removed() {
         let lines = [("id", "RUT"), ("rem", "ESFM v0.7 RUT"), ("rem", "WORDTABLE X.tsv"), ("rem", "Checked"), ("c", "1"), ("p", ""),
-                     ("v", r"1 ⇔ The¦12 \add ?≈man's¦3+4\add* \nd Lord¦5\nd*,\f + \ft See¦6\f* and¦7\f + \ft Two\f* 5+6"), ("q1", "≈so¦8")];
+                     ("v", r"1 ⇔ The¦12 \add ?≈man's¦3+4\add* \nd Lord¦5\nd*,\f + \ft See¦6\f* and¦7\f + \ft Two\f* 5+6"), ("q1", "≈so¦8"),
+                     ("v", r"2 Five¦9\f + \fr 1:2 \ft About \add $24 kilograms\add* or \+add ?≈more¦10\+add*, = 5 > 4\f* bags")];
         let make = |lines: &[(&str, &str)]| process_lines(lines.iter().map(|(marker, text)| (marker.to_string(), text.to_string())).collect(), "RUT", "Test", &ProcessLinesOptions::default());
         let mut all_lines = lines.to_vec();
         all_lines.insert(5, ("zalts1", "Another heading"));
@@ -266,6 +284,7 @@ mod tests {
         plain_lines.drain(1..3);
         plain_lines[4].1 = r"1 The \add man's\add* \nd Lord\nd*,\f + \ft See\f* and\f + \ft Two\f* 5+6";
         plain_lines[5].1 = "so";
+        plain_lines[6].1 = r"2 Five\f + \fr 1:2 \ft About \add 24 kilograms\add* or \+add more\+add*, = 5 > 4\f* bags";
         assert_eq!(result.as_slice(), make(&plain_lines).as_slice()); // Includes the indexes of the footnotes
         assert!(entries_without_codes(&result).is_none());
         assert!(entries_without_codes(&make(&lines[3..])).is_none()); // Not ESFM
