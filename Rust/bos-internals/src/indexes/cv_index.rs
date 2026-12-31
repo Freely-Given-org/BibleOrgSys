@@ -512,9 +512,12 @@ impl InternalBibleBookCVIndex {
                 }
             }
 
+            // Major headings at the start of a chapter stay in verse 0, but in the middle of a chapter they belong to the next verse.
+            let is_major_heading_in_verse_zero = current_verse == "0" && next_chapter == current_chapter
+                && ["ms1","ms2","ms3","mr"].contains(&next_marker);
             if is_cv_start
             && (next_chapter != current_chapter || next_verse != current_verse)
-            && !["ms1","ms2","ms3","mr"].contains(&next_marker) {
+            && !is_major_heading_in_verse_zero {
                 // Finish previous CV
                 let cv = ChapterVerse::new(current_chapter.as_str(), current_verse.as_str());
                 let line_entry_count = u16::try_from(i - current_start_line_index)
@@ -545,7 +548,7 @@ impl InternalBibleBookCVIndex {
                             last_end_line_index, current_start_line_index, line_entry_count, current_end_line_index);
                     if current_chapter != "-1" && current_verse != "0" {
                         assert!(is_end_marker(self.line_entries.get(current_end_line_index).unwrap().marker())
-                                || ["ms1","ms2","ms3","mr","rem"].contains(&self.line_entries.get(current_end_line_index).unwrap().marker()),
+                                || self.line_entries.get(current_end_line_index).unwrap().marker() == "rem",
                                     "{} {} {}:{} CV index entry expected to finish with an end marker, not '{}' from {}",
                                     self.work_name(), self.bos_book_code(), current_chapter, current_verse,
                                     self.line_entries.get(current_end_line_index).unwrap().marker(),
@@ -701,7 +704,7 @@ impl InternalBibleBookCVIndex {
                 
                 let final_marker_in_entry = self.line_entries.get(entry.start_index() + entry.entry_count() as usize - 1).map(|e| e.marker()).unwrap_or("N/A");
                 if !is_end_marker(final_marker_in_entry) && cv.verse() != "0"
-                    && !["ms1","ms2","ms3","mr","rem"].contains(&final_marker_in_entry)
+                    && final_marker_in_entry != "rem"
                  {
                     // println!("Entry for {} {} {} is at index {} with end marker '{}'", self.work_name(), self.bos_book_code(), cv, entry.start_index(), final_marker_in_entry);
                     // assert!(cv.verse()=="0" || is_end_marker(final_marker_in_entry),
@@ -1492,6 +1495,27 @@ mod tests {
         assert_eq!(entry63.start_index(), 187);
         assert_eq!(entry63.entry_count(), 7);
         assert_eq!(entry63.context(), ["chapters", "c", "p"]);
+    }
+
+    #[test]
+    fn test_major_headings_in_the_middle_of_a_chapter() {
+        // The heading (including the v= in front of it) belongs to the verse that follows it
+        for (extra_markers, bbb) in [(vec![], "XXB"), (vec!["mr"], "JOB"), (vec!["ms2", "mr"], "GEN")] {
+            let mut entries = InternalBibleEntryList::new();
+            for marker in ["id", "chapters"] { entries.push(InternalBibleEntry::simple(marker, "")); }
+            for (marker, text) in [("c", "16"), ("p", ""), ("c#", "16"), ("v", "8"), ("v~", "Eight."), ("¬v", "8"), ("¬p", ""), ("v=", "9"), ("ms1", "Major")] {
+                entries.push(InternalBibleEntry::simple(marker, text));
+            }
+            for marker in &extra_markers { entries.push(InternalBibleEntry::simple(*marker, "More")); }
+            for (marker, text) in [("p", ""), ("v", "9"), ("v~", "Nine."), ("¬v", "9"), ("¬p", ""), ("¬ms1", ""), ("¬c", "16"), ("¬chapters", "")] {
+                entries.push(InternalBibleEntry::simple(marker, text));
+            }
+            let mut index = InternalBibleBookCVIndex::new("TEST", bbb);
+            index.build(entries).unwrap();
+            let markers = |verse| index.get_verse_entries(&ChapterVerse::new("16", verse), true).unwrap().iter().map(|e| e.marker().to_string()).collect::<Vec<_>>();
+            assert_eq!(markers("8").last().unwrap(), "¬p", "{bbb}");
+            assert_eq!(markers("9")[..2], ["v=", "ms1"], "{bbb}");
+        }
     }
 
     #[test]

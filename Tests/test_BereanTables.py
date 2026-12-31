@@ -71,6 +71,17 @@ class BereanTablesTestCase(unittest.TestCase):
         self.assertIn( ('v','21 '), books['MAT'] )
         self.assertEqual( [BBB for BBB,_lines,_notKept in convertBereanTables( [filepath], 'Test', ['MAT'] )], ['MAT'] )
 
+    def test_psalm_titles( self ) -> None:
+        """ Psalm titles come before verse 1, but the paragraph with the same style in Zechariah 12:1 is part of the verse """
+        def getRows( book:str ) -> list[dict[str,str]]:
+            return [ BSB( ' The burden ', f'{book} 3:1', '4853', Par='<p class=|pshdg|>', pnc='.', footnotes='Or oracle' ), BSB( ' [Thus] declares ', heb='5002', Par='<p class=|reg|>', pnc=':' ) ]
+        filepath = self.write( 'bsb_tables.tsv', BSB_COLUMNS, getRows( 'Psalm' ) + getRows( 'Zechariah' ) )
+        books = { BBB:lines for BBB,lines,_notKept in convertBereanTables( [filepath], 'Test' ) }
+        self.assertEqual( books['PSA'][8:], [ ('d','\\w The burden|strong="H4853"\\w*.\\f + \\fr 3:0 \\ft Or oracle\\f*'), ('b',''), ('m',''),
+            ('v','1 \\add Thus\\add* \\w declares|strong="H5002"\\w*:') ] )
+        self.assertEqual( books['ZEC'][8:], [ ('d',''), ('v','1 \\w The burden|strong="H4853"\\w*.\\f + \\fr 3:1 \\ft Or oracle\\f*'), ('b',''),
+            ('m','\\add Thus\\add* \\w declares|strong="H5002"\\w*:') ] )
+
     def test_words_translated_together( self ) -> None:
         """ '. . .' means that the word was translated together with the previous word, and 'vvv' is with the next word """
         filepath = self.write( 'bsb_tables.tsv', BSB_COLUMNS, [
