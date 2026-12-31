@@ -94,7 +94,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "MyBibleBible"
 PROGRAM_NAME = "MyBible Bible format handler"
-PROGRAM_VERSION = '0.39'
+PROGRAM_VERSION = '0.40'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -369,6 +369,7 @@ def MyBibleBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool
 
 
 
+MYBIBLE_PLAIN_CHARACTER_FIELDS_RE = re.compile( r'\\\+?([a-z]+[0-9]*)(?: |\*)' ) # e.g., \\pn or \\pn*
 MYBIBLE_INITIAL_HEADING_RE = re.compile( r'^(?:<pb/>)?(?:<br/><t>|<h>)(.*?)(?:</t><br/>|</h>)' ) # i.e., before the verse text
 MYBIBLE_MAJOR_HEADING_RE = re.compile( r'(?:<(?:br|pb)/>)*<t>(?:<b><i>((?:(?!</?t>).)+)</i></b>|<i><b>((?:(?!</?t>).)+)</b></i>)</t><br/>' ) # From our own exporter
 MYBIBLE_MAJOR_RANGE_RE = re.compile( r'<t>((?:(?!</?t>|<[bi]>).)+)</t><br/>' ) # Only straight after a major heading
@@ -881,6 +882,13 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
     from BibleOrgSys.Internals.InlineMarkup import getStrongsLanguage
     strongsNumbersFound = [False] # Set by adjustLine (if there are USFM 3 \\w fields with Strong's numbers)
 
+    def removePlainCharacterMarker( match:re.Match ) -> str:
+        """
+        Remove any other character marker, e.g., \\pn or \\png*, but not a custom \\z one, or one that we don't know.
+        """
+        return '' if match.group(1) in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers or match.group(1) == 'xt' else match.group(0)
+    # end of toMyBible.removePlainCharacterMarker
+
     def adjustLine( BBB:BookCode, C:str, V:str, originalLine ):
         """
         Handle pseudo-USFM markers within the line (cross-references, footnotes, and character formatting).
@@ -988,6 +996,7 @@ def createMyBibleModule( self, outputFolder, controlDict ) -> bool:
                 ( ('str',), '<S>','</S>' ),
                 )
             line = replace_usfm_character_fields( replacements, line ) # This function also handles USFM 2.4 nested character markers
+            if '\\' in line: line = MYBIBLE_PLAIN_CHARACTER_FIELDS_RE.sub( removePlainCharacterMarker, line )
         if '\\' in originalLine and '\\nd' not in originalLine and '\\+nd' not in originalLine: # (Fields like \\w have already gone from line)
             line = line.replace('LORD', '<font size=-1>LORD</font>')
 

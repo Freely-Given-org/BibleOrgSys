@@ -63,7 +63,7 @@ from usfm_markers_py import USFM_PRECHAPTER_MARKERS
 LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFXBible"
 PROGRAM_NAME = "USFX XML Bible handler"
-PROGRAM_VERSION = '0.45'
+PROGRAM_VERSION = '0.46'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -214,6 +214,7 @@ USFX_NOTE_ELEMENTS = {'fp','fr','fk','fq','fqa','fl','fdc','fv','ft','fm','xo','
 
 CHAR_ELEMENT_RE = re.compile( r'<char style="([^"]+)"(?: closed="false")?>|</char>' )
 NOTE_MARKER_RE = re.compile( r'\\\+?((?:f|x)[a-z]+)(\*| |$)' )
+XT_FIELD_RE = re.compile( r'\\(\+?)xt ([^|]*?)(?:\|[^\\]*)?\\\1xt\*' ) # e.g., \\xt Mark 1:2\\xt*
 TABLE_CELL_RE = re.compile( r'\\(thr|th|tcr|tc)(\d?)(?:-\d)?(?: |$)' )
 
 
@@ -632,6 +633,8 @@ def createUSFXXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
 
             The other parts of the text must already be escaped for XML.
             """
+            if not insideNote and 'xt ' in USFMtext: # A cross-reference in the text, e.g., in an introduction
+                USFMtext = XT_FIELD_RE.sub( r'\2', USFMtext )
             text, problems = convertUSFMCharacterMarkersToXML( USFMtext )
             for problem in problems:
                 logger.error( f"toUSFXXML: {problem} in {BBB} {C}:{V} {marker}:{USFMtext!r}" )

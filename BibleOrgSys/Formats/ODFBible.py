@@ -21,6 +21,7 @@ Module for exporting a Bible as Open Document Format (.odt) files,
 The code was moved here from BibleWriter.py in December 2026.
 
 CHANGELOG:
+    2026-12-31 Write any chapter descriptions, and keep cross-references in the text
     2026-12-30 Start our own private copy of LibreOffice (so it can't interfere with other BOS runs or with the user's LibreOffice),
                 and check that each file really was written
 """
@@ -49,10 +50,10 @@ import usfm_markers_py
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ODFBible"
 PROGRAM_NAME = "ODF Bible exporter"
-PROGRAM_VERSION = '0.04'
+PROGRAM_VERSION = '0.05'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -332,7 +333,7 @@ def createODFFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
                     'qr':'Right Aligned Poetry Paragraph', 'qc':'Centered Poetry Paragraph',
                     'qm1':'Embedded Poetry Paragraph 1','qm2':'Embedded Poetry Paragraph 2','qm3':'Embedded Poetry Paragraph 3'}
 
-    miscODFStyleDict = {'d':'Descriptive Title', 'sp':'Speaker Identification', 'cl':'Chapter Label', }
+    miscODFStyleDict = {'d':'Descriptive Title', 'sp':'Speaker Identification', 'cl':'Chapter Label', 'cd':'Descriptive Title', }
 
     charODFStyleDict = {'bk':'Book Name', 'ior':'Introduction Outline Reference',
                         'add':'Added Words', 'nd':'Divine Name', 'wj':'Words of Jesus', 'sig':'Author Signature',
@@ -1202,6 +1203,9 @@ def createODFFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
                     elif marker in ODF_SUPERSCRIPT_MARKERS and nextSignificantChar in (' ','+'): # e.g., OET-LV Yō\sup ʼēl\sup*
                         textCursor.setPropertyValue( "CharStyleName", defaultCharacterStyleName )
                         insertODFSuperscript( document.Text, textCursor, txt.split( ODF_LINK_SEPARATOR, 1 )[0] )
+                    elif marker == 'xt': # A cross-reference in the text (e.g., in an introduction): keep the text
+                        textCursor.setPropertyValue( "CharStyleName", charODFStyleDict.get( context[-1], defaultCharacterStyleName ) if nextSignificantChar=='-' else defaultCharacterStyleName )
+                        document.Text.insertString( textCursor, txt.split( ODF_LINK_SEPARATOR, 1 )[0], 0 )
                     elif marker in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers or (marker and marker.startswith('z')):
                         # Other character markers (e.g., \wh) that we don't have a style for: keep the text
                         textCursor.setPropertyValue( "CharStyleName", charODFStyleDict.get( context[-1], defaultCharacterStyleName ) if nextSignificantChar=='-' and context else defaultCharacterStyleName )

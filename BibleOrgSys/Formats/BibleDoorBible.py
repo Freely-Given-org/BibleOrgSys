@@ -36,7 +36,7 @@ from BibleOrgSys.BibleOrgSysGlobals import vPrint, dPrint
 from BibleOrgSys.BibleWriter import PROGRAM_NAME_VERSION as BW_PROGRAM_NAME_VERSION
 from BibleOrgSys.Formats.HTML5Bible import HTML_TABLE_CELL_RE, HTML_TABLE_CELL_PLACEHOLDER_RE, formatHTMLVerseText, hideAngleBrackets, showAngleBrackets, \
                                             ipHTMLClassDict, pqHTMLClassDict
-from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, advancePrechapterV
+from BibleOrgSys.Internals.InlineMarkup import removeMilestonesAndAttributes, replaceTableCellMarkers, advancePrechapterV
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Reference.BookCode import BookCode
 import bos_books_codes_py
@@ -48,7 +48,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_M
 LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleDoorBible"
 PROGRAM_NAME = "BibleDoor Bible exporter"
-PROGRAM_VERSION = '0.06'
+PROGRAM_VERSION = '0.07'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -149,9 +149,9 @@ def createBibleDoorTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
     # Adjust the extracted outputs
     paragraphMarkers = USFM_ALL_TITLE_MARKERS + USFM_ALL_SECTION_HEADING_MARKERS \
                             + USFM_ALL_BIBLE_PARAGRAPH_MARKERS \
-                            + ['r','d','ms1','mr','sr','sp','ib','b','nb','cl¤','tr']
-    headingMarkers = ('','s1','s2','s3','s4','r','ms1','mr','sr') # Verse text can't go directly into these
-    keepWithNextMarkers = ('ms1','ms2','ms3','mr','s1','sr','r') # These (including the first of two \s1 lines) belong with the following section
+                            + ['cl','cd','r','d','ms1','mr','sr','sp','ib','b','nb','cl¤','tr']
+    headingMarkers = ('','cl','cd','s1','s2','s3','s4','r','ms1','mr','sr') # Verse text can't go directly into these
+    keepWithNextMarkers = ('cl','cd','ms1','ms2','ms3','mr','s1','sr','r') # These (including the first of two \s1 lines) belong with the following section
     if 'discoveryResults' not in BibleObject.__dict__: BibleObject.discover() # We need to know which books have section headings
     for BBB,bookObject in BibleObject.books.items():
         haveSectionHeadingsForBook = BibleObject.discoveryResults[BBB]['haveSectionHeadings']
@@ -229,7 +229,12 @@ def createBibleDoorTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
                         V = '1' # Catch up on the chapter number
                         #if savedV == '0': savedV = '1' # Assume no intro so get a more likely verse number
                     if C == 'I' and V.isdigit(): lastV = str( int(V) - 1 ) # This line starts the next section
+                    textLines, heldLines = currentText.split( '\n' ), []
+                    while pseudoMarker != 'c' and textLines and textLines[-1].split( paragraphDelimiter, 1 )[0] in ('cl','cd'):
+                        heldLines.insert( 0, textLines.pop() ) # These belong with the first section of the new chapter
+                    currentText = '\n'.join( textLines )
                     savePreviousSection()
+                    currentText = '\n'.join( heldLines )
                 else: # Nothing to save, e.g., an \s1 straight after a \c (which has already saved the previous section)
                     logger.debug( f"_toBibleDoorText {BibleObject.abbreviation} had no text to save for an index entry around {BBB} {C}:{V}" )
 
@@ -1063,8 +1068,12 @@ def createBibleDoorCHTMLFiles( BibleObject, outputFolderpath:Path ) -> bool:
             elif marker == 'qa': # acrostic heading, e.g., in PSA 119
                 if text or extras:
                     thisHTML = f'<p class="acrosticHeading">{formatHTMLVerseText( BBB, C, V, text, extras, BDGlobals )}</p>'
+            elif marker == 'cd': # chapter description
+                if text or extras:
+                    thisHTML += f'<p class="chapterDescription">{formatHTMLVerseText( BBB, C, V, text, extras, BDGlobals )}</p>'
             elif marker == 'sp': # speaker
-                thisHTML = f'<p class="speaker">{showAngleBrackets( hideAngleBrackets( text ) )}</p>'
+                if text or extras:
+                    thisHTML = f'<p class="speaker">{formatHTMLVerseText( BBB, C, V, text, extras, BDGlobals )}</p>'
 
             elif marker in ('p','po','m','pmo','pm','pmc','pmr','pi1','pi2','pi3','mi1','mi2','mi3','cls','pc','pr','ph1','ph2','ph3','lit',) \
             or marker in ('q1','q2','q3','q4','qr','qc','qd','qm1','qm2','qm3',):
@@ -1094,6 +1103,7 @@ def createBibleDoorCHTMLFiles( BibleObject, outputFolderpath:Path ) -> bool:
                 pOpen = True
             elif marker in ('v~','XXXp~',):
                 #if BibleOrgSysGlobals.debugFlag and marker=='v~': assert vOpen
+                if '\\t' in text: text, extras = replaceTableCellMarkers( text, extras, ' ', startsRow=False ) # e.g., if a verse starts inside a table row
                 if text or extras:
                     if not vOpen:
                         thisHTML += f'<span class="verse" id="C{C}V{V}b">'; vOpen = True
@@ -1154,7 +1164,7 @@ def createBibleDoorCHTMLFiles( BibleObject, outputFolderpath:Path ) -> bool:
                     logger.critical( f"_toBibleDoorJSONCHTML: {BibleObject.abbreviation} lost extras in {marker} field in {BBB} {C}:{V}" )
                     if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
                 unhandledMarkers.add( marker )
-            if extras and marker not in ('v~','XXXp~','s1','s2','s3','s4','d', 'ip','ipi','ipq','ipr', 'im','imi','imq', 'iq1','iq2','iq3', 'iex',):
+            if extras and marker not in ('v~','XXXp~','s1','s2','s3','s4','ms1','ms2','ms3','d','qa','sp','cl','cd','c~','tr', 'ip','ipi','ipq','ipr', 'im','imi','imq', 'iq1','iq2','iq3', 'iex',):
                 logger.critical( f"_toBibleDoorJSONCHTML: extras not handled for {marker} at {BBB} {C}:{V}" )
                 if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
 

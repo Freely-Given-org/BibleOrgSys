@@ -243,8 +243,14 @@ static HTML_OTHER_CHARACTER_CLASSES: &[(&str, &str)] = &[
 static HTML_VP_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\vp [^\\]*\\vp\*").unwrap());
 static HTML_CHARACTER_MARKER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\\+?([a-z][a-z0-9]*)(?:\*| )").unwrap());
 
+/// Remove any invisible direction marks, e.g., the U+200F that's often before the hyphen of a verse range in right-to-left languages.
+fn remove_direction_marks(text: &str) -> String {
+    text.chars().filter(|c| !matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')).collect()
+}
+
 fn live_cv(cv: &str) -> String {
-    let mut cv = cv.trim();
+    let plain_cv = remove_direction_marks(cv);
+    let mut cv = plain_cv.trim();
     if cv.len() < 3 {
         return String::new();
     }
@@ -1266,6 +1272,12 @@ pub fn export_to_html5(
                     if !text.is_empty() || has_extras {
                         let formatted = format_html_verse_text(bbb, &c, &v, text, extras, &mut globals);
                         let _ = writer.write_line_open_close("p", &formatted, Some(&[("class", "acrosticHeading")]));
+                    }
+                } else if marker == "cd" { // Chapter description
+                    close_blocks!();
+                    if !text.is_empty() || has_extras {
+                        let formatted = format_html_verse_text(bbb, &c, &v, text, extras, &mut globals);
+                        let _ = writer.write_line_open_close("p", &formatted, Some(&[("class", "chapterDescription")]));
                     }
                 } else if marker == "sp" {
                     close_blocks!();

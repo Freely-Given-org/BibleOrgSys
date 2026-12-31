@@ -21,6 +21,7 @@ Module for exporting a Bible as a set of HTML5 pages,
 The code was moved here from BibleWriter.py in December 2026.
 
 CHANGELOG:
+    2026-12-31 Write any chapter descriptions, and ignore direction marks in the origins of notes
     2026-12-31 Write any chapter labels (instead of the chapter numbers), and handle extra footnote paragraphs
     2026-12-31 Escape any angle brackets in the text, e.g., <dust/dirt>, so that browsers display the words
 """
@@ -39,6 +40,7 @@ from BibleOrgSys.BibleOrgSysGlobals import vPrint, dPrint
 from BibleOrgSys.BibleWriter import PROGRAM_NAME as BW_PROGRAM_NAME, PROGRAM_VERSION as BW_PROGRAM_VERSION
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
 from BibleOrgSys.Internals.ExportFigures import Figure, FigureFinder, getAllFigureTexts
+from BibleOrgSys.Internals.ExportHelpers import removeDirectionMarks
 from BibleOrgSys.Internals.InlineMarkup import getFigureFields, USFM_OPTIONAL_LINE_BREAK_RE, USFM_TABLE_CELL_RE, removeMilestonesAndAttributes, advancePrechapterV
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, InternalBibleExtraList
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
@@ -52,7 +54,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_M
 LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "HTML5Bible"
 PROGRAM_NAME = "HTML5 Bible exporter"
-PROGRAM_VERSION = '0.06'
+PROGRAM_VERSION = '0.07'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -234,7 +236,7 @@ def formatHTMLVerseText( BBB:BookCode, C:str, V:str, givenText:str, extras:Inter
             if len(CV) < 3: return ''
             if CV and CV[-1]==':': CV = CV[:-1]
 
-            result = 'C' + CV.strip().replace( ':', 'V')
+            result = 'C' + removeDirectionMarks( CV ).strip().replace( ':', 'V')
             for bridgeChar in ('-', '–', '—'): # hyphen, endash, emdash
                 ix = result.find( bridgeChar )
                 if ix != -1: result = result[:ix] # Remove verse bridges
@@ -883,8 +885,12 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
                 if text or extras: writerObject.writeLineOpenClose( 'p', formatHTMLVerseText( BBB, C, V, text, extras, ourGlobals ), ('class','descriptiveTitle'), noTextCheck=haveExtraFormatting )
             elif marker == 'qa': # acrostic heading, e.g., in PSA 119
                 if text or extras: writerObject.writeLineOpenClose( 'p', formatHTMLVerseText( BBB, C, V, text, extras, ourGlobals ), ('class','acrosticHeading'), noTextCheck=haveExtraFormatting )
+            elif marker == 'cd': # chapter description
+                if haveOpenVerse: writerObject.writeLineClose( 'span' ); haveOpenVerse = False
+                if haveOpenParagraph: writerObject.writeLineClose( 'p' ); haveOpenParagraph = False
+                if text or extras: writerObject.writeLineOpenClose( 'p', formatHTMLVerseText( BBB, C, V, text, extras, ourGlobals ), ('class','chapterDescription'), noTextCheck=True )
             elif marker == 'sp': # speaker
-                if text: writerObject.writeLineOpenClose( 'p', text, ('class','speaker') )
+                if text or extras: writerObject.writeLineOpenClose( 'p', formatHTMLVerseText( BBB, C, V, text, extras, ourGlobals ), ('class','speaker'), noTextCheck=True )
             elif marker in ('p','po','m','pmo','pm','pmc','pmr','pi1','pi2','pi3','mi1','mi2','mi3','cls','pc','pr','ph1','ph2','ph3','lit',) \
             or marker in ('q1','q2','q3','q4','qr','qc','qd','qm1','qm2','qm3',):
                 if haveOpenListItem: writerObject.writeLineClose( 'span' ); haveOpenListItem = False
@@ -932,7 +938,7 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
                     logger.critical( f"toHTML5: {BibleObject.abbreviation} lost extras in {marker} field in {BBB} {C}:{V}" )
                     if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
                 unhandledMarkers.add( marker )
-            if extras and marker not in ('v~','XXXp~','s1','s2','s3','s4','d', 'ip','ipi','ipq','ipr', 'im','imi','imq', 'iq1','iq2','iq3', 'iex',):
+            if extras and marker not in ('v~','XXXp~','s1','s2','s3','s4','d','qa','sp','cl','cd', 'ip','ipi','ipq','ipr', 'im','imi','imq', 'iq1','iq2','iq3', 'iex',):
                 logger.critical( f"toHTML5: extras not handled for {marker} at {BBB} {C}:{V}" )
                 if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
 
