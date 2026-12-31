@@ -85,10 +85,10 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGR
 import bos_books_codes_py
 from BibleOrgSys.Reference.BookCode import BookCode
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ZefaniaBible"
 PROGRAM_NAME = "Zefania XML Bible format handler"
-PROGRAM_VERSION = '0.55'
+PROGRAM_VERSION = '0.56'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -549,6 +549,10 @@ class ZefaniaXMLBible( Bible ):
             thisBook.objectNameString = 'Zefania XML Bible Book object'
             thisBook.objectTypeString = 'Zefania'
             #thisBook.sourceFilepath = self.sourceFilepath
+            if bookName and bookName.strip():
+                for marker in ('h','toc2'): thisBook.addLine( marker, bookName.strip() )
+            if bookShortName and bookShortName.strip(): thisBook.addLine( 'toc3', bookShortName.strip() )
+            if bookName and bookName.strip(): thisBook.addLine( 'mt1', bookName.strip() )
             isFirstChapter = True
             for element in book:
                 if element.tag == CHAPTER_TAG:

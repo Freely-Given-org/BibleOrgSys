@@ -18,18 +18,20 @@ makeBibleMetadata() puts that information into a BibleMetadata record, which is 
 from dataclasses import dataclass, field, fields, asdict
 from pathlib import Path
 from typing import Any, NamedTuple
+import html
 import logging
 import re
 import unicodedata
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.CompanionFiles import getCreativeCommonsName
 
 
 LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleMetadata"
 PROGRAM_NAME = "Bible Metadata record"
-PROGRAM_VERSION = '0.11'
+PROGRAM_VERSION = '0.12'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -130,8 +132,10 @@ class BibleMetadata:
         Returns the copyright notice(s) followed by the licence, e.g., 'Copyright © 2020 Someone. Creative Commons Attribution 4.0'.
         """
         statements:list[str] = []
-        for item in [rights for rights in self.rights if rights.role!='short'] + self.licences:
-            if not any( item.value.rstrip( '.' ) in statement for statement in statements ): statements.append( item.value )
+        plainRights = [rights.value for rights in self.rights if rights.role not in ('short','html')]
+        if not plainRights: plainRights = [' '.join( html.unescape( re.sub( r'<[^>]*>', ' ', rights.value ) ).split() ) for rights in self.rights if rights.role=='html']
+        for value in plainRights + [licence.value for licence in self.licences]:
+            if value and not any( value.rstrip( '.' ) in statement for statement in statements ): statements.append( value )
         return ' '.join( statement if n==len(statements) or statement[-1] in '.!?' else f'{statement}.' for n,statement in enumerate( statements, start=1 ) )
 
     def getSetting( self, settingName:str ) -> str:
@@ -277,10 +281,10 @@ class _MetadataCollector:
     # end of _MetadataCollector.addKnownFields
 
 
-    def addDBL( self, supplied:dict[str,Any] ) -> None:
+    def addDBL( self, supplied:dict[str,Any], sourceName:str='DBL' ) -> None:
         """ From the metadata.xml file of a Digital Bible Library bundle """
         identification = supplied.get( 'identification' ) or {}
-        def origin( name:str ) -> str: return f'DBL: {name}'
+        def origin( name:str ) -> str: return f'{sourceName}: {name}'
         for fieldName,listName,role in ( ('name','names',''), ('nameLocal','names','local'), ('abbreviation','abbreviations',''), ('abbreviationLocal','abbreviations','local'),
                                         ('description','descriptions',''), ('descriptionLocal','descriptions','local'), ('dateCompleted','dates','completed') ):
             self.add( listName, identification.get( fieldName ), origin( fieldName ), role )
@@ -302,11 +306,64 @@ class _MetadataCollector:
         archiveStatus = supplied.get( 'archiveStatus' ) or {}
         for fieldName,role in ( ('dateArchived','archived'), ('dateUpdated','modified') ): self.add( 'dates', archiveStatus.get( fieldName ), origin( fieldName ), role )
         licence = supplied.get( 'License' ) or {}
-        self.add( 'licences', licence.get( 'Id' ), 'DBL: licence id' )
+        self.add( 'licences', licence.get( 'Id' ), origin( 'licence id' ) )
         for fieldName,role in ( ('dateLicense','licensed'), ('dateLicenseExpiry','licence expires') ): self.add( 'dates', licence.get( fieldName ), origin( fieldName ), role )
+        self.add( 'contributors', (supplied.get( 'contact' ) or {}).get( 'rightsHolder' ), origin( 'contact' ), 'rights holder' )
+        self.add( 'identifiers', (supplied.get( 'DBLMetadata' ) or {}).get( 'id' ), origin( 'DBLMetadata id' ), 'DBL' )
         for systemId in supplied.get( 'systemIds' ) or ():
             self.add( 'identifiers', systemId.get( 'id' ), origin( 'systemId' ), systemId.get( 'Type', '' ) )
     # end of _MetadataCollector.addDBL
+
+
+    def addHaiola( self, supplied:dict[str,Any] ) -> None:
+        """
+        From the files that come with Bibles from eBible.org.
+
+        The information in these files is about the website's edition,
+            so it's only used for whatever we didn't already find out from the user or from the Bible itself.
+        """
+        page = supplied.get( 'CopyrightPage' ) or {}
+        extras = _MetadataCollector()
+        def origin( name:str ) -> str: return f'eBible.org: {name}'
+        extras.add( 'names', page.get( 'Title' ), origin( 'Title' ) )
+        extras.add( 'descriptions', page.get( 'Descriptions' ), origin( 'Descriptions' ) )
+        extras.add( 'languageCodes', page.get( 'ISOLanguageCode' ), origin( 'ISOLanguageCode' ) )
+        extras.add( 'languageNames', page.get( 'EnglishLanguageName' ), origin( 'EnglishLanguageName' ) )
+        extras.add( 'languageNames', page.get( 'LanguageName' ), origin( 'LanguageName' ), 'local' if 'EnglishLanguageName' in page else '' )
+        extras.add( 'rights', page.get( 'Copyright' ), origin( 'Copyright' ) )
+        if (licenceLink := page.get( 'Licence' )): extras.add( 'licences', f'{getCreativeCommonsName( licenceLink )} ({licenceLink})', origin( 'Licence' ) )
+        extras.add( 'contributors', page.get( 'Translators' ), origin( 'Translators' ), 'translator' )
+        extras.add( 'contributors', [name for name in page.get( 'Contributors' ) or () if name.lower()!='public domain'], origin( 'Contributors' ), 'contributor' )
+        extras.add( 'dates', page.get( 'Date' ), origin( 'Date' ), 'modified' )
+        extras.add( 'identifiers', page.get( 'eBibleID' ), origin( 'eBibleID' ), 'eBible.org' )
+        self.fillGaps( extras.record )
+
+        if (DBLMetadata := supplied.get( 'DBLMetadata' )):
+            extras = _MetadataCollector()
+            extras.addDBL( DBLMetadata, 'eBible.org metadata' )
+            self.fillGaps( extras.record )
+
+        parameters, additional = supplied.get( 'Parameters' ) or {}, supplied.get( 'Additional' ) or {}
+        extras = _MetadataCollector()
+        def origin( name:str ) -> str: return f'Haiola: {name}'
+        for fieldName,listName,role in ( ('title','names',''), ('description','descriptions',''), ('iso','languageCodes',''), ('langName','languageNames','local'), ('textDir','scriptDirections',''),
+                                        ('rights','rights',''), ('creator','contributors','creator'), ('contributor','contributors','contributor'), ('publisher','contributors','publisher'),
+                                        ('date','dates','modified'), ('identifier','identifiers','') ):
+            extras.add( listName, parameters.get( fieldName ), origin( fieldName ), role )
+        extras.add( 'rights', additional.get( 'copyright' ), origin( 'copyright' ) )
+        self.fillGaps( extras.record )
+    # end of _MetadataCollector.addHaiola
+
+
+    def fillGaps( self, otherRecord:BibleMetadata ) -> None:
+        """
+        Use the other record for any kinds of information that we don't have any of yet.
+        """
+        alreadyHaveRights = bool( self.record.rights or self.record.licences ) # These belong together
+        for f in fields( self.record ):
+            values = getattr( self.record, f.name )
+            if not ( alreadyHaveRights if f.name in ('rights','licences') else values ): values.extend( getattr( otherRecord, f.name ) )
+    # end of _MetadataCollector.fillGaps
 
 
     def addScriptureBurrito( self, supplied:dict[str,Any] ) -> None:
@@ -447,7 +504,8 @@ def makeBibleMetadata( bible ) -> BibleMetadata:
     Make a record from everything that the importer found out about this Bible.
 
     Any information that the user supplied in a separate file comes first,
-        then what's in the Bible files themselves.
+        then what's in the Bible files themselves,
+        then what's in any files that came with it from eBible.org.
     """
     fnPrint( DEBUGGING_THIS_MODULE, "makeBibleMetadata( … )" )
     collector = _MetadataCollector()
@@ -456,7 +514,7 @@ def makeBibleMetadata( bible ) -> BibleMetadata:
 
     if 'File' in supplied: collector.addKnownFields( supplied['File'], 'File' )
     for metadataType,information in supplied.items():
-        if metadataType in ('File','Project','SBXML','OSISOtherWorks') or not isinstance( information, dict ): continue
+        if metadataType in ('File','Project','SBXML','OSISOtherWorks','Haiola','UnboundVersification') or not isinstance( information, dict ): continue
         if metadataType == 'DBL': collector.addDBL( information )
         elif metadataType == 'SB': collector.addScriptureBurrito( information )
         elif metadataType == 'uW': collector.addManifest( information.get( 'Manifest' ) or {} )
@@ -486,6 +544,7 @@ def makeBibleMetadata( bible ) -> BibleMetadata:
                                         if isinstance( value := getattr( bible, name, None ), str ) }, bible.objectTypeString )
     # Some importers put information straight into here
     collector.addKnownFields( bible.settingsDict, 'settings' )
+    collector.addHaiola( supplied.get( 'Haiola' ) or {} ) # Only for what we still don't know
 
     # The importers can also set these, but they might just come from the name of the file or folder
     collector.add( 'names', bible.name, 'BOS: name' )

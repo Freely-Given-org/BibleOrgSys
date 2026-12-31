@@ -52,10 +52,10 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "LDML_Handler"
 PROGRAM_NAME = "Unicode LOCALE DATA MARKUP LANGUAGE handler"
-PROGRAM_VERSION = '0.13'
+PROGRAM_VERSION = '0.14'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1232,9 +1232,7 @@ class LDMLFile:
                     collations[subelement.tag]  = subelement.text
                 elif subelement.tag == 'collation':
                     BibleOrgSysGlobals.checkXMLNoText( subelement, subelementLocation )
-                    #assert subelement.tag not in collations # XXXXXXXXXXXXXX losing some info here
-                    if subelement.tag in collations: logging.critical( f"Losing data here for {subelement.tag!r} collations field" )
-                    collations[subelement.tag] = {}
+                    if subelement.tag not in collations: collations[subelement.tag] = {} # There can be several collation types
                     cType = cReferences = cDraft = cAlt = None
                     for attrib,value in subelement.items():
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "hereC5", attrib, value )
@@ -1246,6 +1244,7 @@ class LDMLFile:
                         else:
                             logging.error( f"Unprocessed {subelementLocation!r} attribute ({attrib}) in {value}" )
                             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
+                    if cType in collations[subelement.tag]: cType = f"{cType}-{cAlt or cDraft or len(collations[subelement.tag])+1}" # e.g., standard-proposed
                     assert cType not in collations[subelement.tag]
                     collations[subelement.tag][cType] = {}
                     for sub2element in subelement:
@@ -1253,6 +1252,10 @@ class LDMLFile:
                         #dPrint( 'Never', DEBUGGING_THIS_MODULE, f"      Processing {sub2elementLocation}…" )
                         BibleOrgSysGlobals.checkXMLNoAttributes( sub2element, sub2elementLocation, "DGD561" )
                         BibleOrgSysGlobals.checkXMLNoTail( sub2element, sub2elementLocation )
+                        if sub2element.text and sub2element.text.strip(): # The sorting rules, i.e., <cr> has ICU rules, and Paratext also saves a simple list of letters
+                            assert not len(sub2element)
+                            collations[subelement.tag][cType][sub2element.tag] = sub2element.text
+                            continue
                         if sub2element.tag not in collations[subelement.tag][cType]:
                             collations[subelement.tag][cType][sub2element.tag] = {}
                         for sub3element in sub2element:

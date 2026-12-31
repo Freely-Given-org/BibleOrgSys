@@ -75,6 +75,7 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint, BOOKLIST_OT39, BOOKLIST_NT27
 from bible_organisational_system import InternalBibleEntryList, InternalBibleEntry, WordTable
 from BibleOrgSys.Internals.InternalBibleBook import BCV_VERSION, BOS_EXTRA_TYPES, BOS_EXTRA_MARKERS
+from BibleOrgSys.Internals.CompanionFiles import loadHaiolaFiles
 from BibleOrgSys.Internals.ExportNotKept import getExportsNotKeptLines
 from BibleOrgSys.Internals.NotKept import takeNotKeptCounts, tidyDescription, sortNotKeptCounts, notKeptSummary
 from BibleOrgSys.Reference.VerseReferences import SimpleVerseKey
@@ -86,7 +87,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBible"
 PROGRAM_NAME = "Internal Bible handler"
-PROGRAM_VERSION = '1.01'
+PROGRAM_VERSION = '1.02'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -98,7 +99,7 @@ JSON_INDENT = 0 # None gives smallest file (no newlines), then 0, 1, 2, ....
 InternalBibleProperties = {} # Used for diagnostic reasons
 
 # Files that don't have any information about the Bible itself (or that are read separately, i.e., the Paratext settings)
-UNINFORMATIVE_FILE_EXTENSIONS = ('.css','.ttf','.otf','.woff','.woff2','.bak','.tmp','.log','.ext','.ssf')
+UNINFORMATIVE_FILE_EXTENSIONS = ('.css','.asc','.ttf','.otf','.woff','.woff2','.bak','.tmp','.log','.ext','.ssf')
 
 NOT_KEPT_KEY = 'Information Not Kept Counts' # In the 'Loading' part of the check results
 EXPORTS_NOT_KEPT_KEY = 'Information Not Kept Lines' # Under 'Exporting' in the check results
@@ -1066,12 +1067,20 @@ class InternalBible(BibleVersificationMixin):
 
     def countUnusedFiles( self, usedFilenames ) -> None:
         """
-        Count any files in our source folder that the importer didn't use, e.g., ‘copr.htm’ or ‘media.yaml’,
+        Count any files in our source folder that the importer didn't use, e.g., ‘media.yaml’,
             because they might have information that the user expected us to load.
 
         Files that only affect the display (or are backups, etc.) aren't counted.
+
+        Before that, any information files from eBible.org (or Haiola) are loaded into self.suppliedMetadata['Haiola'].
         """
         usedFilenames = { os.path.basename( filename ) for filename in usedFilenames if filename }
+        usedFilenames.update( [f'{filename}.zip' for filename in usedFilenames] ) # Just compressed copies, e.g., with our own exports
+        haiolaInformation, haiolaFilenames = loadHaiolaFiles( self.sourceFolder )
+        if haiolaInformation:
+            if self.suppliedMetadata is None: self.suppliedMetadata = {}
+            self.suppliedMetadata['Haiola'] = haiolaInformation
+            usedFilenames.update( haiolaFilenames )
         unusedFilenames = sorted( path.name for path in Path( self.sourceFolder ).iterdir()
                                     if path.name not in usedFilenames and path.is_file() and path.name.lower() != 'settings.xml'
                                     and not path.name.startswith( '.' ) and not path.name.endswith( '~' )

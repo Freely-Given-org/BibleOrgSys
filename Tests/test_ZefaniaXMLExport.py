@@ -134,7 +134,8 @@ class ZefaniaExportTestCase(unittest.TestCase):
         bible.load()
         entries = [(entry.getMarker(), entry.getAdjustedText(), [(extra.getType(),extra.getText()) for extra in (entry.getExtras() or [])])
                         for entry in bible.books['PSA']._processedLines if entry.getMarker()[0] not in '¬' and entry.getMarker() not in ('v=','c#','intro','chapters')]
-        self.assertEqual( entries[0], ('ip', 'The \\it Psalms\\it* are songs & prayers.', []) )
+        self.assertEqual( [entry[0] for entry in entries[:5]], ['headers','h','toc2','toc3','mt1'] ) # Has the book names
+        self.assertEqual( entries[5], ('ip', 'The \\it Psalms\\it* are songs & prayers.', []) )
         self.assertIn( ('s1', 'The two ways', []), entries )
         self.assertIn( ('v~', 'Blessed is the man who doesn’t walk in the counsel of the wicked,', [('fn', '+ \\ft Or, \\+it happy\\+it* is the one.')]), entries )
         self.assertIn( ('m', '', []), entries ) # The poetry line break

@@ -29,6 +29,7 @@ import os
 import logging
 import multiprocessing
 from pathlib import Path
+from types import SimpleNamespace
 from xml.etree.ElementTree import ElementTree
 import bos_books_codes_py
 
@@ -41,10 +42,10 @@ from BibleOrgSys.Formats.USXXMLBibleBook import USXXMLBibleBook
 from BibleOrgSys.Formats.PTX8Bible import getFlagFromAttribute, loadPTX8Languages, loadPTX8Versifications
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "DigitalBibleLibrary"
 PROGRAM_NAME = "Digital Bible Library (DBL) XML Bible handler"
-PROGRAM_VERSION = '0.31'
+PROGRAM_VERSION = '0.32'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -378,14 +379,14 @@ class DBLBible( Bible ):
     # end of DBLBible.loadDBLLicense
 
 
-    def loadDBLMetadata( self ) -> None:
+    def loadDBLMetadata( self, mdFilepath=None ) -> None:
         """
-        Load the metadata.xml file and parse it into the ordered dictionary self.suppliedMetadata.
+        Load the metadata.xml file (or the given file) and parse it into the ordered dictionary self.suppliedMetadata.
         """
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag:
             fnPrint( DEBUGGING_THIS_MODULE, "loadDBLMetadata()" )
 
-        mdFilepath = os.path.join( self.sourceFilepath, 'metadata.xml' )
+        if mdFilepath is None: mdFilepath = os.path.join( self.sourceFilepath, 'metadata.xml' )
         if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
             vPrint( 'Info', DEBUGGING_THIS_MODULE, f"DBLBible.loading supplied DBL metadata from {mdFilepath}…" )
         self.XMLTree = ElementTree().parse( mdFilepath )
@@ -506,6 +507,8 @@ class DBLBible( Bible ):
             if mdVersion not in ( None, '2.0','2.1','2.2','2.2.1', ): # This is all we know about
                 logging.warning( f"Not sure if we can handle DBL metadata version {mdVersion}" )
             self.DBLMetadataVersion = mdVersion
+            attributesDict = { name:value for name,value in (('type',mdType),('typeVersion',mdTypeVersion),('version',mdVersion),('id',mdID),('revision',mdRevision)) if value }
+            if attributesDict: self.suppliedMetadata['DBL']['DBLMetadata'] = attributesDict # The id is the entry number in the Digital Bible Library
 
             # Now process the actual metadata
             for element in self.XMLTree:
@@ -538,6 +541,7 @@ class DBLBible( Bible ):
                                         logging.warning( f"Unprocessed {attrib} attribute ({value}) in {sub2location}" )
                                         countNotKeptAttribute( subelement, attrib )
                                         if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
+                                if not BibleOrgSysGlobals.isBlank( subelement.text ): systemId['id'] = subelement.text.strip() # Newer metadata has it as a subelement
                                 for sub2element in subelement:
                                     sub3location = sub2element.tag + ' ' + sub2location
                                     BibleOrgSysGlobals.checkXMLNoAttributes( sub2element, sub3location )
@@ -569,69 +573,35 @@ class DBLBible( Bible ):
                     for subelement in element:
                         sub2location = subelement.tag + ' ' + sublocation
                         BibleOrgSysGlobals.checkXMLNoTail( subelement, sub2location )
-                        url = None
-                        for attrib,value in subelement.items():
-                            if attrib=='url': url = value
-                            else:
-                                logging.warning( f"Unprocessed {attrib} attribute ({value}) in {sub2location}" )
-                                countNotKeptAttribute( subelement, attrib )
-                                if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-                        pass # url isn't saved XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXx
-                        if subelement.tag == 'rightsHolder':
-                            BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sub2location )
-                            BibleOrgSysGlobals.checkXMLNoText( subelement, sub2location )
-                            BibleOrgSysGlobals.checkXMLNoTail( subelement, sub2location )
-                            rightsHolder = {}
-                            for sub2element in subelement:
-                                sub3location = sub2element.tag + ' ' + sub2location
-                                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "sub3location", sub3location )
-                                BibleOrgSysGlobals.checkXMLNoAttributes( sub2element, sub3location )
-                                BibleOrgSysGlobals.checkXMLNoSubelements( sub2element, sub3location )
-                                BibleOrgSysGlobals.checkXMLNoTail( sub2element, sub3location )
-                                rightsHolder[sub2element.tag] = sub2element.text
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "rightsHolder", rightsHolder )
-                            if 'uid' in rightsHolder:
-                                assert rightsHolder['uid'] not in rightsHolders
-                                rightsHolders[rightsHolder['uid']] = rightsHolder
-                            else:
-                                assert not rightsHolder # empty XML field
-                        elif subelement.tag == 'rightsAdmin':
-                            BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sub2location )
-                            BibleOrgSysGlobals.checkXMLNoText( subelement, sub2location )
-                            BibleOrgSysGlobals.checkXMLNoTail( subelement, sub2location )
-                            rightsAdmin = {}
+                        if subelement.tag in ('rightsHolder','rightsAdmin') or subelement.tag=='contributor' and ( len(subelement) or subelement.items() ):
+                            # Older metadata has the name as text and the other details as attributes, but newer metadata has them all as subelements
+                            agency = dict( subelement.items() )
+                            if not BibleOrgSysGlobals.isBlank( subelement.text ): agency['name'] = subelement.text.strip()
                             for sub2element in subelement:
                                 sub3location = sub2element.tag + ' ' + sub2location
                                 BibleOrgSysGlobals.checkXMLNoAttributes( sub2element, sub3location )
                                 BibleOrgSysGlobals.checkXMLNoSubelements( sub2element, sub3location )
                                 BibleOrgSysGlobals.checkXMLNoTail( sub2element, sub3location )
-                                rightsAdmin[sub2element.tag] = sub2element.text
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "rightsAdmin", rightsAdmin )
-                            assert 'rightsAdmin' not in agencies
-                            agencies['rightsAdmin'] = rightsAdmin
-                        elif subelement.tag == 'contributor' and BibleOrgSysGlobals.isBlank( subelement.text ):
-                            BibleOrgSysGlobals.checkXMLNoAttributes( subelement, sub2location )
-                            BibleOrgSysGlobals.checkXMLNoText( subelement, sub2location )
-                            BibleOrgSysGlobals.checkXMLNoTail( subelement, sub2location )
-                            contributor = {}
-                            for sub2element in subelement:
-                                sub3location = sub2element.tag + ' ' + sub2location
-                                BibleOrgSysGlobals.checkXMLNoAttributes( sub2element, sub3location )
-                                BibleOrgSysGlobals.checkXMLNoSubelements( sub2element, sub3location )
-                                BibleOrgSysGlobals.checkXMLNoTail( sub2element, sub3location )
-                                contributor[sub2element.tag] = sub2element.text
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "contributor", contributor )
-                            if 'uid' in contributor:
-                                assert contributor['uid'] not in contributors
-                                contributors[contributor['uid']] = contributor
+                                agency[sub2element.tag] = sub2element.text
+                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "agency", subelement.tag, agency )
+                            if not agency: continue # empty XML field
+                            if subelement.tag == 'rightsAdmin':
+                                assert 'rightsAdmin' not in agencies
+                                agencies['rightsAdmin'] = agency
                             else:
-                                assert not contributor # empty XML field
+                                agencyDict = rightsHolders if subelement.tag=='rightsHolder' else contributors
+                                agencyKey = agency.get( 'uid' ) or agency.get( 'name' ) or str( len(agencyDict)+1 )
+                                if agencyKey in agencyDict: agencyKey = f'{agencyKey}-{len(agencyDict)+1}' # Don't lose either of them
+                                agencyDict[agencyKey] = agency
                         elif subelement.tag in ('etenPartner','creator','publisher','contributor'):
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "AgenciesStuff", sub2location, repr(subelement.text) )
                             BibleOrgSysGlobals.checkXMLNoSubelements( subelement, sub2location )
-                            #if BibleOrgSysGlobals.debugFlag: assert subelement.text # These can be blank!
-                            if subelement.tag in agencies: agencies[subelement.tag].append( subelement.text )
-                            else: agencies[subelement.tag] = [ subelement.text ]
+                            for attrib,value in subelement.items():
+                                logging.warning( f"Unprocessed {attrib} attribute ({value}) in {sub2location}" )
+                                countNotKeptAttribute( subelement, attrib )
+                                if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
+                            if BibleOrgSysGlobals.isBlank( subelement.text ): continue # These can be blank!
+                            agencies.setdefault( subelement.tag, [] ).append( subelement.text )
                         else:
                             logging.warning( f"KJ76 Unprocessed {subelement.tag} subelement '{subelement.text}' in {sub2location}" )
                             countNotKeptElement( subelement )
@@ -1280,9 +1250,7 @@ class DBLBible( Bible ):
         """
         if BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel>2:
             vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"applySuppliedMetadata( {applyMetadataType} )" )
-        assert applyMetadataType in ( 'DBL', 'Project', )
-
-        if applyMetadataType == 'Project': # This is different stuff
+        if applyMetadataType != 'DBL': # e.g., 'Project' or 'File' -- this is different stuff
             Bible.applySuppliedMetadata( self, applyMetadataType )
             return
 
@@ -1322,7 +1290,7 @@ class DBLBible( Bible ):
                                     vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "How do we handle a tuple here???" )
                             else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Programming error3 in applySuppliedMetadata", mainKey, subKey, sub2Key, repr(sub2Value) ); assert False, "We want to stop here"
                     elif isinstance( subValue, list ): # flatten this
-                        flattenedMetadata[mainKey+'--'+subKey] = '--'.join( subValue )
+                        flattenedMetadata[mainKey+'--'+subKey] = '--'.join( text for text in subValue if text )
                     else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Programming error2 in applySuppliedMetadata", mainKey, subKey, repr(subValue) ); assert False, "We want to stop here"
             else: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Programming error in applySuppliedMetadata", mainKey, repr(value) ); assert False, "We want to stop here"
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "\nflattenedMetadata", flattenedMetadata )
@@ -1382,6 +1350,8 @@ class DBLBible( Bible ):
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "StyleID", styleID )
             assert styleID not in ourDict
             ourDict[styleID] = {}
+            if publishable is not None: ourDict[styleID]['publishable'] = publishable
+            if versetext is not None: ourDict[styleID]['versetext'] = versetext
 
             # Now process the style properties
             for subelement in element:
@@ -1400,11 +1370,10 @@ class DBLBible( Bible ):
                     # Collect the property attributes first
                     name = None
                     attribDict = {}
-                    for attrib,value in element.items():
+                    for attrib,value in subelement.items():
                         if attrib=='name': name = value
-                        else: attribDict[attrib] = value
-                    if name in ( 'font-family', 'font-size' ):
-                        ourDict[styleID]['properties'][name] = ( element.text, attribDict )
+                        else: attribDict[attrib] = value # e.g., unit
+                    ourDict[styleID]['properties'][name] = ( subelement.text, attribDict )
                 else:
                     logging.warning( f"Unprocessed style {subelement.tag} subelement '{subelement.text}' in {sublocation}" )
                     countNotKeptElement( subelement )
@@ -1436,8 +1405,7 @@ class DBLBible( Bible ):
                     for attrib,value in element.items():
                         if attrib=='name': name = value
                         else: attribDict[attrib] = value
-                    if name in ( 'font-family', 'font-size' ):
-                        DBLStyles['properties'][name] = ( element.text, attribDict )
+                    DBLStyles['properties'][name] = ( element.text, attribDict )
                 elif element.tag == 'style':
                     if 'styles' not in DBLStyles: DBLStyles['styles'] = {}
                     getStyle( element, sublocation )
@@ -1668,6 +1636,19 @@ class DBLBible( Bible ):
     def load( self ) -> None:
         self.loadBooks()
 # end of class DBLBible
+
+
+def loadDBLMetadataFile( filepath:Path|str ) -> dict:
+    """
+    Load a metadata file that's in the Digital Bible Library format, but which is beside some other kind of Bible,
+        e.g., the something_metadata.xml files that come with USFX Bibles from eBible.org.
+
+    Returns a dictionary with the same entries as DBLBible.suppliedMetadata['DBL'].
+    """
+    holder = SimpleNamespace( sourceFilepath=os.path.dirname( filepath ), suppliedMetadata=None, availableBBBs=set() )
+    DBLBible.loadDBLMetadata( holder, filepath )
+    return holder.suppliedMetadata['DBL']
+# end of loadDBLMetadataFile
 
 
 
