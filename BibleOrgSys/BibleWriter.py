@@ -544,7 +544,7 @@ class BibleWriter( InternalBible ):
         """
         Write the pseudo USFM out into a simple plain-text format.
             The format varies, depending on whether or not there are paragraph markers in the text.
-            Introductions and several other fields are ignored.
+            Introductions and several other fields are ignored (but not in books that have no verses, e.g., a preface or glossary).
 
         See createPlainTextFiles in Formats/PlainTextBible.py for the details.
         """

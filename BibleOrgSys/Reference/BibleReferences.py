@@ -140,6 +140,8 @@ def quietReferenceMessages() -> Iterator[None]:
 
 BOOKLESS_REFERENCE_RE = re.compile( r'\d+(?:[:.]\d|[a-z]?\s*$|[a-z]?\s*[-–,;])' ) # e.g., 8:0 or 15 or 3-5 but not 1 Chr
 PSALM_TITLE_WORD_RE = re.compile( r' [^\s\d.;,:()]+\.?(?=\s*(?:[;,)]|$))' ) # e.g., the last part of Psa 60 header or Psa 60 title; (in any language)
+# Words that can come before a reference (if a capital letter or a number follows), e.g., the first part of See Job 9:8 or cf. 1 Cor 2:3
+LEADING_REFERENCE_WORDS_RE = re.compile( r'(?<!\w)(?:[Ss]ee also|[Ss]ee|[Cc]f\.?|[Cc]ompare|[Vv]oir aussi|[Vv]oir)\s+(?=[^\W_a-z])' )
 MORE_BOOK_NAME_WORDS_RE = re.compile( r'(?: [^\W\d_]+)+(?= \d)' ) # e.g., the last part of Song of Solomon 1:1
 
 
@@ -880,6 +882,7 @@ class BibleReferenceList( BibleReferenceBase ):
         adjustedReferenceString = strippedReferenceString
         for value in ignoredSuffixes:
             adjustedReferenceString = adjustedReferenceString.replace( value, '' )
+        adjustedReferenceString = LEADING_REFERENCE_WORDS_RE.sub( '', adjustedReferenceString ) # e.g., See Job 9:8
         if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE:
             statusList = {0:"gettingBookname", 1:"gettingBCSeparator", 2:"gettingChapter", 3:"gettingVerse", 4:"gettingNextBorC", 5:"gettingBorCorVRange", 6:"gettingBRange", 7:"gettingCRange", 8:"gettingVRange", 9:"finished"}
         status, bookNameOrAbbreviation, BBB, C, V, S, spaceCount, startReferenceTuple, self.referenceList = 0, '', None, '', '', '', 0, (), []

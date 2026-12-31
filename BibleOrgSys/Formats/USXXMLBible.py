@@ -56,7 +56,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from bible_organisational_system import InternalBibleExtraList
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
-from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
+from BibleOrgSys.Reference.BibleReferences import BibleReferenceList, LEADING_REFERENCE_WORDS_RE
 from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
@@ -604,6 +604,9 @@ def makeRefs( BBB:BookCode, C:str, V:str, BRL, text:str ) -> str:
     currentBBB = BBB
     bitResults = []
     for bit in text.split( ';' ):
+        leadingWords = '' # e.g., See
+        if (match := LEADING_REFERENCE_WORDS_RE.match( bit, len(bit) - len(bit.lstrip()) )):
+            leadingWords, bit = bit[:match.end()], bit[match.end():]
         bitResult = bit
         bitMatch = REF_BIT_RE.match( bit )
         if bitMatch:
@@ -638,7 +641,7 @@ def makeRefs( BBB:BookCode, C:str, V:str, BRL, text:str ) -> str:
                     currentBBB = refBBB
         if bitResult == bit and bit.strip():
             logging.info( f"toUSX makeRefs couldn't parse {bit!r} at {BBB} {C}:{V} so didn't make a <ref> (but kept the text)" )
-        bitResults.append( bitResult )
+        bitResults.append( leadingWords + bitResult )
     refString = ';'.join( bitResults )
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
         vPrint( 'Never', DEBUGGING_THIS_MODULE, f"  makeRefs returning {refString}" )

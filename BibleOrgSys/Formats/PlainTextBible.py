@@ -31,13 +31,13 @@ from BibleOrgSys.Internals.ExportHelpers import getPublishedChapterNumber
 from BibleOrgSys.Internals.InlineMarkup import MULTIPLE_SPACES_RE, removeMilestonesAndAttributes, removeOptionalLineBreaks
 from BibleOrgSys.Reference.BookCode import BookCode
 from bible_organisational_system import withPublishedVerseNumbers
-from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS
+from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "PlainTextBible"
 PROGRAM_NAME = "Plain text Bible exporter"
-PROGRAM_VERSION = '0.04'
+PROGRAM_VERSION = '0.05'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -108,6 +108,19 @@ def createPlainTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
         return MARKER_RE.sub( '', removeOptionalLineBreaks( bracketedText.lstrip() ) )
     # end of createPlainTextFiles.plainTextWithAlternateNumbers
 
+    def getVerselessLineStart( marker:str ) -> str|None:
+        """
+        Returns how a line begins in a book that has no verses, e.g., a preface or glossary (or None if it just continues the line).
+
+        The introduction paragraphs and headings are left out of ordinary books, but they're the main contents of these ones.
+        (The same as verseless_line_start in the Rust export code.)
+        """
+        if marker.startswith( 'imt' ): return None # These are handled with the other main titles
+        if marker in ('is','is1','is2','iot', 's','s1','s2','s3','s4', 'ms','ms1','ms2','ms3'): return '\n\n'
+        if marker in ('tr','b','ib','nb') or marker in USFM_ALL_INTRODUCTION_MARKERS or marker in USFM_BIBLE_PARAGRAPH_MARKERS: return '\n'
+        return None
+    # end of createPlainTextFiles.getVerselessLineStart
+
     def writeTextFile( BBB:BookCode, internalBibleBookData, columnWidth, wtfOutputFolder, withBOMFlag ) -> None:
         """
         Helper function to write the actual text file
@@ -123,16 +136,20 @@ def createPlainTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
                 except UnicodeEncodeError: # why does this fail on Windows???
                     logger.critical( "toText.writeTextFile: Unable to write BOM to file" )
             gotVP = None
+            hasVerses = any( entry.getMarker()=='v' for entry in internalBibleBookData )
             for entryIndex,entry in enumerate( internalBibleBookData ):
                 marker, text = entry.getMarker(), plainTextWithAlternateNumbers( entry ) # Clean text has no notes or character formatting
-                if marker.startswith('¬') or marker in ('c#','v='):
+                if marker.startswith('¬') or marker in ('c#','v=','list','ilist'): # (list has its level number as the text)
                     continue # silent ignore some of our added markers
                 if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('r','sp','cp','ie'):
                     ignoredMarkers.add( marker ) # Just ignore these lines
                 elif marker == 'h':
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
                     myFile.write( f"{text}\n\n" )
-                elif marker in USFM_ALL_INTRODUCTION_MARKERS: # Drop the introduction
+                elif not hasVerses and (lineStart := getVerselessLineStart( marker )):
+                    if textBuffer.strip(): myFile.write( textBuffer )
+                    textBuffer = lineStart + MULTIPLE_SPACES_RE.sub( ' ', text )
+                elif hasVerses and marker in USFM_ALL_INTRODUCTION_MARKERS: # Drop the introduction
                     ignoredMarkers.add( marker )
                 elif marker in ('mt1','mt2','mt3','mt4', 'imt1','imt2','imt3','imt4',):
                     if textBuffer: myFile.write( f"{textBuffer}" ); textBuffer = ''
@@ -164,7 +181,7 @@ def createPlainTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
                 elif text:
                     #if marker not in ('XXXp~','v~'): # The most common ones
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toText.writeTextFile: Using marker {marker!r}:{text!r}" )
-                    textBuffer += (' ' if textBuffer else '') + MULTIPLE_SPACES_RE.sub( ' ', text ) # There can be a double space where a note was
+                    textBuffer += (' ' if textBuffer and textBuffer[-1] != '\n' else '') + MULTIPLE_SPACES_RE.sub( ' ', text ) # There can be a double space where a note was
             if textBuffer: myFile.write( f"{textBuffer}\n" ) # Write the last bit
 
                 #if verseByVerse:

@@ -64,7 +64,7 @@ from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, USFM_OPTIONAL_
 from BibleOrgSys.Internals.InternalBibleBook import InternalBibleExtraList
 from BibleOrgSys.Internals.MalformedXML import keepWellFormedBooks
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
-from BibleOrgSys.Reference.BibleReferences import BibleReferenceList, quietReferenceMessages
+from BibleOrgSys.Reference.BibleReferences import BibleReferenceList, LEADING_REFERENCE_WORDS_RE, quietReferenceMessages
 import bos_books_codes_py
 from bible_organisational_system import parseOsis, parseReferenceTarget
 from BibleOrgSys.Reference.BookCode import BookCode
@@ -4285,6 +4285,8 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                     finalPunct = refText[len(stripped):]
                     leadingSpace = stripped[:len(stripped)-len(stripped.lstrip())]
                     stripped = stripped.lstrip()
+                    if (match := LEADING_REFERENCE_WORDS_RE.match( stripped )): # Keep any first word (e.g., See) outside the reference element too
+                        leadingSpace, stripped = leadingSpace + match.group(), stripped[match.end():]
                     if not stripped or '<' in stripped: osisRef = None
                     elif not osisRef:
                         with quietReferenceMessages(): osisRef = BRL.parseToOSIS( stripped, toOSISGlobals['verseRef'], defaultBBB=BBB ) # A reference without a book name is to this book

@@ -20,7 +20,7 @@ use std::sync::LazyLock;
 
 // Import constants from usfm_markers dependency
 use usfm_markers::{
-    OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS,
+    OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_ALL_INTRODUCTION_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS,
     USFM_PRECHAPTER_MARKERS,
 };
 
@@ -62,6 +62,17 @@ fn push_with_single_spaces(buffer: &mut String, text: &str) {
     }
 }
 
+/// How a line begins in the plain text of a book that has no verses, e.g., a preface or glossary (or None if it just continues the line).
+///
+/// The introduction paragraphs and headings are left out of ordinary books, but they're the main contents of these ones.
+/// (The same as getVerselessLineStart in Formats/PlainTextBible.py.)
+fn verseless_line_start(marker: &str) -> Option<&'static str> {
+    if marker.starts_with("imt") { None } // These are handled with the other main titles
+    else if matches!(marker, "is" | "is1" | "is2" | "iot" | "s" | "s1" | "s2" | "s3" | "s4" | "ms" | "ms1" | "ms2" | "ms3") { Some("\n\n") }
+    else if matches!(marker, "tr" | "b" | "ib" | "nb") || USFM_ALL_INTRODUCTION_MARKERS.contains(&marker) || USFM_BIBLE_PARAGRAPH_MARKERS.contains(&marker) { Some("\n") }
+    else { None }
+}
+
 /// Core parallel plain-text exporter.
 pub fn export_to_text(
     books: &HashMap<String, InternalBibleEntryList>,
@@ -85,13 +96,14 @@ pub fn export_to_text(
             let mut got_vp: Option<String> = None;
 
             let entry_list = with_published_verse_numbers(entry_list);
+            let has_verses = entry_list.iter().any(|entry| entry.marker() == "v");
             for (entry_index, entry) in entry_list.iter().enumerate() {
                 let marker = entry.marker();
                 let plain_text = plain_text_with_alternate_numbers(entry);
                 let text = plain_text.as_ref();
 
                 // 1. Silent ignore added/custom markers
-                if marker.starts_with('¬') || marker == "c#" || marker == "v=" {
+                if marker.starts_with('¬') || matches!(marker, "c#" | "v=" | "list" | "ilist") { // (list has its level number as the text)
                     continue;
                 }
 
@@ -112,7 +124,12 @@ pub fn export_to_text(
                         text_buffer.clear();
                     }
                     content.push_str(&format!("{}\n\n", text));
-                } else if USFM_ALL_INTRODUCTION_MARKERS.contains(&marker) {
+                } else if !has_verses && let Some(line_start) = verseless_line_start(marker) {
+                    if !text_buffer.trim().is_empty() { content.push_str(&text_buffer); }
+                    text_buffer.clear();
+                    text_buffer.push_str(line_start);
+                    push_with_single_spaces(&mut text_buffer, text);
+                } else if has_verses && USFM_ALL_INTRODUCTION_MARKERS.contains(&marker) {
                     local_ignored.insert(marker.to_string());
                 } else if matches!(marker, "mt1" | "mt2" | "mt3" | "mt4" | "imt1" | "imt2" | "imt3" | "imt4") {
                     if !text_buffer.is_empty() {
@@ -165,7 +182,7 @@ pub fn export_to_text(
                     local_ignored.insert(marker.to_string());
                 } else if !text.is_empty() {
                     // Concatenate plain text segments separated by a space
-                    if !text_buffer.is_empty() {
+                    if !text_buffer.is_empty() && !text_buffer.ends_with('\n') {
                         text_buffer.push(' ');
                     }
                     push_with_single_spaces(&mut text_buffer, text); // There can be a double space where a note was
