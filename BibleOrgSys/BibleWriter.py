@@ -828,7 +828,7 @@ class BibleWriter( InternalBible ):
         """
         Converts the USFM information to Unified Scripture JSON (USJ) 3.1 files.
 
-        See https://docs.usfm.bible/usfm/latest/usj/index.html for more information,
+        See https://docs.usfm.bible/ for more information,
             and createUSJBible in Formats/USJBible.py for the details.
         """
         from BibleOrgSys.Formats.USJBible import createUSJBible

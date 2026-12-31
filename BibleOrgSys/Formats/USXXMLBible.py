@@ -28,6 +28,8 @@ CHANGELOG:
     2026-12-31 Nest any reference or verse number fields in footnotes inside the footnote text (because that's what USX3 requires)
                     Don't use character styles for alternate numbers in the middle of the text (because USX 3.1 doesn't allow them),
                         and escape angle brackets in USX2
+    2027-01-01 Change introduction paragraphs and titles amongst the main contents of extra books (e.g., GLO and BAK) to ordinary styles,
+                        and leave out glossaries, etc. that only have an \\id line (because of the USX schema)
 """
 import os
 from pathlib import Path
@@ -61,7 +63,7 @@ from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKER
 LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleHandler"
 PROGRAM_NAME = "USX XML Bible handler"
-PROGRAM_VERSION = '0.64'
+PROGRAM_VERSION = '0.65'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -680,6 +682,79 @@ def balanceUSXTags( USXFilepath:Path|str ) -> list[str]:
 # end of balanceUSXTags
 
 
+# The USX schema only allows introduction and title paragraphs before the main contents of a book (or of a peripheral division),
+#   so these are the ordinary styles for any that come later, e.g., in a glossary (but ip and iex are allowed anywhere)
+USX_ORDINARY_STYLES = {
+    'imt':'ms','imt1':'ms1','imt2':'ms2','imt3':'ms3','imt4':'ms3', 'imte':'mte','imte1':'mte1','imte2':'mte2',
+    'is':'s','is1':'s1','is2':'s2', 'iot':'s1', 'ib':'b', 'im':'m','imi':'mi','imq':'mi', 'ipi':'pi','ipq':'pm','ipr':'pr','ipc':'pc',
+    'iq':'q','iq1':'q1','iq2':'q2','iq3':'q3', 'io':'li','io1':'li1','io2':'li2','io3':'li3','io4':'li4', 'ili':'li','ili1':'li1','ili2':'li2', 'ilit':'lit',
+    'mt':'ms','mt1':'ms1','mt2':'ms2','mt3':'ms3','mt4':'ms3', }
+USX_HEADER_STYLES = ('ide','h','h1','h2','h3','toc1','toc2','toc3','toca1','toca2','toca3','sts','rem','usfm')
+USX_LISTED_BOOK_CODES = ('CNC','GLO','TDX','NDX') # These books need a title and some main contents
+USX_DIVIDED_BOOK_CODE_RE = re.compile( r'X[A-Z0-9]{2}|FRT|BAK|OTH|INT' )
+USX_STRUCTURE_TAG_RE = re.compile( r'<(/?)(para|chapter|periph|figure|table|sidebar|ms)\b([^>]*?)(/?)>' )
+USX_STYLE_RE = re.compile( r'style="([^"]*)"' )
+USX_INTRODUCTION_CHAR_RE = re.compile( r'<char style="(ior|iqt)">(.*?)</char>', re.DOTALL )
+
+def adjustExtraBook( USXText:str, bookCode:str ) -> tuple[str,list[str]]:
+    """
+    The extra (non-Biblical) books, e.g., GLO and BAK, often have introduction paragraphs (or titles) amongst their main contents.
+        That's fine in USFM, but the USX schema doesn't allow it, so change those ones to the ordinary styles, e.g., is1 to s1.
+
+    A glossary, etc. needs some main contents, so if it's all introduction paragraphs, the first list item is taken as the start of them.
+
+    Returns the adjusted text, and a list of the changes, e.g., ['ili→li','is1→s1'].
+    """
+    if bookCode not in USX_LISTED_BOOK_CODES and not USX_DIVIDED_BOOK_CODE_RE.fullmatch( bookCode ): return USXText, []
+
+    # Make a list of the elements which aren't inside a paragraph, etc.
+    elements:list[tuple[str,str,int]] = [] # Name, style, index of the style
+    openContainer = None
+    for match in USX_STRUCTURE_TAG_RE.finditer( USXText ):
+        closing, name, attributes, selfClosing = match.groups()
+        if openContainer is not None:
+            if closing and name == openContainer: openContainer = None
+            continue
+        if closing: continue # Only periph
+        styleMatch = USX_STYLE_RE.search( attributes )
+        elements.append( (name, styleMatch.group(1) if styleMatch else '', match.start(3) + styleMatch.start(1) if styleMatch else -1) )
+        if not selfClosing and name in ('para','table','figure','sidebar'): openContainer = name
+
+    def isIntroduction( name:str, style:str ) -> bool: return name == 'para' and style[:1] == 'i' and (style in USX_ORDINARY_STYLES or style in ('ip','iex','ie'))
+    def isMain( name:str, style:str ) -> bool:
+        return name not in ('para','periph','table') or ( name == 'para' and not isIntroduction( name, style ) and style not in USX_ORDINARY_STYLES and style not in USX_HEADER_STYLES )
+
+    forcedStart = None
+    if bookCode in USX_LISTED_BOOK_CODES and not any( isMain( name, style ) for name,style,_index in elements ):
+        introductionIndexes = [j for j,(name,style,_index) in enumerate( elements ) if isIntroduction( name, style ) and style != 'ie']
+        if introductionIndexes and elements[introductionIndexes[-1]][1] not in ('ip','iex'): # Because those can already be the main contents
+            forcedStart = next( (j for j in introductionIndexes if elements[j][1].startswith( 'ili' )), introductionIndexes[0] )
+
+    changes:list[str] = []
+    replacements:list[tuple[int,str,str]] = []
+    haveMain = haveIntroduction = haveEndTitle = False
+    for j,(name,style,index) in enumerate( elements ):
+        if name == 'periph': haveMain = haveIntroduction = haveEndTitle = False; continue # Each division has its own introduction
+        if j == forcedStart or isMain( name, style ): haveMain = True
+        if haveMain and name == 'para' and style in ('ip','iex'): replacements.append( (index,style,style) ) # Only for any character styles inside it
+        elif name == 'para' and style in USX_ORDINARY_STYLES and ( haveMain or (haveEndTitle and style[0]=='i') ):
+            haveMain = True
+            replacements.append( (index,style,USX_ORDINARY_STYLES[style]) )
+            if (change := f'{style}→{USX_ORDINARY_STYLES[style]}') not in changes: changes.append( change )
+        elif isIntroduction( name, style ): haveIntroduction = True
+        elif haveIntroduction and style in USX_ORDINARY_STYLES: haveEndTitle = True # Titles are allowed once more after the introduction
+
+    for index,style,newStyle in reversed( replacements ): # backwards, so that the earlier indexes stay correct
+        endIndex = USXText.find( '</para>', index )
+        nextIndex = USXText.find( '<para', index )
+        if endIndex != -1 and ( nextIndex == -1 or endIndex < nextIndex ): # These character styles are only allowed in introduction paragraphs
+            paragraph = USX_INTRODUCTION_CHAR_RE.sub( lambda match: f'<char style="qt">{match.group(2)}</char>' if match.group(1)=='iqt' else match.group(2), USXText[index:endIndex] )
+            USXText = USXText[:index] + paragraph + USXText[endIndex:]
+        USXText = f'{USXText[:index]}{newStyle}{USXText[index+len(style):]}'
+    return USXText, changes
+# end of adjustExtraBook
+
+
 def balanceUSXFields( USXText:str ) -> str:
     """
     Fix the <char> tags in one line of text if the source had a missing or extra marker, e.g., \\add that \\add he\\add* went.
@@ -1104,6 +1179,11 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             unhandledBooks.append( BBB )
             return
 
+        if USXAbbrev in USX_LISTED_BOOK_CODES and all( entry.getMarker() in ('id','usfm','ide') for entry in bkData._processedLines ): # e.g., T4T GLO
+            logger.warning( f"toUSXXML: Left out {BBB} because it only has an \\id line, and USX requires a {USXAbbrev} book to have some contents" )
+            unhandledBooks.append( BBB )
+            return
+
         # The version number from any \usfm line goes in the usx element (and mustn't be in a paragraph of its own)
         USFMVersion = next( (( entry.getAdjustedText() or '' ).strip() for entry in bkData._processedLines if entry.getMarker()=='usfm'), '' )
         USXVersion = USFMVersion if re.fullmatch( r'3\.\d+(?:\.\d+)?', USFMVersion ) else '3.0'
@@ -1439,6 +1519,11 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 logger.error( f"toUSXXML: {BBB} had mismatched character fields so {change}" )
             if syntaxError := getXMLSyntaxError( USXFilepath ):
                 logger.critical( f"toUSXXML: {BBB} USX file is not well-formed XML: {syntaxError}" )
+        with open( USXFilepath, 'rt', encoding='utf-8', newline='' ) as USXFile: USXText = USXFile.read()
+        adjustedUSXText, changes = adjustExtraBook( USXText, USXAbbrev )
+        if adjustedUSXText != USXText:
+            logger.info( f"toUSXXML: Changed some paragraph styles in {BBB} because USX doesn't allow introductions and titles amongst the main contents: {', '.join( changes ) or 'only character styles'}" )
+            with open( USXFilepath, 'wt', encoding='utf-8', newline='' ) as USXFile: USXFile.write( adjustedUSXText )
         if validationSchema: return xw.validate( validationSchema, removeCustomUSXMarkers ) # Returns a 3-tuple: intCode, logString, errorLogString
     # end of toUSXXML.writeUSXBook
 

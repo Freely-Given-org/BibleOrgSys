@@ -38,6 +38,7 @@ CHANGELOG:
     2026-12-31 Fix invalid exports of \\wj inside \\tl, \\iex inside a paragraph, and list items that start with a deeper level,
                     and don't log critical errors for lettered verses (e.g., 35a) which are exported correctly
     2026-12-20 Export \\add (and \\wj) inside \\sig as segments, because OSIS doesn't allow transChange (or q) inside signed
+    2027-01-01 Export the transliterations of words (as xlit attributes, which the Python loader also reads now), and close any list before a main title
 """
 import logging
 import os
@@ -71,7 +72,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.90'
+PROGRAM_VERSION = '0.91'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -932,7 +933,7 @@ class OSISXMLBible( Bible ):
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
 
         # Process the attributes
-        ID = lemma = morph = wType = src = gloss = n = None
+        ID = lemma = morph = wType = src = gloss = xlit = n = None
         for attrib,value in element.items():
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{word} {attrib}={value} @ {location}" )
             if attrib in ('id','ID'): ID = value # Newer morphhb uses ID
@@ -943,6 +944,7 @@ class OSISXMLBible( Bible ):
             elif attrib=='type': wType = value
             elif attrib=='src': src = value
             elif attrib=='gloss': gloss = value
+            elif attrib=='xlit': xlit = value # Transliteration
             elif attrib=='n': n = value # Might be something like 1.1.1 (in morphhb/wlc)
             else:
                 logging.warning( f"2h6k Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sublocation}" )
@@ -973,6 +975,7 @@ class OSISXMLBible( Bible ):
         if wType: attributeDict['x-wType'] = wType
         if src: attributeDict['x-src'] = src
         if gloss: attributeDict['x-gloss'] = gloss
+        if xlit: attributeDict['x-xlit'] = xlit
         if n: attributeDict['x-cantillationLevel'] = n
         if ID: attributeDict['x-id'] = ID # e.g., the permanent word IDs in the WLC
         #if lemma or morph or wType or src or gloss:
@@ -1001,7 +1004,7 @@ class OSISXMLBible( Bible ):
             (see validateAndLoadWord for ordinary words).
         """
         attributes = []
-        for attrib,name in ( ('lemma','lemma'),('morph','x-morph'),('type','x-wType'),('src','x-src'),('gloss','x-gloss'),('n','x-cantillationLevel'),('ID','x-id'),('id','x-id') ):
+        for attrib,name in ( ('lemma','lemma'),('morph','x-morph'),('type','x-wType'),('src','x-src'),('gloss','x-gloss'),('xlit','x-xlit'),('n','x-cantillationLevel'),('ID','x-id'),('id','x-id') ):
             value = element.get( attrib )
             if not value: continue
             if f'w/@{attrib}' in self.workPrefixes: value = f"{self.workPrefixes[f'w/@{attrib}']}:{value}"
@@ -3906,8 +3909,8 @@ OSIS_CHARACTER_MARKERS:dict[str,tuple[str,str]] = {
     'ord':('<hi type="super">','</hi>'), 'no':('<hi type="normal">','</hi>'), 'qac':('<hi type="acrostic">','</hi>'),
     'k':('<seg type="keyword">','</seg>'), 'qt':('<seg type="otPassage">','</seg>'), 'qs':('<seg type="x-selah">','</seg>'),
     }
-OSIS_WORD_MARKERS = ('w','wg','wh','wa',) # These become <w> elements (keeping lemma/strong/gloss attributes)
-OSIS_WORD_ATTRIBUTE_RE = re.compile( r'(?:^|\s)(?:strong|lemma|gloss)="[^"]' ) # Ones that we can use
+OSIS_WORD_MARKERS = ('w','wg','wh','wa',) # These become <w> elements (keeping lemma/strong/gloss/x-xlit attributes)
+OSIS_WORD_ATTRIBUTE_RE = re.compile( r'(?:^|\s)(?:strong|lemma|gloss|x-xlit)="[^"]' ) # Ones that we can use
 # OSIS elements that the schema doesn't allow inside the given (containing) OSIS element
 OSIS_DISALLOWED_CHILDREN:dict[str,tuple[str,...]] = {
     'note':('transChange','signed'), 'hi':('transChange','q','signed'), 'reference':('transChange','q','reference','signed'),
@@ -3964,7 +3967,7 @@ def convertUSFMCharacterMarkersToOSIS( text:str, context:str='p', location:str='
         become <seg type="x-MARKER"> elements, so their text isn't lost.
     A closing marker without an opening one (e.g., \\wj spanning verses) is opened at the start of the text,
         and any unclosed markers are closed at the end.
-    USFM attributes (after |) are dropped, except for lemma, strong and gloss on word markers, and the targets of references.
+    USFM attributes (after |) are dropped, except for lemma, strong, gloss, and x-xlit (transliteration) on word markers, and the targets of references.
     """
     if '\\' not in text: return text
     if '\\*' in text: text = USFM_MILESTONE_RE.sub( '', text ) # OSIS milestones don't carry the same information
@@ -4003,7 +4006,8 @@ def convertUSFMCharacterMarkersToOSIS( text:str, context:str='p', location:str='
                 lemmas = [f'strong:{prefix}{number}' for prefix,number in getStrongsNumbers( attributes, defaultLanguage )]
                 if 'lemma' in attribDict and (lemma := re.sub( r'[\s:]+', '_', attribDict['lemma'].strip() )): lemmas.append( f'lemma:{lemma}' )
                 OSISAttributes = (f' lemma="{" ".join(lemmas)}"' if lemmas else '') \
-                                + (f' gloss="{attribDict["gloss"]}"' if 'gloss' in attribDict else '')
+                                + (f' gloss="{attribDict["gloss"]}"' if 'gloss' in attribDict else '') \
+                                + (f' xlit="{attribDict["x-xlit"]}"' if attribDict.get( 'x-xlit' ) else '') # The transliteration
                 output[openIndex] = f'<w{OSISAttributes}>'
             elif osisRef := getOSISRefFromTarget( attributes ):
                 if marker=='ref' and not closeString and openStack: openIndex = openStack[-1][3] # Put it on the containing field, e.g., \\rq
@@ -4593,6 +4597,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                 ignoredMarkers.add( marker )
             elif marker in ('headers','chapters','v='): pass # BOS nesting and pre-heading markers not needed here
             elif marker in ('mt1','mt2','mt3','mt4', 'mte1','mte2',):
+                makeRoomForTitle()
                 if (adjustedText := processXRefsAndFootnotes( text, extras )): # It might only have a picture
                     writerObject.writeLineOpenClose( 'title', checkOSISText( adjustedText, 'title' ), [('type','main'),('level',marker[-1]),('canonical',"false")], noTextCheck=bool(extras) )
             elif marker == 'intro':
@@ -4602,6 +4607,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                 if canOpenDiv( marker ): openElement( marker, 'div', ('type', "section" if marker=='is1' else "subSection") )
                 if text: writerObject.writeLineOpenClose( 'title', checkOSISText( processXRefsAndFootnotes( text, extras ), 'title' ) ) # Introduction section heading
             elif marker in ('imt1','imt2','imt3','imt4', 'imte1','imte2', ):
+                makeRoomForTitle()
                 if text: writerObject.writeLineOpenClose( 'title', checkOSISText( processXRefsAndFootnotes( text, extras ), 'title' ), ('level',marker[-1]) ) # Introduction heading
                 else: logging.error( f"toOSIS: {toOSISGlobals['verseRef']} Have a blank {marker} field—ignoring it" )
             elif marker in OSIS_INTRO_PARAGRAPH_MARKERS: # These don't have BOS end markers
