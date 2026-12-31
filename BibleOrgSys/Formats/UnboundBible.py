@@ -81,15 +81,16 @@ import multiprocessing
 
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
+from BibleOrgSys.Internals.CompanionFiles import loadUnboundDetails, loadUnboundMappings
 from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Bible import Bible, BibleBook
 import bos_books_codes_py
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "UnboundBible"
 PROGRAM_NAME = "Unbound Bible format handler"
-PROGRAM_VERSION = '0.30'
+PROGRAM_VERSION = '0.31'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -374,7 +375,17 @@ class UnboundBible( Bible ):
 
         # Save the final book
         self.stashBook( thisBook )
+
+        # Load the information from the other files that come with each Bible
+        details = loadUnboundDetails( os.path.join( self.sourceFolder, f'{self.givenName}.html' ) )
+        if 'copyright' in self.suppliedMetadata['Unbound']: details.pop( 'Copyright', None ) # The main file had it
+        self.suppliedMetadata['Unbound'].update( details )
         self.applySuppliedMetadata( 'Unbound' ) # Copy some to self.settingsDict
+        if (mappings := loadUnboundMappings( os.path.join( self.sourceFolder, f'{self.givenName}_mapping_to_NRSVA.txt' ) )):
+            self.suppliedMetadata['UnboundVersification'] = { 'Mappings':mappings }
+        # The first two of these are the same for every Bible, and the third one has the same verses but with the above mappings applied
+        self.countUnusedFiles( ['book_names.txt', 'Readme.txt', f'{self.givenName}_utf8_mapped_to_NRSVA.txt',
+                                    f'{self.givenName}.html', f'{self.givenName}_mapping_to_NRSVA.txt', self.sourceFilepath] )
         self.doPostLoadProcessing()
     # end of UnboundBible.load
 # end of UnboundBible class

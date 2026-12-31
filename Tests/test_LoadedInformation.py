@@ -19,9 +19,14 @@ import tempfile
 
 sys.path.append( os.path.abspath( os.path.join( os.path.dirname(__file__), '../' ) ) )
 from BibleOrgSys import BibleOrgSysGlobals
+from BibleOrgSys.Formats.DBLBible import DBLBible
 from BibleOrgSys.Formats.OSISXMLBible import OSISXMLBible
+from BibleOrgSys.Formats.UnboundBible import UnboundBible
 from BibleOrgSys.Formats.USFMBible import USFMBible
 from BibleOrgSys.Formats.USFM2Bible import USFM2Bible
+from BibleOrgSys.Formats.USFXXMLBible import USFXXMLBible
+from BibleOrgSys.Formats.ZefaniaXMLBible import ZefaniaXMLBible
+from BibleOrgSys.Internals.CompanionFiles import getCreativeCommonsName, parseCopyrightPage
 
 
 OSIS = '''<?xml version="1.0" encoding="utf-8"?>
@@ -30,6 +35,41 @@ OSIS = '''<?xml version="1.0" encoding="utf-8"?>
 <div type="book" osisID="{0}"><chapter osisID="{0}.1"><verse osisID="{0}.1.1">Text</verse></chapter></div></osisText></osis>'''
 USFM = '\\id {0} <<x>> <y>\n\\h {0}\n\\mt1 {0}\n\\c 1\n\\p\n{1}'
 MANIFEST = "dublin_core:\n  identifier: 'abc'\n  title: 'A Bible'\n  issued: '2026-12-08'\nchecking:\n  checking_level: '3'\nprojects: []\n"
+
+
+COPYRIGHT_PAGE = '''\ufeff<!DOCTYPE html>
+<html lang="ab"><head><title>Test Bible, Revised  </title><meta name="keywords" content="Test Bible, Revised, abc, Holy Bible, Scripture" /></head><body>
+<ul class='tnav'><li><a href='index.htm'>^</a></li></ul><div class="main"><div class="toc"><a href="https://ebible.org/abc-x">Test Bible, Revised</a></div></br>
+<h1 class='gentium'>Test Bible, Revised</h1><h2>The Test Bible in Abecedarian</h2><h2></h2>
+<p>copyright © 2014 <a href="http://www.example.com">Example &amp; Co.</a><br />
+Language: <a href='http://www.ethnologue.org/language/abc' target='_blank'>Abece (Abecedarian)</a><br />
+Dialect: North<br />Translation by:<br />
+First Person<br />
+Second Person<br />
+</p><p>Contributor: Example Group<br /><br />
+<p>Shared under <a>http://creativecommons.org/licenses/by-sa/4\u202a.0</a> only.</p>
+<p><br/>2025-05-10</p><p><a href='https://eBible.org/find/details.php?id=abc-x'>Updates</a></p>
+<div class="fine">HTML generated with <a href='https://haiola.org'>Haiola</a> 25 Dec 2026</div><div class="copyright">Footer</div></div></body></html>'''
+DBL_METADATA = '''<?xml version="1.0" encoding="utf-8"?>
+<DBLMetadata type="text" typeVersion="1.5" id="b17e" revision="0"><identification><name>Test Bible</name><abbreviation>TB</abbreviation>
+<systemId type="paratext" name="abT" fullname="Test" csetid="ff">b17e99</systemId><systemId type="ptreg">uiE</systemId></identification>
+<agencies><rightsHolder uid="54" abbr="Ex" url="http://www.example.com">Example, Inc.</rightsHolder><contributor uid="54" content="true" qa="false">Example, Inc.</contributor>
+<contributor>Someone</contributor><creator /><rightsAdmin uid="54" url="http://www.example.com">Example, Inc.</rightsAdmin></agencies>
+<copyright><statement contentType="xhtml"><p>© 2020 <em>Example</em> &amp; Co.</p></statement></copyright><language><iso>abc</iso><name>Abecedarian</name><scriptDirection>RTL</scriptDirection></language>
+<contents><bookList id="1" default="true"><name>Test</name><books><book code="GEN" /></books></bookList></contents></DBLMetadata>'''
+STYLES = '''<?xml version="1.0" encoding="utf-8"?>
+<stylesheet><property name="direction">rtl</property><property name="font-size" unit="pt">10</property>
+<style id="p" publishable="true" versetext="true"><name>p</name><property name="text-align">right</property><property name="text-indent" unit="in">.125</property></style></stylesheet>'''
+LDML = '''<ldml><identity><version number="" /><language type="abc" /></identity><collations><defaultCollation>standard</defaultCollation><collation type="standard"><cr>&amp;a &lt; b</cr><s:simple xmlns:s="urn://www.sil.org/ldml/0.1">a
+b</s:simple></collation></collations></ldml>'''
+USX = '''<?xml version="1.0" encoding="utf-8"?>
+<usx version="2.5"><book code="GEN" style="id">Test</book><chapter number="1" style="c" /><para style="p"><verse number="1" style="v" />One <verse number="2\u200f-3" style="v" />Two</para></usx>'''
+USFX = '''<?xml version="1.0" encoding="utf-8"?>
+<usfx xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="usfx.xsd"><languageCode>abc</languageCode>
+<book id="GEN"><id id="GEN">Test</id><h>Genesis</h><c id="1" /><p><v id="1" />One<ve /></p></book></usfx>'''
+UNBOUND = '#THE UNBOUND BIBLE (www.unboundbible.org)\n#name\tTest\n#copyright\t\n#columns\torig_book_index\torig_chapter\torig_verse\torig_subverse\torder_by\ttext\n01O\t1\t1\t\t10\tOne.\n01O\t1\t2\t\t20\tTwo.\n'
+ZEFANIA = '''<?xml version="1.0" encoding="utf-8"?><XMLBIBLE biblename="Test"><INFORMATION><title>Test</title></INFORMATION>
+<BIBLEBOOK bnumber="22" bname="Song of Songs" bsname="Song"><CHAPTER cnumber="1"><VERS vnumber="1">One</VERS></CHAPTER></BIBLEBOOK></XMLBIBLE>'''
 
 
 class LoadedInformationTests( unittest.TestCase ):
@@ -127,6 +167,111 @@ class LoadedInformationTests( unittest.TestCase ):
         markers = [f'{entry.getMarker()}{entry.getCleanText()}' if 'list' in entry.getMarker() else entry.getMarker() for entry in book._processedLines]
         self.assertEqual( [marker for marker in markers if 'li' in marker], ['list2','li2','¬li2','¬list2','list1','li1','¬li1','¬list1'] )
         self.assertEqual( (markers.count('v'),markers.count('¬v')), (3,3) )
+
+
+    def test_copyright_page( self ) -> None:
+        self.assertEqual( parseCopyrightPage( COPYRIGHT_PAGE ), { 'Title':'Test Bible, Revised', 'eBibleID':'abc-x', 'ISOLanguageCode':'abc', 'LanguageTag':'ab', 'Copyright':'Copyright © 2014 Example & Co.',
+                'CopyrightURL':'http://www.example.com', 'LanguageName':'Abece', 'EnglishLanguageName':'Abecedarian', 'Dialect':'North', 'Translators':['First Person','Second Person'],
+                'Contributors':['Example Group'], 'Licence':'http://creativecommons.org/licenses/by-sa/4.0', 'Date':'2025-05-10', 'Descriptions':['The Test Bible in Abecedarian'],
+                'Text':['Shared under http://creativecommons.org/licenses/by-sa/4.0 only.'] } )
+        self.assertEqual( parseCopyrightPage( '<html><title>x</title><p>Copyright © 2014 Someone else</p></html>' ), {} )
+        self.assertEqual( parseCopyrightPage( '<html><title>x</title><p>The X Bible is in the Public Domain. You may copy it.</p>eBible.org</html>' )['Copyright'], 'The X Bible is in the Public Domain.' )
+        for link,name in ( ('https://creativecommons.org/licenses/by/3.0/br/','CC BY 3.0 BR'), ('https://creativecommons.org/publicdomain/zero/1.0','CC0 1.0'), ('https://example.com',''), ):
+            self.assertEqual( getCreativeCommonsName( link ), name )
+
+
+    def test_copyright_page_only_fills_gaps( self ) -> None:
+        bible = self.load( USFMBible, { '01-GEN.usfm':USFM.format( 'GEN', '\\v 1 Text\n' ), 'copr.htm':COPYRIGHT_PAGE } )
+        self.assertFalse( bible.getNotKeptCounts() )
+        bible = pickle.loads( pickle.dumps( bible ) )
+        record = bible.getMetadata()
+        self.assertEqual( (record.languageCode,record.languageName,record.name), ('abc','Abecedarian','Test Bible, Revised') )
+        self.assertEqual( record.rightsStatement, 'Copyright © 2014 Example & Co. CC BY-SA 4.0 (http://creativecommons.org/licenses/by-sa/4.0)' )
+        self.assertEqual( record.getContributors( 'translator' ), ['First Person','Second Person'] )
+
+        metadataFilepath = self.folder.joinpath( 'x.metadata.txt' )
+        metadataFilepath.write_text( 'FullName=My Bible\nLanguage=xyz\nCopyrightNotice=© Me\n', encoding='utf-8' )
+        with contextlib.redirect_stdout( io.StringIO() ): bible.loadMetadataTextFile( metadataFilepath )
+        record = bible.getMetadata()
+        self.assertEqual( (record.languageCode,record.name,record.rightsStatement), ('xyz','My Bible','© Me') ) # No licence from the page
+        self.assertNotIn( 'Test Bible, Revised', [str( name ) for name in record.names] )
+        self.assertEqual( record.languageName, 'Abecedarian' ) # Still didn't know this
+
+
+    def test_DBL_information( self ) -> None:
+        folder = self.folder.joinpath( 'DBL' ); folder.joinpath( 'USX_1' ).mkdir( parents=True )
+        for filename,text in { 'metadata.xml':DBL_METADATA, 'styles.xml':STYLES, 'abc.ldml':LDML, 'USX_1/GEN.usx':USX }.items(): folder.joinpath( filename ).write_text( text, encoding='utf-8' )
+        metadataFilepath = self.folder.joinpath( 'x.metadata.txt' )
+        metadataFilepath.write_text( 'FullName=My Bible\nVersification=eng\n', encoding='utf-8' )
+        with contextlib.redirect_stdout( io.StringIO() ):
+            bible = DBLBible( folder )
+            bible.preload()
+            bible.loadBooks()
+            bible.loadMetadataTextFile( metadataFilepath ) # Used to fail
+        self.assertEqual( (bible.name,bible.settingsDict['FullName'],bible.getMetadata().name), ('My Bible','My Bible','My Bible') )
+        self.assertFalse( bible.getNotKeptCounts() )
+        self.assertEqual( bible.getMetadata().rightsStatement, '© 2020 Example & Co.' )
+        information = bible.suppliedMetadata['DBL']
+        self.assertEqual( information['DBLMetadata']['id'], 'b17e' )
+        self.assertEqual( [systemId['id'] for systemId in information['systemIds']], ['b17e99','uiE'] )
+        self.assertEqual( information['agencies'], { 'RightsHolders':{ '54':{ 'uid':'54', 'abbr':'Ex', 'url':'http://www.example.com', 'name':'Example, Inc.' } },
+                'Contributors':{ '54':{ 'uid':'54', 'content':'true', 'qa':'false', 'name':'Example, Inc.' } }, 'contributor':['Someone'],
+                'rightsAdmin':{ 'uid':'54', 'url':'http://www.example.com', 'name':'Example, Inc.' } } )
+        self.assertEqual( information['Styles']['properties'], { 'direction':('rtl',{}), 'font-size':('10',{'unit':'pt'}) } )
+        self.assertEqual( information['Styles']['styles']['p'], { 'publishable':'true', 'versetext':'true', 'name':'p', 'properties':{ 'text-align':('right',{}), 'text-indent':('.125',{'unit':'in'}) } } )
+        self.assertEqual( information['Languages']['abc']['collations'], { 'defaultCollation':'standard', 'collation':{ 'standard':{ 'cr':'&a < b', '{urn://www.sil.org/ldml/0.1}simple':'a\nb' } } } )
+        # The direction mark in the verse number
+        book = bible.books['GEN']
+        self.assertEqual( [entry.getCleanText() for entry in book._processedLines if entry.getMarker()=='v'], ['1','2-3'] )
+        with contextlib.redirect_stdout( io.StringIO() ): bible.check()
+        self.assertNotIn( 'Missing verse', str( book.checkResultsDictionary ) )
+
+
+    def test_USFX_companion_files( self ) -> None:
+        files = { 'abc_usfx.xml':USFX, 'copr.htm':COPYRIGHT_PAGE, 'abcmetadata.xml':DBL_METADATA, 'BookNames.xml':'<BookNames><book code="GEN" abbr="Gn" short="Gen" long="Genesis " alt="" /></BookNames>',
+                    'abc-VernacularParms.xml':'''<vernacularParms><scriptureBook ubsAbbreviation="GEN" parm="vernacularFullName">Genesis</scriptureBook><dcMeta><title xmlns="title">Test</title></dcMeta><textDir>rtl</textDir><iso /></vernacularParms>''',
+                    'abc-VernacularAdditional.xml':'<vernacularParmsMiscellaneous><copyright>© Us</copyright></vernacularParmsMiscellaneous>', 'keys.asc':'x', 'other.xml':'<x/>', 'badmetadata.xml':'<x' }
+        folder = self.folder.joinpath( 'USFX' ); folder.mkdir()
+        for filename,text in files.items(): folder.joinpath( filename ).write_text( text, encoding='utf-8' )
+        with contextlib.redirect_stdout( io.StringIO() ):
+            bible = USFXXMLBible( folder, 'Test' )
+            bible.load()
+        self.assertEqual( list( bible.books ), ['GEN'] )
+        self.assertEqual( bible.getNotKeptCounts(), { 'unused files (‘badmetadata.xml’, ‘other.xml’)':2 } )
+        information = bible.suppliedMetadata['Haiola']
+        self.assertEqual( information['BookNames'], { 'GEN':{ 'abbr':'Gn', 'short':'Gen', 'long':'Genesis' } } )
+        self.assertEqual( information['Parameters'], { 'BookNames':{ 'GEN':{ 'vernacularFullName':'Genesis' } }, 'title':'Test', 'textDir':'rtl' } )
+        self.assertEqual( information['Additional'], { 'copyright':'© Us' } )
+        self.assertEqual( information['DBLMetadata']['identification']['name'], 'Test Bible' )
+        record = bible.getMetadata()
+        self.assertEqual( (record.scriptDirection,record.abbreviation,[str( rights ) for rights in record.rights]), ('RTL','TB',['Copyright © 2014 Example & Co.']) )
+
+
+    def test_Unbound_extra_files( self ) -> None:
+        folder = self.folder.joinpath( 'Unbound' ); folder.mkdir()
+        for filename,text in { 'test_utf8.txt':UNBOUND, 'test_utf8_mapped_to_NRSVA.txt':'x', 'book_names.txt':'x', 'Readme.txt':'x', 'notes.txt':'x',
+                                'test.html':'<html><body><b>Test</b><p />The Test Bible<br />\nTyped by Someone.<br />\nThis Bible is now Public Domain.</body></html>',
+                                'test_mapping_to_NRSVA.txt':'#columns\tx\n01O\t1\t1\t01O\t1\t2\t\t0\n' }.items(): folder.joinpath( filename ).write_text( text, encoding='utf-8' )
+        with contextlib.redirect_stdout( io.StringIO() ):
+            bible = UnboundBible( folder, 'test' )
+            bible.load()
+        self.assertEqual( bible.getNotKeptCounts(), { 'unused files (‘notes.txt’)':1 } )
+        self.assertEqual( bible.settingsDict['DetailedInfo'], 'The Test Bible. Typed by Someone. This Bible is now Public Domain.' )
+        self.assertEqual( bible.getMetadata().rightsStatement, 'This Bible is now Public Domain.' )
+        self.assertEqual( bible.suppliedMetadata['UnboundVersification']['Mappings'], [{ 'NRSVA':('GEN','1','1'), 'ThisBible':('GEN','1','2',''), 'Omitted':False }] )
+
+
+    def test_book_names( self ) -> None:
+        folder = self.folder.joinpath( 'Zefania' ); folder.mkdir()
+        folder.joinpath( 'test.xml' ).write_text( ZEFANIA, encoding='utf-8' )
+        with contextlib.redirect_stdout( io.StringIO() ):
+            bible = ZefaniaXMLBible( folder, 'test.xml' )
+            bible.load()
+        self.assertEqual( (bible.getAssumedBookName( 'SNG' ),bible.getShortTOCName( 'SNG' ),bible.getBooknameAbbreviation( 'SNG' )), ('Song of Songs','Song of Songs','Song') )
+        # Spaces at the ends of the lines
+        bible = self.load( USFMBible, { '01-GEN.usfm':'\\id GEN\n\\h Beginnings \n\\toc1 The Beginnings \n\\toc2 Beginnings \n\\toc3 Beg \n\\mt1 Beginnings \n\\c 1\n\\p\n\\v 1 Text\n' } )
+        self.assertEqual( (bible.getLongTOCName( 'GEN' ),bible.getShortTOCName( 'GEN' ),bible.getBooknameAbbreviation( 'GEN' ),bible.getAssumedBookName( 'GEN' )), ('The Beginnings','Beginnings','Beg','The Beginnings') )
+        self.assertFalse( [name for name in bible.bookNameDict if name != name.strip()] )
 # end of LoadedInformationTests class
 
 if __name__ == '__main__':

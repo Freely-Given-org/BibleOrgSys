@@ -85,7 +85,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBibleBook"
 PROGRAM_NAME = "Internal Bible book handler"
-PROGRAM_VERSION = '1.0.16'
+PROGRAM_VERSION = '1.0.17'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1375,7 +1375,13 @@ class InternalBibleBook:
             assert self._processedLines
         results = []
 
-        toc1Field = self.getField( 'toc1' ) # Long table of contents text
+        def getName( marker:str ) -> str|None:
+            """ Many files have spaces at the ends of these lines """
+            value = self.getField( marker )
+            return value.strip() if value else value
+        # end of getAssumedBookNames.getName
+
+        toc1Field = getName( 'toc1' ) # Long table of contents text
         if toc1Field:
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Got toc1 of", repr(toc1Field) )
             #if toc1Field.isupper(): field = toc1Field.title()
@@ -1385,20 +1391,20 @@ class InternalBibleBook:
             self.longTOCName = self.containerBibleObject.settingsDict[self.BBB+'LongName']
             results.append( self.longTOCName )
 
-        header = self.getField( 'h' )
+        header = getName( 'h' )
         if header:
             if header.isupper(): header = header.title()
             results.append( header )
 
         if (not header or len(header)<4 or not header[0].isdigit() or header[1]!=' ') and self.getField('mt2') is not None:
         # Ignore the main title if it's a book like "Corinthians" and there's a mt2 (like "First")
-            mt1 = self.getField( 'mt1' )
+            mt1 = getName( 'mt1' )
             if mt1:
                 if mt1.isupper(): mt1 = mt1.title()
                 #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Got mt1 of", repr(mt1) )
                 if mt1 not in results: results.append( mt1 )
 
-        toc2Field = self.getField( 'toc2' ) # Short table of contents text
+        toc2Field = getName( 'toc2' ) # Short table of contents text
         if toc2Field:
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Got toc2 of", repr(toc2Field) )
             #if toc2Field.isupper(): field = toc2Field.title()
@@ -1408,7 +1414,7 @@ class InternalBibleBook:
             self.shortTOCName = self.containerBibleObject.settingsDict[self.BBB+'ShortName']
             results.append( self.shortTOCName )
 
-        toc3Field = self.getField( 'toc3' ) # Bookname abbreviation
+        toc3Field = getName( 'toc3' ) # Bookname abbreviation
         if toc3Field:
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Got toc3 of", repr(toc3Field) )
             #if toc3Field.isupper(): toc3Field = toc3Field.title()
@@ -1418,7 +1424,7 @@ class InternalBibleBook:
             self.booknameAbbreviation = self.containerBibleObject.settingsDict[self.BBB+'Abbreviation']
             results.append( self.booknameAbbreviation )
 
-        clField = self.getField( 'cl¤' ) # Chapter label for whole book (cl before ch.1 -> cl¤ in _processLine)
+        clField = getName( 'cl¤' ) # Chapter label for whole book (cl before ch.1 -> cl¤ in _processLine)
         if clField:
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Got cl of", repr(clField) )
             self.chapterLabel = clField

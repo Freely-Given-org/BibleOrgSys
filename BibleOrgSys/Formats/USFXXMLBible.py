@@ -60,10 +60,10 @@ import usfm_markers_py
 from usfm_markers_py import USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFXBible"
 PROGRAM_NAME = "USFX XML Bible handler"
-PROGRAM_VERSION = '0.44'
+PROGRAM_VERSION = '0.45'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -410,6 +410,7 @@ class USFXXMLBible( Bible ):
                         #if ' ' in assumedBookNameLower: self.combinedBookNameDict[assumedBookNameLower.replace(' ','')] = BBB # Store the deduced book name (lower case without spaces)
             #if self.books: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"USFXXMLBible.load: Found {len(self.books)} irregularly named USFX files" )
 
+        self.countUnusedFiles( [self.sourceFilename] ) # Also loads the information files that come with USFX Bibles from eBible.org
         self.doPostLoadProcessing()
     # end of USFXXMLBible.load
 

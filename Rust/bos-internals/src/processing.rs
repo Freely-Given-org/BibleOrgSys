@@ -472,6 +472,12 @@ fn has_double_angle_brackets(raw_lines: &[(String, String)]) -> bool {
     raw_lines.iter().any(|(marker, text)| !matches!(marker.as_str(), "id" | "ide" | "h" | "rem") && (text.contains("<<") || text.contains(">>")))
 }
 
+/// Right-to-left Bibles sometimes have invisible direction marks inside a verse number, e.g., "25\u{200f}-26"
+fn remove_direction_marks(number: &str) -> Cow<'_, str> {
+    let is_mark = |c: char| matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    if number.contains(is_mark) { Cow::Owned(number.replace(is_mark, "")) } else { Cow::Borrowed(number) }
+}
+
 //
 // NOTE: the Python function calls this and then calls makeBookCVIndex() immediately afterwards
 //
@@ -513,7 +519,7 @@ pub fn process_lines(
         if marker == "v" { // Put the most common marker first for better performance
             let mut parts = text.splitn(2, ' ');
             let v_num_str = parts.next().unwrap_or(&text).to_string();
-            verse_num_str = v_num_str.clone();
+            verse_num_str = remove_direction_marks(&v_num_str).into_owned();
 
             if let Some(c_num) = have_waiting_c.take() {
                 debug_assert!(verse_num_str=="1" || verse_num_str=="1-2" || verse_num_str=="1-3",
@@ -532,7 +538,7 @@ pub fn process_lines(
             processed.push(InternalBibleEntry::new_unchecked(
                 "v",
                 "v",
-                verse_num_str.clone(),
+                v_num_str,
                 verse_num_str.clone(),
                 None,
                 verse_num_str.clone(),
@@ -754,6 +760,14 @@ mod tests {
         assert_eq!(clean_note_text_with_word_numbers(r"+ \fr 1:2 \ft The \+nd Lord¦12\+nd*¦13"), r"+ \fr 1:2 The Lord¦12¦13");
         // Other extras aren't notes, so must keep everything
         assert_eq!(clean_extra_text_with_word_numbers(ExtraType::Figure, r#"cap|src="a.jpg""#), r#"cap|src="a.jpg""#);
+    }
+
+    #[test]
+    fn test_direction_marks_in_verse_numbers() {
+        let raw_lines = [("id", "ACT"), ("c", "1"), ("p", ""), ("v", "1 One"), ("v", "2\u{200f}-3 Two")].map(|(marker, text)| (marker.to_string(), text.to_string())).to_vec();
+        let verses = process_lines(raw_lines, "ACT", "Test", &ProcessLinesOptions::default())
+            .iter().filter(|entry| entry.marker() == "v").map(|entry| (entry.original_text().to_string(), entry.clean_text().to_string())).collect::<Vec<_>>();
+        assert_eq!(verses, [("1".to_string(), "1".to_string()), ("2\u{200f}-3".to_string(), "2-3".to_string())]);
     }
 
     #[test]
