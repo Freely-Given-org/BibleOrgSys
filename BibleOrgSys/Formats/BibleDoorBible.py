@@ -45,10 +45,10 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_M
                             USFM_ALL_SECTION_HEADING_MARKERS, USFM_ALL_TITLE_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleDoorBible"
 PROGRAM_NAME = "BibleDoor Bible exporter"
-PROGRAM_VERSION = '0.07'
+PROGRAM_VERSION = '0.08'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -149,9 +149,9 @@ def createBibleDoorTextFiles( BibleObject, outputFolderpath:Path ) -> bool:
     # Adjust the extracted outputs
     paragraphMarkers = USFM_ALL_TITLE_MARKERS + USFM_ALL_SECTION_HEADING_MARKERS \
                             + USFM_ALL_BIBLE_PARAGRAPH_MARKERS \
-                            + ['cl','cd','r','d','ms1','mr','sr','sp','ib','b','nb','cl¤','tr']
-    headingMarkers = ('','cl','cd','s1','s2','s3','s4','r','ms1','mr','sr') # Verse text can't go directly into these
-    keepWithNextMarkers = ('cl','cd','ms1','ms2','ms3','mr','s1','sr','r') # These (including the first of two \s1 lines) belong with the following section
+                            + ['cl','cd','r','d','ms1','ms2','ms3','ms4','mr','sr','sp','ib','b','nb','cl¤','tr']
+    headingMarkers = ('','cl','cd','s1','s2','s3','s4','r','ms1','ms2','ms3','ms4','mr','sr') # Verse text can't go directly into these
+    keepWithNextMarkers = ('cl','cd','ms1','ms2','ms3','ms4','mr','s1','sr','r') # These (including the first of two \s1 lines) belong with the following section
     if 'discoveryResults' not in BibleObject.__dict__: BibleObject.discover() # We need to know which books have section headings
     for BBB,bookObject in BibleObject.books.items():
         haveSectionHeadingsForBook = BibleObject.discoveryResults[BBB]['haveSectionHeadings']

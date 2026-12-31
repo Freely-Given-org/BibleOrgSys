@@ -11,7 +11,8 @@ Helpers for export formats that are more limited than our internal Bibles:
         and other codes in them that only make sense with a word table.
 
     getBibleForReading() is for formats that are made for reading, so also without the slashes that
-        the Open Scriptures Hebrew Bible has between the parts of its words, e.g., בְּ/רֵאשִׁ֖ית.
+        the Open Scriptures Hebrew Bible has between the parts of its words, e.g., בְּ/רֵאשִׁ֖ית,
+        and with list headers and footers as normal paragraphs (because most formats don't have anything special for them).
 
     removeDirectionMarks() is for interpreting references in right-to-left languages, because they often have invisible marks in them
         (but the loader has already removed them from our verse numbers).
@@ -25,6 +26,7 @@ Helpers for export formats that are more limited than our internal Bibles:
     getAlignedTexts() and getAlignmentMilestones() are for formats that can store unfoldingWord alignments.
 
 CHANGELOG:
+    2027-01-01 Made getBibleForReading() change list headers and footers to normal paragraphs, and embedded list items to normal ones, so that every format keeps their text
     2026-12-31 Added removeDirectionMarks()
     2026-12-31 Added getBibleForReading()
     2026-12-26 First version
@@ -40,10 +42,10 @@ from bible_organisational_system import InternalBibleEntry, InternalBibleEntryLi
 
 
 
-LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ExportHelpers"
 PROGRAM_NAME = "BOS export helpers"
-PROGRAM_VERSION = '0.05'
+PROGRAM_VERSION = '0.06'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -107,11 +109,17 @@ def getBibleWithoutTableLinks( BibleObject ):
 HEBREW_WORD_PART_DIVIDER_RE = re.compile( '(?<=[\u0590-\u05ff\u034f\u200d])/(?=[\u0590-\u05ff])' ) # But not the // optional line break
 NOTE_MARKER_RE = re.compile( r'\\\+?[a-z][a-z0-9]*\*? ?' )
 
-def getBibleForReading( BibleObject ):
+# List headers and footers, and embedded list items can all have text in the marker itself (unlike li1, etc.)
+READING_LIST_MARKERS = { 'lh':'m', 'lf':'m', 'lim1':'li1', 'lim2':'li2', 'lim3':'li3', 'lim4':'li4' }
+
+def getBibleForReading( BibleObject, keepListMarkers:bool=False ):
     """
     The same as getBibleWithoutTableLinks(), but if the text of any books has slashes between the parts of Hebrew words,
         i.e., prefixes and suffixes in the Open Scriptures Hebrew Bible (WLC), then those books also don't have the slashes.
     (Books that only have them in the notes aren't changed, because there they could be, e.g., showing alternatives.)
+
+    List headers and footers (lh and lf) become m paragraphs, and embedded list items (lim1, etc.) become list items (unless keepListMarkers is set),
+        with any text that's in the marker itself moved into a v~ field (like it is for all other paragraphs).
 
     The given Bible is never changed.
     """
@@ -120,10 +128,18 @@ def getBibleForReading( BibleObject ):
     BibleObject = getBibleWithoutTableLinks( BibleObject )
     newBooks = {}
     for BBB,bookObject in BibleObject.books.items():
-        if not any( '/' in (text := entry.getAdjustedText() or '') and HEBREW_WORD_PART_DIVIDER_RE.search( text ) for entry in bookObject._processedLines ):
-            continue # This is the usual case
+        haveWordParts = any( '/' in (text := entry.getAdjustedText() or '') and HEBREW_WORD_PART_DIVIDER_RE.search( text ) for entry in bookObject._processedLines )
+        haveListMarkers = not keepListMarkers and any( entry.getMarker() in READING_LIST_MARKERS for entry in bookObject._processedLines )
+        if not haveWordParts and not haveListMarkers: continue # This is the usual case
         newEntries = []
         for entry in bookObject._processedLines:
+            if haveListMarkers and (newMarker := READING_LIST_MARKERS.get( (marker := entry.getMarker()).lstrip( '¬' ) )):
+                if marker[0] == '¬': entry = InternalBibleEntry( f'¬{newMarker}', '' )
+                else:
+                    newEntries.append( InternalBibleEntry( newMarker, '' ) )
+                    if not entry.getAdjustedText() and not entry.getExtras(): continue
+                    entry = InternalBibleEntry( 'v~', entry.getOriginalMarker(), entry.getOriginalText(), entry.getAdjustedText(), entry.getExtras() or None, entry.getCleanText() )
+            if not haveWordParts: newEntries.append( entry ); continue
             adjustedText, extras = entry.getAdjustedText() or '', entry.getExtras()
             if '/' in (entry.getOriginalText() or '') or '/' in adjustedText or extras:
                 newExtras = None

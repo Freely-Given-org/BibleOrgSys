@@ -315,7 +315,7 @@ class InternalBible(BibleVersificationMixin):
             if myPropertyName in ( 'toAccordance', 'toBOSBCV', 'toBibleDoor', 'toDoor43', 'toDrupalBible', 'toESFM', 'toESword',
                               'toHTML5', 'toHaggaiXML', 'toMarkdown', 'toMySword', 'toODF', 'toOSISXML',
                               'toOnlineBible', 'toOpenSongXML', 'toPhotoBible', 'toPickleObject', 'toPseudoUSFM', 'toSwordModule',
-                              'toSwordSearcher', 'toTeX', 'toText', 'toUSFM', 'toUSFXXML', 'toUSXXML', 'toYET',
+                              'toSwordSearcher', 'toTeX', 'toText', 'toUSFM', 'toUSFXXML', 'toUSJ', 'toUSXXML', 'toYET',
                               'toZefaniaXML', 'totheWord', 'doAllExports', 'doExportHelper',
                               '_BibleWriter__adjustControlDict', '_BibleWriter__setupWriter',
                               'doneSetupGeneric', ):

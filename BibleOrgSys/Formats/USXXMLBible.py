@@ -46,7 +46,7 @@ from BibleOrgSys.InputOutput.MLWriter import getXMLSyntaxError, MLWriter
 from BibleOrgSys.Formats.USXXMLBibleBook import USXXMLBibleBook
 from BibleOrgSys.Bible import Bible
 from BibleOrgSys.Internals.ExportHelpers import getAlignmentMilestones, getPublishedChapterNumber, getVerseEndIndexes
-from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, USFM_OPTIONAL_LINE_BREAK_RE, USFM_TABLE_CELL_RE, parseAttributes, convertUSFMCharacterMarkersToXML, \
+from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, replaceOptionalLineBreaks, USFM_TABLE_CELL_RE, parseAttributes, convertUSFMCharacterMarkersToXML, \
                             removeMilestonesAndAttributes, advancePrechapterV, \
                             FOOTNOTE_CONTENT_MARKER_OPENERS as USX2_FOOTNOTE_CONTENT_MARKER_OPENERS, FOOTNOTE_CONTENT_MARKER_CLOSERS as USX2_FOOTNOTE_CONTENT_MARKER_CLOSERS # Includes \xt
 import bos_books_codes_py
@@ -58,10 +58,10 @@ from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
 from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleHandler"
 PROGRAM_NAME = "USX XML Bible handler"
-PROGRAM_VERSION = '0.63'
+PROGRAM_VERSION = '0.64'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -280,6 +280,16 @@ class USXXMLBible( Bible ):
     # end of USXXMLBible.preload
 
 
+    def _readBook( self, BBB:BookCode, filename:str ) -> USXXMLBibleBook:
+        """
+        Read the file into a new book object.
+        """
+        UBB = USXXMLBibleBook( self, BBB )
+        UBB.load( filename, self.givenFolderName, self.encoding )
+        return UBB
+    # end of USXXMLBible._readBook
+
+
     def loadBook( self, BBB:BookCode, filename=None ) -> None:
         """
         NOTE: You should ensure that preload() has been called first.
@@ -307,8 +317,7 @@ class USXXMLBible( Bible ):
                 self.bookNeedsReloading[BBB] = False
                 return
 
-        UBB = USXXMLBibleBook( self, BBB )
-        UBB.load( filename, self.givenFolderName, self.encoding )
+        UBB = self._readBook( BBB, filename )
         UBB.validateMarkers()
         #for j, something in enumerate( UBB._processedLines ):
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, j, something )
@@ -342,9 +351,8 @@ class USXXMLBible( Bible ):
 
         if BibleOrgSysGlobals.verbosityLevel > 2 or BibleOrgSysGlobals.debugFlag: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"  USXXMLBible: Loading {BBB} from {self.name} from {self.sourceFolder}…" )
         if filename is None: filename = self.possibleFilenameDict[BBB]
-        UBB = USXXMLBibleBook( self, BBB )
         try:
-            UBB.load( filename, self.givenFolderName, self.encoding )
+            UBB = self._readBook( BBB, filename )
             UBB.validateMarkers()
         except Exception as err: # Don't lose the whole Bible because of one bad book
             if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: raise
@@ -399,11 +407,11 @@ class USXXMLBible( Bible ):
         and not BibleOrgSysGlobals.alreadyMultiprocessing: # Get our subprocesses ready and waiting for work
             # Load all the books as quickly as possible
             parameters = []
-            for BBB,filename in self.USXFilenamesObject.getConfirmedFilenameTuples():
+            for BBB in self.possibleFilenameDict:
                 parameters.append( BBB )
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "parameters", parameters )
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
-                vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Loading {len(parameters)} {'USX'} books using {BibleOrgSysGlobals.maxProcesses} processes…" )
+                vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Loading {len(parameters)} {self.objectTypeString} books using {BibleOrgSysGlobals.maxProcesses} processes…" )
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
                 vPrint( 'Normal', DEBUGGING_THIS_MODULE, "  NOTE: Outputs (including error and warning messages) from loading various books may be interspersed." )
             BibleOrgSysGlobals.alreadyMultiprocessing = True
@@ -488,7 +496,7 @@ USX_OPEN_PARA_MARKERS = frozenset( USFM_BIBLE_PARAGRAPH_MARKERS ) | {'lh','lf','
 USX_TEXT_ONLY_PARA_STYLES = ('ide','h','h1','h2','h3','toc1','toc2','toc3','toca1','toca2','toca3','rem','usfm')
 USX_TABLE_CELL_RE = re.compile( r'\\(t[hc])([rc]?)(?:(\d+)(?:-(\d+))?)?(?: +|$|(?=[\\<]))' ) # e.g., \\th1, \\tcr2, \\tc1-2 (spans two columns)
 USX_CELL_ALIGNMENTS = { '':'start', 'c':'center', 'r':'end' }
-USX_WORD_FIELD_RE = re.compile( r'<char style="w"[^>]*>([^<]*)</char>' )
+USX_WORD_FIELD_RE = re.compile( r'<char style="(?:w|tl)"[^>]*>([^<]*)</char>' )
 USX_ANY_CHAR_TAG_RE = re.compile( r'</?char\b[^>]*>' )
 USX_NESTING_TAG_RE = re.compile( r'<(/?)(para|cell|note|char)\b[^>]*?(/?)>|<verse [^>]*\bsid="([^"]+)"' )
 USX_XT_FIELD_RE = re.compile( r'\\(\+?)xt ([^|\\]*?)(?:\|[^\\]*)?\\\1xt\*' ) # e.g., \\xt Mark 1:2\\xt*
@@ -512,12 +520,18 @@ def getUSFMBookCode( BBB:BookCode|None ) -> str:
 # end of getUSFMBookCode
 
 
-REF_BIT_RE = re.compile( r'(\s*)((?:[1-4]\s?)?[A-Z][A-Za-z]+\.?\s)?(\d.*?)(\s+(?:\([^)]*\)|header))?(\s*\.?)$' ) # leading space, book name, list of items, note, e.g., (LXX), final period
-REF_ITEM_RE = re.compile( r'(\d{1,3})(?::(\d{1,3}))?([a-e]?)(?:([-–])(\d{1,3})(?::(\d{1,3}))?([a-e]?))?$' ) # e.g., 3, 3:4, 3:4b, 3-5, 3:4-6, 3:4–5:6
+REF_BIT_RE = re.compile( r'(\s*)((?:[1-4]\s?)?[A-Z][A-Za-z]+\.?\s)?([0-9].*?)(\s+(?:\([^)]*\)|header))?(\s*\.?)$' ) # leading space, book name, list of items, note, e.g., (LXX), final period
+REF_ITEM_RE = re.compile( r'([0-9]{1,3})(?::([0-9]{1,3}))?([a-e]?)(?:([-–])([0-9]{1,3})(?::([0-9]{1,3}))?([a-e]?))?$' ) # e.g., 3, 3:4, 3:4b, 3-5, 3:4-6, 3:4–5:6 (but not \d which includes digits from other scripts)
 REF_SEPARATOR_RE = re.compile( r'(,\s?)' )
 # USX3 only allows these <char> styles directly inside notes, with all others (e.g., xt or fv in a footnote) having to be nested inside one of these
 USX3_FOOTNOTE_CHAR_STYLES = ('fr','ft','fk','fqa','fq','fl','fw','fdc','fp')
 USX3_XREF_CHAR_STYLES = ('xop','xo','xta','xt','xk','xq','xot','xnt','xdc')
+# What to use for a marker that belongs in the other kind of note, e.g., NET Isaiah 43:14 has \\xo inside a footnote (anything else becomes ft or xta)
+USX3_FOOTNOTE_EQUIVALENTS = { 'xt':'xt', 'xo':'xt', 'xot':'xt', 'xnt':'xt', 'xdc':'xt', 'xk':'fk', 'xq':'fq' }
+USX3_XREF_EQUIVALENTS = { 'fr':'xo', 'fk':'xk', 'fq':'xq', 'fqa':'xq', 'fdc':'xdc' }
+USFM_NOTE_TOKEN_RE = re.compile( r'(\+?)([A-Za-z][A-Za-z0-9]*)(?:(\*)| |$)' ) # After splitting at the backslashes, e.g., 'ft some text' or '+xt* more text'
+USX_EMPTY_CHAR_RE = re.compile( r'<char style="[^"]*"(?: closed="false")?></char>' )
+CLOSED_FALSE = ' closed="false"'
 USX_CHAR_TAG_RE = re.compile( r'<char style="([^"]+)"([^>]*)>|</char>' )
 
 def nestUSX3NoteChars( noteXML:str ) -> str:
@@ -621,7 +635,7 @@ def makeRefs( BBB:BookCode, C:str, V:str, BRL, text:str ) -> str:
                     bitResult = f"{leadingSpace}{''.join(refParts)}{noteText or ''}{finalText}"
                     currentBBB = refBBB
         if bitResult == bit and bit.strip():
-            logging.warning( f"toUSX makeRefs couldn't parse {bit!r} at {BBB} {C}:{V} so didn't make a <ref> (but kept the text)" )
+            logging.info( f"toUSX makeRefs couldn't parse {bit!r} at {BBB} {C}:{V} so didn't make a <ref> (but kept the text)" )
         bitResults.append( bitResult )
     refString = ';'.join( bitResults )
     if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
@@ -664,6 +678,25 @@ def balanceUSXTags( USXFilepath:Path|str ) -> list[str]:
         with open( USXFilepath, 'wt', encoding='utf-8', newline='' ) as USXFile: USXFile.write( ''.join( pieces ) )
     return changes
 # end of balanceUSXTags
+
+
+def balanceUSXFields( USXText:str ) -> str:
+    """
+    Fix the <char> tags in one line of text if the source had a missing or extra marker, e.g., \\add that \\add he\\add* went.
+
+    Any unclosed fields are closed at the end of the text (so that they never contain a verse end marker, which USX doesn't allow),
+        and any unmatched closing tags are removed.
+    """
+    pieces, lastIndex, depth = [], 0, 0
+    for match in USX_ANY_CHAR_TAG_RE.finditer( USXText ):
+        if match.group()[1] != '/': depth += 1
+        elif depth: depth -= 1
+        else: # There's nothing to close
+            pieces.append( USXText[lastIndex:match.start()] )
+            lastIndex = match.end()
+    if not depth and not pieces: return USXText # This is the usual case
+    return f"{''.join( pieces )}{USXText[lastIndex:]}{'</char>' * depth}"
+# end of balanceUSXFields
 
 
 USX_STRONGS_RE = re.compile( r'([HGhg])(\d{1,5}):?([A-Za-z]?)' )
@@ -808,7 +841,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             """
             if not original_text: return ''
             if '//' in original_text and marker not in USX_TEXT_ONLY_PARA_STYLES and marker != 'id':
-                original_text = USFM_OPTIONAL_LINE_BREAK_RE.sub( lambda match: match.group(0).replace( '//', '<optbreak/>' ), original_text )
+                original_text = replaceOptionalLineBreaks( original_text, '<optbreak/>' )
             if '\\' not in original_text: return original_text
             # dPrint( 'Never', DEBUGGING_THIS_MODULE, "toUSXXML:hITM4USX:", BBB, C,V, marker, "'"+original_text+"'" )
             markerList = sorted( usfm_markers_py.get_marker_list_from_text( original_text ),
@@ -897,7 +930,9 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                     dPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Now '{adjText}'" )
             # if BBB=='PSA' and int(C)>4:
             #     assert False, "We want to stop here"
-            return adjText
+            newText = balanceUSXFields( adjText )
+            if newText != adjText: logger.error( f"toUSXXML: Fixed mismatched character fields in {BBB} {C}:{V} {marker}: {original_text!r}" )
+            return newText
         # end of toUSXXML._handleInternalTextMarkersForUSX
 
 
@@ -911,241 +946,73 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             alignmentMilestones has the USFM milestones to go before and after some of the words (by the number of the word in the line).
             """
 
-            def _processXRef( USXxref:str ) -> str:
+            def _processNote( noteText:str, noteType:str ) -> str:
                 """
-                Return the USX XML for the processed cross-reference (xref).
+                Return the USX XML for the processed footnote (noteType 'f') or cross-reference (noteType 'x').
 
-                NOTE: The parameter here already has the /x and /x* removed.
-
-                \\x - \\xo 2:2: \\xt Lib 19:9-10; Diy 24:19.\\xt*\\x* (Backslashes are shown doubled here)
-                    gives
-                <note style="x" caller="-"><char style="xo" closed="false">1:3: </char><char style="xt">2Kur 4:6.</char></note>
-                """
-                USXxrefXML = '<note '
-                xoOpen = xtOpen = False
-                for j,token in enumerate(USXxref.split('\\')):
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "toUSXXML:_processXRef", j, "'"+token+"'", "from", '"'+USXxref+'"', xoOpen, xtOpen )
-                    lcToken = token.lower()
-                    if j==0: # The first token (but the x has already been removed)
-                        caller, leadingText = splitNoteCaller( token )
-                        USXxrefXML += f'caller="{caller}" style="x">'
-                        if leadingText: USXxrefXML += f'<char style="xt" closed="false">{leadingText}</char>'
-                    elif lcToken.startswith('xo '): # xref reference follows
-                        if xoOpen: # We have multiple xo fields one after the other (probably an encoding error)
-                            if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert not xtOpen
-                            USXxrefXML += f' closed="false">{adjToken}</char>'
-                            xoOpen = False
-                        if xtOpen: # if we have multiple cross-references one after the other
-                            USXxrefXML += f' closed="false">{adjToken}</char>'
-                            xtOpen = False
-                        adjToken = token[3:]
-                        USXxrefXML += '<char style="xo"'
-                        xoOpen = True
-                    elif lcToken.startswith('xo*'):
-                        if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert xoOpen and not xtOpen
-                        USXxrefXML += f'>{adjToken}</char>'
-                        xoOpen = False
-                    elif lcToken.startswith('xt '): # xref text follows
-                        if xtOpen: # Multiple xt's in a row
-                            if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert not xoOpen
-                            USXxrefXML += f' closed="false">{makeRefs( BBB, C,V, self.genericBRL, adjToken )}</char>'
-                        if xoOpen:
-                            USXxrefXML += f' closed="false">{adjToken}</char>'
-                            xoOpen = False
-                        adjToken = token[3:]
-                        USXxrefXML += '<char style="xt"'
-                        xtOpen = True
-                    elif lcToken.startswith('xt*'):
-                        if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert xtOpen and not xoOpen
-                        USXxrefXML += f'>{makeRefs( BBB, C,V, self.genericBRL, adjToken )}</char>'
-                        xtOpen = False
-                    #elif lcToken in ('xo*','xt*','x*',):
-                    #    pass # We're being lazy here and not checking closing markers properly
-                    else:
-                        logger.critical( f"toUSXXML: Unprocessed {V!r} token in {token} {BBB}:{C} xref {USXxref!r}" )
-                if xoOpen:
-                    if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert not xtOpen
-                    USXxrefXML += f' closed="false">{adjToken}</char>'
-                    xoOpen = False
-                if xtOpen:
-                    USXxrefXML += f' closed="false">{makeRefs( BBB, C,V, self.genericBRL, adjToken )}</char>'
-                USXxrefXML += '</note>'
-                return USXxrefXML
-            # end of toUSXXML._processXRef
-
-            def _processFootnote( USXfootnote:str ) -> str:
-                """
-                Return the USX XML for the processed footnote.
-
-                NOTE: The parameter here already has the /f and /f* removed.
+                NOTE: The parameter here already has the /f or /x and the closing marker removed.
 
                 \\f + \\fr 1:20 \\ft Su ka kaluwasan te Nawumi ‘keupianan,’ piru ka kaluwasan te Mara ‘masakit se geyinawa.’\\f* (Backslashes are shown doubled here)
                     gives
                 <note style="f" caller="+"><char style="fr" closed="false">2:23 </char><char style="ft">Te Hibruwanen: bayew egpekegsahid ka ngaran te “malitan” wey “lukes.”</char></note>
+                \\x - \\xo 2:2: \\xt Lib 19:9-10; Diy 24:19.\\xt*\\x*
+                    gives
+                <note style="x" caller="-"><char style="xo" closed="false">1:3: </char><char style="xt">2Kur 4:6.</char></note>
+
+                Any text that's not in one of the usual fields (e.g., after an \\xt* closing marker) goes into the previous kind of field (or \\ft or \\xta).
                 """
-                USXfootnoteXML = '<note '
-                frOpen = fTextOpen = fCharOpen = xtOpen = False
+                isXRef = noteType == 'x'
+                allowedStyles = USX3_XREF_CHAR_STYLES if isXRef else USX3_FOOTNOTE_CHAR_STYLES + ('xt','fv','fm') # The last ones get nested later
+                equivalentStyles = USX3_XREF_EQUIVALENTS if isXRef else USX3_FOOTNOTE_EQUIVALENTS
+                defaultStyle = 'xta' if isXRef else 'ft'
+
                 # Convert any character formatting (including nested markers like \\+em) first, so only the note markers are left to split on
-                USXfootnote, problems = convertUSFMCharacterMarkersToXML( USXfootnote )
+                noteText, problems = convertUSFMCharacterMarkersToXML( noteText )
                 for problem in problems:
-                    logger.error( f"toUSXXML: {problem} in {BBB} {C}:{V} footnote {USXfootnote!r}" )
+                    logger.error( f"toUSXXML: {problem} in {BBB} {C}:{V} {'cross-reference' if isXRef else 'footnote'} {noteText!r}" )
+                noteText = USX_EMPTY_CHAR_RE.sub( '', noteText )
 
-                def closeOpenFields() -> None:
-                    """ Close any open footnote fields (because a new one is starting) """
-                    nonlocal USXfootnoteXML, frOpen, fTextOpen, fCharOpen, xtOpen
-                    if frOpen or fTextOpen or fCharOpen:
-                        USXfootnoteXML += f' closed="false">{adjToken}</char>'
-                        frOpen = fTextOpen = fCharOpen = False
-                    if xtOpen:
-                        USXfootnoteXML += f' closed="false">{makeRefs( BBB, C,V, self.genericBRL, adjToken )}</char>'
-                        xtOpen = False
+                firstText, *tokens = noteText.split( '\\' )
+                caller, leadingText = splitNoteCaller( firstText )
+                fields:list[list] = [] # Each one has [style, isExplicitlyClosed, text]
+                if leadingText: fields.append( ['xt' if isXRef else 'ft', False, leadingText] )
+                enclosingStyle = None # For a nested field, e.g., \\ft See \\+xt 3:4\\+xt* and
+                for tokenNumber,token in enumerate( tokens, 1 ):
+                    match = USFM_NOTE_TOKEN_RE.match( token )
+                    if not match: # Don't lose any text
+                        logger.error( f"toUSXXML: Unexpected backslash in {BBB} {C}:{V} {'cross-reference' if isXRef else 'footnote'} {noteText!r}" )
+                        if fields and not fields[-1][1]: fields[-1][2] += token
+                        else: fields.append( [defaultStyle, False, token] )
+                        continue
+                    plus, style, star = match.groups()
+                    style, text = style.lower(), token[match.end():]
+                    newStyle = style if style in allowedStyles else equivalentStyles.get( style, defaultStyle )
+                    if star:
+                        if fields and not fields[-1][1] and fields[-1][0] == newStyle: fields[-1][1] = True
+                        else: logger.warning( f"toUSXXML: Unmatched \\{plus}{style}* closing marker in {BBB} {C}:{V} {'cross-reference' if isXRef else 'footnote'} {noteText!r}" )
+                        if not text: pass
+                        elif not text.strip() or (fields and not fields[-1][1]):
+                            if fields and (tokenNumber < len(tokens) or text.strip()): fields[-1][2] += text
+                        else: fields.append( [enclosingStyle if plus and enclosingStyle else defaultStyle, False, text] )
+                        continue
+                    if newStyle != style: logger.warning( f"toUSXXML: Used {newStyle} instead of \\{plus}{style} in {BBB} {C}:{V} {'cross-reference' if isXRef else 'footnote'} {noteText!r}" )
+                    enclosingStyle = fields[-1][0] if plus and fields and fields[-1][0] in ('ft','fq','fqa','fk','fp','xta') else None
+                    fields.append( [newStyle, False, text] )
 
-                for j,token in enumerate(USXfootnote.split('\\')):
-                    #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"USX _processFootnote {j}: '{token}'  {frOpen} {fTextOpen} {fCharOpen}  '{USXfootnote}'" )
-                    lcToken = token.lower()
-                    if j==0:
-                        caller, leadingText = splitNoteCaller( token )
-                        USXfootnoteXML += f'caller="{caller}" style="f">'
-                        if leadingText: USXfootnoteXML += f'<char style="ft" closed="false">{leadingText}</char>'
-                    elif lcToken.startswith('fr '): # footnote reference follows
-                        if frOpen:
-                            if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert not fTextOpen
-                            logger.error( f"toUSXXML: Two consecutive fr fields in {token} {BBB}:{C} footnote {V!r}" )
-                            USXfootnoteXML += f' closed="false">{adjToken}</char>'
-                            frOpen = False
-                        if fTextOpen:
-                            if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert not frOpen
-                            USXfootnoteXML += f' closed="false">{adjToken}</char>'
-                            fTextOpen = False
-                        if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert not fCharOpen
-                        adjToken = token[3:]
-                        USXfootnoteXML += '<char style="fr"'
-                        frOpen = True
-                    elif lcToken.startswith('fr* '):
-                        if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert frOpen and not fTextOpen and not fCharOpen
-                        USXfootnoteXML += f'>{adjToken}</char>'
-                        frOpen = False
-                    elif lcToken.startswith( FOOTNOTE_CONTENT_MARKER_OPENERS ):
-                        if xtOpen: closeOpenFields() # e.g., \\ft see \\xt 1:46\\ft .
-                        if fCharOpen:
-                            if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert not frOpen
-                            USXfootnoteXML += f'>{adjToken}</char>'
-                            fCharOpen = False
-                        if frOpen:
-                            if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert not fTextOpen
-                            USXfootnoteXML += f' closed="false">{adjToken}</char>'
-                            frOpen = False
-                        if fTextOpen:
-                            USXfootnoteXML += f' closed="false">{adjToken}</char>'
-                            fTextOpen = False
-                        fMarker = lcToken.split()[0] # Get the bit before the space
-                        USXfootnoteXML += f'<char style="{fMarker}"'
-                        adjToken = token[len(fMarker)+1:] # Get the bit after the space
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"{fMarker!r} {adjToken!r}" )
-                        fTextOpen = True
-                    elif lcToken.startswith( FOOTNOTE_CONTENT_MARKER_CLOSERS ):
-                        #if BibleOrgSysGlobals.debugFlag:
-                            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"toUSXXML._processFootnote: Problem with {fTextOpen} {frOpen} {fCharOpen} in {BBB} {C}:{V} footnote {USXfootnote!r} part {lcToken!r}" )
-                            #assert fTextOpen and not frOpen and not fCharOpen
-                        if frOpen or fCharOpen or not fTextOpen:
-                            logger.error( f"toUSXXML._processFootnote: Closing problem at {BBB} {C}:{V} in footnote {USXfootnote!r}" )
-                        USXfootnoteXML += f'>{adjToken}</char>'
-                        fTextOpen = False
-                    elif lcToken.startswith('xt '): # xref text follows (it runs until the next marker, like \\ft)
-                        closeOpenFields()
-                        adjToken = token[3:]
-                        USXfootnoteXML += '<char style="xt"'
-                        xtOpen = True
-                    elif lcToken.startswith('xt*'):
-                        # if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert xtOpen and not xoOpen
-                        USXfootnoteXML += f'>{makeRefs( BBB, C,V, self.genericBRL, adjToken )}</char>'
-                        xtOpen = False
-                    elif lcToken.startswith('z'):
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"USX _processFootnote {j} custom: '{token}'  {frOpen} {fTextOpen} {fCharOpen}  '{USXfootnote}'" )
-                        ixSpace = lcToken.find( ' ' )
-                        if ixSpace == -1: ixSpace = 9999
-                        ixAsterisk = lcToken.find( '*' )
-                        if ixAsterisk == -1: ixAsterisk = 9999
-                        if ixSpace < ixAsterisk: # Must be an opening marker
-                            if fCharOpen:
-                                if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert not frOpen
-                                USXfootnoteXML += f'>{adjToken}</char>'
-                                fCharOpen = False
-                            if frOpen:
-                                if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert not fTextOpen
-                                USXfootnoteXML += f' closed="false">{adjToken}</char>'
-                                frOpen = False
-                            if fTextOpen:
-                                USXfootnoteXML += f' closed="false">{adjToken}</char>'
-                                fTextOpen = False
-                            marker = lcToken[:ixSpace]
-                            USXfootnoteXML += f'<char style="{marker}"'
-                            adjToken = token[len(marker)+1:] # Get the bit after the space
-                            fCharOpen = marker
-                        elif ixAsterisk < ixSpace: # Must be an closing marker
-                            if not fCharOpen:
-                                logger.error( f"toUSXXML._processFootnote: Closing problem at {BBB} {C}:{V} in custom footnote {USXfootnote!r}" )
-                            USXfootnoteXML += f'>{adjToken}</char>'
-                            fCharOpen = False
-                        else:
-                            logger.error( f"toUSXXML._processFootnote: Marker roblem at {BBB} {C}:{V} in custom footnote {USXfootnote!r}" )
-                    else: # Could be character formatting (or closing of character formatting)
-                        subTokens = lcToken.split()
-                        firstToken = subTokens[0]
-                        #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "ft", firstToken )
-                        if firstToken in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers: # Yes, confirmed
-                            if fCharOpen: # assume that the last one is closed by this one
-                                if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert not frOpen
-                                USXfootnoteXML += f'>{adjToken}</char>'
-                                fCharOpen = False
-                            if frOpen:
-                                if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert not fCharOpen
-                                USXfootnoteXML += f' closed="false">{adjToken}</char>'
-                                frOpen = False
-                            USXfootnoteXML += f'<char style="{firstToken}"'
-                            adjToken = token[len(firstToken)+1:] # Get the bit after the space
-                            fCharOpen = firstToken
-                        else: # The problem is that a closing marker doesn't have to be followed by a space
-                            if firstToken[-1]=='*' and firstToken[:-1] in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers: # it's a closing tag (that was followed by a space)
-                                if fCharOpen:
-                                    if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert not frOpen
-                                    if not firstToken.startswith( f'{fCharOpen}*' ): # It's not a matching tag
-                                        logger.warning( f"toUSXXML: {C!r} closing tag doesn't match {V!r} in {firstToken} {fCharOpen}:{BBB} footnote {USXfootnote!r}" )
-                                    USXfootnoteXML += f'>{adjToken}</char>'
-                                    fCharOpen = False
-                                logger.warning( f"toUSXXML: {V!r} closing tag doesn't match in {firstToken} {BBB}:{C} footnote {USXfootnote!r}" )
-                            else:
-                                ixAS = firstToken.find( '*' )
-                                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, firstToken, ixAS, firstToken[:ixAS] if ixAS!=-1 else '' )
-                                if ixAS!=-1 and ixAS<4 and firstToken[:ixAS] in BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers: # it's a closing tag
-                                    if fCharOpen:
-                                        if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag:
-                                            assert not frOpen
-                                        if not firstToken.startswith( f'{fCharOpen}*' ): # It's not a matching tag
-                                            logger.warning( f"toUSXXML: {C!r} closing tag doesn't match {V!r} in {firstToken} {fCharOpen}:{BBB} footnote {USXfootnote!r}" )
-                                        USXfootnoteXML += f'>{adjToken}</char>'
-                                        fCharOpen = False
-                                    logger.warning( f"toUSXXML: {V!r} closing tag doesn't match in {firstToken} {BBB}:{C} footnote {USXfootnote!r}" )
-                                else:
-                                    logger.critical( f"toUSXXML: Unprocessed {V!r} token in {firstToken} {BBB}:{C} footnote {USXfootnote!r}" )
-                                    if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 3:
-                                        dPrint( 'Info', DEBUGGING_THIS_MODULE, "toUSXXML USFMAllExpandedCharacterMarkers", BibleOrgSysGlobals.USFMAllExpandedCharacterMarkers )
-                                    if self.doExtraChecking: _processFootnote_failed
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "  ", frOpen, fCharOpen, fTextOpen )
-                if frOpen:
-                    logger.warning( f"toUSXXML: Unclosed 'fr' token in {BBB} {C}:{V} footnote {USXfootnote!r}" )
-                    if DEBUGGING_THIS_MODULE or BibleOrgSysGlobals.debugFlag: assert not fCharOpen and not fTextOpen
-                    USXfootnoteXML += f' closed="false">{adjToken}</char>'
-                if fCharOpen:
-                    logger.info( f"toUSXXML: Unclosed {V!r} token in {fCharOpen} {BBB}:{C} footnote {USXfootnote!r}" )
-                if fTextOpen or fCharOpen:
-                    USXfootnoteXML += f' closed="false">{adjToken}</char>'
-                if xtOpen:
-                    USXfootnoteXML += f' closed="false">{makeRefs( BBB, C,V, self.genericBRL, adjToken )}</char>'
-                USXfootnoteXML += '</note>'
-                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, '', USXfootnote, USXfootnoteXML )
-                return nestUSX3NoteChars( USXfootnoteXML )
-            # end of toUSXXML._processFootnote
+                if fields and fields[-1][0] == 'fr' and not fields[-1][1]:
+                    logger.warning( f"toUSXXML: Unclosed 'fr' token in {BBB} {C}:{V} footnote {noteText!r}" )
+                pieces = [f'<note caller="{caller}" style="{noteType}">']
+                for style,isClosed,text in fields:
+                    attributes = ''
+                    if style in ('xt','xot','xnt','xdc'):
+                        if '|' in text and '<' not in text: # It has a target, e.g., \\xt Mark 1:2|MRK 1:2\\xt*
+                            text, _bar, target = text.partition( '|' )
+                            attributes = _getAttributeString( 'xt', target )
+                        if not attributes: text = makeRefs( BBB, C,V, self.genericBRL, text )
+                    pieces.append( f'<char style="{style}"{attributes}{"" if isClosed else CLOSED_FALSE}>{text}</char>' )
+                noteXML = f"{''.join( pieces )}</note>"
+                return noteXML if isXRef else nestUSX3NoteChars( noteXML )
+            # end of toUSXXML._processNote
 
 
             # Main code for _handleNotesAndExtras
@@ -1177,11 +1044,11 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                             extraText = f'{extraText[:categoryMatch.start()]}{extraText[categoryMatch.end():]}'
                             noteStyle += f'''" category="{MLWriter.escape_characters( categoryMatch.group(1).strip() ).replace('"','&quot;')}'''
                     if extraType in ('fn','en'):
-                        extra = _processFootnote( _convertNoteFields( MLWriter.escape_characters( extraText ) ) )
+                        extra = _processNote( _convertNoteFields( MLWriter.escape_characters( extraText ) ), 'f' )
                         extra = extra.replace( ' style="f">', f' style="{noteStyle}">', 1 )
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "fn got", extra )
                     elif extraType == 'xr':
-                        extra = _processXRef( _convertNoteFields( MLWriter.escape_characters( extraText ) ) )
+                        extra = _processNote( _convertNoteFields( MLWriter.escape_characters( extraText ) ), 'x' )
                         extra = extra.replace( ' style="x">', f' style="{noteStyle}">', 1 )
                         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "xr got", extra )
                     elif extraType == 'fig':
@@ -1555,7 +1422,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 _closeParagraph()
                 paraStyle = originalMarker if originalMarker else marker
                 paraText = _handleInternalTextMarkersForUSX(adjText)
-                if paraStyle == 'qa' and '<char' in paraText: # USX doesn't allow word fields there, e.g., ULT \qa \w א|x-occurrence="1"\w*
+                if paraStyle == 'qa' and '<char' in paraText: # USX doesn't allow word fields there, e.g., ULT \qa \w א|x-occurrence="1"\w*, or KJV-CW \qa \tl א\tl*
                     paraText = USX_WORD_FIELD_RE.sub( r'\1', paraText )
                 elif paraStyle in USX_TEXT_ONLY_PARA_STYLES and '<char' in paraText:
                     paraText = USX_ANY_CHAR_TAG_RE.sub( '', paraText ) # e.g., OET-LV \h Yō\sup ʼēl\sup*/(Joel)
@@ -1677,7 +1544,7 @@ def createUSX2XMLFiles( BibleObject, outputFolderpath:Path, controlDict:dict, va
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 5:
                 vPrint( 'Never', DEBUGGING_THIS_MODULE, "toUSX2XML:hITM4USX:", BBB, C, V, marker, "'"+original_text+"'" )
             if '//' in original_text and marker not in USX_TEXT_ONLY_PARA_STYLES and marker != 'id':
-                original_text = USFM_OPTIONAL_LINE_BREAK_RE.sub( lambda match: match.group(0).replace( '//', '<optbreak/>' ), original_text )
+                original_text = replaceOptionalLineBreaks( original_text, '<optbreak/>' )
             if marker != 'tr' and '\\t' in original_text: original_text = USFM_TABLE_CELL_RE.sub( ' ', original_text ) # After a verse number that's in the middle of a table row
             adjText, problems = convertUSFMCharacterMarkersToXML( original_text )
             for problem in problems:

@@ -69,6 +69,8 @@ Technical note: Our Bible reference parsers use state machines rather than regul
     Also, I think it's easier to make it more generic/international this way.
     If I'm wrong, please show me.
 """
+from collections.abc import Iterator
+from contextlib import contextmanager
 import logging
 import re
 
@@ -114,15 +116,37 @@ def _warnAboutEmDashRanges( parseFunction ):
 # end of _warnAboutEmDashRanges
 
 
+def _demoteToInfo( record:logging.LogRecord ) -> bool:
+    """ A logging filter that changes warnings and errors to information (and drops them unless we're logging that much). """
+    if logging.INFO < record.levelno < logging.CRITICAL: record.levelno, record.levelname = logging.INFO, 'INFO'
+    return logging.getLogger().isEnabledFor( record.levelno )
+# end of _demoteToInfo
+
+@contextmanager
+def quietReferenceMessages() -> Iterator[None]:
+    """
+    While this is active, warnings and errors (including those from the versification system) are only logged as information.
+
+    This is for exporters, because they only want to know if some text is a reference that can be made into a link
+        (e.g., a note might have other words before the reference, or it might be in a different language), so failing isn't a problem.
+    """
+    rootLogger = logging.getLogger()
+    if _demoteToInfo in rootLogger.filters: yield; return # We're already inside another one
+    rootLogger.addFilter( _demoteToInfo )
+    try: yield
+    finally: rootLogger.removeFilter( _demoteToInfo )
+# end of quietReferenceMessages
+
+
 BOOKLESS_REFERENCE_RE = re.compile( r'\d+(?:[:.]\d|[a-z]?\s*$|[a-z]?\s*[-–,;])' ) # e.g., 8:0 or 15 or 3-5 but not 1 Chr
 PSALM_TITLE_WORD_RE = re.compile( r' [^\s\d.;,:()]+\.?(?=\s*(?:[;,)]|$))' ) # e.g., the last part of Psa 60 header or Psa 60 title; (in any language)
 MORE_BOOK_NAME_WORDS_RE = re.compile( r'(?: [^\W\d_]+)+(?= \d)' ) # e.g., the last part of Song of Solomon 1:1
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "BibleReferences"
 PROGRAM_NAME = "Bible References handler"
-PROGRAM_VERSION = '0.40'
+PROGRAM_VERSION = '0.41'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False

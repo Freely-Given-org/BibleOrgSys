@@ -50,10 +50,10 @@ from bible_organisational_system import withPublishedVerseNumbers
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "TeXBible"
 PROGRAM_NAME = "TeX Bible exporter"
-PROGRAM_VERSION = '0.07'
+PROGRAM_VERSION = '0.08'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -169,8 +169,8 @@ def createTeXFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
                         'iot':'IOT', 'io1':'IO', 'io2':'IOO', 'io3':'IOOO', 'io4':'IOOOO',
                         'iex':'IEX', }
     ipListMarkerTranslate = { 'ili1':'ILI','ili2':'ILII' }
-    listMarkerTranslate = { 'li1':'LI','li2':'LII','li3':'LIII','li4':'LIIII', 'lh':'LH', 'lf':'LF', 'lim1':'LIM','lim2':'LIMM', }
-    pMarkerTranslate = { 'p':'P','pc':'PC','pr':'PR', 'm':'M','mi1':'MI', 'po':'PO', 'nb':'NB',
+    listMarkerTranslate = { 'li1':'LI','li2':'LII','li3':'LIII','li4':'LIIII', 'lh':'LH', 'lf':'LF', 'lim1':'LIM','lim2':'LIMM','lim3':'LIMM','lim4':'LIMM', }
+    pMarkerTranslate = { 'p':'P','pc':'PC','pr':'PR', 'm':'M','mi1':'MI','mi2':'MI','mi3':'MI', 'po':'PO', 'nb':'NB',
                         'pm':'PM','pmo':'PMO','pmc':'PMC','pmr':'PMR',
                         'pi1':'PI','pi2':'PII','pi3':'PIII', 'ph1':'PH','ph2':'PHH','ph3':'PHHH',
                         'q1':'Q','q2':'QQ','q3':'QQQ','q4':'QQQQ', 'qr':'QR','qc':'QC','qd':'QD', 'qm1':'QM','qm2':'QMM','qm3':'QMMM',

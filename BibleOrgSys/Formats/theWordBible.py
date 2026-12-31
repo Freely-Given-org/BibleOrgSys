@@ -80,10 +80,10 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "theWordBible"
 PROGRAM_NAME = "theWord Bible format handler"
-PROGRAM_VERSION = '0.69'
+PROGRAM_VERSION = '0.70'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1385,7 +1385,7 @@ THEWORD_PARAGRAPH_FORMATS = { # USFM marker: (break tag, indent tag)
     'm':('<CL>',''), 'nb':('',''),
     'pi1':('<CM>','<PI>'), 'pi2':('<CM>','<PI2>'), 'pi3':('<CM>','<PI3>'),
     'pmc':('<CM>','<PI3>'), 'pc':('<CM>','<PI5>'), 'pr':('<CM>','<PI6>'), 'pmr':('<CM>','<PI6>'), 'cls':('<CM>','<PI6>'),
-    'mi1':('<CM>','<PI7>'), 'pm':('<CM>','<PI7>'),
+    'mi1':('<CM>','<PI7>'), 'mi2':('<CM>','<PI7>'), 'mi3':('<CM>','<PI7>'), 'lit':('<CM>','<PI6>'), 'pm':('<CM>','<PI7>'),
     'q1':('<CI>','<PI>'), 'qm1':('<CI>','<PI>'), 'q2':('<CI>','<PI2>'), 'qm2':('<CI>','<PI2>'),
     'q3':('<CI>','<PI3>'), 'qm3':('<CI>','<PI3>'), 'q4':('<CI>','<PI4>'),
     'qr':('<CI>','<PI6>'), 'qc':('<CI>','<PI5>'), 'qd':('<CI>','<PI>'),

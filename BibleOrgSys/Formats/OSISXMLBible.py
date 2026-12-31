@@ -62,16 +62,16 @@ from BibleOrgSys.Internals.InlineMarkup import USFM_MILESTONE_RE, USFM_OPTIONAL_
 from BibleOrgSys.Internals.InternalBibleBook import InternalBibleExtraList
 from BibleOrgSys.Internals.MalformedXML import keepWellFormedBooks
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
-from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
+from BibleOrgSys.Reference.BibleReferences import BibleReferenceList, quietReferenceMessages
 import bos_books_codes_py
 from bible_organisational_system import parseOsis, parseReferenceTarget
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.89'
+PROGRAM_VERSION = '0.90'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -3913,7 +3913,7 @@ OSIS_DISALLOWED_CHILDREN:dict[str,tuple[str,...]] = {
     'note':('transChange','signed'), 'hi':('transChange','q','signed'), 'reference':('transChange','q','reference','signed'),
     'l':('signed',), 'title':('signed',), 'item':('signed',), 'seg':('signed',), 'w':('transChange','q','reference','signed','w'),
     'divineName':('transChange','q','reference','signed'), 'name':('transChange','q','reference','signed'),
-    'foreign':('q','signed',), 'transChange':('signed',), 'catchWord':('signed',), 'rdg':('signed',),
+    'foreign':('q','signed',), 'transChange':('transChange','signed',), 'catchWord':('signed',), 'rdg':('signed',),
     'speaker':('transChange','q','seg','hi','signed'), # So any markup is dropped (but the text is kept)
     'signed':('transChange','q','signed'), # e.g., \add inside \sig (in OET-RV PHM) becomes <seg type="x-add">
     }
@@ -3971,6 +3971,7 @@ def convertUSFMCharacterMarkersToOSIS( text:str, context:str='p', location:str='
     if 'wj*' in text: text = USFM_FOREIGN_WORDS_OF_JESUS_RE.sub( r'\\\1wj \\+\2 \3\\+\2*\\\1wj*\4', text ) # OSIS doesn't allow <q> inside <foreign>
     output:list[str] = []
     openStack:list[tuple[str,str,str,int]] = [] # (USFMMarker, OSISTag, closeString, outputIndexOfOpen)
+    closedEarly:list[str] = [] # Markers of fields that we had to close before their closing markers
 
     def parentTag() -> str:
         return openStack[-1][1] if openStack else context
@@ -3982,8 +3983,10 @@ def convertUSFMCharacterMarkersToOSIS( text:str, context:str='p', location:str='
         else: openString, closeString = f'<seg type="x-{marker}">', '</seg>'
         tag = openString[1:].split( ' ', 1 )[0].split( '>', 1 )[0]
         if tag in OSIS_DISALLOWED_CHILDREN.get( parent, () ):
-            if 'seg' in OSIS_DISALLOWED_CHILDREN[parent] or (marker=='ref' and parent=='reference'): tag, openString, closeString = parent, '', '' # Just keep the text
+            if 'seg' in OSIS_DISALLOWED_CHILDREN[parent] or (marker=='ref' and parent=='reference') or tag==parent=='transChange': tag, openString, closeString = parent, '', '' # Just keep the text
             else: tag, openString, closeString = 'seg', f'<seg type="x-{marker}">', '</seg>'
+        elif tag == 'divineName' and parent == 'w': # The schema only allows it inside a <seg> there (and CrossWire's KJV does the same)
+            openString, closeString = f'<seg>{openString}', f'{closeString}</seg>'
         return tag, openString, closeString
 
     def closeEntry( entry:tuple[str,str,str,int] ) -> None:
@@ -4013,13 +4016,21 @@ def convertUSFMCharacterMarkersToOSIS( text:str, context:str='p', location:str='
         ix = match.end()
         _plus, marker, terminator = match.groups()
         if context == 'note' and (marker in OSIS_NOTE_ELEMENTS or marker in OSIS_NOTE_WRAPPERS or marker in ('fr','xo','xt','f','fe','x','ef','ex')):
+            if openStack and terminator != '*': # Don't let a character field cross into the next note field, e.g., \\it \\+xo Is 40-66\\it* (in NET Isaiah 43:24)
+                markerEndIndex, fieldEndMatch = text.find( f'\\{_plus}{marker}*', ix ), re.compile( rf'\\\+?{openStack[-1][0]}\*' ).search( text, ix )
+                if markerEndIndex == -1 or (fieldEndMatch and fieldEndMatch.start() < markerEndIndex): # So it's not completely inside the field
+                    while openStack:
+                        closedEarly.append( openStack[-1][0] )
+                        closeEntry( openStack.pop() )
             output.append( match.group() ) # Leave the note markers for the note processing
             continue
         if terminator == '*': # A closing marker
             for stackIndex in range( len(openStack)-1, -1, -1 ):
                 if openStack[stackIndex][0] == marker: break
             else: # No matching opening marker so open it at the start of the text
+                if marker in closedEarly: closedEarly.remove( marker ); continue
                 _tag, openString, closeString = getOpenClose( marker, context )
+                if openString in output: continue # It must be an extra one, e.g., \\add were\\add* threescore and ten.\\add* (in Bishops Genesis 46:27)
                 output.insert( 0, openString )
                 for n,entry in enumerate( openStack ): openStack[n] = entry[:3] + (entry[3]+1,)
                 output.append( closeString )
@@ -4228,7 +4239,7 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                         if marker == 'xo': selfReference = adjToken
                     # The anchor usually has no book name (e.g., 8:0), so tell the parser which book we're in
                     #   (rather than prepending an abbreviation, e.g., AddDan, which the parser might not recognise)
-                    osisRef = BRL.parseToOSIS( adjToken, toOSISGlobals['verseRef'], defaultBBB=BBB ) # Note that this may return None
+                    with quietReferenceMessages(): osisRef = BRL.parseToOSIS( adjToken, toOSISGlobals['verseRef'], defaultBBB=BBB ) # Note that this may return None
                     if osisRef is None: OSISnote.append( f'<reference type="source">{anchorText}</reference>' )
                     else:
                         OSISnote.append( f'<reference type="source" osisRef="{osisRef}">{anchorText}</reference>' )
@@ -4251,7 +4262,8 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                     leadingSpace = stripped[:len(stripped)-len(stripped.lstrip())]
                     stripped = stripped.lstrip()
                     if not stripped or '<' in stripped: osisRef = None
-                    elif not osisRef: osisRef = BRL.parseToOSIS( stripped, toOSISGlobals['verseRef'], defaultBBB=BBB ) # A reference without a book name is to this book
+                    elif not osisRef:
+                        with quietReferenceMessages(): osisRef = BRL.parseToOSIS( stripped, toOSISGlobals['verseRef'], defaultBBB=BBB ) # A reference without a book name is to this book
                     OSISnote.append( f'{leadingSpace}<reference osisRef="{osisRef}">{stripped}</reference>{finalPunct}' if osisRef else refText )
 
                 openStack:list[tuple[str,str,bool,bool]] = [] # (USFMMarker, OSISCloseString, textIsReferences, isWrapper)
@@ -4620,7 +4632,13 @@ def createOSISXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                 openElement( marker, 'item', ('type', 'x-indent-'+marker[-1] if marker.startswith('li') else f'x-lim-indent-{marker[-1]}' if marker.startswith('lim') else f'x-{marker}') )
                 if text or extras: writeText( text, extras, 0 )
             elif marker == 'lh': # List header
-                openElement( marker, 'head' )
+                endIndex = lineIndex + 1
+                while endIndex < len(bkData._processedLines) and bkData._processedLines[endIndex].getMarker() == 'v~': endIndex += 1
+                if endIndex < len(bkData._processedLines) and bkData._processedLines[endIndex].getMarker() == '¬lh' and openStack and openStack[-1][1] == 'list':
+                    openElement( marker, 'head' )
+                else: # <head> can't have verse markers (or another list) inside it
+                    if not openStack or openStack[-1][1] != 'list': openElement( 'li-list', 'list', explicit=False )
+                    openElement( marker, 'item', ('type','x-head') )
                 if text or extras: writeText( text, extras, 0 )
 
             elif marker=='c':

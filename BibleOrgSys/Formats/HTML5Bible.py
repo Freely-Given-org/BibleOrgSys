@@ -44,17 +44,17 @@ from BibleOrgSys.Internals.ExportHelpers import removeDirectionMarks
 from BibleOrgSys.Internals.InlineMarkup import getFigureFields, USFM_OPTIONAL_LINE_BREAK_RE, USFM_TABLE_CELL_RE, removeMilestonesAndAttributes, advancePrechapterV
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, InternalBibleExtraList
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
-from BibleOrgSys.Reference.BibleReferences import BibleReferenceList
+from BibleOrgSys.Reference.BibleReferences import BibleReferenceList, quietReferenceMessages
 from BibleOrgSys.Reference.BookCode import BookCode
 from bible_organisational_system import withPublishedVerseNumbers
 import usfm_markers_py
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "HTML5Bible"
 PROGRAM_NAME = "HTML5 Bible exporter"
-PROGRAM_VERSION = '0.07'
+PROGRAM_VERSION = '0.08'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -679,7 +679,7 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
                             if lastBookText: ref = f'{lastBookText} {ref}' # Prepend the last book name (the parser doesn't accept BBB codes like KI2)
                     bookTextMatch = SECTION_REF_BOOK_TEXT_RE.match( ref )
                     if bookTextMatch: lastBookText = bookTextMatch.group(1).rstrip()
-                    analysis = BRL.getFirstReference( ref, f"section cross-reference {ref!r} from {givenRef!r}", defaultBBB=defaultBBB ) # defaultBBB is for a ref without a book name, e.g., \\mr 1:1–6:28
+                    with quietReferenceMessages(): analysis = BRL.getFirstReference( ref, f"section cross-reference {ref!r} from {givenRef!r}", defaultBBB=defaultBBB ) # defaultBBB is for a ref without a book name, e.g., \\mr 1:1–6:28
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "a", analysis )
                     link = convertToPageReference(analysis) if analysis else None
                     result += f'<a class="sectionCrossReferenceLink" href="{link}">{originalRef}</a>' if link else originalRef

@@ -50,10 +50,10 @@ import usfm_markers_py
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ODFBible"
 PROGRAM_NAME = "ODF Bible exporter"
-PROGRAM_VERSION = '0.05'
+PROGRAM_VERSION = '0.06'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -325,12 +325,13 @@ def createODFFiles( BibleObject, outputFolderpath:Path, defaultControlFolderpath
                     'pmo':'Embedded Opening Paragraph', 'pm':'Embedded Paragraph', 'pmc':'Embedded Closing Paragraph',
                     'pmr':'Embedded Refrain Paragraph',
                     'pi1':'Indented Prose Paragraph 1','pi2':'Indented Prose Paragraph 2','pi3':'Indented Prose Paragraph 3',
-                    'mi1':'Indented Flush Left Paragraph', 'cls':'Closure Paragraph',
+                    'mi1':'Indented Flush Left Paragraph','mi2':'Indented Flush Left Paragraph','mi3':'Indented Flush Left Paragraph',
+                    'po':'Prose Paragraph', 'cls':'Closure Paragraph', 'lit':'Right Aligned Prose Paragraph',
                     'pc':'Centered Prose Paragraph', 'pr':'Right Aligned Prose Paragraph',
                     'ph1':'Hanging Prose Paragraph 1','ph2':'Hanging Prose Paragraph 2','ph3':'Hanging Prose Paragraph 3',
 
                     'q1':'Poetry Paragraph 1','q2':'Poetry Paragraph 2','q3':'Poetry Paragraph 3','q4':'Poetry Paragraph 4',
-                    'qr':'Right Aligned Poetry Paragraph', 'qc':'Centered Poetry Paragraph',
+                    'qr':'Right Aligned Poetry Paragraph', 'qc':'Centered Poetry Paragraph', 'qd':'Poetry Paragraph 1',
                     'qm1':'Embedded Poetry Paragraph 1','qm2':'Embedded Poetry Paragraph 2','qm3':'Embedded Poetry Paragraph 3'}
 
     miscODFStyleDict = {'d':'Descriptive Title', 'sp':'Speaker Identification', 'cl':'Chapter Label', 'cd':'Descriptive Title', }

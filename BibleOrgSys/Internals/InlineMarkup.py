@@ -34,10 +34,10 @@ import bos_books_codes_py
 import usfm_markers_py
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InlineMarkup"
 PROGRAM_NAME = "USFM inline markup functions"
-PROGRAM_VERSION = '0.17'
+PROGRAM_VERSION = '0.18'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 
@@ -103,6 +103,17 @@ def parseAttributes( marker:str, attributeString:str|None ) -> list[tuple[str,st
 
 # USFM optional line break, but not the // in a URL, or without any spaces, e.g., drought//sword (alternative words in the OET-LV)
 USFM_OPTIONAL_LINE_BREAK_RE = re.compile( r'(?:^|\s+)//\s*|(?<!:)//(?:\s+|$)' )
+
+USFM_ATTRIBUTES_OR_LINE_BREAK_RE = re.compile( rf'\|[^\\]*(?=\\)|<[^<>]*>|{USFM_OPTIONAL_LINE_BREAK_RE.pattern}' )
+
+def replaceOptionalLineBreaks( text:str, replacement:str ) -> str:
+    """
+    Replace the // of any USFM optional line breaks (but not any spaces around them) with the replacement, e.g., <optbreak/>
+        but not in any attributes, e.g., \\w word|x-gloss="to // from"\\w* (or if that's already been converted to an XML element)
+    """
+    if '//' not in text: return text
+    return USFM_ATTRIBUTES_OR_LINE_BREAK_RE.sub( lambda match: match.group() if match.group()[0] in '|<' else match.group().replace( '//', replacement ), text )
+# end of InlineMarkup.replaceOptionalLineBreaks
 
 MULTIPLE_SPACES_RE = re.compile( r' {2,}' ) # e.g., left where a note between two spaces was removed
 

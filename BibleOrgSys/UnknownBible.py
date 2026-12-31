@@ -22,8 +22,9 @@ Currently aware of the following Bible types:
     USFM
     Unbound Bible (table based), theWord (line based), MySword (SQLite based), e-Sword (SQLite based)
     OSIS, USX, USFX, OpenSong, Zefania, Haggai, VerseView (all XML)
+    Unified Scripture JSON (USJ)
     Digital Bible Library (DB) which is USX (XML) plus XML metadata
-    Scripture Burrito which is JSON metadata plus USFM or USX
+    Scripture Burrito which is JSON metadata plus USFM, USX, or USJ
     Sword modules (binary).
 """
 import logging
@@ -38,10 +39,10 @@ from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 #from BibleOrgSys.Formats.SwordResources import SwordInterface # What about these?
 
 
-LAST_MODIFIED_DATE = '2026-10-06' # by RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "UnknownBible"
 PROGRAM_NAME = "Unknown Bible object handler"
-PROGRAM_VERSION = '0.38'
+PROGRAM_VERSION = '0.39'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -148,6 +149,18 @@ class UnknownBible:
             detected = bible_organisational_system.detectBibles(str(self.givenFolderName), True)
 
         totalBibleCount = len(detected)
+        if totalBibleCount == 0 and candidate.is_dir():
+            # The Rust detector doesn't know about Unified Scripture JSON files either
+            from BibleOrgSys.Formats.USJBible import USJBibleFileCheck
+            result = USJBibleFileCheck(candidate, strictCheck=strictCheck, autoLoad=autoLoad, autoLoadBooks=autoLoadBooks)
+            if result:
+                if isinstance(result, int) and result > 1:
+                    self.foundType = 'Multiple found: USJ Bibles'
+                    return self.foundType
+                self.foundType = 'USJ Bible'
+                if self._requestedVersification is not None and hasattr(result, 'setVersificationSystem'):
+                    result.setVersificationSystem(self._requestedVersification)
+                return result if autoLoad else self.foundType
         if totalBibleCount == 0:
             self.foundType = 'None found'
             return 'None found'
