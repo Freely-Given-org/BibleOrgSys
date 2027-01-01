@@ -82,10 +82,10 @@ from usfm_markers_py import get_character_markers_list, to_standard_marker, get_
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-31' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBibleBook"
 PROGRAM_NAME = "Internal Bible book handler"
-PROGRAM_VERSION = '1.0.17'
+PROGRAM_VERSION = '1.0.18'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -250,6 +250,7 @@ class InternalBibleBook:
     Class to create and manipulate a single internal Bible file / book.
     The load routine (which populates self._rawLines) by calling addLine must be provided by the superclass.
     """
+    versesAreOptional = False # True for notes, commentaries, etc., which skip some verses and can have notes about overlapping passages
 
     def __init__( self, parameter1, BBB:BookCode ) -> None:
         """
@@ -1473,6 +1474,7 @@ class InternalBibleBook:
         versification, omittedVerses, combinedVerses, reorderedVerses = rustResults['versification']
         versificationErrors = rustResults['errors']
 
+        if self.versesAreOptional: versificationErrors, rustResults['priority_errors'] = [], [] # Missing verses, etc. are normal
         if versificationErrors: self.checkResultsDictionary['Versification Errors'] = versificationErrors
         self.versificationPriorityErrors = rustResults['priority_errors'] # Only used if checkBook() is called
         return versification, omittedVerses, combinedVerses, reorderedVerses

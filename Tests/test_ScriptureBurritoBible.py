@@ -42,6 +42,7 @@ def template() -> dict:
 
 
 class ScriptureBurritoTests(unittest.TestCase):
+    maxDiff = None
     @classmethod
     def setUpClass(cls) -> None:
         BibleOrgSysGlobals.preloadCommonData()
@@ -271,6 +272,135 @@ class ScriptureBurritoTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'no supported'):
             ScriptureBurritoBible(self.root).load()
         (self.root/'metadata.json').write_text('{broken')
+        self.assertIsNone(ScriptureBurritoBibleFileCheck(self.root))
+
+    def notes_bundle(self, ingredients, currentScope=None):
+        metadata = template()
+        metadata['type']['flavorType'] = {'name': 'parascriptural', 'flavor': {'name': 'x-anything'}, 'currentScope': currentScope or {}}
+        self.bundle(metadata, ingredients)
+
+    def lines(self, bible, BBB) -> list:
+        return [(entry.getMarker(), entry.getFullText()) for entry in bible.books[BBB]._processedLines
+                if entry.getMarker()[0] != '¬' and entry.getMarker() not in ('id', 'usfm', 'ide', 'c#', 'chapters', 'intro')]
+
+    def test_unknown_book_is_skipped_unless_declared(self) -> None:
+        ingredients = {'2JN.usfm': (USFM, {}), 'ZZZ.usfm': ('\\id ZZZ\n', {'mimeType': 'text/plain'})}
+        self.bundle(ingredients=ingredients)
+        with self.assertLogs(level='ERROR') as logs:
+            self.assert_text(ScriptureBurritoBibleFileCheck(self.root, autoLoadBooks=True))
+        self.assertTrue(any('ZZZ' in message for message in logs.output))
+        metadata = template()
+        metadata['type']['flavorType']['currentScope'] = {'2JN': [], 'ZZZ': []}
+        self.bundle(metadata, ingredients)
+        with self.assertRaisesRegex(ValueError, 'ZZZ'):
+            ScriptureBurritoBible(self.root).preload()
+
+    def test_submitted_abbreviation_is_preferred(self) -> None:
+        self.bundle()
+        bible = ScriptureBurritoBible(self.root)
+        bible.load()
+        self.assertEqual(bible.abbreviation, 'TEST')
+        metadataFilepath = self.root/'submitted.txt'
+        metadataFilepath.write_text('Abbreviation=MINE\nWorkName=My Bible\n')
+        with self.assertLogs(level='WARNING') as logs:
+            bible.loadMetadataTextFile(str(metadataFilepath))
+        self.assertEqual((bible.abbreviation, bible.name), ('MINE', 'My Bible'))
+        self.assertTrue(any("'MINE' instead of 'TEST'" in message for message in logs.output))
+
+    def test_notes_table(self) -> None:
+        table = ('Reference\tID\tTags\tSupportReference\tQuote\tOccurrence\tNote\n'
+            '1:10\ta1\t\t\t\t\tA later note\n'
+            '1:2\ta2\tx\t\tἀλήθεια\t2\tSee **this** and *that* [1:3](../01/03.md)\\n\\n• A point\n'
+            '1:1-3\ta3\t\t\t\t\tAbout three verses\n'
+            'front:intro\ta4\t\t\t\t0\t# Introduction\\n\\nSome words\n'
+            '1:intro\ta5\t\t\t\t\tAbout the chapter\n'
+            '1:2\ta6\t\t\t\t\tAnother note\n'
+            '1:4;1:6-7\ta7\t\t\t\t\tFor two places\n'
+            '\ta8\t\t\t\t\tNo reference\n'
+            '1:5\ta9\t\t\t\t\t\n')
+        self.notes_bundle({'notes/2JN.tsv': (table, {'mimeType': 'text/tab-separated-values', 'scope': {'2JN': []}})})
+        bible = ScriptureBurritoBibleFileCheck(self.root, autoLoadBooks=True)
+        self.assertEqual(self.lines(bible, 'JN2'), [('is1', 'Introduction'), ('ip', 'Some words'), ('c', '1'), ('p', ''), ('v~', 'About the chapter'),
+            ('p', ''), ('v', '1-3'), ('v~', 'About three verses'),
+            ('pi1', ''), ('v', '2'), ('v~', '2'), ('q1', ''), ('v~', 'ἀλήθεια'),
+            ('p', ''), ('v~', 'See \\bd this\\bd* and \\it that\\it* 1:3'), ('list', '1'), ('li1', ''), ('v~', 'A point'),
+            ('p', ''), ('v~', 'Another note'),
+            ('p', ''), ('v', '4'), ('v~', 'For two places'), ('p', ''), ('v', '6-7'), ('v~', 'For two places'),
+            ('p', ''), ('v', '10'), ('v~', 'A later note')])
+        book = bible.books['JN2']
+        self.assertEqual(book.notKeptCounts, {'note IDs': 7, 'note tags': 1, 'link targets': 1, 'rows without a usable reference': 1})
+        self.assertEqual(len(book.checkResultsDictionary['Load Errors']), 1)
+        bible.check()
+        self.assertFalse(any('verse' in message.lower() for _p, message, _ref in book.checkResultsDictionary.get('Priority Errors', [])))
+
+    def test_other_tables(self) -> None:
+        """Different columns, several books in one table, CSV, JSON, UTF-16, quoted fields, and no column names."""
+        expected = [('c', '1'), ('p', ''), ('v', '2'), ('v~', 'Why?'), ('mi1', ''), ('v~', 'Because')]
+        for name, content in (
+                ('a.csv', 'Book,Chapter,Verse,Question,Response\n2JN,1,2,Why?,Because\n3JN,1,1,Who?,\n'),
+                ('a.json', json.dumps([{'ref': '2JN 1:2', 'question': 'Why?', 'answer': 'Because'}, {'ref': '3 John 1:1', 'question': 'Who?'}])),
+                ('a.tsv', '2JN.1.2\tWhy?\tBecause\n3JN.1.1\tWho?\t\n')):
+            with self.subTest(name):
+                self.notes_bundle({name: (content, {})})
+                bible = ScriptureBurritoBibleFileCheck(self.root, autoLoadBooks=True)
+                self.assertEqual(list(bible.books), ['JN2', 'JN3'])
+                self.assertEqual(self.lines(bible, 'JN2'), expected)
+        self.notes_bundle({'JUD.tsv': ('', {})})
+        (self.root/'JUD.tsv').write_bytes('Ref\tID\tNote\tExtra\n1:1\tx\t"Two\nlines with a ""quote"""\t\n1:2\ty\tPlain\tMore\n'.encode('utf-16'))
+        bible = ScriptureBurritoBibleFileCheck(self.root, autoLoadBooks=True)
+        self.assertEqual(self.lines(bible, 'JDE')[1:6], [('p', ''), ('v', '1'), ('v~', 'Two'), ('p', ''), ('v~', 'lines with a "quote"')])
+
+    def test_scoped_texts_pictures_and_wrong_metadata(self) -> None:
+        markdown = '# About 2 John\n\nFirst line\nsame paragraph\n\n- item\n'
+        self.notes_bundle({'JHN.md': ('# John\n\nWords\n', {'scope': {'JHN': []}}),
+                '2JN-4.md': ('Passage note', {'mimeType': 'text/markdown', 'scope': {'2JN': ['1:4-6']}}),
+                '2JN.md': (markdown, {'mimeType': 'text/markdown', 'scope': {'2JN': []}}),
+                'LICENSE.md': ('1:1 Not a note', {'mimeType': 'text/markdown'})})
+        (self.root/'ingredients').mkdir()
+        (self.root/'JHN.md').rename(self.root/'ingredients/JHN.md') # So the metadata has the wrong path
+        bible = ScriptureBurritoBibleFileCheck(self.root, autoLoadBooks=True)
+        self.assertEqual(list(bible.books), ['JHN', 'JN2']) # Not the order in the metadata
+        self.assertEqual(self.lines(bible, 'JN2'), [('is1', 'About 2 John'), ('ip', 'First line same paragraph'), ('ilist', ''), ('ili1', 'item'),
+            ('c', '1'), ('p', ''), ('v', '4-6'), ('v~', 'Passage note')])
+
+        self.notes_bundle({'x/MAT.tsv': ('REF\tID\tHREF\n1:2\ta\t./pics/cow\n', {'scope': {'PHM': []}}), 'x/pics/cow.txt': ('Cow', {}), 'x/pics/cow.jpg': ('jpg', {})}, {'MAT': []})
+        bible = ScriptureBurritoBibleFileCheck(self.root, autoLoadBooks=True)
+        self.assertEqual(list(bible.books), ['MAT'])
+        self.assertIn('\\fig Cow|src="x/pics/cow.jpg" size="col" ref="1:2"\\fig*', self.lines(bible, 'MAT')[-1][1])
+
+    def test_juxtalinear(self) -> None:
+        def word(content, cv) -> dict:
+            return {'content': content, 'lemma': [content], 'strong': ['G1'], 'morph': ['Gr', 'N'], 'cv': cv, 'occurrence': 1}
+        sentences = [{'chunks': [{'source': [word('εὐλογητὸς', '1:3')], 'gloss': 'Béni *soit*'}, {'source': [word('ὁ', '1:3'), word('Θεὸς', '1:3')], 'gloss': 'le-Dieu,'}]},
+            {'chunks': [{'source': [word('καὶ', '1:4')], 'gloss': ''}, {'source': [word('Πατὴρ', '1:4')], 'gloss': "l'un"}]}]
+        self.notes_bundle({'EPH.json': (json.dumps(sentences), {'mimeType': 'application/json', 'scope': {'EPH': []}})})
+        bible = ScriptureBurritoBibleFileCheck(self.root, autoLoadBooks=True)
+        self.assertEqual(bible.getVerseText(SimpleVerseKey('EPH', '1', '3')), '¶Béni soit le-Dieu,')
+        self.assertIn('\\add \\+w soit|', self.lines(bible, 'EPH')[3][1])
+        alignments = bible.books['EPH'].getUWalignments()
+        self.assertEqual([(C, V, [w[0] for w in words], text) for C, V, words, text, _words in alignments],
+            [('1', '3', ['εὐλογητὸς'], 'Béni soit'), ('1', '3', ['ὁ', 'Θεὸς'], 'le-Dieu'), ('1', '4', ['Πατὴρ'], "l'un")])
+        self.assertEqual(bible.books['EPH'].notKeptCounts, {'original language words without a translation': 1})
+
+    def test_strict_index_of_notes(self) -> None:
+        """Only an introduction, notes with headings, and overlapping passages."""
+        import bible_organisational_system
+        self.notes_bundle({'JHN.md': ('# John\n\nWords\n', {'mimeType': 'text/markdown', 'scope': {'JHN': []}}),
+                '2JN.tsv': ('Ref\tNote\n1:3\t# First\\n\\nOne\n1:3\t# Second\\n\\nTwo\n1:3-5\tRange\n1:4\t# Third\\n\\nThree\n1:4\t# Fourth\\n\\nFour\n', {'scope': {'2JN': []}})})
+        bible_organisational_system.set_rust_strict_checking(True)
+        try: bible = ScriptureBurritoBibleFileCheck(self.root, autoLoadBooks=True)
+        finally: bible_organisational_system.set_rust_strict_checking(False)
+        self.assertEqual(list(bible.books), ['JHN', 'JN2'])
+        self.assertIn('Three', bible.getVerseText(SimpleVerseKey('JN2', '1', '4')))
+        self.assertNotIn('One', bible.getVerseText(SimpleVerseKey('JN2', '1', '4')))
+
+    def test_bcv_texts_dont_replace_bible_text(self) -> None:
+        self.bundle(ingredients={'2JN.usfm': (USFM, {}), 'notes/2JN.tsv': ('Ref\tNote\n1:1\tA note\n', {'scope': {'2JN': []}})})
+        self.assert_text(ScriptureBurritoBibleFileCheck(self.root, autoLoadBooks=True))
+
+    def test_structured_data_without_text_isnt_loaded(self) -> None:
+        self.notes_bundle({'sections.json': ('{"a": {"cvs": "1:1-3"}}', {'scope': {'MRK': []}}), 'order.json': ('["a", "b"]', {'scope': {'MRK': []}}),
+            'words.tsv': ('Word\tMeaning\nis\tverb\n', {})})
         self.assertIsNone(ScriptureBurritoBibleFileCheck(self.root))
 
     def test_writer_preserves_bytes_and_round_trips(self) -> None:

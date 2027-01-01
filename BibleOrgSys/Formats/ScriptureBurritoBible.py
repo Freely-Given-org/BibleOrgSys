@@ -7,7 +7,7 @@
 # Module handling Scripture Burrito (SB) XML/JSON metadata
 #   along with USFM, USX or USJ Bible books in folders or ZIP archives
 # This module handles any text SBs with B/C/V encoding,
-#   i.e., Bibles and commentaries, etc.
+#   i.e., Bibles, and also commentaries, notes, study questions, juxtalinears, etc. (see ScriptureBurritoTexts.py)
 #
 # Copyright (C) 2022-2026 Robert Hunt
 # Author: Robert Hunt <Freely.Given.org+BOS@gmail.com>
@@ -24,6 +24,9 @@ as well as various repositories at https://github.com/bible-technology.
 
 CHANGELOG:
     2026-10-27 Add historical metadata adapters, USJ input and Scripture Burrito ZIP export.
+    2027-01-01 Load any other texts that have book/chapter/verse references, e.g., notes and commentaries
+                (if there isn't any Bible text), skip books with unknown codes,
+                find ingredients that are really in the ingredients folder, and use any submitted abbreviation.
 
 """
 
@@ -45,16 +48,18 @@ import bos_books_codes_py
 from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible
+from BibleOrgSys.Formats.ScriptureBurritoTexts import BookText, PICTURE_SUFFIXES, TEXT_SUFFIXES, convertBCVText, decodeText, getBookFromFilename, mightBeBCVText
 from BibleOrgSys.Formats.USFMBibleBook import USFMBibleBook
 from BibleOrgSys.Formats.USJBible import convertUSJToUSX
 from BibleOrgSys.Formats.USXXMLBibleBook import USXXMLBibleBook
+from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
 LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = 'ScriptureBurrito'
 PROGRAM_NAME = 'Scripture Burrito (SB) Bible handler'
-PROGRAM_VERSION = '0.03'
+PROGRAM_VERSION = '0.04'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 DEBUGGING_THIS_MODULE = False
 
@@ -67,6 +72,8 @@ _METADATA_FILENAMES = ('metadata.json', 'metadata.xml')
 _USFM_MIMES = {'text/x-usfm', 'application/x-usfm', 'text/x-burrito-sfm'}
 _USX_MIMES = {'text/x-usx', 'application/usx+xml', 'text/x-burrito-usx'}
 _USJ_MIMES = {'application/usj+json', 'application/x-usj', 'text/x-usj'}
+_ANCILLARY_ROLES = ('localedata', 'versification', 'timing',
+            'copyrightStatement', 'license', 'styleSheet', 'font', 'illustration')
 _SCOPE_BOOK_CODES = set(('GEN EXO LEV NUM DEU JOS JDG RUT 1SA 2SA 1KI 2KI 1CH 2CH EZR NEH EST JOB '
     'PSA PRO ECC SNG ISA JER LAM EZK DAN HOS JOL AMO OBA JON MIC NAM HAB ZEP HAG ZEC MAL '
     'MAT MRK LUK JHN ACT ROM 1CO 2CO GAL EPH PHP COL 1TH 2TH 1TI 2TI TIT PHM HEB JAS 1PE 2PE 1JN 2JN 3JN JUD REV '
@@ -91,6 +98,7 @@ class _Bundle:
     def __init__(self, path, burritoPath=None) -> None:
         self.path = Path(path)
         self.prefix = ''
+        self._archive, self._names = None, frozenset() # So we don't have to keep reopening a ZIP
         if burritoPath is not None:
             _safe_relative_path(burritoPath)
         if self.path.is_dir():
@@ -128,14 +136,45 @@ class _Bundle:
             if not path.is_relative_to(self.path.resolve()):
                 raise ValueError(f'Ingredient escapes bundle through a symlink: {name}')
             return path.read_bytes()
-        with zipfile.ZipFile(self.path) as archive:
-            try:
-                info = archive.getinfo(self.prefix + str(relative))
-            except KeyError as error:
-                raise FileNotFoundError(f'Missing Scripture Burrito ingredient: {name}') from error
-            if info.file_size > 256 * 1024 * 1024:
-                raise ValueError(f'Text ingredient is too large to load: {name}')
-            return archive.read(info)
+        archive = self._openArchive()
+        try:
+            info = archive.getinfo(self.prefix + str(relative))
+        except KeyError as error:
+            raise FileNotFoundError(f'Missing Scripture Burrito ingredient: {name}') from error
+        if info.file_size > 256 * 1024 * 1024:
+            raise ValueError(f'Text ingredient is too large to load: {name}')
+        return archive.read(info)
+
+    def has(self, name) -> bool:
+        try: _safe_relative_path(name)
+        except ValueError: return False
+        if self.path.is_dir():
+            return (self.path/name).is_file()
+        self._openArchive()
+        return self.prefix + name in self._names
+
+    def _openArchive(self) -> zipfile.ZipFile:
+        if self._archive is None:
+            self._archive = zipfile.ZipFile(self.path)
+            self._names = frozenset(self._archive.namelist())
+        return self._archive
+
+    def find(self, name, descriptor) -> str:
+        """Find an ingredient if the metadata doesn't have its correct path.
+
+        e.g., MRK.md or ingredients/notes_MRK.md when it's really ingredients/MRK.md
+        """
+        if self.has(name): return name
+        path = _safe_relative_path(name)
+        candidates = [f'ingredients/{path}'] if path.parts[0] != 'ingredients' else []
+        scope = descriptor.get('scope')
+        if isinstance(scope, dict) and len(scope) == 1:
+            candidates += [str(PurePosixPath(c).with_name(next(iter(scope)) + path.suffix)) for c in [name] + candidates]
+        for candidate in candidates:
+            if self.has(candidate):
+                logging.warning('Scripture Burrito metadata lists %s, but using %s', name, candidate)
+                return candidate
+        return name
 
 
 def _xml_root(data):
@@ -203,8 +242,7 @@ def _ingredient_format(name, descriptor) -> str|None:
         return 'USX'
     if mime in _USJ_MIMES:
         return 'USJ'
-    if descriptor.get('role') in ('localedata', 'versification', 'timing',
-            'copyrightStatement', 'license', 'styleSheet', 'font', 'illustration'):
+    if descriptor.get('role') in _ANCILLARY_ROLES:
         return None
     if mime in ('application/xml', 'text/xml') and (suffix == '.usx' or descriptor.get('scope')):
         return 'USX'
@@ -216,6 +254,65 @@ def _ingredient_format(name, descriptor) -> str|None:
         if suffix == '.usx': return 'USX'
         if suffix == '.usj': return 'USJ'
     return None
+
+
+def _bcv_texts(bundle, metadata, firstOnly:bool=False) -> dict:
+    """Load any texts with book/chapter/verse references which aren't USFM, USX or USJ.
+
+    Returns a dictionary with a list of ingredient names and a BookText for each book.
+    With firstOnly, stop as soon as there's something, e.g., for checking if it's worth loading.
+    """
+    ingredients, results = metadata['ingredients'], {}
+    flavorType = metadata['type'].get('flavorType', {})
+    declared = flavorType.get('currentScope', {}) if isinstance(flavorType, dict) else {}
+    allNames = None
+    def getLinkedText(link):
+        # A table might only have the paths of other ingredients, e.g., ./payload/c/cows for cows.txt and cows.jpg
+        nonlocal allNames
+        if allNames is None: allNames = set(ingredients)
+        path = str(PurePosixPath(link.removeprefix('./').removeprefix('/')))
+        bases = [f'{parent}/{path}' if str(parent) != '.' else path for parent in PurePosixPath(name).parents]
+        for base in bases:
+            textName = next((n for n in [base] + [base + s for s in TEXT_SUFFIXES]
+                             if n in allNames and PurePosixPath(n).suffix.lower() in TEXT_SUFFIXES), None)
+            pictureName = next((n for n in [base] + [base + s for s in PICTURE_SUFFIXES]
+                                if n in allNames and PurePosixPath(n).suffix.lower() in PICTURE_SUFFIXES), None)
+            if textName or pictureName:
+                if textName not in linkedTexts:
+                    linkedTexts[textName] = decodeText(bundle.read(textName)) if textName else ''
+                return linkedTexts[textName], pictureName
+        return None
+    linkedTexts = {}
+
+    for name, descriptor in ingredients.items():
+        if not isinstance(descriptor, dict) or descriptor.get('role') in _ANCILLARY_ROLES \
+        or _ingredient_format(name, descriptor) or not mightBeBCVText(name, descriptor):
+            continue
+        scope = descriptor.get('scope')
+        if isinstance(scope, dict) and len(scope) == 1 and (filenameBBB := getBookFromFilename(name)):
+            # The scopes in the metadata might be wrong, e.g., MAT.tsv with a scope of PHM when PHM isn't in this burrito
+            filenameCode = bos_books_codes_py.bos_book_code_to_usfm_abbrev(filenameBBB).upper()
+            if filenameCode not in scope and filenameCode in declared and next(iter(scope)) not in declared:
+                logging.error('Scripture Burrito metadata has the wrong scope for %s: using %s instead of %s', name, filenameCode, next(iter(scope)))
+                descriptor = {**descriptor, 'scope': {filenameCode: []}}
+        try: books = convertBCVText(name, descriptor, bundle.read(bundle.find(name, descriptor)), getLinkedText)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as error: # Keep going, because the others might be okay
+            logging.error('Unable to load Scripture Burrito ingredient %s: %s: %s', name, type(error).__name__, error)
+            continue
+        for BBB, bookText in books.items():
+            if BBB not in results:
+                results[BBB] = ([name], bookText)
+                continue
+            names, previous = results[BBB]
+            if previous.USFM or bookText.USFM:
+                logging.error('Ignored Scripture Burrito ingredient %s, because already have %s for %s', name, names[0], BBB)
+                continue
+            names.append(name)
+            previous.entries += bookText.entries
+            previous.loadErrors += bookText.loadErrors
+            previous.notKeptCounts.update(bookText.notKeptCounts)
+        if results and firstOnly: break
+    return results
 
 
 def _ingredient_scope(descriptor) -> dict:
@@ -265,12 +362,19 @@ def _text_books(data, filetype) -> list:
 
 
 def ScriptureBurritoBibleFileCheck(givenFolderName, strictCheck:bool=True, autoLoad:bool=False, autoLoadBooks:bool=False) -> 'bool | ScriptureBurritoBible | int | None':
-    """Find a text burrito in a folder/ZIP or one directory level below it."""
+    """Find a text burrito in a folder/ZIP or one directory level below it.
+
+    That includes notes, commentaries, etc. with book/chapter/verse references.
+    """
     path = Path(givenFolderName)
     if not path.exists(): return False
+    def has_text(bundle, metadata) -> bool:
+        return any(_ingredient_format(n, d) for n, d in metadata['ingredients'].items()) \
+                or bool(_bcv_texts(bundle, metadata, firstOnly=True))
     def find_burritos(candidate) -> list:
         try:
-            metadata = _read_metadata(_Bundle(candidate), allowWrapper=True)
+            bundle = _Bundle(candidate)
+            metadata = _read_metadata(bundle, allowWrapper=True)
             if metadata.get('format') == 'scripture burrito wrapper':
                 found = []
                 paths = set()
@@ -278,11 +382,11 @@ def ScriptureBurritoBibleFileCheck(givenFolderName, strictCheck:bool=True, autoL
                     selected = str(_safe_relative_path(entry['path']))
                     if selected in paths: raise ValueError('Duplicate burrito path in wrapper')
                     paths.add(selected)
-                    child = _read_metadata(_Bundle(candidate, selected))
-                    if any(_ingredient_format(n, d) for n, d in child['ingredients'].items()):
+                    childBundle = _Bundle(candidate, selected)
+                    if has_text(childBundle, _read_metadata(childBundle)):
                         found.append((candidate, selected))
                 return found
-            if not strictCheck or any(_ingredient_format(n, d) for n, d in metadata['ingredients'].items()):
+            if not strictCheck or has_text(bundle, metadata):
                 return [(candidate, None)]
         except (OSError, ValueError, TypeError, KeyError, AttributeError, ET.ParseError, zipfile.BadZipFile):
             pass
@@ -308,6 +412,10 @@ class ScriptureBurritoBible(Bible):
     conflicting fragments/editions in the same format are rejected explicitly.
     ``verifyIntegrity`` checks declared sizes and hashes (old examples use dummy
     checksums, hence this is opt-in). ZIPs can also have one enclosing directory.
+
+    If there isn't any Bible text, then any other texts with book/chapter/verse
+    references are loaded, e.g., notes, commentaries, study questions, and
+    juxtalinears. (See ScriptureBurritoTexts.py for how they're stored.)
     """
     def __init__(self, givenFolderName, givenName=None, encoding:str='utf-8', *,
                  preferredFormat:str='USFM', verifyIntegrity:bool=False, burritoPath=None) -> None:
@@ -322,6 +430,7 @@ class ScriptureBurritoBible(Bible):
         self.burritoPath = burritoPath
         self._bookSources = {}
         self.ingredientFormats = {}
+        self._BCVTexts = {} # Notes, etc. (by BBB)
 
     def preload(self) -> None:
         if self.preloadDone: return
@@ -343,6 +452,7 @@ class ScriptureBurritoBible(Bible):
             logging.warning('This Scripture Burrito is marked confidential')
         self._bookSources = {}
         self.ingredientFormats = {}
+        self._BCVTexts = {}
         self.possibleFilenameDict = {}
         self.maximumPossibleFilenameTuples = []
         self.givenBookList = []
@@ -350,12 +460,14 @@ class ScriptureBurritoBible(Bible):
         priorities = {f: i for i, f in enumerate([self.preferredFormat] +
                      [f for f in ('USFM', 'USX', 'USJ') if f != self.preferredFormat])}
         candidates = {}
+        flavorType = metadata['type'].get('flavorType', {})
+        declared = flavorType.get('currentScope', {}) if isinstance(flavorType, dict) else {}
         for name, descriptor in metadata['ingredients'].items():
             _safe_relative_path(name)
             if not isinstance(descriptor, dict):
                 raise ValueError(f'Invalid ingredient descriptor: {name}')
             filetype = _ingredient_format(name, descriptor)
-            data = bundle.read(name) if filetype or self.verifyIntegrity else None
+            data = bundle.read(bundle.find(name, descriptor)) if filetype or self.verifyIntegrity else None
             if self.verifyIntegrity:
                 _verify_ingredient(name, data, descriptor)
             if not filetype: continue # styles, licenses, LDML, versification, audio, etc.
@@ -369,10 +481,13 @@ class ScriptureBurritoBible(Bible):
                 raise ValueError(f'Ingredient {name}: declared scope {list(scope)} differs from content {sorted(actualCodes)}')
             for code, parserType, bookData in books:
                 try: BBB = bos_books_codes_py.usfm_abbrev_to_bos_book_code(code)
-                except (KeyError, ValueError) as error:
-                    raise ValueError(f'Unsupported Scripture Burrito book code {code!r} in {name}') from error
+                except (KeyError, ValueError): BBB = None
                 if not BBB:
-                    raise ValueError(f'Unsupported Scripture Burrito book code {code!r} in {name}')
+                    if code in declared: # Then it's an important part of this burrito
+                        raise ValueError(f'Unsupported Scripture Burrito book code {code!r} in {name}')
+                    logging.error('Ignored unknown Scripture Burrito book code %r in %s', code, name)
+                    countNotKept('books with unknown book codes')
+                    continue
                 candidate = (priorities[filetype], name, parserType, bookData, scope.get(code, []))
                 if BBB in candidates:
                     previous = candidates[BBB]
@@ -389,17 +504,43 @@ class ScriptureBurritoBible(Bible):
             self.maximumPossibleFilenameTuples.append((BBB, name))
             self.givenBookList.append(BBB)
             self.availableBBBs.add(BBB)
-        flavorType = metadata['type'].get('flavorType', {})
-        if candidates and isinstance(flavorType, dict):
-            declared = flavorType.get('currentScope', {})
+        if candidates:
             actual = {bos_books_codes_py.bos_book_code_to_usfm_abbrev(b).upper() for b in candidates}
             missing = set(declared) - actual
             if missing:
                 raise ValueError(f'No supported text ingredients for declared books: {sorted(missing)}')
+        else: # There's no Bible text, so see if there are any notes, etc.
+            self._loadBCVTexts(bundle, metadata, declared)
+
+    def _loadBCVTexts(self, bundle, metadata, declared) -> None:
+        """Find notes, commentaries, study questions, etc."""
+        results = _bcv_texts(bundle, metadata)
+        # Put the books in the usual order (not in the order of the ingredients)
+        for BBB in sorted(results, key=bos_books_codes_py.get_sequence_number):
+            names, self._BCVTexts[BBB] = results[BBB]
+            self._bookSources[BBB] = (names[0], 'USFM')
+            self.ingredientFormats[BBB] = 'BCVText'
+            self.possibleFilenameDict[BBB] = names[0]
+            self.maximumPossibleFilenameTuples.append((BBB, names[0]))
+            self.givenBookList.append(BBB)
+            self.availableBBBs.add(BBB)
+        if results and declared:
+            actual = {bos_books_codes_py.bos_book_code_to_usfm_abbrev(b).upper() for b in results}
+            if (missing := set(declared) - actual): # These often aren't finished
+                logging.error('No supported texts for declared books: %s', ' '.join(sorted(missing)))
 
     def applySuppliedMetadata(self, applyMetadataType):
         if applyMetadataType != 'SB':
-            return super().applySuppliedMetadata(applyMetadataType)
+            super().applySuppliedMetadata(applyMetadataType)
+            # An abbreviation that's been submitted with the burrito is preferred over the burrito's own one
+            submitted = (self.suppliedMetadata or {}).get(applyMetadataType)
+            submittedAbbreviation = submitted.get('Abbreviation') if isinstance(submitted, dict) else None
+            if submittedAbbreviation and submittedAbbreviation != self.abbreviation:
+                if self.abbreviation:
+                    logging.warning('Using submitted abbreviation %r instead of %r from the Scripture Burrito metadata',
+                                    submittedAbbreviation, self.abbreviation)
+                self.abbreviation = submittedAbbreviation
+            return
         metadata = self.suppliedMetadata['SB']
         meta = metadata.get('meta', {})
         locale = meta.get('defaultLocale', meta.get('defaultLanguage', 'en'))
@@ -422,7 +563,10 @@ class ScriptureBurritoBible(Bible):
     def _loadBookMP(self, BBB_Filename_duple) -> USFMBibleBook|USXXMLBibleBook:
         BBB, _ = BBB_Filename_duple
         name, parserType = self._bookSources[BBB]
-        data = _Bundle(self.sourceFilepath, self.burritoPath).read(name)
+        if BBB in self._BCVTexts:
+            return self._loadBCVTextBook(BBB)
+        bundle = _Bundle(self.sourceFilepath, self.burritoPath)
+        data = bundle.read(bundle.find(name, self.suppliedMetadata['SB']['ingredients'][name]))
         if self.verifyIntegrity:
             _verify_ingredient(name, data, self.suppliedMetadata['SB']['ingredients'][name])
         for code, _, bookData in _text_books(data, self.ingredientFormats[BBB]):
@@ -439,6 +583,23 @@ class ScriptureBurritoBible(Bible):
                 return book
         raise ValueError(f'Ingredient {name} no longer contains {BBB}')
 
+    def _loadBCVTextBook(self, BBB:BookCode) -> USFMBibleBook:
+        """Load notes, commentaries, study questions, etc."""
+        bookText:BookText = self._BCVTexts[BBB]
+        code = bos_books_codes_py.bos_book_code_to_usfm_abbrev(BBB).upper()
+        with tempfile.TemporaryDirectory(prefix='bos-sb-book-') as temporary:
+            (Path(temporary)/f'{code}.usfm').write_text(bookText.toUSFM(code, self.name or ''), encoding='utf-8')
+            book = USFMBibleBook(self, BBB)
+            book.versesAreOptional = True
+            book.load(f'{code}.usfm', temporary, 'utf-8')
+            book.validateMarkers()
+        for description, count in bookText.notKeptCounts.items():
+            book.countNotKept(description, count)
+        if bookText.loadErrors:
+            for loadError in bookText.loadErrors: logging.error('%s', loadError)
+            book.checkResultsDictionary.setdefault('Load Errors', []).extend(bookText.loadErrors)
+        return book
+
     def loadBook(self, BBB:BookCode, filename=None) -> None:
         if not self.preloadDone: self.preload()
         if BBB in self.books and not self.bookNeedsReloading.get(BBB): return
@@ -453,7 +614,7 @@ class ScriptureBurritoBible(Bible):
     def loadBooks(self) -> None:
         if not self.preloadDone: self.preload()
         if not self._bookSources:
-            raise ValueError('This Scripture Burrito contains no supported USFM, USX or USJ Bible text')
+            raise ValueError('This Scripture Burrito contains no supported Bible text, or other texts with book/chapter/verse references')
         # Use our per-ingredient dispatcher, not the USFM/USX container loaders:
         # those expect different container attributes and multiprocessing APIs.
         for BBB in self.givenBookList:

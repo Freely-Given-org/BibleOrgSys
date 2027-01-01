@@ -1,0 +1,16 @@
+Open English Translation (OET) — in-progress draft
+Copyright © 2010–2026 Freely-Given.org.
+
+The OET Bible text is licensed under Creative Commons Attribution-ShareAlike
+4.0 International (CC BY-SA 4.0):
+https://creativecommons.org/licenses/by-sa/4.0/
+https://openenglishtranslation.bible/About/Licence/
+
+Source and project status:
+https://github.com/Freely-Given-org/OpenEnglishTranslation--OET
+https://openenglishtranslation.bible/
+
+This package contains the publication USFM files with ESFM word numbers removed.
+The Readers’ Version and Literal Version are separate, complementary translations.
+The translation is still being developed; the package revision and timestamp are
+recorded in metadata.json. Preserve this attribution when redistributing it.
