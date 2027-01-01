@@ -1,0 +1,77 @@
+{
+  "meta": {
+    "defaultLocale": "en"
+  },
+  "idAuthorities": {
+    "x-oet": {
+      "id": "https://openenglishtranslation.bible/",
+      "name": {
+        "en": "Open English Translation"
+      }
+    }
+  },
+  "identification": {
+    "primary": {
+      "x-oet": {
+        "OET-LV": {
+          "revision": "UNSET",
+          "timestamp": "UNSET"
+        }
+      }
+    },
+    "name": {
+      "en": "Open English Translation — Literal Version"
+    },
+    "abbreviation": {
+      "en": "OET-LV"
+    },
+    "description": {
+      "en": "In-progress draft of the Open English Translation Literal Version. Publication USFM without ESFM word numbers. See https://openenglishtranslation.bible/ for status and usage notes."
+    }
+  },
+  "confidential": false,
+  "languages": [
+    {
+      "tag": "en",
+      "name": {
+        "en": "English"
+      }
+    }
+  ],
+  "agencies": [
+    {
+      "id": "x-oet::freely-given",
+      "name": {
+        "en": "Freely-Given.org"
+      },
+      "url": "https://Freely-Given.org/",
+      "roles": [
+        "rightsHolder",
+        "content",
+        "publication"
+      ]
+    }
+  ],
+  "copyright": {
+    "licenses": [
+      {
+        "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+      },
+      {
+        "ingredient": "ingredients/COPYRIGHT.txt"
+      }
+    ]
+  },
+  "type": {
+    "flavorType": {
+      "name": "scripture",
+      "flavor": {
+        "name": "textTranslation",
+        "projectType": "standard",
+        "translationType": "newTranslation",
+        "audience": "common",
+        "usfmVersion": "3.0"
+      }
+    }
+  }
+}

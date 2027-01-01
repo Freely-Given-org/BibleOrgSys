@@ -172,6 +172,7 @@ pub fn add_preverse_markers_before_headings(entries: InternalBibleEntryList, wor
         if SECTION_HEADER_FIELDS_PRECEDED_BY_PREVERSE_NUMBER.contains(&marker) {
             let mut saw_continuation_after_field = false;
             let mut inserted_verse_text = String::new();
+            let mut found_next_verse = false;
 
             // Look ahead for the next verse text, skipping over any continuation markers or other fields,
             //  but stopping if we hit a non-field marker that isn't a continuation
@@ -179,6 +180,7 @@ pub fn add_preverse_markers_before_headings(entries: InternalBibleEntryList, wor
                 let next_entry = &entries_vec[k];
                 let next_marker = next_entry.marker();
                 if next_marker == "v" {
+                    found_next_verse = true;
                     if saw_continuation_after_field && current_verse_number.is_some() {
                         if let Some(current_verse) = current_verse_number.as_deref() {
                             let verse_text = if current_verse_part_index > 0 {
@@ -201,6 +203,12 @@ pub fn add_preverse_markers_before_headings(entries: InternalBibleEntryList, wor
                     // {
                     //     break;
                 }
+            }
+
+            if !found_next_verse && saw_continuation_after_field && current_verse_part_index > 0
+                && let Some(current_verse) = current_verse_number.as_deref()
+            { // This heading is inside the last verse of the book
+                inserted_verse_text = format!("{current_verse}b");
             }
 
             if !inserted_verse_text.is_empty() && !just_added_vequals {
@@ -811,7 +819,24 @@ pub fn add_nesting_markers(
             //  (i.e., those with the same or a lower level as the highest level following heading) so the end markers precede the v=.
             // Note that sections can cross chapter boundaries,
             //  so open_markers may have a chapter marker after the section marker but we still want to close the section.
-            if let Some(rank) = ending_section_rank(j, &entries_vec) {
+            let ending_rank = ending_section_rank(j, &entries_vec);
+            // The verse might still be open here if it contains a section heading or if the paragraph continues,
+            //  so close it now while we still have its number (after closing any ending sections that were opened inside it).
+            if verse_has_ended(j, &entries_vec)
+                && let Some(v_pos) = open_markers.iter().rposition(|m| m == "v")
+            {
+                if let Some(rank) = ending_rank {
+                    for ix in (v_pos + 1..open_markers.len()).rev() {
+                        if section_rank(&open_markers[ix]).is_some_and(|open_rank| open_rank >= rank) {
+                            let m = open_markers.remove(ix);
+                            new_lines.push(InternalBibleEntry::end_marker(format!("¬{}", m), "").unwrap());
+                        }
+                    }
+                }
+                open_markers.remove(v_pos);
+                new_lines.push(InternalBibleEntry::end_marker("¬v", current_verse.as_str()).unwrap());
+            }
+            if let Some(rank) = ending_rank {
                 close_sections_from_rank(rank, SectionsToClose::All, &mut open_markers, &mut new_lines);
             }
 
@@ -852,10 +877,12 @@ pub fn add_nesting_markers(
                         made_change = true;
                     } else if let Some(last_p) = &last_p_marker {
                         if last_open_m == last_p.as_str() {
-                            if have_strict_checking_flag() || cfg!(debug_assertions) {
-                                assert_ne!(new_lines.last().expect("Must be there").marker(), "v=", "Adding ¬{} after v= with open_markers=[{}]", last_open_m, open_markers.join(", ")); }
                             open_markers.pop();
+                            // If there's no new paragraph after this heading (e.g., in some Septuagints),
+                            //  the v= didn't close the paragraph, so it needs to be closed before the v=.
+                            let preverse_entry = if new_lines.last().is_some_and(|entry| entry.marker() == "v=") { new_lines.pop() } else { None };
                             new_lines.push(InternalBibleEntry::end_marker(format!("¬{}", last_open_m), "").unwrap());
+                            if let Some(entry) = preverse_entry { new_lines.push(entry); }
                             made_change = true;
                         }
                     }
@@ -1541,6 +1568,69 @@ mod tests {
             "id", "chapters", "c",
             "p", "v", "v~", "¬p", "v=", "s1", "v~", "¬v", "v", "v~", "¬v",
             "¬s1", "¬c", "¬chapters",
+        ]);
+    }
+
+    /// Like nest_markers(), but with the text as well, e.g., "¬v 3"
+    fn nest_lines(test_name: &str, lines: &[(&str, &str)]) -> Vec<String> {
+        set_strict_checking_flag(true);
+        let mut list = InternalBibleEntryList::new();
+        for (marker, text) in lines {
+            list.push(InternalBibleEntry::simple(marker, text));
+        }
+        let list = add_additional_markers(list, test_name, "CO2");
+        list.iter().map(|e| format!("{} {}", e.marker(), e.clean_text()).trim_end().to_string()).collect()
+    }
+
+    #[test]
+    fn test_verse_with_a_heading_inside_it_ends_with_its_own_number() {
+        let lines = nest_lines("test_verse_with_a_heading_inside_it", &[
+            ("id", "2CO"), ("c", "1"),
+            ("s1", "A"), ("p", ""), ("v", "3"), ("v~", "Three."),
+            ("s1", "B"), ("p", ""), ("v~", "Still three."),
+            ("s1", "C"), ("p", ""), ("v", "4"), ("v~", "Four."),
+            ("s1", "D"), ("p", ""), ("v~", "Still four."),
+        ]);
+        assert_eq!(lines, [
+            "id 2CO", "chapters", "c 1",
+            "v= 3", "s1 A", "p", "v 3", "v~ Three.", "¬p", "¬s1",
+            "v= 3b", "s1 B", "p", "v~ Still three.", "¬p", "¬s1", "¬v 3b",
+            "v= 4", "s1 C", "p", "v 4", "v~ Four.", "¬p", "¬s1",
+            "v= 4b", "s1 D", "p", "v~ Still four.", "¬p", "¬s1", "¬v 4b", // Also in the last verse of the book
+            "¬c 1", "¬chapters",
+        ]);
+    }
+
+    #[test]
+    fn test_heading_before_verse_without_new_paragraph() {
+        let lines = nest_lines("test_heading_before_verse_without_new_paragraph", &[
+            ("id", "2CO"), ("c", "1"),
+            ("p", ""), ("v", "1"), ("v~", "One."),
+            ("s1", "A"), ("v", "2"), ("v~", "Two."),
+        ]);
+        assert_eq!(lines, [
+            "id 2CO", "chapters", "c 1",
+            "p", "v 1", "v~ One.", "¬v 1", "¬p",
+            "v= 2", "s1 A", "v 2", "v~ Two.", "¬v 2",
+            "¬s1", "¬c 1", "¬chapters",
+        ]);
+    }
+
+    #[test]
+    fn test_verse_ends_before_a_speaker_in_the_same_paragraph() {
+        // e.g., an empty sp (used as a blank line) before a verse, but without a new paragraph
+        let lines = nest_lines("test_verse_ends_before_a_speaker", &[
+            ("id", "2CO"), ("c", "1"),
+            ("p", ""), ("v", "1"), ("v~", "One."),
+            ("sp", ""), ("v", "2-8"), ("v~", "Two."), ("q1", ""), ("v~", "More."),
+            ("sp", ""), ("v", "9"), ("v~", "Nine."),
+        ]);
+        assert_eq!(lines, [
+            "id 2CO", "chapters", "c 1",
+            "p", "v 1", "v~ One.", "¬v 1",
+            "v= 2-8", "sp", "v 2-8", "v~ Two.", "¬p", "q1", "v~ More.", "¬v 2-8",
+            "v= 9", "sp", "v 9", "v~ Nine.", "¬v 9", "¬q1",
+            "¬c 1", "¬chapters",
         ]);
     }
 

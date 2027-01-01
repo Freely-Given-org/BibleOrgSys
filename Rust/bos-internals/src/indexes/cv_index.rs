@@ -598,7 +598,7 @@ impl InternalBibleBookCVIndex {
                     "{} {} {}:{} final CV index entry start is wrong: finished at {}, now {}+{}-1= {}",
                     self.work_name(), self.bos_book_code(), current_chapter, current_verse,
                     last_end_line_index, current_start_line_index, line_entry_count, current_end_line_index);
-            assert!(current_end_line_index > current_start_line_index || !is_chapter_verse_book(self.bos_book_code()),
+            assert!(current_end_line_index > current_start_line_index || current_chapter == "-1" || !is_chapter_verse_book(self.bos_book_code()), // There might only be an introduction
                     "{} {} {}:{} final CV index entry end is wrong: finished at {}, now {}+{}-1= {}",
                     self.work_name(), self.bos_book_code(), current_chapter, current_verse,
                     last_end_line_index, current_start_line_index, line_entry_count, current_end_line_index);

@@ -57,7 +57,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USFMBibleBook"
 PROGRAM_NAME = "USFM Bible book handler"
-PROGRAM_VERSION = '0.81'
+PROGRAM_VERSION = '0.82'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -829,7 +829,7 @@ class USFMBibleBook( BibleBook ):
             elif marker=='v' and text.strip():
                 # print( f"{self.workName} {self.BBB} {C}:{V} v {text=}" )
                 newV = text.split()[0] # Why does this give an IndexError if text==' '
-                if V=='0' and not re.match( r'1(?!\d)', newV ): # Allows for 1a, 1-2, 1–2, etc.
+                if V=='0' and not self.versesAreOptional and not re.match( r'1(?!\d)', newV ): # Allows for 1a, 1-2, 1–2, etc.
                     loadErrors.append( f"{self.BBB} {C}:{V} Expected v1 after chapter marker not {newV!r}" )
                     logging.error( f"Unexpected {newV!r} verse number immediately after chapter field after {self.BBB} {C}:{V}" )
                 V = newV
