@@ -751,7 +751,8 @@ def createUSFXXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
 
         def closeParagraph() -> None:
             """ Close any open paragraph or table """
-            nonlocal openParaTag, haveOpenTable
+            nonlocal openParaTag, haveOpenTable, haveOpenTitle
+            haveOpenTitle = False
             if openParaTag:
                 xw.removeFinalNewline( suppressFollowingIndent=True )
                 xw.writeLineClose( openParaTag )
@@ -799,7 +800,7 @@ def createUSFXXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
 
         C, V = '-1', '-1' # So first/id line starts at -1:0
         xw.writeLineOpen( 'book', ('id',USFXAbbrev) )
-        openParaTag, haveOpenTable, rowXML, paraJustOpened = None, False, None, False
+        openParaTag, haveOpenTable, haveOpenTitle, rowXML, paraJustOpened = None, False, False, None, False
         gotVP = None
         for processedBibleEntry in bkData._processedLines: # Process internal Bible data lines
             marker, originalMarker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getOriginalMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
@@ -822,6 +823,7 @@ def createUSFXXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                     verseXML = f'<v id="{MLWriter.escape_characters( V )}" />'
                     if gotVP and gotVP != V: verseXML += f'<vp>{MLWriter.escape_characters( gotVP )}</vp>' # The verse number to be published
                     gotVP = None
+                    if haveOpenTitle: closeParagraph() # There's no paragraph marker between the title (e.g., of a psalm) and the verse
                     writeInline( verseXML )
             elif marker in ('v~','c~','XXXp~'):
                 if text or extras: writeInline( getInlineXML( text, extras ) )
@@ -860,6 +862,7 @@ def createUSFXXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, val
                     writeParagraphLevel( originalMarker, None ) # Verses can follow
                     paraJustOpened = True
                     if text or extras: writeInline( getInlineXML( text, extras ) )
+                    haveOpenTitle = marker == 'd' and bool( text.strip() )
                 else: # e.g., mt, s, ip, ib
                     if markerContentType not in ('A','N'):
                         logger.debug( f"BibleWriter.toUSFXXML: ToProgrammer — should be 'A': {marker!r} is {markerContentType!r} Why?" )

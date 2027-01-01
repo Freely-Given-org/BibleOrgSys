@@ -6,7 +6,7 @@
 #
 # Module exporting a Bible as HTML5 pages
 #
-# Copyright (C) 2010-2026 Robert Hunt
+# Copyright (C) 2010-2027 Robert Hunt
 # Author: Robert Hunt <Freely.Given.org+BOS@gmail.com>
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -40,7 +40,6 @@ from BibleOrgSys.BibleOrgSysGlobals import vPrint, dPrint
 from BibleOrgSys.BibleWriter import PROGRAM_NAME as BW_PROGRAM_NAME, PROGRAM_VERSION as BW_PROGRAM_VERSION
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
 from BibleOrgSys.Internals.ExportFigures import Figure, FigureFinder, getAllFigureTexts
-from BibleOrgSys.Internals.ExportHelpers import removeDirectionMarks
 from BibleOrgSys.Internals.InlineMarkup import getFigureFields, USFM_OPTIONAL_LINE_BREAK_RE, USFM_TABLE_CELL_RE, removeMilestonesAndAttributes, advancePrechapterV
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, InternalBibleExtraList
 from BibleOrgSys.Reference.BibleOrganisationalSystems import BibleOrganisationalSystem
@@ -54,7 +53,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_M
 LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "HTML5Bible"
 PROGRAM_NAME = "HTML5 Bible exporter"
-PROGRAM_VERSION = '0.08'
+PROGRAM_VERSION = '0.09'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -210,6 +209,41 @@ def hideAngleBrackets( text:str ) -> str: return text.replace( '<', '\x02' ).rep
 def showAngleBrackets( HTMLText:str ) -> str: return HTMLText.replace( '\x02', '&lt;' ).replace( '\x03', '&gt;' )
 
 
+def getHTMLAnchor( C:str, V:str ) -> str|None:
+    """
+    Returns the ID of the chapter or verse that we're currently in, e.g., C3V16 (must be the same as the ID that the verse gets),
+        or CS3 before the first verse of a chapter, e.g., for a note in a psalm title,
+        or None if there's nothing to link to, e.g., in an introduction.
+
+    We don't use the origin that's printed in a note, because that can be anything, e.g., 3.16 or 3,16 or 3:16a or just 16.
+        (Must match html_anchor in export.rs)
+    """
+    if C in ('','-1','0'): return None
+    if C.isdecimal() and not C.isascii(): C = str( int( C ) ) # A reference might use the digits of its own language
+    if V.isdecimal() and not V.isascii(): V = str( int( V ) )
+    return f'CS{C}' if V in ('','-1','0') else f'C{C}V{V}'
+
+def getVerseNumbersIn( V:str ) -> list[int]:
+    """
+    Returns the numbers of the verses in a verse field which isn't just a number, e.g., [50,51] for 50-51, or [4] for 4a.
+        (Must match verse_numbers_in in export.rs)
+    """
+    numbers:list[int] = []
+    if not V.isdigit():
+        for part in V.split( ',' ):
+            if (found := [int(digits) for digits in re.findall( '[0-9]+', part )]):
+                numbers += range( found[0], min( max( found[0], found[-1] ), found[0]+200 ) + 1 ) # (No chapter has more than 176 verses)
+    return numbers
+# end of getVerseNumbersIn
+
+
+def getNoteOriginHTML( className:str, originCV:str, origin:str, C:str, V:str ) -> str:
+    """ Returns the HTML for the origin of a note, with a link back to the place in the text if there is one. """
+    anchor = getHTMLAnchor( C, V )
+    return f'<a class="{className}" title="Go back up to {originCV} in the text" href="#{anchor}">{origin}</a> ' if anchor \
+            else f'<a class="{className}">{origin}</a> '
+
+
 def formatHTMLVerseText( BBB:BookCode, C:str, V:str, givenText:str, extras:InternalBibleExtraList, ourGlobals:dict ):
     """
     Format character codes within the text into HTML
@@ -225,28 +259,6 @@ def formatHTMLVerseText( BBB:BookCode, C:str, V:str, givenText:str, extras:Inter
         Returns the HTML5 text with footnotes and xrefs processed.
         It also accumulates HTML5 in ourGlobals for the end notes.
         """
-        def liveCV( CV:str ) -> str:
-            """
-            Given a CV text (in the same book), make it live
-                e.g., given 1:3 return #C1V3
-                    given 17:4-9 return #C17V4
-                    given 1:1-3:19 return #C1V1
-            """
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"formatHTMLVerseText.liveCV( {repr(CV)} )" )
-            if len(CV) < 3: return ''
-            if CV and CV[-1]==':': CV = CV[:-1]
-
-            result = 'C' + removeDirectionMarks( CV ).strip().replace( ':', 'V')
-            for bridgeChar in ('-', '–', '—'): # hyphen, endash, emdash
-                ix = result.find( bridgeChar )
-                if ix != -1: result = result[:ix] # Remove verse bridges
-            #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, " returns", result )
-            if BibleOrgSysGlobals.debugFlag and (result.count('C')>1 or result.count('V')>1):
-                vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"formatHTMLVerseText.liveCV: programming error: Didn't handle reference correctly: {CV!r} -> {result!r}" )
-            return '#' + result
-        # end of liveCV
-
-
         def processNote( rawFootnoteContents, ourGlobals, noteType ) -> str:
             """
             Return the HTML5 for the processed footnote or endnote.
@@ -279,6 +291,9 @@ def formatHTMLVerseText( BBB:BookCode, C:str, V:str, givenText:str, extras:Inter
                     if marker is None:
                         #if txt not in '-+': # just a caller
                         caller = txt
+                    elif marker == 'fr' and origin.strip(): # Later ones are sub-labels, e.g., b
+                        fnText += txt
+                        fnTitle += txt
                     elif marker == 'fr':
                         origin = txt
                         originCV = origin
@@ -329,7 +344,7 @@ def formatHTMLVerseText( BBB:BookCode, C:str, V:str, givenText:str, extras:Inter
 
             endHTML5 = f'<p id="{idName}" class="{noteType}">'
             if originCV:
-                endHTML5 += f'<a class="{noteType}Origin" title="Go back up to {originCV} in the text" href="{liveCV(originCV)}">{origin}</a> '
+                endHTML5 += getNoteOriginHTML( f'{noteType}Origin', originCV, origin, C, V )
             endHTML5 += f'<span class="{noteType}Entry">{fnText}</span>'
             endHTML5 += '</p>'
 
@@ -366,6 +381,8 @@ def formatHTMLVerseText( BBB:BookCode, C:str, V:str, givenText:str, extras:Inter
                     if marker is None:
                         #if txt not in '-+': # just a caller
                         caller = txt
+                    elif marker == 'xo' and originCV: # Later ones are sub-labels, e.g., b
+                        xrefText += txt
                     elif marker == 'xo':
                         origin = txt
                         originCV = origin
@@ -389,8 +406,8 @@ def formatHTMLVerseText( BBB:BookCode, C:str, V:str, givenText:str, extras:Inter
             endHTML5 = f'<p id="XRef{xrefIndex}" class="xref">'
             if not origin: # we'll try to make one
                 originCV = f"{C}:{V}"
-            if originCV: # This only handles CV separator of : so far
-                endHTML5 += f'<a class="xrefOrigin" title="Go back up to {originCV} in the text" href="{liveCV(originCV)}">{originCV}</a> '
+            if originCV:
+                endHTML5 += getNoteOriginHTML( 'xrefOrigin', originCV, originCV, C, V )
             endHTML5 += f'<span class="xrefEntry">{xrefText}</span>'
             endHTML5 += '</p>'
 
@@ -551,7 +568,12 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
             ix = bkList.index( myBBB )
             if ix > 0:
                 writerObject.writeLineOpenClose( 'a', 'Previous book', [('href',filenameDict[bkList[ix-1]]),('class','bookNav')] )
-            writerObject.writeLineOpenClose( 'a', 'Book start', [('href','#C1V1'),('class','bookNav')] )
+            # Some books don't have a 1:1, e.g., a preface or ESG, so then it's the first verse or chapter that we do have
+            startC = startV = ''
+            for entry in BibleObject.books[myBBB]._processedLines:
+                if entry.getMarker()=='c' and not startC: startC = entry.getCleanText()
+                elif entry.getMarker()=='v' and startC: startV = entry.getCleanText(); break
+            if (anchor := getHTMLAnchor( startC, startV )): writerObject.writeLineOpenClose( 'a', 'Book start', [('href',f'#{anchor}'),('class','bookNav')] )
             if ix < len(bkList)-1:
                 writerObject.writeLineOpenClose( 'a', 'Next book', [('href',filenameDict[bkList[ix+1]]),('class','bookNav')] )
         writerObject.writeLineClose( 'header' )
@@ -638,7 +660,8 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
         assert refTuple and len(refTuple)==4
         assert refTuple[0] is None or ( refTuple[0] and len(refTuple[0])==3 ) #BBB
         if refTuple[0] in filenameDict:
-            return f'{filenameDict[refTuple[0]]}#C{refTuple[1]}V{refTuple[2]}'
+            anchor = getHTMLAnchor( refTuple[1], refTuple[2] ) # Might be a whole chapter, e.g., Psalms 1–41
+            return f'{filenameDict[refTuple[0]]}#{anchor}' if anchor else filenameDict[refTuple[0]]
         else: logger.error( f"toHTML5.convertToPageReference can't find book: {refTuple[0]!r}" )
     # end of createHTML5Files.convertToPageReference
 
@@ -751,7 +774,15 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
         html5Globals['footnoteHTML5'], html5Globals['endnoteHTML5'], html5Globals['xrefHTML5'] = [], [], []
         gotVP = None
         C, V = '-1', '-1' # So first/id line starts at -1:0
-        for processedBibleEntry in withPublishedVerseNumbers( bkData._processedLines ): # Process internal Bible data lines
+
+        # Links can be to any verse, so those that are only in a verse range (or only in parts like 4a and 4b) need an ID as well,
+        #   but each ID can only be used once
+        processedLines, usedIDs, idC = withPublishedVerseNumbers( bkData._processedLines ), set(), '-1'
+        for processedBibleEntry in processedLines:
+            if processedBibleEntry.getMarker() == 'c': idC = processedBibleEntry.getAdjustedText()
+            elif processedBibleEntry.getMarker() == 'v': usedIDs.add( f'C{idC}V{processedBibleEntry.getAdjustedText()}' )
+
+        for processedBibleEntry in processedLines: # Process internal Bible data lines
             marker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
             text, extras = removeMilestonesAndAttributes( text, extras )
             haveExtraFormatting = True if extras else False
@@ -763,7 +794,7 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
             if marker in USFM_PRECHAPTER_MARKERS:
                 if BibleObject.doExtraChecking:
                     assert C=='-1' or marker=='rem' or marker.startswith('mte')
-                V = advancePrechapterV( V )
+                if C in ('-1','0'): V = advancePrechapterV( V ) # (There can also be a rem line inside a chapter)
 
             # Markers usually only found in the introduction
             if marker in OFTEN_IGNORED_USFM_HEADER_MARKERS or marker in ('ie',): # Just ignore these lines
@@ -849,6 +880,10 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
                 if not haveOpenParagraph:
                     logger.warning( f"toHTML5: Have verse number {text} outside a paragraph in {BBB} {C}:{V}" )
                 writerObject.writeLineOpen( 'span', [('class','verse'),('id','C'+C+'V'+V)] ); haveOpenVerse = True
+                for number in getVerseNumbersIn( V ):
+                    if (verseID := f'C{C}V{number}') not in usedIDs:
+                        usedIDs.add( verseID )
+                        writerObject.writeLineOpenClose( 'span', '', ('id',verseID) )
                 if text == '1': # Different treatment for verse 1
                     writerObject.writeLineOpenClose( 'span', ' ', ('class','verseOnePrespace') )
                     writerObject.writeLineOpenClose( 'span', text, ('class','verseOneNumber') )

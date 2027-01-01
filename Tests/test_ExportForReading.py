@@ -183,7 +183,7 @@ class ExportForReadingTests( unittest.TestCase ):
         self.assertIn( '<VERS vnumber="2" enumber="3">', getText( 'toZefaniaXML', '*.xml' ) )
         HTML = getText( 'toHTML5', '**/*ACT.html' )
         self.assertIn( 'id="C1V2-3"', HTML )
-        self.assertIn( 'href="#C1V2"', HTML ) # From the note
+        self.assertIn( 'href="#C1V2-3"', HTML ) # From the note (must be the same as the ID)
         verses = self.getSQLVerses( bible, 'toMySword', '**/*.mybible', 'SELECT * FROM Bible' )
         self.assertEqual( [(C,V) for (_B,C,V),verseText in verses.items() if 'Two' in (verseText or '')], [(1,2)] ) # Not repeated for verse 3
 

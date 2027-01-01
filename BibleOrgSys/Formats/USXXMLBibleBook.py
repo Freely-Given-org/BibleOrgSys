@@ -6,7 +6,7 @@
 #
 # Module handling USX Bible Book xml
 #
-# Copyright (C) 2012-2026 Robert Hunt
+# Copyright (C) 2012-2027 Robert Hunt
 # Author: Robert Hunt <Freely.Given.org+BOS@gmail.com>
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this

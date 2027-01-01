@@ -6,7 +6,7 @@
 #
 # Module handling the Hebrew lexicon
 #
-# Copyright (C) 2011-2026 Robert Hunt
+# Copyright (C) 2011-2027 Robert Hunt
 # Author: Robert Hunt <Freely.Given.org+BOS@gmail.com>
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this

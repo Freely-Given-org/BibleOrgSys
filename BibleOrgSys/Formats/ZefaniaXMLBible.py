@@ -6,7 +6,7 @@
 #
 # Module handling Zefania XML Bibles
 #
-# Copyright (C) 2013-2026 Robert Hunt
+# Copyright (C) 2013-2027 Robert Hunt
 # Author: Robert Hunt <Freely.Given.org+BOS@gmail.com>
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -77,7 +77,7 @@ from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Formats.OSISXMLBible import OSIS_NOTE_ELEMENTS, OSIS_NOTE_WRAPPERS, OSIS_WORD_MARKERS, OSIS_NOTE_MARKER_RE, \
                                     USFM_CHARACTER_MARKER_RE, USFM_TABLE_CELL_RE
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
-from BibleOrgSys.Internals.InlineMarkup import ALTERNATE_NUMBER_RE, USFM_MILESTONE_RE, USFM_OPTIONAL_LINE_BREAK_RE, getStrongsNumbers, removeMilestonesAndAttributes
+from BibleOrgSys.Internals.InlineMarkup import ALTERNATE_NUMBER_RE, USFM_MILESTONE_RE, USFM_OPTIONAL_LINE_BREAK_RE, getNoteSubLabel, getStrongsNumbers, removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, InternalBibleExtraList
 from BibleOrgSys.Internals.MalformedXML import keepWellFormedBooks
 from BibleOrgSys.Reference.BibleReferences import BibleReferenceList, quietReferenceMessages
@@ -1046,6 +1046,7 @@ def createZefaniaXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, 
         parts = OSIS_NOTE_MARKER_RE.split( convertUSFMCharacterMarkersToZefania( escapeXMLText( USFMnote ), context ) ) # [caller, plus, marker, star, text, …]
         _caller, _space, leadingText = parts[0].lstrip().partition( ' ' ) # The note text might follow the caller directly (without \\ft)
         zefNote:list[str] = [leadingText] if leadingText else []
+        haveOrigin = False
         scopes:list[str] = []
 
         openStack:list[tuple[str,str,bool]] = [] # (USFMMarker, ZefaniaCloseString, isWrapper)
@@ -1064,7 +1065,9 @@ def createZefaniaXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, 
                     if openStack[stackIndex][2]: closeTo( stackIndex+1 ); break
                 else: closeTo( 0 )
             closeString = ''
-            if marker in ('fr','xo'): # The anchor isn't needed
+            if marker in ('fr','xo'): # The anchor isn't needed (except for the a and b, etc. if there's more than one)
+                zefNote.append( getNoteSubLabel( USFMnote, noteText, isFirst=not haveOrigin ) )
+                haveOrigin = True
                 openStack.append( (marker, '', False) )
                 continue
             if marker == 'xt':

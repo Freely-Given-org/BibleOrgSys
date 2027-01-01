@@ -18,15 +18,18 @@ from pathlib import Path
 import pickle
 import tempfile
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.append( os.path.abspath( os.path.join( os.path.dirname(__file__), '../' ) ) )
 from BibleOrgSys import BibleOrgSysGlobals
+from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Formats.DBLBible import DBLBible
 from BibleOrgSys.Formats.OSISXMLBible import OSISXMLBible
 from BibleOrgSys.Formats.PTX7Bible import loadPTXVersifications as loadPTX7Versifications
 from BibleOrgSys.Formats.PTX8Bible import loadPTX8Versifications
 from BibleOrgSys.Formats.SwordBible import SwordBible
 from BibleOrgSys.Formats.SwordModules import OSISVerseImporter
+from BibleOrgSys.Formats.theWordBible import handleRTFLine
 from BibleOrgSys.Formats.UnboundBible import UnboundBible
 from BibleOrgSys.Formats.USFMBible import USFMBible
 from BibleOrgSys.Formats.USFM2Bible import USFM2Bible
@@ -265,6 +268,30 @@ class LoadedInformationTests( unittest.TestCase ):
         importer = OSISVerseImporter( book )
         for V,verse in enumerate( verses, start=1 ): importer.addEntry( verse, '1', str( V ) )
         return book._rawLines
+
+    def test_Sword_spacesAfterElements( self ) -> None:
+        """ A space after a marker is only part of the marker, so a space at the start of the text must go before it (e.g., KJV Genesis 1:5 and 1 John 2:23). """
+        self.addCleanup( takeNotKeptCounts )
+        for source,expected in (
+                ('One<note type="study"><catchWord>And…</catchWord>: Heb. <rdg type="x-literal">the morning was</rdg> etc.</note>',
+                    'One\\f + \\ft \\fq And…\\ft : Heb. \\fqa the morning was \\ft etc.\\f*'),
+                ('One<note type="study"><catchWord>And</catchWord>: or, <rdg type="alternate">this</rdg>, etc.</note>',
+                    'One\\f + \\ft \\fq And\\ft : or, \\fqa this\\ft , etc.\\f*'),
+                ('[<transChange type="added">but</transChange>]<transChange type="added"> he</transChange> that', '[\\add but\\add*] \\add he\\add* that'),
+                ('the<transChange type="added"><w lemma="strong:G01"> man</w></transChange> went', 'the \\add \\+w man|strong="G1"\\+w*\\add* went'),
+                ('<transChange type="added"> He</transChange> went', '\\add He\\add* went') ):
+            with self.subTest( source ): self.assertEqual( self.importOSISVerses( source ), [('v',f'1 {expected}')] )
+
+    def test_charactersEscapedTwice( self ) -> None:
+        """ The LEB for MySword has &amp;amp; in a footnote in 1 Samuel 2:13. """
+        for source,expected,numWarnings in (('1 &amp; 2', '1 & 2', 0), ('1 &amp;amp; 2', '1 & 2', 1), ('1 &amp;amp;lt; 2', '1 < 2', 1), ('R&amp;D; x', 'R&D; x', 0)):
+            with self.subTest( source ):
+                book = BibleBook( Bible(), 'SA2' )
+                book.objectTypeString = 'theWord'
+                with mock.patch.object( logging, 'warning' ) as warning: # Logging is disabled for these tests
+                    handleRTFLine( 'TEST', 'SA2', 1, 2, source, book, {'hasTS1':False, 'haveParagraph':False} )
+                self.assertEqual( book._rawLines[-1], ('v',f'2 {expected}') )
+                self.assertEqual( len( [call for call in warning.call_args_list if 'escaped twice' in call.args[0]] ), numWarnings )
 
     def test_Sword_words( self ) -> None:
         self.addCleanup( takeNotKeptCounts )

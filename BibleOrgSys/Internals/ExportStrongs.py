@@ -41,10 +41,10 @@ from bible_organisational_system import InternalBibleEntry, InternalBibleEntryLi
 from BibleOrgSys.Internals.InlineMarkup import getStrongsLanguage
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ExportStrongs"
 PROGRAM_NAME = "BOS Strong's numbers export helper"
-PROGRAM_VERSION = '0.02'
+PROGRAM_VERSION = '0.03'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -58,6 +58,7 @@ MARKER_RE = re.compile( r'\\(\+?)([a-z][a-z0-9-]*)(\*?)' )
 NUMBERED_WORD_RE = re.compile( NOTE_FIELD + r'|¦(?P<rows>[1-9][0-9]*(?:\+[1-9][0-9]*)*)', re.DOTALL )
 WORD_FIELD_RE = re.compile( NOTE_FIELD + r'|\\(?P<plus>\+?)w (?P<word>(?:[^|\\]|\\(?!\+?w\*))*)\|(?P<attributes>[^\\]*)\\(?P=plus)w\*', re.DOTALL )
 BARE_NUMBER_RE = re.compile( NOTE_FIELD + r'|\\(?P<plus>\+?)str (?P<number>[^\\]*)\\(?P=plus)str\*', re.DOTALL )
+WORD_OR_NUMBER_RE = re.compile( WORD_FIELD_RE.pattern + r'|\\(?P<numberPlus>\+?)str (?P<number>[^\\]*)\\(?P=numberPlus)str\*', re.DOTALL )
 
 WORD_JOINERS = ('',' ','-','_','=','÷') # The characters that can be between the words of a phrase (some are only used in the OET-LV)
 ONLY_ALIGNMENT_ATTRIBUTES_RE = re.compile( r'\s*(?:x-occurrences?="[^"]*"\s*)*' ) # These have no meaning without the alignments
@@ -235,6 +236,72 @@ def _addAlignedNumbers( bookObject ) -> dict[int,InternalBibleEntry]:
 # end of _addAlignedNumbers
 
 
+def _addToAttributes( attributes:str, before:list[str], after:list[str] ) -> str:
+    """ Add more Strong's numbers to the attributes of a word, e.g., strong="G4250" with G2228 after it becomes strong="G4250,G2228" """
+    if attributes.strip() and '=' not in attributes: attributes = f'lemma="{attributes.strip()}"' # The default attribute doesn't need its name when it's by itself
+    match = STRONGS_ATTRIBUTE_RE.search( attributes )
+    if match:
+        end = attributes.index( '"', match.end()-1 )
+        numbers = ','.join( before + [attributes[match.end()-1:end]] + after )
+        return f'{attributes[:match.end()-1]}{numbers}{attributes[end:]}'
+    return f'strong="{",".join( before+after )}" {attributes}'.rstrip()
+# end of _addToAttributes
+
+
+def _mergeNumbersIntoWordFields( entry, language:str ):
+    """
+    If the words in a line already have their Strong's numbers, any numbers by themselves are for words that aren't translated,
+        e.g., \\w before|strong="G4250"\\w*\\str G2228\\str* they
+    (We get these from Sword modules like the KJV.)
+
+    Because most formats can only put a number on a word, put them onto the nearest word,
+        i.e., the word that they're beside, otherwise the last word before them, otherwise the first word after them.
+    But we don't guess if there's other (unnumbered) words in between, so then they're left as they were.
+
+    Returns either a new entry, or the same one if there's nothing to change.
+    """
+    extras = list( entry.getExtras() or () )
+    places = [j for j,extra in enumerate( extras ) if extra.getType() in ('ww','str')]
+    original = entry.getOriginalText() or ''
+    fields = [match for match in WORD_OR_NUMBER_RE.finditer( original ) if match['note'] is None]
+    if [extras[j].getType() for j in places] != ['str' if match['word'] is None else 'ww' for match in fields]: return entry
+    if 'ww' not in (extras[j].getType() for j in places): return entry
+
+    def getGap( start:int, end:int ) -> str|None:
+        """ Returns any punctuation and spaces between two fields, or None if there's any other words there. """
+        gap = ANY_MARKER_RE.sub( '', BARE_NUMBER_RE.sub( '', original[start:end] ) )
+        return None if re.search( r'\w', gap ) else gap
+
+    addBefore, addAfter, usedNumbers = defaultdict( list ), defaultdict( list ), set()
+    for n,match in enumerate( fields ):
+        if match['word'] is not None or not (numbers := parseStrongsNumbers( match['number'], language )): continue
+        previousWord = next( (k for k in range( n-1, -1, -1 ) if fields[k]['word'] is not None), None )
+        nextWord = next( (k for k in range( n+1, len(fields) ) if fields[k]['word'] is not None), None )
+        gapBefore = None if previousWord is None else getGap( fields[previousWord].end(), match.start() )
+        gapAfter = None if nextWord is None else getGap( match.end(), fields[nextWord].start() )
+        if gapBefore is not None and ( gapAfter != '' or not any( char.isspace() for char in gapBefore ) ): addAfter[previousWord] += map( str, numbers )
+        elif gapAfter is not None: addBefore[nextWord] += map( str, numbers )
+        else: continue
+        usedNumbers.add( n )
+    if not usedNumbers: return entry
+
+    pieces, lastIndex = [], 0
+    for n,match in enumerate( fields ):
+        if n in usedNumbers:
+            pieces.append( original[lastIndex:match.start()] )
+            lastIndex = match.end()
+        elif n in addBefore or n in addAfter:
+            pieces += (original[lastIndex:match.start('attributes')], _addToAttributes( match['attributes'], addBefore[n], addAfter[n] ))
+            lastIndex = match.end('attributes')
+            extra = extras[places[n]]
+            word, _bar, attributes = extra.getText().partition( '|' )
+            extras[places[n]] = InternalBibleExtra( 'ww', extra.getIndex(), f'{word}|{_addToAttributes( attributes, addBefore[n], addAfter[n] )}', _cleanExtraText( extra ) )
+    pieces.append( original[lastIndex:] )
+    removedPlaces = { places[n] for n in usedNumbers }
+    return _withNewTexts( entry, originalText=''.join( pieces ), extras=[extra for j,extra in enumerate( extras ) if j not in removedPlaces] )
+# end of _mergeNumbersIntoWordFields
+
+
 def _addBareNumbers( bookObject ) -> dict[int,InternalBibleEntry]:
     """
     Put Strong's numbers that are by themselves, e.g., days\\str 3117\\str*, onto the word before them.
@@ -245,10 +312,16 @@ def _addBareNumbers( bookObject ) -> dict[int,InternalBibleEntry]:
 
     Returns the new entries, along with their indexes.
     """
+    language = getStrongsLanguage( bookObject.BBB )
+    newEntries:dict[int,InternalBibleEntry] = {}
     markedTexts:dict[int,tuple[str,str,list,list]] = {}
     numAttached = numSpaced = 0
     for entryIndex,entry in enumerate( bookObject._processedLines ):
         if not any( extra.getType() == 'str' for extra in entry.getExtras() or () ): continue
+        mergedEntry = _mergeNumbersIntoWordFields( entry, language )
+        if mergedEntry is not entry:
+            entry = newEntries[entryIndex] = mergedEntry
+            if not any( extra.getType() == 'str' for extra in entry.getExtras() or () ): continue
         originalFields, extras, pieces, lastIndex = [], list( entry.getExtras() ), [], 0
         def markField( match ) -> str:
             originalFields.append( match )
@@ -263,10 +336,9 @@ def _addBareNumbers( bookObject ) -> dict[int,InternalBibleEntry]:
         numSpaced += len( re.findall( rf'[^ {NUMBER_PLACE}] {NUMBER_PLACE}', markedOriginal ) )
     numbersRE = SPACED_NUMBERS_RE if numSpaced > numAttached else ATTACHED_NUMBERS_RE
 
-    language = getStrongsLanguage( bookObject.BBB )
-    newEntries, numLeft = {}, 0
+    numLeft = 0
     for entryIndex,(markedOriginal,markedAdjusted,originalFields,extras) in markedTexts.items():
-        entry = bookObject._processedLines[entryIndex]
+        entry = newEntries.get( entryIndex, bookObject._processedLines[entryIndex] )
         originalMatches, adjustedMatches = list( numbersRE.finditer( markedOriginal ) ), list( numbersRE.finditer( markedAdjusted ) )
         summaries = [[(match['word'], match['numbers'], markedText[:match.start('numbers')].count( NUMBER_PLACE )) for match in matches]
                         for matches,markedText in ((originalMatches,markedOriginal),(adjustedMatches,markedAdjusted))]

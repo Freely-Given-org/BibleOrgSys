@@ -206,7 +206,7 @@ Review these publication decisions before releasing:
 
 OET's [licence page](https://openenglishtranslation.bible/About/Licence/) and
 repository README currently specify **CC BY-SA 4.0**, not public domain.
-The supplied attribution uses the site's 2010–2026 copyright statement; update
+The supplied attribution uses the site's 2010–2027 copyright statement; update
 the years when appropriate. Keep notices about source texts and contributors
 as required by the publication. SB does not infer rights from the text.
 

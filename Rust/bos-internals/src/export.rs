@@ -260,27 +260,43 @@ static HTML_OTHER_CHARACTER_CLASSES: &[(&str, &str)] = &[
 static HTML_VP_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\vp [^\\]*\\vp\*").unwrap());
 static HTML_CHARACTER_MARKER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\\+?([a-z][a-z0-9]*)(?:\*| )").unwrap());
 
-/// Remove any invisible direction marks, e.g., the U+200F that's often before the hyphen of a verse range in right-to-left languages.
-fn remove_direction_marks(text: &str) -> String {
-    text.chars().filter(|c| !matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')).collect()
+/// The ID of the chapter or verse that we're currently in, e.g., C3V16 (must be the same as the ID that the verse gets),
+///   or CS3 before the first verse of a chapter, e.g., for a note in a psalm title.
+///
+/// We don't use the origin that's printed in the note, because that can be anything, e.g., 3.16 or 3,16 or 3:16a or just 16.
+/// Returns None if there's nothing to link to, e.g., in an introduction.
+fn html_anchor(c: &str, v: &str) -> Option<String> {
+    if c.is_empty() || matches!(c, "-1" | "0") {
+        None
+    } else if v.is_empty() || matches!(v, "-1" | "0") {
+        Some(format!("CS{c}"))
+    } else {
+        Some(format!("C{c}V{v}"))
+    }
 }
 
-fn live_cv(cv: &str) -> String {
-    let plain_cv = remove_direction_marks(cv);
-    let mut cv = plain_cv.trim();
-    if cv.len() < 3 {
-        return String::new();
+/// The numbers of the verses in a verse field which isn't just a number, e.g., 50 and 51 for 50-51, or 4 for 4a.
+fn verse_numbers_in(v: &str) -> Vec<u16> {
+    if v.parse::<u16>().is_ok() {
+        return Vec::new();
     }
-    if cv.ends_with(':') {
-        cv = &cv[..cv.len() - 1];
-    }
-    let mut result = format!("C{}", cv.trim().replace(':', "V"));
-    for bridge_char in &['-', '–', '—'] {
-        if let Some(ix) = result.find(*bridge_char) {
-            result = result[..ix].to_string();
+    let mut numbers = Vec::new();
+    for part in v.split(',') {
+        let mut found = part.split(|ch: char| !ch.is_ascii_digit()).filter_map(|digits| digits.parse::<u16>().ok());
+        if let Some(first) = found.next() {
+            let last = found.next_back().unwrap_or(first);
+            numbers.extend(first..=last.clamp(first, first.saturating_add(200))); // (No chapter has more than 176 verses)
         }
     }
-    format!("#{}", result)
+    numbers
+}
+
+/// The HTML for the origin of a note, with a link back to the place in the text if there is one.
+fn note_origin_html(class: &str, origin_cv: &str, origin: &str, c: &str, v: &str) -> String {
+    match html_anchor(c, v) {
+        Some(anchor) => format!("<a class=\"{class}\" title=\"Go back up to {origin_cv} in the text\" href=\"#{anchor}\">{origin}</a> "),
+        None => format!("<a class=\"{class}\">{origin}</a> "),
+    }
 }
 
 fn live_local(text: &str) -> String {
@@ -371,8 +387,8 @@ fn process_note(
     globals: &mut Html5Globals<'_>,
     note_type: &str,
     _bbb: &str,
-    _c: &str,
-    _v: &str,
+    c: &str,
+    v: &str,
 ) -> String {
     let is_footnote = note_type == "footnote";
     let fn_index = if is_footnote {
@@ -403,6 +419,10 @@ fn process_note(
             match info.marker {
                 None => {
                     _caller = info.text.to_string();
+                }
+                Some("fr") if !origin.trim().is_empty() => { // Later ones are sub-labels, e.g., b
+                    fn_text.push_str(info.text);
+                    fn_title.push_str(info.text);
                 }
                 Some("fr") => {
                     origin = info.text.to_string();
@@ -470,10 +490,7 @@ fn process_note(
 
     let mut end_html5 = format!("<p id=\"{}\" class=\"{}\">", id_name, note_type);
     if !origin_cv.is_empty() {
-        end_html5.push_str(&format!(
-            "<a class=\"{}Origin\" title=\"Go back up to {} in the text\" href=\"{}\">{}</a> ",
-            note_type, origin_cv, live_cv(&origin_cv), origin
-        ));
+        end_html5.push_str(&note_origin_html(&format!("{note_type}Origin"), &origin_cv, &origin, c, v));
     }
     end_html5.push_str(&format!(
         "<span class=\"{}Entry\">{}</span>",
@@ -512,6 +529,9 @@ fn process_xref(
                 None => {
                     _caller = info.text.to_string();
                 }
+                Some("xo") if !origin_cv.is_empty() => { // Later ones are sub-labels, e.g., b
+                    xref_text.push_str(info.text);
+                }
                 Some("xo") => {
                     origin_cv = info.text.trim().to_string();
                     if origin_cv.ends_with(':') || origin_cv.ends_with('.') {
@@ -547,10 +567,7 @@ fn process_xref(
         final_origin_cv = format!("{}:{}", c, v);
     }
     if !final_origin_cv.is_empty() {
-        end_html5.push_str(&format!(
-            "<a class=\"xrefOrigin\" title=\"Go back up to {} in the text\" href=\"{}\">{}</a> ",
-            final_origin_cv, live_cv(&final_origin_cv), final_origin_cv
-        ));
+        end_html5.push_str(&note_origin_html("xrefOrigin", &final_origin_cv, &final_origin_cv, c, v));
     }
     end_html5.push_str(&format!(
         "<span class=\"xrefEntry\">{}</span>",
@@ -862,6 +879,7 @@ fn get_pq_html_class(marker: &str) -> &'static str {
 fn write_header(
     writer: &mut crate::ml_writer::MlWriter,
     my_bbb: &str,
+    book_start_id: &str,
     bible_name: &str,
     book_order: &[String],
     book_names: &HashMap<String, String>,
@@ -901,7 +919,9 @@ fn write_header(
                     writer.write_line_open_close("a", "Previous book", Some(&[("href", prev_filename), ("class", "bookNav")]))?;
                 }
             }
-            writer.write_line_open_close("a", "Book start", Some(&[("href", "#C1V1"), ("class", "bookNav")]))?;
+            if !book_start_id.is_empty() {
+                writer.write_line_open_close("a", "Book start", Some(&[("href", &format!("#{book_start_id}")), ("class", "bookNav")]))?;
+            }
             if ix < book_order.len() - 1 {
                 if let Some(next_filename) = filename_dict.get(&book_order[ix + 1]) {
                     writer.write_line_open_close("a", "Next book", Some(&[("href", next_filename), ("class", "bookNav")]))?;
@@ -1031,7 +1051,18 @@ pub fn export_to_html5(
                 return (local_ignored, local_unhandled);
             }
 
-            if let Err(e) = write_header(&mut writer, bbb, bible_name, book_order, book_names, filename_dict, control_dict) {
+            // Some books don't have a 1:1, e.g., a preface or ESG, so then the first verse or chapter that we do have
+            let (mut start_c, mut start_v) = ("", "");
+            for entry in entry_list.iter() {
+                if entry.marker() == "c" && start_c.is_empty() {
+                    start_c = entry.clean_text();
+                } else if entry.marker() == "v" && !start_c.is_empty() {
+                    start_v = entry.clean_text();
+                    break;
+                }
+            }
+            let book_start_id = html_anchor(start_c, start_v).unwrap_or_default();
+            if let Err(e) = write_header(&mut writer, bbb, &book_start_id, bible_name, book_order, book_names, filename_dict, control_dict) {
                 println!("Error writing header for book {}: {:?}", bbb, e);
                 return (local_ignored, local_unhandled);
             }
@@ -1083,6 +1114,19 @@ pub fn export_to_html5(
             } } }
 
             let entry_list = with_published_verse_numbers(entry_list);
+
+            // Links can be to any verse, so those that are only in a verse range (or only in parts like 4a and 4b) need an ID as well,
+            //  but each ID can only be used once
+            let mut used_ids: HashSet<String> = HashSet::new();
+            let mut id_c = "-1";
+            for entry in entry_list.iter() {
+                match entry.marker() {
+                    "c" => id_c = entry.adjusted_text(),
+                    "v" => { used_ids.insert(format!("C{}V{}", id_c, entry.adjusted_text())); }
+                    _ => {}
+                }
+            }
+
             for entry in entry_list.iter() {
                 let marker = entry.marker();
                 // Milestones and attributes aren't part of the text that people read
@@ -1101,7 +1145,7 @@ pub fn export_to_html5(
                     continue;
                 }
 
-                if USFM_PRECHAPTER_MARKERS.contains(&marker) {
+                if USFM_PRECHAPTER_MARKERS.contains(&marker) && matches!(c.as_str(), "-1" | "0") { // (Can also have a rem line inside a chapter)
                     v = (v.parse::<i32>().unwrap_or(0) + 1).to_string();
                 }
 
@@ -1226,6 +1270,12 @@ pub fn export_to_html5(
                     }
                     let _ = writer.write_line_open("span", Some(&[("class", "verse"), ("id", &format!("C{}V{}", c, v))]), None);
                     have_open_verse = true;
+                    for number in verse_numbers_in(&v) {
+                        let id = format!("C{}V{}", c, number);
+                        if used_ids.insert(id.clone()) {
+                            let _ = writer.write_line_open_close("span", "", Some(&[("id", &id)]));
+                        }
+                    }
                     if display_v == "1" {
                         let _ = writer.write_line_open_close("span", " ", Some(&[("class", "verseOnePrespace")]));
                         let _ = writer.write_line_open_close("span", &display_v, Some(&[("class", "verseOneNumber")]));

@@ -88,13 +88,13 @@ from BibleOrgSys import BibleOrgSysGlobals
 from BibleOrgSys.BibleOrgSysGlobals import fnPrint, vPrint, dPrint
 from BibleOrgSys.Bible import Bible, BibleBook
 from BibleOrgSys.Formats.theWordBible import _findBookNumber, makeTheWordBookNameMap
-from BibleOrgSys.Internals.InlineMarkup import cleanVerseText, removeOptionalLineBreaks, simplifyStudyNotes, replaceCharacterMarkers, replaceTableCellMarkers
+from BibleOrgSys.Internals.InlineMarkup import cleanVerseText, getNoteSubLabel, removeOptionalLineBreaks, simplifyStudyNotes, replaceCharacterMarkers, replaceTableCellMarkers
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS
 from BibleOrgSys.Internals.NotKept import countNotKept
 from BibleOrgSys.Reference.BookCode import BookCode
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "YETBible"
 PROGRAM_NAME = "YET Bible format handler"
 PROGRAM_VERSION = '0.22'
@@ -548,10 +548,13 @@ def createYETNote( noteText:str, BBB:BookCode, bookNameMap:dict[str,int] ) -> st
     """
     noteText = re.sub( r'^\s*\S+\s+(?=\\)', '', simplifyStudyNotes( noteText ) ).replace( '@', '﹫' ) # Remove the caller
     pieces = NOTE_FIELD_RE.split( noteText ) # Text, then marker, ending, text, marker, ending, text…
-    result = ''
+    result, haveOrigin = '', False
     for marker,ending,text in zip( ['']+pieces[1::3], ['']+pieces[2::3], pieces[0::3] ):
         if ending == '*': marker = ''
-        if marker in ('fr','xo'): continue # The app shows the verse reference itself
+        if marker in ('fr','xo'): # The app shows the verse reference itself
+            result += getNoteSubLabel( noteText, text, isFirst=not haveOrigin )
+            haveOrigin = True
+            continue
         if marker == 'xt':
             text, _bar, link = text.partition( '|' )
             linkTargets = [target for _text,target in findYETTargets( link, BBB, bookNameMap ) if target] if link else []
@@ -597,6 +600,7 @@ def createYETBible( BibleObject, outputFolderpath:Path ) -> bool:
         headings:dict[tuple[int,int],list[tuple[str,list[str]]]] = {}
         numNotes:dict[tuple[str,int,int],int] = {}
         pendingHeadings:list[tuple[str,list[str]]] = []
+        pendingHeadingNotes:list = [] # Headings can't have notes, so these go at the start of the verse text after the heading, e.g., for psalm titles
         pendingCode = label = ''
         pendingBlankLine = False
         currentKey = previousKey = None
@@ -618,6 +622,11 @@ def createYETBible( BibleObject, outputFolderpath:Path ) -> bool:
             else: xrefLines.append( f'xref\t{fields}{content}' )
             return f'@<{noteType}{noteNumber}@>@/'
 
+        def addHeadingNotes() -> str:
+            codes = ''.join( addNote( 'x' if extra.getType()=='xr' else 'f', extra.getText() ) for extra in pendingHeadingNotes )
+            pendingHeadingNotes.clear()
+            return codes
+
         def addText( entry ) -> None:
             nonlocal pendingCode, pendingBlankLine, label, previousKey
             adjText = adjText0 = entry.getAdjustedText() or ''
@@ -627,10 +636,13 @@ def createYETBible( BibleObject, outputFolderpath:Path ) -> bool:
                 adjText = f'{adjText[:extra.getIndex()]}{chr( 0xE000+j )}{adjText[extra.getIndex():]}'
             text = getText( adjText, YET_FORMATS )
             if not text: return
+            noteByItself = not adjText0.strip() and verses.get( currentKey ) and not label
+            if pendingHeadingNotes and not noteByItself:
+                text = f'{addHeadingNotes()}{text}'
             for j,extra in enumerate( notes ):
                 text = text.replace( chr( 0xE000+j ), addNote( 'x' if extra.getType()=='xr' else 'f', extra.getText() ) )
             if not text: return # There was only an empty note
-            if not adjText0.strip() and verses.get( currentKey ) and not label:
+            if noteByItself:
                 verses[currentKey] += text # A note by itself belongs to the text before it, and any new line belongs to the text after it
                 return
             placeHeadings()
@@ -674,6 +686,7 @@ def createYETBible( BibleObject, outputFolderpath:Path ) -> bool:
                 heading = getText( text, YET_ITALIC_FORMATS )
                 if marker == 'd' and heading: heading = f"@9{heading.replace( '@9', '' ).replace( '@7', '' )}@7"
                 if heading: pendingHeadings.append( (heading,[]) )
+                pendingHeadingNotes += [extra for extra in entry.getExtras() or () if extra.getType() in ('fn','en','xr')]
             elif REFERENCE_MARKER_RE.fullmatch( marker ):
                 references = getText( text, {} ).strip( '()[] ' )
                 if pendingHeadings: parallels = pendingHeadings[-1][1]
@@ -698,6 +711,7 @@ def createYETBible( BibleObject, outputFolderpath:Path ) -> bool:
                 elif marker not in ('v~','p~','XXXp~') and text: unhandledMarkers.add( marker ) # but still keep the text
                 if text or entry.getExtras(): addText( entry ) # Some verses only have a footnote, e.g., ACT 8:37
 
+        if pendingHeadingNotes and verses.get( currentKey ): verses[currentKey] += addHeadingNotes() # There wasn't any more text after the last heading
         if not verses: return
         for C in range( 1, max( C for C,_V in verses )+1 ): # Every chapter and verse number must be there
             for V in range( 1, max( (V for c,V in verses if c==C), default=1 )+1 ):

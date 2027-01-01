@@ -148,6 +148,27 @@ def simplifyStudyNotes( fullText:str ) -> str:
 # end of InlineMarkup.simplifyStudyNotes
 
 
+NOTE_ORIGIN_RE = re.compile( r'\\(?:fr|xo) ' )
+NOTE_SUB_LABEL_RE = re.compile( r'(?<![^\W\d_])([^\W\d_])[:.]?$' ) # A single letter at the end, e.g., 49:31: a
+
+def getNoteSubLabel( noteText:str, originText:str, isFirst:bool ) -> str:
+    """
+    Some notes have more than one origin,
+        e.g., \\x + \\xo 49:31: a \\xt Gen 25:9-10; \\xo b \\xt Gen 35:29.\\x*
+
+    For exports that don't show the origin of a note (because the note's already at the right place),
+        returns what still needs to be shown (with a trailing space) for this origin, e.g., 'a ' and then 'b ',
+        or an empty string for a normal note.
+    """
+    if len( NOTE_ORIGIN_RE.findall( noteText ) ) < 2: return ''
+    label = originText.strip()
+    if isFirst:
+        match = NOTE_SUB_LABEL_RE.search( label )
+        label = match.group(1) if match else '' # We don't need the verse reference itself
+    return f'{label} ' if label else ''
+# end of InlineMarkup.getNoteSubLabel
+
+
 def replaceTableCellMarkers( text:str, extras=None, separator:str=' ', startsRow:bool=True ) -> tuple[str,list[tuple[int,...]]]:
     """
     Replace the cell markers in a table row, e.g., \\tc1 Parosh \\tcr2 2,172 with the given separator,
