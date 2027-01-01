@@ -83,7 +83,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "theWordBible"
 PROGRAM_NAME = "theWord Bible format handler"
-PROGRAM_VERSION = '0.71'
+PROGRAM_VERSION = '0.72'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -495,6 +495,7 @@ def _findBookNumber( bookName:str, bookNameMap:dict[str,int] ) -> int|None:
 
 
 XREF_PART_RE = re.compile( r'(?P<book>(?:[1-4]\.?\s*)?[^\W\d_][^\d]*?)?\s*(?P<c>\d+)\s*(?:[:.]\s*(?P<v>\d+)\s*(?:[-–—]\s*(?P<v2>\d+))?)?\s*[a-z]?\s*\.?' )
+DOUBLE_ESCAPED_RE = re.compile( r'&amp;(?=(?:amp|lt|gt|quot|apos|nbsp|#\d+|#[xX][0-9A-Fa-f]+);)' )
 XREF_SEPARATORS_RE = re.compile( r'\s*(?:[;,]|\band\b|&amp;)\s*' )
 
 def theWordXrefTags( refText:str, BBB:BookCode, bookNameMap:dict[str,int] ) -> str|None:
@@ -1099,7 +1100,11 @@ def handleRTFLine( myName, BBB:BookCode, C:str, V:str, originalLine:str, bookObj
             if BibleOrgSysGlobals.debugFlag and DEBUGGING_THIS_MODULE: assert False, "We want to stop here"
 
 
-    if '&' in line: line = html.unescape( line ) # e.g., &lt; &gt; &amp;
+    if '&' in line:
+        if DOUBLE_ESCAPED_RE.search( line ): # e.g., &amp;amp; in the LEB
+            logging.warning( f"{myName} {BBB} {C}:{V} has characters that were escaped twice, e.g., &amp;amp; instead of &amp;" )
+            while DOUBLE_ESCAPED_RE.search( line ): line = DOUBLE_ESCAPED_RE.sub( '&', line )
+        line = html.unescape( line ) # e.g., &lt; &gt; &amp;
     if line.count( '\\' ) > 2: line = nestCharacterMarkers( line )
     line = line.replace( '\\NL*\\NL*', '\\NL*' ) # Don't need double-ups
     if line.startswith( '\\NL*' ): line = line[4:] # Don't need nl at start of line

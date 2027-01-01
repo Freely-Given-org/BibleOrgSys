@@ -65,7 +65,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "SwordModules"
 PROGRAM_NAME = "Sword module handler"
-PROGRAM_VERSION = '0.51'
+PROGRAM_VERSION = '0.52'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1810,6 +1810,7 @@ OSIS_HI_MARKERS = { 'italic':'it', 'bold':'bd', 'emphasis':'em', 'small-caps':'s
 OSIS_SEG_MARKERS = { 'keyword':'k', 'otPassage':'qt', 'x-selah':'qs', 'x-transChange':'add' }
 OSIS_TITLE_MARKERS = { 'psalm':'d', 'acrostic':'qa', 'parallel':'r', 'scope':'sr', 'chapter':'cl' }
 OSIS_WORD_ATTRIBUTES = { 'morph':'x-morph', 'type':'x-wType', 'src':'x-src', 'gloss':'x-gloss', 'xlit':'x-xlit' } # We also handle lemma and savlm
+OPENING_MARKER_RE = re.compile( r' ?\\\+?[a-z]+\d? ' ) # e.g., '\\ft ' or '\\+nd '
 OSIS_LINE_MARKER_RE = re.compile( r'(?:m|mi|nb|pc|pr|cls|pmo?|pmc|pmr|po|lit|pi\d?|ph\d?|q[rc]|qm\d?|b)' ) # The x- types used for paragraphs that aren't \\p
 
 class OSISVerseImporter:
@@ -1839,12 +1840,26 @@ class OSISVerseImporter:
         if self.inJesusWords: self.__openCharacterMarker( 'wj' )
 
         for token in OSIS_TOKEN_RE.findall( rawVerse ):
-            if token[0] != '<': self.pieces.append( html.unescape( token ).replace( '\\', '' ) )
+            if token[0] != '<': self.__addText( html.unescape( token ).replace( '\\', '' ) )
             elif token.startswith( '</' ): self.__closeElement( token[2:-1].strip() )
             elif token[1] not in '!?': self.__openElement( token )
         while self.elements: self.__closeElement( self.elements[-1][0] ) # Shouldn't be necessary for well-formed entries
         self.__finishLine()
     # end of OSISVerseImporter.addEntry
+
+
+    def __addText( self, text:str ) -> None:
+        """
+        Any space at the start of the text has to go before the marker(s) that we've just added,
+            e.g., '<rdg>the morning was</rdg> etc.' must give '\\fqa the morning was \\ft etc.'
+            because a space after a marker is only part of the marker.
+        """
+        if text[:1].isspace() and text.strip():
+            index = len( self.pieces )
+            while index and OPENING_MARKER_RE.fullmatch( self.pieces[index-1] ): index -= 1
+            if index < len(self.pieces): self.pieces[index] = ' ' + self.pieces[index].lstrip()
+        self.pieces.append( text )
+    # end of OSISVerseImporter.__addText
 
 
     def __openCharacterMarker( self, marker:str ) -> None:
