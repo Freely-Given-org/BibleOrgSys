@@ -100,7 +100,7 @@ enum Token {
     ChapSep,
     /// hyphen or dashes
     RangeSep,
-    /// `,` or `;` between list items
+    /// `,` or `;` (or the Chinese or Arabic equivalents) between list items
     ListSep,
     /// Anything else -- parsing stops here
     Other,
@@ -139,9 +139,9 @@ fn tokenize(s: &str) -> Vec<Token> {
             continue;
         }
         let token = match c {
-            ':' | '.' => Token::ChapSep,
+            ':' | '.' | '：' => Token::ChapSep, // Includes the full-width colon
             '-' | '‐' | '‑' | '‒' | '–' | '—' | '―' | '−' => Token::RangeSep, // See also UNUSUAL_RANGE_SEPARATORS
-            ',' | ';' => Token::ListSep,
+            ',' | ';' | '、' | '，' | '；' | '،' | '؛' => Token::ListSep, // Includes Chinese and Arabic punctuation
             _ if c.is_whitespace() => continue,
             _ => Token::Other,
         };
@@ -414,6 +414,9 @@ mod tests {
         assert_eq!(parse_reference("25.1―25.2"), Some(Span((25, 1), (25, 2)))); // U+2015 horizontal bar
         assert_eq!(parse_reference("3:16b-18a"), Some(Span((3, 16), (3, 18))));
         assert_eq!(parse_reference("3:16, 18"), Some(Span((3, 16), (3, 18))));
+        for origin in ["8:32、33", "8：32，33", "8:32；33", "٨:٣٢، ٣٣", "8:32؛ 33"] {
+            assert_eq!(parse_reference(origin), Some(Span((8, 32), (8, 33))), "{origin}"); // Chinese and Arabic punctuation
+        }
         assert_eq!(parse_reference("1:31-2:1"), Some(Span((1, 31), (2, 1))));
         assert_eq!(parse_reference("5"), Some(Bare(5)));
         assert_eq!(parse_reference("150:?"), Some(Bare(150)));

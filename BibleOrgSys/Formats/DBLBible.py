@@ -45,7 +45,7 @@ from BibleOrgSys.Formats.PTX8Bible import getFlagFromAttribute, loadPTX8Language
 LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "DigitalBibleLibrary"
 PROGRAM_NAME = "Digital Bible Library (DBL) XML Bible handler"
-PROGRAM_VERSION = '0.33'
+PROGRAM_VERSION = '0.34'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1298,16 +1298,7 @@ class DBLBible( Bible ):
         nameChangeDict = {'License':'Licence'}
         for oldKey,value in flattenedMetadata.items():
             newKey = nameChangeDict[oldKey] if oldKey in nameChangeDict else oldKey
-            if newKey in self.settingsDict: # We have a duplicate
-                logging.warning(f"About to replace {newKey!r}={self.settingsDict[newKey]!r} from metadata file" )
-            else: # Also check for "duplicates" with a different case
-                ucNewKey = newKey.upper()
-                for key in self.settingsDict:
-                    ucKey = key.upper()
-                    if ucKey == ucNewKey:
-                        logging.warning(f"About to copy {newKey!r} from metadata file even though already have {key!r}" )
-                        break
-            self.settingsDict[newKey] = value
+            self._saveSetting( newKey, value, 'DBL' )
     # end of InternalBible.applySuppliedMetadata
 
 

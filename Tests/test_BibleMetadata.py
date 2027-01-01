@@ -57,6 +57,19 @@ class BibleMetadataTestCase( unittest.TestCase ):
         for name,text in files.items(): Path( temporary.name, name.replace( '__', '.' ) ).write_text( text, encoding='utf-8' )
         return Path( temporary.name )
 
+    def test_replacingSettings( self ) -> None:
+        """ There's only a warning if the value changes, or if the names only differ by case. """
+        bible = Bible()
+        bible.settingsDict = { 'Abbreviation':'AVD', 'language':'Arabic' }
+        with self.assertNoLogs( level='WARNING' ): bible._saveSetting( 'Abbreviation', 'AVD', 'File' )
+        with self.assertLogs( level='WARNING' ) as logs:
+            bible._saveSetting( 'Abbreviation', 'ABC', 'File' )
+            bible._saveSetting( 'Language', 'Urdu', 'File' )
+        self.assertEqual( [record.getMessage() for record in logs.records],
+            ["About to replace Abbreviation='AVD' from File metadata file with 'ABC'",
+             "About to copy Language='Urdu' from File metadata file even though already have 'language' (different case)='Arabic'"] )
+        self.assertEqual( bible.settingsDict, { 'Abbreviation':'ABC', 'language':'Arabic', 'Language':'Urdu' } )
+
     def makeRecord( self, supplied:dict, *, settings:dict|None=None ):
         bible = Bible()
         bible.objectNameString, bible.objectTypeString = 'Test Bible object', 'Test'
