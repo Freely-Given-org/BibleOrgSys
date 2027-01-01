@@ -6,7 +6,7 @@
 #
 # Module exporting a Bible as HTML5 pages
 #
-# Copyright (C) 2010-2026 Robert Hunt
+# Copyright (C) 2010-2027 Robert Hunt
 # Author: Robert Hunt <Freely.Given.org+BOS@gmail.com>
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -53,7 +53,7 @@ from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_PRECHAPTER_M
 LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "HTML5Bible"
 PROGRAM_NAME = "HTML5 Bible exporter"
-PROGRAM_VERSION = '0.08'
+PROGRAM_VERSION = '0.09'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -222,6 +222,20 @@ def getHTMLAnchor( C:str, V:str ) -> str|None:
     if C.isdecimal() and not C.isascii(): C = str( int( C ) ) # A reference might use the digits of its own language
     if V.isdecimal() and not V.isascii(): V = str( int( V ) )
     return f'CS{C}' if V in ('','-1','0') else f'C{C}V{V}'
+
+def getVerseNumbersIn( V:str ) -> list[int]:
+    """
+    Returns the numbers of the verses in a verse field which isn't just a number, e.g., [50,51] for 50-51, or [4] for 4a.
+        (Must match verse_numbers_in in export.rs)
+    """
+    numbers:list[int] = []
+    if not V.isdigit():
+        for part in V.split( ',' ):
+            if (found := [int(digits) for digits in re.findall( '[0-9]+', part )]):
+                numbers += range( found[0], min( max( found[0], found[-1] ), found[0]+200 ) + 1 ) # (No chapter has more than 176 verses)
+    return numbers
+# end of getVerseNumbersIn
+
 
 def getNoteOriginHTML( className:str, originCV:str, origin:str, C:str, V:str ) -> str:
     """ Returns the HTML for the origin of a note, with a link back to the place in the text if there is one. """
@@ -760,7 +774,15 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
         html5Globals['footnoteHTML5'], html5Globals['endnoteHTML5'], html5Globals['xrefHTML5'] = [], [], []
         gotVP = None
         C, V = '-1', '-1' # So first/id line starts at -1:0
-        for processedBibleEntry in withPublishedVerseNumbers( bkData._processedLines ): # Process internal Bible data lines
+
+        # Links can be to any verse, so those that are only in a verse range (or only in parts like 4a and 4b) need an ID as well,
+        #   but each ID can only be used once
+        processedLines, usedIDs, idC = withPublishedVerseNumbers( bkData._processedLines ), set(), '-1'
+        for processedBibleEntry in processedLines:
+            if processedBibleEntry.getMarker() == 'c': idC = processedBibleEntry.getAdjustedText()
+            elif processedBibleEntry.getMarker() == 'v': usedIDs.add( f'C{idC}V{processedBibleEntry.getAdjustedText()}' )
+
+        for processedBibleEntry in processedLines: # Process internal Bible data lines
             marker, text, extras = processedBibleEntry.getMarker(), processedBibleEntry.getAdjustedText(), processedBibleEntry.getExtras()
             text, extras = removeMilestonesAndAttributes( text, extras )
             haveExtraFormatting = True if extras else False
@@ -858,6 +880,10 @@ def createHTML5Files( BibleObject, outputFolderpath:Path, controlDict:dict, defa
                 if not haveOpenParagraph:
                     logger.warning( f"toHTML5: Have verse number {text} outside a paragraph in {BBB} {C}:{V}" )
                 writerObject.writeLineOpen( 'span', [('class','verse'),('id','C'+C+'V'+V)] ); haveOpenVerse = True
+                for number in getVerseNumbersIn( V ):
+                    if (verseID := f'C{C}V{number}') not in usedIDs:
+                        usedIDs.add( verseID )
+                        writerObject.writeLineOpenClose( 'span', '', ('id',verseID) )
                 if text == '1': # Different treatment for verse 1
                     writerObject.writeLineOpenClose( 'span', ' ', ('class','verseOnePrespace') )
                     writerObject.writeLineOpenClose( 'span', text, ('class','verseOneNumber') )

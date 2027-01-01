@@ -6,7 +6,7 @@
 #
 # Module handling comma-separated-values and tab-separated_values text Bible files
 #
-# Copyright (C) 2014-2026 Robert Hunt
+# Copyright (C) 2014-2027 Robert Hunt
 # Author: Robert Hunt <Freely.Given.org+BOS@gmail.com>
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this

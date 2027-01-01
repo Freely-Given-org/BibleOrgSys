@@ -275,6 +275,22 @@ fn html_anchor(c: &str, v: &str) -> Option<String> {
     }
 }
 
+/// The numbers of the verses in a verse field which isn't just a number, e.g., 50 and 51 for 50-51, or 4 for 4a.
+fn verse_numbers_in(v: &str) -> Vec<u16> {
+    if v.parse::<u16>().is_ok() {
+        return Vec::new();
+    }
+    let mut numbers = Vec::new();
+    for part in v.split(',') {
+        let mut found = part.split(|ch: char| !ch.is_ascii_digit()).filter_map(|digits| digits.parse::<u16>().ok());
+        if let Some(first) = found.next() {
+            let last = found.next_back().unwrap_or(first);
+            numbers.extend(first..=last.clamp(first, first.saturating_add(200))); // (No chapter has more than 176 verses)
+        }
+    }
+    numbers
+}
+
 /// The HTML for the origin of a note, with a link back to the place in the text if there is one.
 fn note_origin_html(class: &str, origin_cv: &str, origin: &str, c: &str, v: &str) -> String {
     match html_anchor(c, v) {
@@ -1098,6 +1114,19 @@ pub fn export_to_html5(
             } } }
 
             let entry_list = with_published_verse_numbers(entry_list);
+
+            // Links can be to any verse, so those that are only in a verse range (or only in parts like 4a and 4b) need an ID as well,
+            //  but each ID can only be used once
+            let mut used_ids: HashSet<String> = HashSet::new();
+            let mut id_c = "-1";
+            for entry in entry_list.iter() {
+                match entry.marker() {
+                    "c" => id_c = entry.adjusted_text(),
+                    "v" => { used_ids.insert(format!("C{}V{}", id_c, entry.adjusted_text())); }
+                    _ => {}
+                }
+            }
+
             for entry in entry_list.iter() {
                 let marker = entry.marker();
                 // Milestones and attributes aren't part of the text that people read
@@ -1241,6 +1270,12 @@ pub fn export_to_html5(
                     }
                     let _ = writer.write_line_open("span", Some(&[("class", "verse"), ("id", &format!("C{}V{}", c, v))]), None);
                     have_open_verse = true;
+                    for number in verse_numbers_in(&v) {
+                        let id = format!("C{}V{}", c, number);
+                        if used_ids.insert(id.clone()) {
+                            let _ = writer.write_line_open_close("span", "", Some(&[("id", &id)]));
+                        }
+                    }
                     if display_v == "1" {
                         let _ = writer.write_line_open_close("span", " ", Some(&[("class", "verseOnePrespace")]));
                         let _ = writer.write_line_open_close("span", &display_v, Some(&[("class", "verseOneNumber")]));

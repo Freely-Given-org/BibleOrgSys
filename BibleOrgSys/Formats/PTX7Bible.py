@@ -7,7 +7,7 @@
 # Module handling UBS/SIL Paratext (PTX 7) collections of USFM2 Bible books
 #                                   along with XML and other metadata
 #
-# Copyright (C) 2015-2026 Robert Hunt
+# Copyright (C) 2015-2027 Robert Hunt
 # Author: Robert Hunt <Freely.Given.org+BOS@gmail.com>
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this

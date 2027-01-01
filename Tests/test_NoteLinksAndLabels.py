@@ -7,10 +7,11 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from BibleOrgSys import BibleOrgSysGlobals
-from BibleOrgSys.Formats.HTML5Bible import formatHTMLVerseText, getHTMLAnchor
+from BibleOrgSys.Formats.HTML5Bible import formatHTMLVerseText, getHTMLAnchor, getVerseNumbersIn
 from BibleOrgSys.Formats.USFMBible import USFMBible
 from BibleOrgSys.Internals.InlineMarkup import getNoteSubLabel
 
@@ -24,6 +25,10 @@ PSALMS = HEADER.format( 'PSA', 'Psalms', 'Psa' ) + '\\c 3\n\\s1 Safe\n\\d A psal
     '\\c 4\n\\d\n\\v 1 For the director.\n\\q1\n\\v 2 Answer me.\n'
 
 
+LUKE = HEADER.format( 'LUK', 'Luke', 'Luk' ) + '\\io1 The start \\ior 1:2\\ior*\n\\c 1\n\\p\n\\v 1-3 Many.\n\\v 3 Again.\n\\v 4a So.\n\\v 4b That.\n\\v 5,7 Zechariah.\n' \
+    '\\c 2\n\\s1 Parallel\n\\r (Luke 1:2; Luke 1:4; Luke 1:7)\n\\p\n\\v 1 Decree.\n'
+
+
 class NoteLinksAndLabelsTests( unittest.TestCase ):
 
     @classmethod
@@ -35,6 +40,7 @@ class NoteLinksAndLabelsTests( unittest.TestCase ):
         source.mkdir()
         source.joinpath( '01GENTEST.SFM' ).write_text( GENESIS, encoding='utf-8' )
         source.joinpath( '19PSATEST.SFM' ).write_text( PSALMS, encoding='utf-8' )
+        source.joinpath( '42LUKTEST.SFM' ).write_text( LUKE, encoding='utf-8' )
         cls.bible = USFMBible( source, givenName='Test', givenAbbreviation='TEST' )
         cls.bible.load()
 
@@ -61,6 +67,24 @@ class NoteLinksAndLabelsTests( unittest.TestCase ):
     def test_HTML_anchors( self ) -> None:
         for C,V,expected in (('-1','4',None), ('0','1',None), ('3','0','CS3'), ('3','','CS3'), ('3','16','C3V16'), ('3','16-17','C3V16-17'), ('۴۲','','CS42'), ('۳','۱۶','C3V16')):
             self.assertEqual( getHTMLAnchor( C, V ), expected )
+
+    def test_verses_in_ranges( self ) -> None:
+        """ Links can be to any verse, even if it's only in a range or only in parts """
+        for V,expected in (('5',[]), ('50-51',[50,51]), ('4a',[4]), ('2b-4a',[2,3,4]), ('5,7',[5,7]), ('1-2,4',[1,2,4]), ('9-3',[9]), ('',[]), ('x',[])):
+            self.assertEqual( getVerseNumbersIn( V ), expected )
+
+        def check( html:str ) -> None:
+            ids = re.findall( r' id="(C[0-9]+V[^"]+)"', html )
+            self.assertEqual( ids, ['C1V1-3','C1V1','C1V2', 'C1V3', 'C1V4a','C1V4', 'C1V4b', 'C1V5,7','C1V5','C1V7', 'C2V1'] ) # No duplicates
+            self.assertIn( '<span id="C1V2"></span>', html )
+            targets = re.findall( r'href="[^"#]*#(C1V[0-9]+)"', html )
+            for target in ('C1V2','C1V4','C1V7'): self.assertIn( target, targets )
+            self.checkHTMLLinks( html )
+        check( self.export( 'toHTML5', '**/*LUK.html' ) )
+        pythonFolder = self.folder.joinpath( 'PythonHTML5' )
+        with patch.dict( 'sys.modules', { 'bible_organisational_system':None } ): # So then it has to use the Python code
+            self.bible.toHTML5( pythonFolder )
+        check( next( pythonFolder.glob( '**/*LUK.html' ) ).read_text( encoding='utf-8' ) )
 
     def test_Python_HTML( self ) -> None:
         """ The BibleDoor export, etc. use the Python version """

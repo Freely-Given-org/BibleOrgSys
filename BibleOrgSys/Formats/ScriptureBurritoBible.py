@@ -9,7 +9,7 @@
 # This module handles any text SBs with B/C/V encoding,
 #   i.e., Bibles, and also commentaries, notes, study questions, juxtalinears, etc. (see ScriptureBurritoTexts.py)
 #
-# Copyright (C) 2022-2026 Robert Hunt
+# Copyright (C) 2022-2027 Robert Hunt
 # Author: Robert Hunt <Freely.Given.org+BOS@gmail.com>
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
