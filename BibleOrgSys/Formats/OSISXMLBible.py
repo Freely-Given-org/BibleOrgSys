@@ -41,6 +41,7 @@ CHANGELOG:
     2027-01-01 Export the transliterations of words (as xlit attributes, which the Python loader also reads now), and close any list before a main title
                 Separate the Strong's numbers and lemmas of words when loading
                 Convert character codes like \\u05c4 in the text (e.g., in WLC footnotes) to the actual characters when loading
+                In strict checking mode, load everything inside verse elements that start with text (or aren't directly inside a chapter)
 """
 import logging
 import os
@@ -75,7 +76,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.93'
+PROGRAM_VERSION = '0.94'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -1676,8 +1677,7 @@ class OSISXMLBible( Bible ):
         Returns one of the following:
             OSIS verse ID string for a startMilestone
             '' for an endMilestone
-            'verseContainer.' + verse number string for a container
-            'verseContents#' + verse number string + '#' + verse contents for a verse contained within the <verse>…</verse> markers
+            'verseContainer.' + verse number string for a container (after loading everything inside it)
         """
         #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"OSISXMLBible.validateVerseElement at {locationDescription} with {chapterMilestone!r} and {verseMilestone!r}" )
         assert isinstance( thisBook, BibleBook )
@@ -1796,12 +1796,37 @@ class OSISXMLBible( Bible ):
                     #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "here", "&amp;quot;" in verseText, "&quot;" in verseText )
                     verseText = verseText.lstrip().replace('&quot;','"').replace('&lt;','<').replace('&gt;','>') # Fix some encoding issues
                     if "&" in verseText: vPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Still have ampersand in {verseText!r}" )
-                return 'verseContents#' + bits[2] + '#' + verseText
-            else: # it's a container for subelements
-                return 'verseContainer.' + bits[2]
+            verseMilestone = f'verseContainer.{bits[2]}'
+            self.loadVerseContents( thisBook, element, bits[2], verseText, verseMilestone, location, loadErrors )
+            return verseMilestone
 
         if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here" # Should never reach this point in the code
     # end of OSISXMLBible.validateVerseElement
+
+
+    def loadVerseContents( self, thisBook, element, verseNumberString:str, verseText:str|None, verseMilestone, location, loadErrors ) -> None:
+        """
+        Load a verse element that contains the text of the verse,
+            i.e., any text at the beginning, and then all of the subelements (along with the text that follows each one).
+        """
+        text = (clean( verseText, loadErrors, location, verseMilestone ) or '').strip()
+        if text and len(element) and verseText[-1].isspace(): text += ' ' # Don't join it to the next word
+        thisBook.addLine( 'v', f'{verseNumberString} {text}' )
+        for subelement in element:
+            tag = subelement.tag.removeprefix( OSISXMLBible.OSISNameSpace )
+            sublocation = f'{tag} of {location}'
+            if tag == 'w': self.validateAndLoadWord( thisBook, subelement, sublocation, verseMilestone, loadErrors )
+            elif tag == 'seg': self.validateAndLoadSEG( thisBook, subelement, sublocation, verseMilestone, loadErrors )
+            elif tag == 'note': self.validateCrossReferenceOrFootnote( thisBook, subelement, sublocation, verseMilestone, loadErrors )
+            elif tag == 'transChange': self.validateTransChange( thisBook, subelement, sublocation, verseMilestone, loadErrors )
+            elif tag == 'hi': self.validateHighlight( thisBook, subelement, sublocation, verseMilestone, loadErrors )
+            elif tag == 'divineName': self.validateDivineName( thisBook, subelement, sublocation, verseMilestone, loadErrors )
+            else:
+                logging.error( f"05kq Unprocessed {subelement.tag!r} sub-element {repr(subelement.text)} in {location} at {verseMilestone}" )
+                countNotKeptElement( subelement )
+                loadErrors.append( f"Unprocessed {subelement.tag!r} sub-element {repr(subelement.text)} in {location} at {verseMilestone} (05kq)" )
+                if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
+    # end of OSISXMLBible.loadVerseContents
 
 
     def validateTitle( self, thisBook, element, locationDescription, chapterMilestone, verseMilestone, loadErrors ) -> None:
@@ -2009,7 +2034,7 @@ class OSISXMLBible( Bible ):
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
             elif subelement.tag == OSISXMLBible.OSISNameSpace+'verse':
                 sublocation = "validateTitle: verse of " + locationDescription
-                verseMilestone = validateVerseElement( thisBook, subelement, verseMilestone, chapterMilestone, sublocation, loadErrors )
+                verseMilestone = self.validateVerseElement( thisBook, subelement, verseMilestone, chapterMilestone, sublocation, loadErrors )
             elif subelement.tag == OSISXMLBible.OSISNameSpace+'seg':
                 sublocation = "validateTitle: verse of " + locationDescription
                 self.validateAndLoadSEG( thisBook, subelement, sublocation, verseMilestone, loadErrors )
@@ -3757,140 +3782,6 @@ class OSISXMLBible( Bible ):
                             sublocation = "verse of " + location
                             verseMilestone = self.validateVerseElement( thisBook, subelement, verseMilestone, chapterMilestone, sublocation, loadErrors )
                             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'vM', verseMilestone ); assert False, "We want to stop here"
-                            if verseMilestone and verseMilestone.startswith('verseContainer.'): # it must have been a container -- process the subelements
-                                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "Yikes!" ) # Why??????????????
-                                thisBook.addLine( 'v', verseMilestone[15:]+' ' ) # Remove the 'verseContainer.' prefix
-                                for sub2element in subelement:
-                                    if sub2element.tag == OSISXMLBible.OSISNameSpace+'w':
-                                        sub2location = "w of " + sublocation
-                                        self.validateAndLoadWord( thisBook, sub2element, sub2location, verseMilestone, loadErrors )
-                                        #BibleOrgSysGlobals.checkXMLNoTail( sub2element, sub2location+" at "+verseMilestone, '2k3c', loadErrors )
-                                        #word = sub2element.text
-                                        #if BibleOrgSysGlobals.debugFlag: assert word # That should be the actual word
-                                        ## Process the attributes
-                                        #lemma = morph = n = None
-                                        #for attrib,value in sub2element.items():
-                                            ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, f"Attribute w1 {attrib}={value!r}" )
-                                            #if attrib=='lemma': lemma = value # e.g., '7679'
-                                            #elif attrib=='morph': morph = value
-                                            #elif attrib=='n': n = value # e.g. '1.1'
-                                            #else:
-                                                #logging.warning( f"2h54 Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sub2location}" )
-                                                #loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sub2location} (2h54)" )
-                                                #if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-                                        ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "wlm", word, lemma, morph )
-                                        #thisBook.appendToLastLine( f"{word} [{lemma}]" )
-                                        ## Now process the subelements
-                                        #segText = segTail = segType = None
-                                        #for sub3element in sub2element:
-                                            #if sub3element.tag == OSISXMLBible.OSISNameSpace+'seg':
-                                                #sub3location = "seg of " + sub2location
-                                                #BibleOrgSysGlobals.checkXMLNoSubelements( sub3element, sub3location+" at "+verseMilestone, '43gx', loadErrors )
-                                                #segText, segTail = sub3element.text, sub3element.tail # XXXxxxxxxxxxxxxxx unused …
-                                                ## Process the attributes
-                                                #segType = None
-                                                #for attrib,value in sub3element.items():
-                                                    #if attrib=='type': segType = value
-                                                    #else:
-                                                        #logging.warning( f"963k Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sub3location}" )
-                                                        #loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sub3location} (963k)" )
-                                                        #if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-                                        ##dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "segTTT", segText, segTail, segType )
-                                    elif sub2element.tag == OSISXMLBible.OSISNameSpace+'seg':
-                                        sub2location = "seg of " + sublocation
-                                        self.validateAndLoadSEG( thisBook, sub2element, sub2location, verseMilestone, loadErrors )
-                                        #BibleOrgSysGlobals.checkXMLNoTail( sub2element, sub2location+" at "+verseMilestone, '9s8v', loadErrors )
-                                        #BibleOrgSysGlobals.checkXMLNoSubelements( sub2element, sub2location+" at "+verseMilestone, '93dr', loadErrors )
-                                        #seg = sub2element.text
-                                        #if BibleOrgSysGlobals.debugFlag: assert seg # That should be the actual segment character
-                                        ## Process the attributes first
-                                        #for attrib,value in sub2element.items():
-                                            #if attrib=='type':
-                                                #segType = value
-                                            #else:
-                                                #logging.warning( f"5jj2 Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sub2location}" )
-                                                #loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sub2location} (5jj2)" )
-                                        #thisBook.addLine( 'segment', f"{seg} [{segType}]" )
-                                    elif sub2element.tag == OSISXMLBible.OSISNameSpace+'note':
-                                        sub2location = "note of " + sublocation
-                                        self.validateCrossReferenceOrFootnote( thisBook, sub2element, sub2location, verseMilestone, loadErrors )
-                                        #if 0:
-                                            #noteTail = sub2element.tail
-                                            #if noteTail: # This is the main text of the verse (follows the inserted note)
-                                                #thisBook.appendToLastLine( clean(noteTail) )
-                                            ## Now process the subelements
-                                            #for sub3element in sub2element:
-                                                #if sub3element.tag == OSISXMLBible.OSISNameSpace+'catchWord':
-                                                    #sub3location = "catchword of " + sub2location
-                                                    #BibleOrgSysGlobals.checkXMLNoAttributes( sub3element, sub3location+" at "+verseMilestone, '3d2a', loadErrors )
-                                                    #BibleOrgSysGlobals.checkXMLNoSubelements( sub3element, sub3location+" at "+verseMilestone, '0o9i', loadErrors )
-                                                    #BibleOrgSysGlobals.checkXMLNoTail( sub3element, sub3location+" at "+verseMilestone, '9k8j', loadErrors )
-                                                    #catchWord = sub3element.text
-                                                #elif sub3element.tag == OSISXMLBible.OSISNameSpace+'rdg':
-                                                    #sub3location = "rdg of " + sub2location
-                                                    #self.validateRDG( thisBook, sub3element, sub3location, verseMilestone, loadErrors ) # Also handles the tail
-                                                    ##if 0:
-                                                        ##BibleOrgSysGlobals.checkXMLNoTail( sub3element, sub3location+" at "+verseMilestone, '8h7g', loadErrors )
-                                                        ##rdg = sub3element.text
-                                                        ### Process the attributes
-                                                        ##rdgType = None
-                                                        ##for attrib,value in sub3element.items():
-                                                            ##if attrib=='type': rdgType = value
-                                                            ##else:
-                                                                ##logging.warning( f"3hgh Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sub3location}" )
-                                                                ##loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sub3location} (3hgh)" )
-                                                        ### Now process the subelements
-                                                        ##for sub4element in sub3element:
-                                                            ##if sub4element.tag == OSISXMLBible.OSISNameSpace+'w':
-                                                                ##sub4location = "w of " + sub3location
-                                                                ##BibleOrgSysGlobals.checkXMLNoTail( sub4element, sub4location+" at "+verseMilestone, '6g5d', loadErrors )
-                                                                ##BibleOrgSysGlobals.checkXMLNoSubelements( sub4element, sub4location+" at "+verseMilestone, '5r4d', loadErrors )
-                                                                ##word = sub4element.text
-                                                                ### Process the attributes
-                                                                ##lemma = None
-                                                                ##for attrib,value in sub4element.items():
-                                                                    ##if attrib=='lemma': lemma = value
-                                                                    ##else:
-                                                                        ##logging.warning( f"85kd Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sub4location}" )
-                                                                        ##loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sub4location} (85kd)" )
-                                                            ##elif sub4element.tag == OSISXMLBible.OSISNameSpace+'seg':
-                                                                ##sub4location = "seg of " + sub3location
-                                                                ##BibleOrgSysGlobals.checkXMLNoTail( sub4element, sub4location+" at "+verseMilestone, '5r4q', loadErrors )
-                                                                ##BibleOrgSysGlobals.checkXMLNoSubelements( sub4element, sub4location+" at "+verseMilestone, '4s3a', loadErrors )
-                                                                ##word = sub4element.text
-                                                                ### Process the attributes
-                                                                ##segType = None
-                                                                ##for attrib,value in sub4element.items():
-                                                                    ##if attrib=='type': segType = value
-                                                                    ##else:
-                                                                        ##logging.warning( f"9r5j Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sub4location}" )
-                                                                        ##loadErrors.append( f"Unprocessed {verseMilestone!r} attribute ({attrib}) in {value} at {sub4location} (9r5j)" )
-                                                            ##else:
-                                                                ##logging.error( f"7k3s Unprocessed {verseMilestone!r} sub-element ({sub4element.tag}) in {sub4element.text} at {sub3location}" )
-                                                                ##loadErrors.append( f"Unprocessed {verseMilestone!r} sub-element ({sub4element.tag}) in {sub4element.text} at {sub3location} (7k3s)" )
-                                                                ##if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                                                #else:
-                                                    #logging.error( f"9y5g Unprocessed {verseMilestone!r} sub-element ({sub3element.tag}) in {sub3element.text} at {sub2location}" )
-                                                    #loadErrors.append( f"Unprocessed {verseMilestone!r} sub-element ({sub3element.tag}) in {sub3element.text} at {sub2location} (9y5g)" )
-                                                    #if BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                                    else:
-                                        logging.error( f"05kq Unprocessed {sub2element.tag!r} sub-element {repr(sub2element.text)} in {sublocation} at {verseMilestone}" )
-                                        countNotKeptElement( sub2element )
-                                        loadErrors.append( f"Unprocessed {sub2element.tag!r} sub-element {repr(sub2element.text)} in {sublocation} at {verseMilestone} (05kq)" )
-                                        if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag: assert False, "We want to stop here"
-                            elif verseMilestone and verseMilestone.startswith('verseContents#'): # it must have been a container -- process the string
-                                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, "verseContents", verseMilestone )
-                                bits = verseMilestone.split( '#', 2 )
-                                if BibleOrgSysGlobals.debugFlag: assert len(bits) == 3
-                                if BibleOrgSysGlobals.debugFlag: assert bits[0] == 'verseContents'
-                                if BibleOrgSysGlobals.debugFlag: assert bits[1].isdigit()
-                                if BibleOrgSysGlobals.debugFlag: assert bits[2]
-                                thisData = bits[1]
-                                if bits[2].strip(): thisData += ' ' + bits[2].replace('\n','')
-                                #assert bits[2].strip()
-                                thisBook.addLine( 'v', thisData )
-                                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, USFMResults[-4:] )
-                                #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, 'CHOCOLATE', thisBook._rawLines[-4:] )
                         else:
                             logging.error( f"4s9j Unprocessed {subelement.tag!r} sub-element {repr(subelement.text)} in {location} at {verseMilestone}" )
                             countNotKeptElement( subelement )

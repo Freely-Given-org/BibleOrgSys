@@ -35,7 +35,7 @@ class OSISWLCSegsTestCase(unittest.TestCase):
         BibleOrgSysGlobals.setStrictCheckingFlag( False )
         BibleOrgSysGlobals.maxProcesses = self.maxProcesses
 
-    def load( self, verse:str ) -> tuple[str,list[str]]:
+    def load( self, verse:str, *, paragraph:bool=False ) -> tuple[str,list[str]]:
         """
         Returns the text of the verse (without the word attributes) and the load errors.
 
@@ -45,7 +45,9 @@ class OSISWLCSegsTestCase(unittest.TestCase):
         BibleOrgSysGlobals.preloadCommonData()
         BibleOrgSysGlobals.maxProcesses = 1 # So that errors are raised here
         with tempfile.TemporaryDirectory() as folder:
-            Path( folder ).joinpath( 'Deut.xml' ).write_text( bookText( verse ), encoding='utf-8' )
+            deuteronomy = bookText( verse )
+            if paragraph: deuteronomy = deuteronomy.replace( '<verse', '<p><verse' ).replace( '</verse>', '</verse></p>' )
+            Path( folder ).joinpath( 'Deut.xml' ).write_text( deuteronomy, encoding='utf-8' )
             Path( folder ).joinpath( 'Exod.xml' ).write_text( bookText( WORD, 'Exod' ), encoding='utf-8' )
             bible = OSISXMLBible( folder )
             bible.loadBooks()
@@ -109,6 +111,23 @@ class OSISWLCSegsTestCase(unittest.TestCase):
                 self.assertEqual( len( [error for error in errors if '\\u05c4, \\u05c5' in error] ), 1, errors )
         for text in ('\\u005cp', '\\u005c', '\\u000a', '\\ud83d', '\\u007c', '\\untr x\\untr*', '\\u05c4a'): # Left unchanged
             self.assertEqual( decodeCharacterCodes( text ), (text, []) )
+
+    def test_verseStartingWithText(self) -> None:
+        """ Everything after the first text must be loaded by both the Python (strict mode) and Rust loaders, whether or not the verse is inside a paragraph. """
+        for verse,expected in (
+                ('Day one.', '4 Day one.'),
+                ('\n  Day\n  one.\n', '4 Day one.'),
+                ('Day one.<note n="1">Plain.</note>', '4 Day one.\\f 1 \\ft Plain.\\f*'),
+                ('Day <w lemma="1">one</w> and more<note n="1">Plain.</note> here.', '4 Day \\w one\\w* and more\\f 1 \\ft Plain.\\f* here.'),
+                ('And <transChange type="added">it</transChange> was <divineName>Lord</divineName> of <hi type="italic">all</hi> things',
+                    '4 And \\add it\\add* was \\nd Lord\\nd* of \\it all\\it* things') ):
+            for paragraph in (False, True):
+                for strict in (False, True):
+                    with self.subTest( verse, paragraph=paragraph, strict=strict ):
+                        BibleOrgSysGlobals.setStrictCheckingFlag( strict )
+                        text, errors = self.load( verse, paragraph=paragraph )
+                        self.assertEqual( text, expected )
+                        self.assertEqual( errors, [] )
 
 
 if __name__ == '__main__':
