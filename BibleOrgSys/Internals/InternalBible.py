@@ -87,7 +87,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "InternalBible"
 PROGRAM_NAME = "Internal Bible handler"
-PROGRAM_VERSION = '1.03'
+PROGRAM_VERSION = '1.04'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -634,6 +634,23 @@ class InternalBible(BibleVersificationMixin):
     # end of InternalBible.loadMetadataTextFile
 
 
+    def _saveSetting( self, newKey:str, value, applyMetadataType:str ) -> None:
+        """
+        Save a metadata field in self.settingsDict,
+            and log a warning if that changes an existing value, or if there's already a field with the same name in a different case.
+        """
+        if newKey in self.settingsDict:
+            if self.settingsDict[newKey] != value:
+                logging.warning( f"About to replace {newKey}={self.settingsDict[newKey]!r} from {applyMetadataType} metadata file with {value!r}" )
+        else: # Check for "duplicates" with a different case
+            for key in self.settingsDict:
+                if key.upper() == newKey.upper():
+                    logging.warning( f"About to copy {newKey}={value!r} from {applyMetadataType} metadata file even though already have {key!r} (different case)={self.settingsDict[key]!r}" )
+                    break
+        self.settingsDict[newKey] = value
+    # end of InternalBible._saveSetting
+
+
     def applySuppliedMetadata( self, applyMetadataType ) -> None:
         """
         Using the dictionary at self.suppliedMetadata[applyMetadataType],
@@ -690,16 +707,7 @@ class InternalBible(BibleVersificationMixin):
                 if not value: # We don't expect blank metadata values
                     logging.warning( f"Why did we get a blank {applyMetadataType} {oldKey!r} metadata key?" )
                 newKey = nameChangeDict[applyMetadataType][oldKey] if oldKey in nameChangeDict[applyMetadataType] else oldKey
-                if newKey in self.settingsDict: # We have a duplicate
-                    logging.warning(f"About to replace {newKey}={self.settingsDict[newKey]!r} from {applyMetadataType} metadata file with {value!r}" )
-                else: # Also check for "duplicates" with a different case
-                    ucNewKey = newKey.upper()
-                    for key in self.settingsDict:
-                        ucKey = key.upper()
-                        if ucKey == ucNewKey:
-                            logging.warning(f"About to copy {applyMetadataType!r} from {newKey} metadata file even though already have {key!r}" )
-                            break
-                self.settingsDict[newKey] = value
+                self._saveSetting( newKey, value, applyMetadataType )
 
         elif applyMetadataType == 'Project':
             # This is user-submitted project metadata -- available fields include:
@@ -714,16 +722,7 @@ class InternalBible(BibleVersificationMixin):
                     if not value: # We don't expect blank metadata values
                         logging.warning( f"Why did we get a blank {applyMetadataType} {oldKey!r} metadata key?" )
                     newKey = wantedDict[oldKey]
-                    if newKey in self.settingsDict: # We have a duplicate
-                        logging.warning(f"About to replace {newKey}={self.settingsDict[newKey]!r} from {applyMetadataType} metadata file with {value!r}" )
-                    else: # Also check for "duplicates" with a different case
-                        ucNewKey = newKey.upper()
-                        for key in self.settingsDict:
-                            ucKey = key.upper()
-                            if ucKey == ucNewKey:
-                                logging.warning(f"About to copy {newKey}={value!r} from {applyMetadataType} metadata file even though already have {key!r} (different case)={self.settingsDict[key]!r}" )
-                                break
-                    self.settingsDict[newKey] = value
+                    self._saveSetting( newKey, value, applyMetadataType )
 
 # NOTE: Some of these could be spread out into individual modules, e.g., the DBL and SB examples ???
 #           Either that, or bring the DBL and SB ones into here
@@ -735,16 +734,7 @@ class InternalBible(BibleVersificationMixin):
             for oldKey,value in self.suppliedMetadata['PTX7']['SSF'].items():
                 if value and oldKey in wantedDict: # Only copy wanted, non-blank entries
                     newKey = wantedDict[oldKey]
-                    if newKey in self.settingsDict: # We have a duplicate
-                        logging.warning(f"About to replace {newKey}={self.settingsDict[newKey]!r} from {applyMetadataType} metadata file with {value!r}" )
-                    else: # Also check for "duplicates" with a different case
-                        ucNewKey = newKey.upper()
-                        for key in self.settingsDict:
-                            ucKey = key.upper()
-                            if ucKey == ucNewKey:
-                                logging.warning(f"About to copy {newKey}={value!r} from {applyMetadataType} metadata file even though already have {key!r} (different case)={self.settingsDict[key]!r}" )
-                                break
-                    self.settingsDict[newKey] = value
+                    self._saveSetting( newKey, value, applyMetadataType )
             # Determine our encoding while we're at it
             if 'Encoding' in self.suppliedMetadata['PTX7']['SSF']: # See if the SSF file gives some help to us
                 ssfEncoding = self.suppliedMetadata['PTX7']['SSF']['Encoding']
@@ -779,16 +769,7 @@ class InternalBible(BibleVersificationMixin):
             for oldKey,value in self.suppliedMetadata['PTX8']['Settings'].items():
                 if value and oldKey in wantedDict: # Only copy wanted, non-blank entries
                     newKey = wantedDict[oldKey]
-                    if newKey in self.settingsDict: # We have a duplicate
-                        logging.warning(f"About to replace {newKey}={self.settingsDict[newKey]!r} from {applyMetadataType} metadata file with {value!r}" )
-                    else: # Also check for "duplicates" with a different case
-                        ucNewKey = newKey.upper()
-                        for key in self.settingsDict:
-                            ucKey = key.upper()
-                            if ucKey == ucNewKey:
-                                logging.warning(f"About to copy {newKey}={value!r} from {applyMetadataType} metadata file even though already have {key!r} (different case)={self.settingsDict[key]!r}" )
-                                break
-                    self.settingsDict[newKey] = value
+                    self._saveSetting( newKey, value, applyMetadataType )
             # Determine our encoding while we're at it
             if 'Encoding' in self.suppliedMetadata['PTX8']['Settings']: # See if the settings file gives some help to us
                 settingsEncoding = self.suppliedMetadata['PTX8']['Settings']['Encoding']
@@ -870,16 +851,7 @@ class InternalBible(BibleVersificationMixin):
                 if oldKey in wantedDict: #  Only copy wanted entries
                     if BibleOrgSysGlobals.debugFlag: assert value
                     newKey = wantedDict[oldKey]
-                    if newKey in self.settingsDict: # We have a duplicate
-                        logging.warning(f"About to replace {newKey}={self.settingsDict[newKey]!r} from {applyMetadataType} metadata file with {value!r}" )
-                    else: # Also check for "duplicates" with a different case
-                        ucNewKey = newKey.upper()
-                        for key in self.settingsDict:
-                            ucKey = key.upper()
-                            if ucKey == ucNewKey:
-                                logging.warning(f"About to copy {newKey}={value!r} from {applyMetadataType} metadata file even though already have {key!r} (different case)={self.settingsDict[key]!r}" )
-                                break
-                    self.settingsDict[newKey] = value
+                    self._saveSetting( newKey, value, applyMetadataType )
 
         elif applyMetadataType == 'MyBible':
             # Available fields include: Version, Creator, Contributor, Subject, Format, Type, Identifier, Source,
@@ -891,16 +863,7 @@ class InternalBible(BibleVersificationMixin):
                 if oldKey in wantedDict: #  Only copy wanted entries
                     if BibleOrgSysGlobals.debugFlag: assert value
                     newKey = wantedDict[oldKey]
-                    if newKey in self.settingsDict: # We have a duplicate
-                        logging.warning(f"About to replace {newKey}={self.settingsDict[newKey]!r} from {applyMetadataType} metadata file with {value!r}" )
-                    else: # Also check for "duplicates" with a different case
-                        ucNewKey = newKey.upper()
-                        for key in self.settingsDict:
-                            ucKey = key.upper()
-                            if ucKey == ucNewKey:
-                                logging.warning(f"About to copy {newKey}={value!r} from {applyMetadataType} metadata file even though already have {key!r} (different case)={self.settingsDict[key]!r}" )
-                                break
-                    self.settingsDict[newKey] = value
+                    self._saveSetting( newKey, value, applyMetadataType )
             #dPrint( 'Quiet', DEBUGGING_THIS_MODULE, self.settingsDict ); assert False, "We want to stop here"
 
         elif applyMetadataType in ( 'e-Sword-Bible', 'e-Sword-Commentary', 'MySword' ):
@@ -914,16 +877,7 @@ class InternalBible(BibleVersificationMixin):
                     if not value: # We don't expect blank metadata values
                         logging.warning( f"Why did we get a blank {applyMetadataType} {oldKey!r} metadata key?" )
                     newKey = wantedDict[oldKey]
-                    if newKey in self.settingsDict: # We have a duplicate
-                        logging.warning(f"About to replace {newKey}={self.settingsDict[newKey]!r} from {applyMetadataType} metadata file with {value!r}" )
-                    else: # Also check for "duplicates" with a different case
-                        ucNewKey = newKey.upper()
-                        for key in self.settingsDict:
-                            ucKey = key.upper()
-                            if ucKey == ucNewKey:
-                                logging.warning(f"About to copy {newKey}={value!r} from {applyMetadataType} metadata file even though already have {key!r} (different case)={self.settingsDict[key]!r}" )
-                                break
-                    self.settingsDict[newKey] = value
+                    self._saveSetting( newKey, value, applyMetadataType )
 
         elif applyMetadataType == 'Sword': # These come from the .conf file (which has lots of other fields as well)
             for oldKey,newKey in ( ('Description','FullName'), ('Name','Abbreviation'), ('Lang','ISOLanguageCode'), ('Version','Version') ):

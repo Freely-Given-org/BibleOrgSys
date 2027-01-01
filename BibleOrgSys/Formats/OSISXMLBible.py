@@ -40,11 +40,13 @@ CHANGELOG:
     2026-12-20 Export \\add (and \\wj) inside \\sig as segments, because OSIS doesn't allow transChange (or q) inside signed
     2027-01-01 Export the transliterations of words (as xlit attributes, which the Python loader also reads now), and close any list before a main title
                 Separate the Strong's numbers and lemmas of words when loading
+                Convert character codes like \\u05c4 in the text (e.g., in WLC footnotes) to the actual characters when loading
 """
 import logging
 import os
 import sys
 import re
+import unicodedata
 import zipfile
 from pathlib import Path
 from xml.etree.ElementTree import ElementTree, ParseError
@@ -73,7 +75,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.92'
+PROGRAM_VERSION = '0.93'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -280,6 +282,28 @@ def OSISXMLBibleFileCheck( givenFolderName, strictCheck:bool=True, autoLoad:bool
 
 MULTIPLE_SPACES_WITHIN_LINE_RE = re.compile( r'[^\s]  +(?=[^\s])' ) # Not next to a line break
 TAB_WITHIN_LINE_RE = re.compile( r'[^\s][ \t]*\t[ \t]*(?=[^\s])' ) # Not used for indenting
+CHARACTER_CODE_RE = re.compile( r'\\u([0-9A-Fa-f]{4})(?![0-9A-Za-z])' ) # e.g., \u05c4
+
+
+def decodeCharacterCodes( text:str ) -> tuple[str,list[str]]:
+    """
+    Convert any character codes like \\u05c4 (which would otherwise look like USFM markers) to the actual characters.
+
+    Codes for control characters, line separators, surrogates, and unassigned characters are left unchanged,
+        and so are those for backslashes and vertical bars (because they have special meanings in our internal format).
+
+    Returns the new text and a list of the codes that were converted.
+    """
+    converted:list[str] = []
+    def decode( match:re.Match ) -> str:
+        character = chr( int( match.group(1), 16 ) )
+        if character in '\\|' or unicodedata.category( character ) in ('Cc','Cs','Cn','Zl','Zp'): return match.group(0)
+        converted.append( match.group(0) )
+        return character
+    return CHARACTER_CODE_RE.sub( decode, text ), converted
+# end of decodeCharacterCodes
+
+
 def isPublishedChapterNumber( chapterN:str|None, chapterNumber:str ) -> bool:
     """
     Is the n attribute of a chapter a different number (or letter) from the one in its ID, i.e., what USFM has in \\cp?
@@ -501,14 +525,14 @@ class OSISXMLBible( Bible ):
             else: # Just single threaded
                 for filename in self.possibleFilenames:
                     pathname = os.path.join( self.sourceFolder, filename )
-                    loadedBooks = self.__loadFileQuickly( pathname )
+                    loadedBooks = self.__loadFileBooks( pathname )
                     for loadedBook,bookLoadErrors in loadedBooks:
                         if loadedBook is not None: self.stashBook( loadedBook )
                         loadErrors += bookLoadErrors
         elif os.path.isfile( self.sourceFilepath ): # most often we have all the Bible books in one file
             if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.verbosityLevel >= 2:
                 vPrint( 'Normal', DEBUGGING_THIS_MODULE, f"Using optimized Rust OSIS parser for {self.sourceFilepath}…" )
-            for loadedBook,bookLoadErrors in self.__loadFileQuickly( self.sourceFilepath ):
+            for loadedBook,bookLoadErrors in self.__loadFileBooks( self.sourceFilepath ):
                 if loadedBook is not None: self.stashBook( loadedBook )
                 loadErrors += bookLoadErrors
         else:
@@ -564,7 +588,7 @@ class OSISXMLBible( Bible ):
         loadErrors:list[str] = []
         pathname = os.path.join( self.sourceFolder, filename )
         self._loadOSISVersificationMetadata(pathname)
-        loadedBooks = self.__loadFileQuickly( pathname )
+        loadedBooks = self.__loadFileBooks( pathname )
         assert len(loadedBooks) == 1
         for loadedBook,bookLoadErrors in loadedBooks:
             if loadedBook is not None: self.stashBook( loadedBook )
@@ -594,7 +618,7 @@ class OSISXMLBible( Bible ):
             vPrint( 'Verbose', DEBUGGING_THIS_MODULE, f"  LoadingMP {self.name} book from {XMLBookFilename} from {self.sourceFolder}…" )
 
         pathname = os.path.join( self.sourceFolder, XMLBookFilename )
-        result = self.__loadFileQuickly( pathname )
+        result = self.__loadFileBooks( pathname )
         assert len(result) == 1 # only one book
         assert len(result[0]) == 2 # book and errors
         if result[0][0] is not None: result[0][0].collectNotKeptCounts() # because we're being run by another process
@@ -615,6 +639,29 @@ class OSISXMLBible( Bible ):
             allFields = self.suppliedMetadata.setdefault( 'OSISHeader', {} ).setdefault( 'Fields', [] )
             allFields.extend( field for field in headerFields if field not in allFields )
     # end of OSISXMLBible.__saveHeaderInformation
+
+
+    def __loadFileBooks( self, OSISFilepath ) -> list[tuple[BibleBook|None,list[str]]]:
+        """
+        Load a single source XML file and then convert any character codes like \\u05c4 in the text to the actual characters.
+        """
+        bookList = self.__loadFileQuickly( OSISFilepath )
+        for thisBook,bookLoadErrors in bookList:
+            if thisBook is None: continue
+            C, V = '-1', '0'
+            for j,(marker,text) in enumerate( thisBook._rawLines ):
+                if not text: continue
+                if marker == 'c': C, V = text.split( None, 1 )[0] if text.strip() else C, '0'
+                elif marker == 'v': V = text.split( None, 1 )[0] if text.strip() else V
+                if '\\u' not in text: continue
+                newText, codes = decodeCharacterCodes( text )
+                if codes:
+                    thisBook._rawLines[j] = (marker, newText)
+                    errorMsg = f"{thisBook.BBB} {C}:{V} Converted character codes in the text to the actual characters: {', '.join( dict.fromkeys( codes ) )}"
+                    logging.warning( f"OSISXMLBible: {errorMsg}" )
+                    bookLoadErrors.append( errorMsg )
+        return bookList
+    # end of OSISXMLBible.__loadFileBooks
 
 
     def __loadFileQuickly( self, OSISFilepath ) -> list[tuple[BibleBook|None,list[str]]]:

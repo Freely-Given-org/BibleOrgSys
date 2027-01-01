@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 from BibleOrgSys import BibleOrgSysGlobals
-from BibleOrgSys.Formats.OSISXMLBible import OSISXMLBible, clean
+from BibleOrgSys.Formats.OSISXMLBible import OSISXMLBible, clean, decodeCharacterCodes
 
 
 def bookText( verse:str, osisBkCode:str='Deut' ) -> str:
@@ -96,6 +96,19 @@ class OSISWLCSegsTestCase(unittest.TestCase):
         # The WLC-like layout gives no load errors at all
         _text, errors = self.load( f'\n          {WORD}\n          {WORD}\n        ' )
         self.assertEqual( errors, [] )
+
+    def test_characterCodes(self) -> None:
+        """ Codes like \\u05c4 in the WLC footnotes would look like USFM markers, so they're converted by both the Python and Rust loaders. """
+        note = '<note n="4">Puncta -- a \\u05c4 is above and a \\u05c5 is below.</note>'
+        for strict in (False, True):
+            with self.subTest( strict=strict ):
+                BibleOrgSysGlobals.setStrictCheckingFlag( strict )
+                with self.assertLogs( level='WARNING' ) as logs: text, errors = self.load( f'{WORD}{note}' )
+                self.assertIn( 'Puncta -- a \u05c4 is above and a \u05c5 is below.', text )
+                self.assertEqual( len( [line for line in logs.output if 'DEU 6:4 Converted character codes' in line] ), 1, logs.output )
+                self.assertEqual( len( [error for error in errors if '\\u05c4, \\u05c5' in error] ), 1, errors )
+        for text in ('\\u005cp', '\\u005c', '\\u000a', '\\ud83d', '\\u007c', '\\untr x\\untr*', '\\u05c4a'): # Left unchanged
+            self.assertEqual( decodeCharacterCodes( text ), (text, []) )
 
 
 if __name__ == '__main__':
