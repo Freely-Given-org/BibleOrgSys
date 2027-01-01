@@ -42,6 +42,7 @@ CHANGELOG:
                 Separate the Strong's numbers and lemmas of words when loading
                 Convert character codes like \\u05c4 in the text (e.g., in WLC footnotes) to the actual characters when loading
                 In strict checking mode, load everything inside verse elements that start with text (or aren't directly inside a chapter)
+                Don't join words that only have a line break between them in the XML file, e.g., before a <hi> element
 """
 import logging
 import os
@@ -76,7 +77,7 @@ from BibleOrgSys.Reference.BookCode import BookCode
 LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "OSISXMLBible"
 PROGRAM_NAME = "OSIS XML Bible format handler"
-PROGRAM_VERSION = '0.94'
+PROGRAM_VERSION = '0.95'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -303,6 +304,48 @@ def decodeCharacterCodes( text:str ) -> tuple[str,list[str]]:
         return character
     return CHARACTER_CODE_RE.sub( decode, text ), converted
 # end of decodeCharacterCodes
+
+
+OSIS_INLINE_TAGS = ('w','transChange','divineName','hi','name','seg','q','foreign','inscription','signed','reference','abbr','a','catchWord')
+OPENING_PUNCTUATION = '“‘«‹([¿¡' # There shouldn't be a space after one of these
+
+def keepSpacesAtLineBreaks( element ) -> bool:
+    """
+    A line break in the XML is often just layout, but it might be the only space between two words,
+        e.g., before or after <hi>, or between two <w> elements.
+    So replace those ones with a space (because line breaks at the end of any text are dropped later).
+
+    Returns True if the element ends with a line break that needs to become a space after the element.
+
+    (This is the same as keep_spaces_at_line_breaks() in osis.rs for the Rust loader.)
+    """
+    def getTag( thisElement ) -> str: return thisElement.tag.rpartition( '}' )[2] if isinstance( thisElement.tag, str ) else ''
+    def isInline( thisElement ) -> bool: return getTag( thisElement ) in OSIS_INLINE_TAGS and thisElement.get( 'eID' ) is None
+    def endsWithLineBreak( text:str|None ) -> bool: return bool( text ) and '\n' in text[len(text.rstrip()):]
+    def addSpaceAfter( index:int ) -> None:
+        tail = element[index].tail
+        if not tail:
+            if index+1 < len(element) and isInline( element[index+1] ): element[index].tail = ' '
+        elif tail[0].isalnum() or tail[0] in OPENING_PUNCTUATION: element[index].tail = ' ' + tail
+
+    for j,subelement in enumerate( element ):
+        if keepSpacesAtLineBreaks( subelement ): addSpaceAfter( j )
+    for j,subelement in enumerate( element ):
+        previous = element[j-1] if j else None
+        text = element.text if previous is None else previous.tail
+        if not endsWithLineBreak( text ): continue
+        newText = None
+        if not text.strip():
+            if previous is not None and isInline( previous ) and isInline( subelement ) and 'seg' not in (getTag( previous ), getTag( subelement )): newText = ' '
+        elif isInline( subelement ):
+            if text.rstrip()[-1] not in OPENING_PUNCTUATION: newText = text.rstrip() + ' '
+        elif getTag( subelement ) == 'note': addSpaceAfter( j ) # The space belongs after the note
+        if newText is not None:
+            if previous is None: element.text = newText
+            else: previous.tail = newText
+    lastText = element[-1].tail if len(element) else element.text
+    return isInline( element ) and element.get( 'type' ) != 'source' and endsWithLineBreak( lastText ) and bool( lastText.strip() )
+# end of keepSpacesAtLineBreaks
 
 
 def isPublishedChapterNumber( chapterN:str|None, chapterNumber:str ) -> bool:
@@ -743,6 +786,8 @@ class OSISXMLBible( Bible ):
             return [(None,loadErrors)]
         if BibleOrgSysGlobals.debugFlag: assert self.XMLTree # Fail here if we didn't load anything at all
 
+        keepSpacesAtLineBreaks( self.XMLTree )
+
         # Find the main (osis) container
         if self.XMLTree.tag == OSISXMLBible.treeTag:
             location = 'OSIS file'
@@ -894,7 +939,7 @@ class OSISXMLBible( Bible ):
                 loadErrors.append( f"Unprocessed {verseMilestone!r} subelement ({subelement.tag}) in {subelement.text} at {location} (v4g7)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
         thisBook.appendToLastLine( '\\nd*' )
-        if element.tail and element.tail.strip(): thisBook.appendToLastLine( clean(element.tail) )
+        if element.tail and (element.tail.strip() or element.tail==' '): thisBook.appendToLastLine( clean(element.tail) )
     # end of validateDivineName
 
 
@@ -1127,7 +1172,7 @@ class OSISXMLBible( Bible ):
                 countNotKeptElement( subelement )
                 loadErrors.append( f"Unprocessed {verseMilestone!r} sub-element ({subelement.tag}) in {subelement.text} at {location} (bdhj)" )
                 if BibleOrgSysGlobals.strictCheckingFlag or BibleOrgSysGlobals.debugFlag and BibleOrgSysGlobals.errorOnXMLWarning: assert False, "We want to stop here"
-        if highlightedTail and highlightedTail.strip(): thisBook.appendToLastLine( clean(highlightedTail) )
+        if highlightedTail and (highlightedTail.strip() or highlightedTail==' '): thisBook.appendToLastLine( clean(highlightedTail) )
     # end of validateHighlight
 
 

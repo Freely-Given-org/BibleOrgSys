@@ -117,6 +117,9 @@ class OSISWLCSegsTestCase(unittest.TestCase):
         for verse,expected in (
                 ('Day one.', '4 Day one.'),
                 ('\n  Day\n  one.\n', '4 Day one.'),
+                ('Day\n<hi type="bold">one</hi>\n  <hi type="bold">two</hi>\nand <hi type="bold">three\n</hi>more', # Line breaks can be the only space between words
+                    '4 Day \\bd one\\bd* \\bd two\\bd* and \\bd three\\bd* more'),
+                ('Day\n<w lemma="1">one</w>\n<w lemma="2">two</w>.\n<note n="1">Plain.</note>Then.\n', '4 Day \\w one\\w* \\w two\\w*.\\f 1 \\ft Plain.\\f* Then.'),
                 ('Day one.<note n="1">Plain.</note>', '4 Day one.\\f 1 \\ft Plain.\\f*'),
                 ('Day <w lemma="1">one</w> and more<note n="1">Plain.</note> here.', '4 Day \\w one\\w* and more\\f 1 \\ft Plain.\\f* here.'),
                 ('And <transChange type="added">it</transChange> was <divineName>Lord</divineName> of <hi type="italic">all</hi> things',

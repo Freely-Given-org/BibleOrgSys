@@ -174,6 +174,62 @@ fn parse_tree(content: &str) -> Result<Elem, BosError> {
 }
 
 // --------------------------------------------------------------------------------------------
+// Line breaks between words
+// --------------------------------------------------------------------------------------------
+
+/// There shouldn't be a space after one of these
+const OPENING_PUNCTUATION: &str = "“‘«‹([¿¡";
+
+/// Elements that can be in the middle of a line of text
+const INLINE_TAGS: [&str; 14] = ["w", "transChange", "divineName", "hi", "name", "seg", "q", "foreign", "inscription", "signed", "reference", "abbr", "a", "catchWord"];
+
+/// True for an element with words in it (so not for a milestone at the end of a quotation)
+fn is_inline(el: &Elem) -> bool {
+    INLINE_TAGS.contains(&el.tag.as_str()) && el.get("eID").is_none()
+}
+
+fn ends_with_line_break(text: &str) -> bool {
+    text[text.trim_end().len()..].contains('\n')
+}
+
+/// Put a space before the text that follows an element, unless it has one already or starts with punctuation.
+fn add_space_after(children: &mut [Elem], index: usize) {
+    let next_is_inline = children.get(index + 1).is_some_and(is_inline);
+    let tail = children[index].tail.get_or_insert_with(String::new);
+    if tail.is_empty() { if next_is_inline { tail.push(' '); } }
+    else if tail.starts_with(|c: char| c.is_alphanumeric() || OPENING_PUNCTUATION.contains(c)) { tail.insert(0, ' '); }
+}
+
+/// A line break in the XML is often just layout, but it might be the only space between two words,
+///     e.g., `one⏎<hi>two</hi>`, `<hi>one⏎</hi>two`, `one⏎<note>…</note>two`, or `<w>one</w>⏎<w>two</w>`.
+/// So replace those ones with a space (because line breaks at the end of any text are dropped later).
+///
+/// Returns true if the element ends with a line break that needs to become a space after the element.
+/// (The Python loader has a function with the same name.)
+fn keep_spaces_at_line_breaks(el: &mut Elem) -> bool {
+    for ix in 0..el.children.len() {
+        if keep_spaces_at_line_breaks(&mut el.children[ix]) { add_space_after(&mut el.children, ix); }
+    }
+    for ix in 0..el.children.len() {
+        let (previous, following) = el.children.split_at_mut(ix);
+        let after_word_element = previous.last().is_some_and(|previous| is_inline(previous) && previous.tag != "seg");
+        let text = match previous.last_mut() { Some(previous) => &mut previous.tail, None => &mut el.text };
+        let Some(text) = text.as_mut().filter(|text| ends_with_line_break(text)) else { continue };
+        let next = &following[0];
+        if text.trim().is_empty() {
+            if after_word_element && is_inline(next) && next.tag != "seg" { *text = " ".to_string(); }
+        } else if is_inline(next) && !text.trim_end().ends_with(|c| OPENING_PUNCTUATION.contains(c)) {
+            text.truncate(text.trim_end().len());
+            text.push(' ');
+        } else if next.tag == "note" { // The space belongs after the note
+            add_space_after(&mut el.children, ix);
+        }
+    }
+    let last_text = match el.children.last() { Some(last) => &last.tail, None => &el.text };
+    is_inline(el) && el.get("type") != Some("source") && last_text.as_deref().is_some_and(|text| !text.trim().is_empty() && ends_with_line_break(text))
+}
+
+// --------------------------------------------------------------------------------------------
 // Text helpers (matching the Python loader)
 // --------------------------------------------------------------------------------------------
 
@@ -610,6 +666,14 @@ fn nested_reference_parts(cx: &Context, book: &mut Book, reference: &Elem, vm: &
     }
 }
 
+/// Start a new field inside a note.
+/// Any space at the start of its text goes before the marker, because a space after a marker is only part of the marker.
+fn append_note_field(book: &mut Book, marker: &str, text: &str) {
+    let trimmed = text.trim_start();
+    let space = if trimmed.len() < text.len() && !book.last_text().ends_with(' ') { " " } else { "" };
+    book.append(&format!("{space}\\{marker} {trimmed}"));
+}
+
 /// A cross-reference or footnote
 fn note(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
     let note_n = el.attr("n");
@@ -718,14 +782,16 @@ fn note(cx: &Context, book: &mut Book, el: &Elem, vm: &str) {
                 nested_reference_parts(cx, book, sub, vm);
                 if !reference_tail.is_empty() {
                     let field = if note_type == "crossReference" { "xt" } else { "ft" };
-                    book.append(&format!("\\{field} {}", clean(reference_tail)));
+                    let space = if sub.tail.as_deref().is_some_and(|tail| tail.starts_with(char::is_whitespace)) { " " } else { "" };
+                    append_note_field(book, field, &format!("{space}{}", clean(reference_tail)));
                 }
             }
             "q" => {
-                let q_text = sub.text.as_deref().unwrap_or("").trim().replace('\n', "\\fp ");
+                let q_text = sub.text.as_deref().unwrap_or("").trim_start();
+                let q_text = if sub.children.is_empty() { q_text.trim_end() } else { q_text }.replace('\n', "\\fp "); // Keep any space before the next element
                 book.append(&format!("\\fq {q_text}"));
                 for sub2 in &sub.children { inline(cx, book, sub2, vm); }
-                if has_content(&sub.tail) { book.append(&format!("\\ft {}", cl(&sub.tail))); }
+                if has_content(&sub.tail) { append_note_field(book, "ft", &cl(&sub.tail)); }
             }
             "catchWord" => {
                 match note_type {
@@ -1279,7 +1345,8 @@ pub(crate) fn collect_book_divs<'a>(elements: impl Iterator<Item = &'a Elem>, bo
 }
 
 pub fn parse_osis_str(content: &str) -> Result<OsisParseResults, BosError> {
-    let root = parse_tree(content)?;
+    let mut root = parse_tree(content)?;
+    keep_spaces_at_line_breaks(&mut root);
     let text_element = if root.tag == "osisText" { &root }
                        else { root.children.iter().find(|el| el.tag == "osisText").ok_or_else(|| xml_error(&"no osisText element"))? };
 
@@ -1446,6 +1513,22 @@ mod tests {
     }
 
     #[test]
+    fn line_breaks_between_words_become_spaces() {
+        for (body, expected) in [
+            ("Day\n<hi type=\"bold\">one</hi>\n  <hi type=\"bold\">two</hi>\nand <hi type=\"bold\">three\n</hi>more", "1 Day \\bd one\\bd* \\bd two\\bd* and \\bd three\\bd* more"),
+            ("Day\n<note n=\"a\">X</note>one.\n<note n=\"b\">Y</note>\n", "1 Day\\f a \\ft X\\f* one.\\f b \\ft Y\\f*"), // Not before the note
+            ("<w>one</w>\n<w>two</w>\n<seg type=\"x-maqqef\">־</seg><w>three</w>", "1 \\w one\\w* \\w two\\w*־\\w three\\w*"),
+            ("<hi type=\"bold\">one\n</hi>, <hi type=\"bold\">two\n</hi><hi type=\"bold\">three</hi>\n", "1 \\bd one\\bd*, \\bd two\\bd* \\bd three\\bd*"),
+            ("He said, “\n<q who=\"Jesus\" marker=\"\">Go\n</q>”", "1 He said, “\\wj Go\\wj*”"),
+            ("One<note n=\"a\"><q>of the\n<divineName>Lord</divineName>.</q></note>", "1 One\\f a \\fq of the \\nd Lord\\nd*.\\f*"),
+            ("One<note n=\"a\"><q>this\n</q>that <q>more</q> and</note>", "1 One\\f a \\fq this \\ft that \\fq more \\ft and\\f*"),
+        ] {
+            let lines = lines_of(&format!("<div type=\"book\" osisID=\"Gen\"><chapter osisID=\"Gen.1\"><verse osisID=\"Gen.1.1\">{body}</verse></chapter></div>"));
+            assert_eq!(lines.last().unwrap(), &line("v", expected), "{body:?}");
+        }
+    }
+
+    #[test]
     fn strongs_numbers_and_lemmas_are_separated() {
         for (value, strong, lemma) in [
             ("strong:G746 lemma:ἀρχή", "G746", "ἀρχή"), // From our own exports
@@ -1542,7 +1625,7 @@ mod tests {
     #[test]
     fn untyped_note_with_source_is_a_footnote() {
         let lines = lines_of(r#"<div type="book" osisID="Gen"><chapter osisID="Gen.1"/><verse sID="Gen.1.1" osisID="Gen.1.1"/>God<note osisRef="Gen.1.1" osisID="Gen.1.1!footnote.1"><reference type="source" osisRef="Gen.1.1">1:1 </reference>See <reference osisRef="Exod.1.1">Exo 1:1</reference> also.</note></div>"#);
-        assert_eq!(lines.last().unwrap(), &line("v", r"1 God\f + \fr 1:1 \ft See \xt \ref Exo 1:1|EXO 1:1\ref*\ft also.\f*"));
+        assert_eq!(lines.last().unwrap(), &line("v", r"1 God\f + \fr 1:1 \ft See \xt \ref Exo 1:1|EXO 1:1\ref* \ft also.\f*"));
     }
 
     #[test]
