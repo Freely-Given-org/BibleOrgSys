@@ -67,12 +67,12 @@ from BibleOrgSys.Formats.ZefaniaXMLBible import escapeXMLText, convertUSFMCharac
                                     ZEFANIA_NOTE_PLACEHOLDER, ZEFANIA_SUPERSCRIPT_MARKERS, getZefaniaStyleMarker, cleanZefaniaText
 from BibleOrgSys.InputOutput.MLWriter import MLWriter
 from BibleOrgSys.Internals.ExportStrongs import getOpenFields
-from BibleOrgSys.Internals.InlineMarkup import ALTERNATE_NUMBER_RE, USFM_OPTIONAL_LINE_BREAK_RE, getStrongsNumbers, removeMilestonesAndAttributes
+from BibleOrgSys.Internals.InlineMarkup import ALTERNATE_NUMBER_RE, USFM_OPTIONAL_LINE_BREAK_RE, getNoteSubLabel, getStrongsNumbers, removeMilestonesAndAttributes
 from BibleOrgSys.Internals.InternalBibleBook import BOS_CUSTOM_NESTING_MARKERS, InternalBibleExtraList
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-29' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "HaggaiBible"
 PROGRAM_NAME = "Haggai XML Bible format handler"
 PROGRAM_VERSION = '0.44'
@@ -818,6 +818,7 @@ def createHaggaiXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, v
         parts = OSIS_NOTE_MARKER_RE.split( convertUSFMCharacterMarkersToZefania( escapeXMLText( USFMnote ), context, HAGGAI_MARKUP ) ) # [caller, plus, marker, star, text, …]
         _caller, _space, leadingText = parts[0].lstrip().partition( ' ' ) # The note text might follow the caller directly (without \\ft)
         hagNote:list[str] = [leadingText] if leadingText else []
+        haveOrigin = False
 
         openStack:list[tuple[str,str,bool]] = [] # (USFMMarker, HaggaiCloseString, isWrapper)
         def closeTo( stackLength:int ) -> None:
@@ -835,7 +836,9 @@ def createHaggaiXMLFile( BibleObject, outputFolderpath:Path, controlDict:dict, v
                     if openStack[stackIndex][2]: closeTo( stackIndex+1 ); break
                 else: closeTo( 0 )
             closeString = ''
-            if marker in ('fr','xo'): # The anchor isn't needed
+            if marker in ('fr','xo'): # The anchor isn't needed (except for the a and b, etc. if there's more than one)
+                hagNote.append( getNoteSubLabel( USFMnote, noteText, isFirst=not haveOrigin ) )
+                haveOrigin = True
                 openStack.append( (marker, '', False) )
                 continue
             if marker == 'xt':

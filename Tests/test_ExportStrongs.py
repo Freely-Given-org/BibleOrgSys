@@ -123,6 +123,16 @@ class ExportStrongsTestCase( unittest.TestCase ):
         self.assertIn( expected[:60], self.export( bible, 'toESFM', '.ESFM' ) )
         self.assertIn( 'made<WH1254><WH853> a', self.export( bible, 'totheWord', '.ot' ) )
 
+    def test_untranslated_words( self ) -> None:
+        """ In KJV modules, etc., the numbers by themselves are for words that aren't translated """
+        bible = self.load( '\\v 1 \\str H853\\str* \\w In|strong="H3117"\\w*\\str H1961\\str* \\w days|lemma="x"\\w*, \\str H5921\\str*\\w God|strong="H430"\\w*\\f + \\ft Or one\\f* \\str H9\\str* unnumbered \\str H1254\\str* words.\n' )
+        self.checkConsistent( getBibleWithStrongsNumbers( bible ) )
+        expected = '\\w In|strong="H853,H3117,H1961"\\w* \\w days|lemma="x"\\w*, \\w God|strong="H5921,H430,H9"\\w*\\f + \\ft Or one\\f*'
+        self.assertIn( expected, self.export( bible, 'toUSFM3', '.usfm' ) )
+        myBible = self.export( bible, 'toMyBible', '.SQLite3' )
+        self.assertNotIn( '<S>H', myBible )
+        for number in ('853','3117','1961','5921','430','9','1254'): self.assertIn( f'<S>{number}</S>', myBible )
+
     def test_small_caps_in_MyBible( self ) -> None:
         """ Moving the numbers onto the words mustn't stop LORD from being shown in small capitals """
         bible = self.load( '\\v 1 The LORD\\str 3068\\str* made\\str 1254\\str*.\n' )

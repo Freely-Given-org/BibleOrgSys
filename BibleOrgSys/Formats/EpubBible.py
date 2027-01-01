@@ -48,7 +48,7 @@ import usfm_markers_py
 from usfm_markers_py import OFTEN_IGNORED_USFM_HEADER_MARKERS, USFM_BIBLE_PARAGRAPH_MARKERS
 
 
-LAST_MODIFIED_DATE = '2026-12-30' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
 SHORT_PROGRAM_NAME = "EpubBible"
 PROGRAM_NAME = "EPub Bible format handler"
 PROGRAM_VERSION = '0.22'
@@ -324,7 +324,8 @@ def createEpubBible( BibleObject, outputFolderpath:Path, controlDict:dict ) -> b
                     if openStack[stackIndex][2]: closeTo( stackIndex+1 ); break
                 else: closeTo( 0 )
             if marker in ('fr','xo'):
-                origin.append( noteText )
+                if ''.join( origin ).strip(): note.append( noteText ) # Later ones are sub-labels, e.g., b
+                else: origin.append( noteText )
                 openStack.append( (marker, '', False) )
                 continue
             if marker == 'xt': noteText = noteText.split( '|', 1 )[0] # Drop any USFM attributes, e.g., link-href

@@ -1199,7 +1199,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
         xw.writeLineOpen( 'usx', ('version',USXVersion) )
         if not any( entry.getMarker()=='id' for entry in bkData._processedLines ): # e.g., from a source format without id lines
             xw.writeLineOpenSelfclose( 'book', [('code',USXAbbrev),('style','id')] ) # The book element is compulsory
-        haveOpenPara = paraJustOpened = haveWrittenCP = False
+        haveOpenPara = haveOpenTitle = paraJustOpened = haveWrittenCP = False
         haveOpenVerse = haveOpenTable = haveOpenRow = haveOpenCell = haveOpenPeriph = False
         gotVP = None
 
@@ -1286,7 +1286,8 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
 
         def _closeParagraph() -> None:
             """ Close any open paragraph or table (USFM tables don't have end markers). """
-            nonlocal haveOpenPara, haveOpenTable
+            nonlocal haveOpenPara, haveOpenTable, haveOpenTitle
+            haveOpenTitle = False
             if haveOpenPara:
                 xw.removeFinalNewline( suppressFollowingIndent=True )
                 xw.writeLineClose( 'para' )
@@ -1436,6 +1437,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 if haveOpenVerse: # Shouldn't happen
                     logger.error( f"toUSXXML: {BBB} {C}:{V} wasn't closed before the next verse" )
                     _closeVerse()
+                if haveOpenTitle: _closeParagraph() # There's no paragraph marker between the title (e.g., of a psalm) and the verse
                 _openMissingParagraph()
                 V = adjText
                 haveOpenVerse = True
@@ -1480,6 +1482,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                 if adjText:
                     xw.writeLineOpenText( 'para', _handleInternalTextMarkersForUSX(adjText),
                                 styles, noTextCheck=True ) # no checks coz might already have embedded XML
+                    haveOpenTitle = marker == 'd' and bool( adjText.strip() )
                 else:
                     xw.writeLineOpen( 'para', styles )
                     paraJustOpened = True
