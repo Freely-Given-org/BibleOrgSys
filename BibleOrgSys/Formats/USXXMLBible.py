@@ -30,6 +30,8 @@ CHANGELOG:
                         and escape angle brackets in USX2
     2027-01-01 Change introduction paragraphs and titles amongst the main contents of extra books (e.g., GLO and BAK) to ordinary styles,
                         and leave out glossaries, etc. that only have an \\id line (because of the USX schema)
+    2027-01-02 Keep any table, or list header or footer, at the end of a verse inside that verse when exporting
+    2027-01-02 Don't put line breaks inside added words at the start of a line (to match Paratext) because they're read as extra spaces
 """
 import os
 from pathlib import Path
@@ -60,10 +62,10 @@ from BibleOrgSys.Reference.BibleReferences import BibleReferenceList, LEADING_RE
 from usfm_markers_py import USFM_BIBLE_PARAGRAPH_MARKERS, USFM_PRECHAPTER_MARKERS
 
 
-LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-02' # by Claude for RJH
 SHORT_PROGRAM_NAME = "USXXMLBibleHandler"
 PROGRAM_NAME = "USX XML Bible handler"
-PROGRAM_VERSION = '0.65'
+PROGRAM_VERSION = '0.66'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -995,19 +997,6 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                     adjText = f'{adjText[:match.start()]}<char style="ior">{makeRefs( BBB, C,V, self.genericBRL, match.group(1) )}</char>{adjText[match.end():]}'
                     match = IOR_RE.search( adjText, match.end() )
 
-            # The following (unnecessary) code is simply to try to match the unexpected behaviour of Paratext 9.0 USX export
-            if '<char style="add">' in adjText and BBB=='PSA' and C=='4':
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 3:
-                    dPrint( 'Info', DEBUGGING_THIS_MODULE, f"{BBB} {C}:{V} '{adjText}'" )
-            if adjText.startswith('<char style="add"><char style="w"'): # Paratext seems to put a newline here for some odd reason
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 3:
-                    dPrint( 'Info', DEBUGGING_THIS_MODULE, f"Adding newLine and indent after 'add' field opener and closer at {BBB} {C}:{V} to match Paratext" )
-                adjText = f"{adjText[:18]}{BibleOrgSysGlobals.NL}{' '*6}{adjText[18:]}"
-                adjText = adjText.replace( '</char></char>', f"</char>{BibleOrgSysGlobals.NL}{' '*4}</char>", 1 )
-                if (DEBUGGING_THIS_MODULE) or BibleOrgSysGlobals.debugFlag or BibleOrgSysGlobals.verbosityLevel >= 3:
-                    dPrint( 'Info', DEBUGGING_THIS_MODULE, f"  Now '{adjText}'" )
-            # if BBB=='PSA' and int(C)>4:
-            #     assert False, "We want to stop here"
             newText = balanceUSXFields( adjText )
             if newText != adjText: logger.error( f"toUSXXML: Fixed mismatched character fields in {BBB} {C}:{V} {marker}: {original_text!r}" )
             return newText
@@ -1265,7 +1254,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
             if not haveOpenVerse or not haveOpenPara: return
             for laterIndex in range( lineIndex+1, len(bkData._processedLines) ):
                 laterMarker = bkData._processedLines[laterIndex].getMarker()
-                if laterMarker in ('v~','XXXp~','c~','tr'): return # There's still more to come
+                if laterMarker in ('v~','XXXp~','c~','tr','lh','lf'): return # There's still more to come
                 if laterIndex in lastVerseEndIndexes: _closeVerse(); return
                 if laterMarker in ('v','c'): return
         # end of toUSXXML._closeFinishedVerse
@@ -1472,6 +1461,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                     _closeVerse() # The next verse starts in this new row, so the last one finished before it
                 _openRow()
                 if adjText and adjText.strip(): _writeText( adjText.strip() )
+                if haveOpenVerse and lineIndex in lastVerseEndIndexes: _closeVerse() # The verse ends with this table row
             # elif markerContentType == 'S': # S = sometimes, e.g., p,pi,q,q1,q2,q3,q4,m
             elif (markerContentType == 'S' # S = sometimes, e.g., p,pi,q,q1,q2,q3,q4,m
             or marker in USX_OPEN_PARA_MARKERS): # Their text comes in the following line(s)
@@ -1483,6 +1473,7 @@ def createUSXXMLBible( self, outputFolderpath:Path|str, controlDict, validationS
                     xw.writeLineOpenText( 'para', _handleInternalTextMarkersForUSX(adjText),
                                 styles, noTextCheck=True ) # no checks coz might already have embedded XML
                     haveOpenTitle = marker == 'd' and bool( adjText.strip() )
+                    if haveOpenVerse and lineIndex in lastVerseEndIndexes: _closeVerse() # The verse ends with this list header or footer
                 else:
                     xw.writeLineOpen( 'para', styles )
                     paraJustOpened = True

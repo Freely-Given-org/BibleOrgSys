@@ -28,6 +28,7 @@ If the native numbers are used and there's lettered verses (e.g., 1a and 1b, or 
     they're included with the numbered verse beside them, so no text is lost.
 
 CHANGELOG:
+    2027-01-02 Keep any table rows, and list headers and footers, at the end of a verse with that verse
     2027-01-01 Don't join verses that have the same numbers in both systems (e.g., the greetings in 2 Corinthians 13:12-13)
     2026-12-31 Don't lose lettered verses (e.g., 1b or 35a) when native numbers are used
     2026-12-29 Don't lose psalm titles that the versification mappings don't handle
@@ -45,10 +46,10 @@ from BibleOrgSys.Reference.BookCode import BookCode
 from BibleOrgSys.BibleOrgSysGlobals import vPrint
 
 
-LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-02' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ExportVersificationMapper"
 PROGRAM_NAME = "BOS export versification mapper"
-PROGRAM_VERSION = '0.06'
+PROGRAM_VERSION = '0.07'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
@@ -242,11 +243,11 @@ class ExportVersificationMapper:
     def _getVerseContinuations( BBB:BookCode, bookObject ) -> tuple[dict[tuple[str,str],list],set[tuple[str,str]]]:
         """
         Returns a dict of (native) (C,verse number text) -> list of entries,
-            for those verses that continue after a section heading in the middle of the verse,
+            for those verses that continue after a section heading in the middle of the verse (or in a table, or a list header or footer),
             plus the set of (C,verse number text) of the verses that our index put those entries at the beginning of.
         """
         processedLines = bookObject._processedLines
-        if not any( processedLines[lineIndex].getMarker() == 'v~' for lineIndex in getVerseEndIndexes( processedLines ) ):
+        if not any( processedLines[lineIndex].getMarker() != '¬v' for lineIndex in getVerseEndIndexes( processedLines ) ):
             return {}, set() # This is the usual case
         continuations:dict[tuple[str,str],list] = {}
         continuedAfter:set[tuple[str,str]] = set()
