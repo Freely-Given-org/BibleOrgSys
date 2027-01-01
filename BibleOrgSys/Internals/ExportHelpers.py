@@ -21,11 +21,13 @@ Helpers for export formats that are more limited than our internal Bibles:
         so verses like 50a and 50b (after verse 50) can be included at the end of verse 50.
 
     getVerseEndIndexes() and splitOffPreviousVerse() are for verses that continue after a section heading
-        (e.g., Song of Songs 1:4), because our internal ¬v end marker comes before that heading.
+        (e.g., Song of Songs 1:4), or in a table or a list header or footer (e.g., KCV Ezra 1:9),
+        because our internal ¬v end marker comes before those.
 
     getAlignedTexts() and getAlignmentMilestones() are for formats that can store unfoldingWord alignments.
 
 CHANGELOG:
+    2027-01-02 Made getVerseEndIndexes() and splitOffPreviousVerse() include any table rows, and list headers and footers, at the end of a verse
     2027-01-01 Made getBibleForReading() change list headers and footers to normal paragraphs, and embedded list items to normal ones, so that every format keeps their text
     2026-12-31 Added removeDirectionMarks()
     2026-12-31 Added getBibleForReading()
@@ -42,14 +44,16 @@ from bible_organisational_system import InternalBibleEntry, InternalBibleEntryLi
 
 
 
-LAST_MODIFIED_DATE = '2027-01-01' # by Claude for RJH
+LAST_MODIFIED_DATE = '2027-01-02' # by Claude for RJH
 SHORT_PROGRAM_NAME = "ExportHelpers"
 PROGRAM_NAME = "BOS export helpers"
-PROGRAM_VERSION = '0.06'
+PROGRAM_VERSION = '0.07'
 PROGRAM_NAME_VERSION = f'{SHORT_PROGRAM_NAME} v{PROGRAM_VERSION}'
 
 DEBUGGING_THIS_MODULE = False
 
+
+TABLE_CELL_START_RE = re.compile( r'\\(t[hc])[rc]?\d*(?:-\d+)?(?![a-z\d*-])' ) # e.g., \\th1, \\tcr2, \\tc1-2
 
 GREEK_BOOK_SUBSTITUTIONS = { 'DNG':'DAN', 'ESG':'EST' } # The Greek book, and the usual book whose place it can take
 
@@ -260,11 +264,28 @@ def _checkForLostAlignments( bookObject, exporterName:str ) -> None:
 # end of ExportHelpers._checkForLostAlignments
 
 
-def getVerseEndIndexes( processedLines:Iterable[InternalBibleEntry] ) -> set[int]:
+def hasLaterVerseText( processedLines:Sequence[InternalBibleEntry], lineIndex:int ) -> bool:
+    """
+    Returns True if this line (after our ¬v end marker) has more text from the verse, i.e., it's either
+        v~ text (after a section heading in the middle of a verse), or
+        a list header or footer, e.g., \\lh Jacob had twelve sons:, or
+        a table row (but not one with only column headings, or one that the next verse starts in, because they go with the next verse).
+    """
+    marker, text = processedLines[lineIndex].getMarker(), processedLines[lineIndex].getAdjustedText()
+    if marker not in ('v~','lh','lf','tr') or not text: return False
+    if marker != 'tr': return bool( text.strip() )
+    if lineIndex+1 < len(processedLines) and processedLines[lineIndex+1].getMarker() in ('v','vp#'): return False
+    # After splitting, the first part is any text before the first cell, then there's the cell type and the text for each cell
+    parts = TABLE_CELL_START_RE.split( text )
+    return bool( parts[0].strip() ) or any( cellType=='tc' and cellText.strip() for cellType,cellText in zip( parts[1::2], parts[2::2] ) )
+# end of ExportHelpers.hasLaterVerseText
+
+
+def getVerseEndIndexes( processedLines:Sequence[InternalBibleEntry] ) -> set[int]:
     """
     Returns the indexes of the lines where each verse really ends.
-    This is usually a ¬v line, but if there's more text (after a section heading in the middle of a verse),
-        it's the verse's last v~ line (and the verse should be closed after writing that text).
+    This is usually a ¬v line, but if there's more text (after a section heading in the middle of a verse, or in a table or a list header or footer),
+        it's the verse's last v~, tr, lh, or lf line (and the verse should be closed after writing that text).
 
     (A blank line or heading inside a verse can give more than one ¬v line for the same verse (e.g., KCV Neh 1:1).)
     """
@@ -275,7 +296,7 @@ def getVerseEndIndexes( processedLines:Iterable[InternalBibleEntry] ) -> set[int
         if marker in ('v','c'):
             if endIndex is not None: endIndexes.add( endIndex )
             haveVerse, endIndex = marker == 'v', None
-        elif haveVerse and (marker == '¬v' or (marker == 'v~' and endIndex is not None and entry.getAdjustedText())):
+        elif haveVerse and (marker == '¬v' or (endIndex is not None and hasLaterVerseText( processedLines, lineIndex ))):
             endIndex = lineIndex
     if endIndex is not None: endIndexes.add( endIndex )
     return endIndexes
@@ -284,8 +305,8 @@ def getVerseEndIndexes( processedLines:Iterable[InternalBibleEntry] ) -> set[int
 
 def splitOffPreviousVerse( entries:Iterable[InternalBibleEntry] ) -> tuple[list[InternalBibleEntry],list[InternalBibleEntry]]:
     """
-    Our index ends a verse before any section heading in the middle of it,
-        so that heading and the rest of the verse are at the beginning of the entries for the next verse.
+    Our index ends a verse before any section heading in the middle of it (or any table, or list header or footer, at the end of it),
+        so that heading and/or the rest of the verse are at the beginning of the entries for the next verse.
 
     Returns the entries that belong to the previous verse (usually none), and the entries for this verse.
     """
@@ -294,7 +315,7 @@ def splitOffPreviousVerse( entries:Iterable[InternalBibleEntry] ) -> tuple[list[
     for j,entry in enumerate( entries ):
         marker = entry.getMarker()
         if marker == 'v': break
-        if marker == 'v~' or (count == j and marker[0] == '¬' and count): count = j + 1 # Include the following end markers
+        if hasLaterVerseText( entries, j ) or (count == j and marker[0] == '¬' and count): count = j + 1 # Include the following end markers
     else: return [], entries # There's no verse number here
     return entries[:count], entries[count:]
 # end of ExportHelpers.splitOffPreviousVerse
